@@ -1026,6 +1026,26 @@ static const ParameterInfo animation_clip_parameters[] = {
 static const ParameterInfo animation_progress_parameters[] = {
     GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("progress", TYPE_FLOAT),
 };
+static const ParameterInfo animation_set_clip_parameters[] = {
+    GAME_PARAMETER("definition", TYPE_ANIMATION), GAME_PARAMETER("clip", TYPE_STRING), GAME_PARAMETER("frames", TYPE_ARRAY),
+    GAME_PARAMETER("fps", TYPE_FLOAT), GAME_PARAMETER("loop", TYPE_BOOL), GAME_PARAMETER("source", TYPE_IMAGE),
+};
+static const ParameterInfo animation_rename_clip_parameters[] = {
+    GAME_PARAMETER("definition", TYPE_ANIMATION), GAME_PARAMETER("clip", TYPE_STRING), GAME_PARAMETER("name", TYPE_STRING),
+};
+static const ParameterInfo animation_delete_clip_parameters[] = {
+    GAME_PARAMETER("definition", TYPE_ANIMATION), GAME_PARAMETER("clip", TYPE_STRING),
+};
+static const ParameterInfo animation_grid_parameters[] = {
+    GAME_PARAMETER("image_size", TYPE_VEC2), GAME_PARAMETER("cell_size", TYPE_VEC2),
+    GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("spacing", TYPE_VEC2),
+};
+static const ParameterInfo animation_select_parameters[] = {
+    GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("clip", TYPE_STRING),
+};
+static const ParameterInfo animation_set_definition_parameters[] = {
+    GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("definition", TYPE_ANIMATION),
+};
 static const ParameterInfo tween_property_parameters[] = {
     GAME_PARAMETER("target", TYPE_ANY), GAME_PARAMETER("key", TYPE_ANY), GAME_PARAMETER("to", TYPE_ANY),
     GAME_PARAMETER("seconds", TYPE_FLOAT), GAME_PARAMETER("ease", TYPE_EASING_CURVE), GAME_PARAMETER("automatic", TYPE_BOOL),
@@ -1568,6 +1588,11 @@ static const ParameterInfo ui_menu_parameters[] = {
 };
 static const ParameterInfo ui_image_control_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
+};
+static const ParameterInfo ui_animatedimage_parameters[] = {
+    GAME_PARAMETER("definition", TYPE_ANIMATION), GAME_PARAMETER("animation", TYPE_STRING),
+    GAME_PARAMETER("autoplay", TYPE_BOOL), GAME_PARAMETER("speed", TYPE_FLOAT),
+    GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
 };
 static const ParameterInfo ui_image_mode_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
@@ -2398,6 +2423,18 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_ANIMATION_CURRENT_CLIP] = {TEXT("current_clip"), animator_parameters, 1, 1, TYPE_ANY},
     [NATIVE_ANIMATION_HAS_CLIP] = {TEXT("has_clip"), animation_clip_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_ANIMATION_CLIPS] = {TEXT("clips"), animation_clip_parameters, 1, 1, TYPE_ARRAY},
+    [NATIVE_ANIMATION_SEQUENCE] = {TEXT("sequence"), NULL, 0, 0, TYPE_ANIMATION},
+    [NATIVE_ANIMATION_SET_CLIP] = {TEXT("set_clip"), animation_set_clip_parameters, 3, 6, TYPE_VOID},
+    [NATIVE_ANIMATION_RENAME_CLIP] = {TEXT("rename_clip"), animation_rename_clip_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_ANIMATION_DUPLICATE_CLIP] = {TEXT("duplicate_clip"), animation_rename_clip_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_ANIMATION_DELETE_CLIP] = {TEXT("delete_clip"), animation_delete_clip_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_ANIMATION_CLIP_INFO] = {TEXT("clip_info"), animation_clip_parameters, 2, 2, TYPE_DICT},
+    [NATIVE_ANIMATION_FRAME_COUNT] = {TEXT("frame_count"), animation_clip_parameters, 2, 2, TYPE_INT},
+    [NATIVE_ANIMATION_GRID_REGIONS] = {TEXT("grid_regions"), animation_grid_parameters, 2, 4, TYPE_ARRAY},
+    [NATIVE_ANIMATION_SELECT] = {TEXT("select"), animation_select_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_ANIMATION_DEFINITION] = {TEXT("definition"), animator_parameters, 1, 1, TYPE_ANIMATION},
+    [NATIVE_ANIMATION_SET_DEFINITION] = {TEXT("set_definition"), animation_set_definition_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_ANIMATION_SPEED] = {TEXT("speed"), animator_parameters, 1, 1, TYPE_FLOAT},
     [NATIVE_ANIMATION_PROGRESS] = {TEXT("progress"), animator_parameters, 1, 1, TYPE_ANY},
     [NATIVE_ANIMATION_SET_PROGRESS] = {TEXT("set_progress"), animation_progress_parameters, 2, 2, TYPE_VOID},
     [NATIVE_TWEEN_PROPERTY] = {TEXT("property"), tween_property_parameters, 4, 7, TYPE_TWEEN},
@@ -2542,6 +2579,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_LABEL] = {TEXT("label"), ui_label_parameters, 1, 4, TYPE_UI_NODE},
     [NATIVE_V3_UI_LABEL] = {TEXT("label"), ui_v3_label_parameters, 1, 4, TYPE_UI_NODE},
     [NATIVE_UI_IMAGE] = {TEXT("image"), ui_image_control_parameters, 1, 3, TYPE_UI_NODE},
+    [NATIVE_UI_ANIMATEDIMAGE] = {TEXT("animatedimage"), ui_animatedimage_parameters, 0, 6, TYPE_UI_NODE},
+    [NATIVE_UI_ANIMATOR] = {TEXT("animator"), ui_node_parameters, 1, 1, TYPE_ANIMATOR},
     [NATIVE_UI_SET_IMAGE_MODE] = {TEXT("set_image_mode"), ui_image_mode_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_BUTTON] = {TEXT("button"), ui_caption_parameters, 1, 2, TYPE_UI_NODE},
     [NATIVE_UI_TEXTUREBUTTON] = {TEXT("texturebutton"), ui_texturebutton_parameters, 0, 8, TYPE_UI_NODE},
@@ -2941,6 +2980,8 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_START_INSTANCE, NATIVE_SYSTEM_STOP_INSTANCE},
         {NATIVE_UI_PANEL, NATIVE_UI_SELECT_ON_FOCUS, NATIVE_UI_SELECT_ON_FOCUS},
         {NATIVE_UI_PANEL, NATIVE_UI_SET_CHOICES, NATIVE_UI_SAVE_DEFINITIONS},
+        {NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_SEQUENCE, NATIVE_ANIMATION_SPEED},
+        {NATIVE_UI_PANEL, NATIVE_UI_ANIMATEDIMAGE, NATIVE_UI_ANIMATOR},
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_TEXTURE_CELLS, NATIVE_FONT_TEXTURE_CELLS},
@@ -3537,6 +3578,7 @@ static const UiNodeMember ui_node_members[] = {
     CONTROL_GET(ITEM_SELECTION, ITEMS), CONTROL_CALL(SET_ITEMS, ITEMS), CONTROL_CALL(SELECT_ITEM, ITEMS),
     CALL(ITEM_EXPANDED), CALL(SET_ITEM_EXPANDED),
     GET(POPUP_OPEN), CALL(OPEN_POPUP), CALL(CLOSE_POPUP),
+    CONTROL_GET(ANIMATOR, ANIMATIONS),
 };
 #undef CONTROL_CALL
 #undef CONTROL_GET

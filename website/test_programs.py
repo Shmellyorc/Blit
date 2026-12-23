@@ -65,6 +65,7 @@ def check(blit, display):
                     "physics_sandbox",
                     "scene_transitions",
                     "ui_viewport",
+                    "ui_animatedimage",
                 }:
                     run(file, "--", "--smoke")
                 elif key == "headless.test":

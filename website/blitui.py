@@ -9,6 +9,8 @@ from ui import DATA, DOC, LIB, SDK_NAME, VERSION, button, code, esc, icon, link,
 LANDING = "/tools/blitui/"
 GUIDES = LANDING + "docs/"
 IMAGES = {
+    "animatedimage": ("Animation Editor showing a grid of sprite frames, a horizontal frame strip, timing controls and playback preview.", 1280, 800),
+    "label-shadow": ("A Label child selected beneath an AnimatedImage, with the Text Shadow section expanded in the Inspector.", 1280, 800),
     "designer": ("Lantern Reach's inventory open in BlitUI, with a linked slot selected in the hierarchy and its public properties in the inspector.", 1660, 924),
     "layout": ("Root inventory container selected in the Designer with its layout properties and populated grid.", 1660, 924),
     "component": ("A reusable inventory slot open as its own blueprint.", 1660, 924),
@@ -150,6 +152,8 @@ def landing():
 
 
 GUIDE_IMAGES = {
+    "AnimatedImage": [("animatedimage", "Select the source grid, arrange frames and preview the animation.")],
+    "Parenting and shadows": [("label-shadow", "The Label Inspector with its Text Shadow properties and a live canvas.")],
     "Designer overview": [("designer", "The hierarchy, design canvas and properties inspector.")],
     "Your first interface": [("layout", "An authored panel with its layout properties.")],
     "Containers and alignment": [("layout", "Inspect the inventory layout in the Designer.")],

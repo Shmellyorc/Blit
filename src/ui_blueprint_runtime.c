@@ -27,6 +27,7 @@ typedef struct {
 typedef struct {
     uint64_t tooltip_delay;
     UiCollection *collection;
+    AnimationDef *animation;
     union {
         const char *file_location;
         const PreparedText *styled_text;
@@ -170,6 +171,7 @@ static bool supported_binding(UiPropertyId property)
     case UI_PROP_RANGE_VALUE: case UI_PROP_CHECKED: case UI_PROP_COLOR:
     case UI_PROP_EXPANDED: case UI_PROP_RESIZABLE: case UI_PROP_TEXT_WRAP:
     case UI_PROP_LETTER_SPACING: case UI_PROP_LINE_SPACING: case UI_PROP_VARIATION:
+    case UI_PROP_ANIMATION: case UI_PROP_AUTOPLAY: case UI_PROP_ANIMATION_SPEED:
         return true;
     default: return false;
     }
@@ -601,6 +603,39 @@ static const char *describe_node_failure(const UiBlueprint *def, uint32_t index,
     return detail;
 }
 
+static const char *prepare_animation(UiPreparedBlueprint *prepared, const UiBlueprintProperty *property,
+                                      AnimationDef **result)
+{
+    AnimationDef *definition;
+    const char *failure = animation_sequence(&definition);
+    if (failure) return failure;
+    if (property && property->as.list.count) {
+        const UiBlueprintAnimation *clips = property->as.list.animations;
+        Text first = prepared->definition.strings[clips[0].name];
+        failure = animation_rename_clip(definition, text_from_cstr("default"), first);
+        for (uint32_t i = 0; !failure && i < property->as.list.count; ++i) {
+            const UiBlueprintAnimation *clip = clips + i;
+            AnimationImageSpec *frames = clip->count ? calloc(clip->count, sizeof *frames) : NULL;
+            if (clip->count && !frames) {
+                failure = "out of memory preparing AnimatedImage frames";
+                break;
+            }
+            for (uint32_t j = 0; j < clip->count; ++j) {
+                const UiBlueprintAnimationFrame *frame = clip->frames + j;
+                const Image *image = prepared->resources[frame->image].image;
+                frames[j] = (AnimationImageSpec){.image = image ? image : prepared->error_image,
+                                                 .duration = frame->duration};
+            }
+            failure = animation_set_clip(definition, prepared->definition.strings[clip->name],
+                                         frames, clip->count, clip->fps, clip->loop, NULL);
+            free(frames);
+        }
+    }
+    if (failure) animation_release(definition);
+    else *result = definition;
+    return failure;
+}
+
 static const char *prepare_node_plans(UiPreparedBlueprint *prepared, const char *project_root, const Text *labels,
                                       UiItemCaptions *captions, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
@@ -611,7 +646,7 @@ static const char *prepare_node_plans(UiPreparedBlueprint *prepared, const char 
         const UiBlueprintNode *node = &def->nodes[i];
         PreparedNode *plan = &prepared->nodes[i];
         bool tooltip = def->topology[i].tooltip;
-        if (!node->property_count && !tooltip && node->kind != UI_FILEDIALOG) continue;
+        if (!node->property_count && !tooltip && node->kind != UI_FILEDIALOG && node->kind != UI_ANIMATEDIMAGE) continue;
         Value delay = tooltip ? ui_property_default(node->kind, UI_PROP_TOOLTIP_DELAY) : (Value){0};
         Text location = text_from_cstr(".");
         const UiBlueprintProperty *items = NULL, *item_size = NULL, *multiple = NULL, *virtualized = NULL;
@@ -668,6 +703,24 @@ static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *proj
     return failure;
 }
 
+static const char *prepare_animation_nodes(UiPreparedBlueprint *prepared, char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    UiBlueprint *def = &prepared->definition;
+    if (def->version < 4) return NULL;
+    for (uint32_t i = 0; i < def->node_count; ++i) {
+        const UiBlueprintNode *node = def->nodes + i;
+        if (node->kind != UI_ANIMATEDIMAGE) continue;
+        const UiBlueprintProperty *animations = NULL;
+        for (uint32_t j = 0; j < node->property_count; ++j) {
+            const UiBlueprintProperty *property = def->properties + node->first_property + j;
+            if (property->id == UI_PROP_ANIMATIONS) animations = property;
+        }
+        const char *failure = prepare_animation(prepared, animations, &prepared->nodes[i].animation);
+        if (failure) return describe_node_failure(def, i, failure, detail);
+    }
+    return NULL;
+}
+
 static const char *finish_preparation(UiPreparedBlueprint *prepared, UiAssets assets, const char *asset_root,
                                        const char *failure, UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
@@ -681,6 +734,7 @@ static const char *finish_preparation(UiPreparedBlueprint *prepared, UiAssets as
     if (!failure) failure = prepare_contracts(prepared);
     if (!failure) failure = prepare_nodes(prepared, assets.vfs->root, detail);
     if (!failure) failure = prepare_resources(prepared, assets, asset_root ? asset_root : assets.vfs->root, detail);
+    if (!failure) failure = prepare_animation_nodes(prepared, detail);
     if (failure) {
         ui_blueprint_release(prepared);
         return failure;
@@ -734,8 +788,10 @@ void ui_blueprint_release(UiPreparedBlueprint *prepared)
     }
     free(prepared->resources);
     image_destroy(prepared->error_image);
-    for (uint32_t i = 0; prepared->nodes && i < prepared->definition.node_count; ++i)
+    for (uint32_t i = 0; prepared->nodes && i < prepared->definition.node_count; ++i) {
         ui_free_collection(prepared->nodes[i].collection);
+        animation_release(prepared->nodes[i].animation);
+    }
     free(prepared->nodes);
     free(prepared->metadata);
     free(prepared->contracts);
@@ -1014,6 +1070,7 @@ static const char *make_node(const NodeProperties *properties, UiBlueprintInstan
     if (failure) return failure;
 
     UiNode *node;
+    bool managed = kind == UI_FILEDIALOG;
     Text name = property_text(properties, UI_PROP_NAME, (Text){0});
     bool directories = property_value(properties, UI_PROP_DIRECTORIES).as.boolean;
     Text caption = property_text(properties, UI_PROP_TEXT, ui_default_title(kind, name, directories));
@@ -1052,9 +1109,16 @@ static const char *make_node(const NodeProperties *properties, UiBlueprintInstan
     if (!failure && kind != UI_FILEDIALOG) {
         HeapStatus status = heap_make_ui(context.heap, node, context.frame, context.site, handle);
         if (status != HEAP_OK) failure = heap_status_message(status);
+        else managed = true;
+    }
+    if (!failure && kind == UI_ANIMATEDIMAGE) {
+        failure = heap_ui_animate(context.heap, *handle, context.animations, context.clock,
+                                  properties->plan->animation, property_text(properties, UI_PROP_ANIMATION, (Text){0}),
+                                  property_value(properties, UI_PROP_AUTOPLAY).as.boolean,
+                                  property_value(properties, UI_PROP_ANIMATION_SPEED).as.decimal, context.frame, context.site);
     }
     if (failure) {
-        if (kind == UI_FILEDIALOG) heap_free(context.heap, *handle);
+        if (managed) heap_free(context.heap, *handle);
         else ui_destroy(node);
     }
     return failure;
@@ -1389,6 +1453,27 @@ static const char *apply_control_binding(UiBlueprintInstanceContext context, UiA
     switch (id) {
     case UI_PROP_TEXT: case UI_PROP_TITLE:
         return ui_set_text(target, plan->conversion == BIND_NUMBER_TEXT ? value_format(value, number) : value_string_text(value));
+    case UI_PROP_ANIMATION: {
+        Animator *player = ui_animator(target);
+        Text name = value_string_text(value);
+        if (animation_state(player) == ANIMATION_PLAYING)
+            return animation_play(player, name, ANIMATION_FORWARD, -1, true, context.clock);
+        return animation_select(player, name, context.clock);
+    }
+    case UI_PROP_AUTOPLAY: {
+        Animator *player = ui_animator(target);
+        if (!value.as.boolean) {
+            animation_stop(player);
+            return NULL;
+        }
+        Text name = animation_current_clip(player);
+        return name.length ? animation_play(player, name, ANIMATION_FORWARD, -1, true, context.clock) : NULL;
+    }
+    case UI_PROP_ANIMATION_SPEED: {
+        Value speed;
+        if (value_coerce(value, TYPE_FLOAT, &speed)) return "binding requires an animation speed";
+        return animation_speed(ui_animator(target), speed.as.decimal, context.clock);
+    }
     case UI_PROP_TINT: ui_set_paint(target, &value.as.color, NULL); return NULL;
     case UI_PROP_BACKGROUND: ui_set_paint(target, NULL, &value.as.color); return NULL;
     case UI_PROP_CHECKED: return ui_set_checked(target, value.as.boolean);

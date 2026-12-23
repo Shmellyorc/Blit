@@ -174,6 +174,11 @@ PROJECTS = {
             "Choose a band and run a scan on a resizable console without localization.",
         ),
         (
+            "ui_animatedimage",
+            "Animated badges",
+            "Create two independently playing image controls from a shared definition, with a shadowed Label child.",
+        ),
+        (
             "ui_viewport",
             "Scale the HUD separately",
             "Draw a 640 × 360 HUD over a 160 × 90 game. Click the button or press U to switch the HUD resolution.",

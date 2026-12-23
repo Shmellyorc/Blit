@@ -665,7 +665,7 @@ if(BUILD_TESTING)
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
                               particles_draw platformer isometric mine particle_stress ui_draw ui_viewport ui_viewport_example
                               ui_showcase ui_windows ui_file_dialog ui_drag_drop
-                              ui_collection_drag tidelight grid_entities runtime_overlay scene_frames
+                              ui_collection_drag ui_animatedimage tidelight grid_entities runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}

@@ -540,6 +540,8 @@ const char *particles_set_visuals(ParticleEmitter *emitter, const ParticleVisual
         const ParticleVisualSpec *source = sources + i;
         if (source->image) {
             failure = image_clone(source->image, &visual->image);
+        } else if (source->animation && animation_editable(source->animation)) {
+            failure = "particle visuals require a stable sheet animation definition";
         } else if (source->animation && animation_clip_index(source->animation, source->clip, &visual->clip)) {
             visual->animation = source->animation;
             animation_retain(visual->animation);

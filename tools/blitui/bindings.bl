@@ -31,7 +31,8 @@ export fn supported(property : dict) -> bool
         field == "text" or field == "title" or field == "tint" or field == "background" or
         field == "image" or field == "hover_image" or field == "pressed_image" or field == "disabled_image" or field == "focused_image" or
         field == "range_value" or field == "checked" or field == "color" or field == "expanded" or field == "resizable" or
-        field == "text_wrap" or field == "letter_spacing" or field == "line_spacing" or field == "variation"
+        field == "text_wrap" or field == "letter_spacing" or field == "line_spacing" or field == "variation" or
+        field == "shadow_color" or field == "shadow_offset" or field == "animation" or field == "autoplay" or field == "speed"
 end
 
 fn conversion(source : dict, array : bool, target : dict, linked : bool) -> any

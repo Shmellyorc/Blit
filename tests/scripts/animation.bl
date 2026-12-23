@@ -1,6 +1,8 @@
 import animation
 import image
 import time
+import ui
+import runtime
 
 sheet := image.create(6, 2, #f04252)
 definition : animation = animation.create(sheet, 2, 2)
@@ -250,4 +252,81 @@ assert(count(names) == 2 and names[0] == "irregular" and names[1] == "again")
 assert(count(owned_names) == 2 and owned_names[1] == "again")
 free(names)
 free(owned_names)
+// Mutable multi-image sequence data shares backing resources while players keep their own timing.
+fn verify_sequence()
+    definition := animation.sequence()
+    assert(animation.has_clip(definition, "default") and animation.frame_count(definition, "default") == 0)
+    first := animation.instance(definition, automatic = false)
+    second := animation.instance(definition, automatic = false)
+    animation.play(first, "default")
+    assert(animation.frame(first) == -1 and not animation.is_playing(first))
+    sheet := image.create(32, 24, #ffffff)
+    other := image.create(6, 8, #f06080)
+    regions := animation.grid_regions(image.size(sheet), vec2(8, 6), offset = vec2(1, 2), spacing = vec2(2, 1))
+    assert(count(regions) == 9 and regions[0] == rect(1, 2, 8, 6) and regions[8] == rect(21, 16, 8, 6))
+    animation.set_clip(definition, "default", regions, source = sheet, fps = 5, loop = false)
+    free(regions)
+    frames := [{image := other, duration := 0.1}, {image := sheet, region := rect(0, 0, 8, 8)}]
+    animation.set_clip(definition, "walk", frames, fps = 8)
+    try
+        animation.set_clip(definition, "bad", frames, fps = 0)
+        assert(false)
+    catch message
+        assert(not animation.has_clip(definition, "bad"))
+    end
+    free(frames)
+    info := animation.clip_info(definition, "walk")
+    assert(info.fps == 8 and info.loop and count(info.frames) == 2)
+    assert(image.size(info.frames[0].image) == vec2(6, 8) and info.frames[0].duration == 0.1)
+    assert(info.frames[1].duration == nil)
+    free(info)
+    animation.play(first, "walk")
+    animation.play(second, "walk")
+    animation.set_speed(first, 2)
+    animation.update(first, 0.06)
+    assert(animation.frame(first) == 1 and animation.frame(second) == 0)
+    assert(animation.speed(first) == 2 and animation.speed(second) == 1)
+    animation.rename_clip(definition, "walk", "run")
+    assert(animation.current_clip(first) == "run" and animation.current_clip(second) == "run")
+    animation.duplicate_clip(definition, "run", "copy")
+    assert(animation.frame_count(definition, "copy") == 2)
+    animation.delete_clip(definition, "run")
+    assert(animation.current_clip(first) == "default" and not animation.is_playing(first))
+    animation.select(first, "copy")
+    assert(animation.current_clip(first) == "copy" and animation.frame(first) == 0)
+    animation.delete_clip(definition, "copy")
+    animation.delete_clip(definition, "default")
+    assert(animation.has_clip(definition, "default") and animation.frame_count(definition, "default") == 0)
+    free(definition)
+    free(first)
+    free(second)
+end
+verify_sequence()
+
+// Completion can destroy a whole animated subtree; any later queued notices are stale.
+runtime.measure()
+cleanup_definition := animation.sequence()
+cleanup_frames := [image.create(2, 2, #ffffff)]
+animation.set_clip(cleanup_definition, "default", cleanup_frames, fps = 1000, loop = false)
+free(cleanup_frames)
+cleanup_first := ui.animatedimage(cleanup_definition, autoplay = false)
+cleanup_second := ui.animatedimage(cleanup_definition, autoplay = false)
+free(cleanup_definition)
+cleanup_root := ui.panel([cleanup_first, cleanup_second])
+cleanup_first_count := 0
+cleanup_second_count := 0
+fn retire_animation_tree()
+    cleanup_first_count += 1
+    free(cleanup_root)
+end
+cleanup_first.animation_finished.connect(retire_animation_tree)
+cleanup_second.animation_finished.connect(fn() cleanup_second_count += 1 end)
+animation.play(cleanup_second.animator, "default")
+animation.play(cleanup_first.animator, "default")
+await time.wait(0.02)
+assert(cleanup_first_count == 1 and cleanup_second_count == 0)
+cleanup_stats := runtime.stats()
+assert(cleanup_stats.managed_allocations == 0 and cleanup_stats.active_resources == 0)
+free(cleanup_stats)
+
 print("animation timing and ownership verified")

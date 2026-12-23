@@ -16,6 +16,7 @@ import ui
 import window
 import "./arrays" as arrays
 import "./atlas" as atlas
+import "./animations" as animation_editor
 import "./bindings" as bindings
 import "./canvas_metadata" as canvas_metadata
 import "./contracts" as contracts
@@ -330,7 +331,7 @@ array_dialog := ui.dialog(array_body,
     title = "Edit Array", size = vec2(620, 480), name = "array_dialog")
 export desktop := ui.vbox([application_header, main_split, status_bar, welcome, palette, confirm_close, trash_dialog, recovery_dialog,
         forget_dialog, quit_dialog, switch_dialog, viewport.settings, rename_popup, hierarchy_menu, themes.view,
-        themes.confirm, atlas.view, texture_fonts.view, missing_dialog, relink_dialog, rich_dialog, array_dialog, contracts.view, bindings.view], padding = 7, spacing = 6, name = "designer")
+        themes.confirm, atlas.view, animation_editor.view, texture_fonts.view, missing_dialog, relink_dialog, rich_dialog, array_dialog, contracts.view, bindings.view], padding = 7, spacing = 6, name = "designer")
 
 project : any
 pending_project := ""
@@ -1662,6 +1663,13 @@ fn refresh_inline()
             if authored != nil then length = count(authored) end
             ui.set_text(binding.array_button, "Edit ({length})…")
         end
+        if binding.initial_animation != nil then
+            options := animation_editor.names(inline_authored("animations"))
+            defer free(options)
+            choice : any = find(options, value)
+            if choice == nil then choice = 0 end
+            ui.set_choices(binding.initial_animation, options, selected = choice)
+        end
         if binding.initial_choice != nil then
             if authored == nil then ui.set_value(binding.initial_choice, 0)
             else ui.set_value(binding.initial_choice, authored) end
@@ -2068,6 +2076,26 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
         end
         ui.add(row, axis_row(binding, index, labels))
         free(labels)
+    else if property.name == "animations" then
+        details := ui.button("Edit Animations", name = "inline_edit_animations")
+        wide(details)
+        details.pressed.connect(open_animations)
+        ui.add(row, details)
+    else if property.name == "animation" then
+        options := animation_editor.names(inline_authored("animations"))
+        defer free(options)
+        choice : any = find(options, inline_authored("animation"))
+        if choice == nil then choice = find(options, "default") end
+        if choice == nil then choice = 0 end
+        picker := ui.optionbutton(options, selected = choice, dropdown = true, name = "inline_initial_animation")
+        wide(picker)
+        ui.add(row, picker)
+        binding.initial_animation = ui.child(row, 1)
+        picker.changed.connect(fn(value : int)
+            names := animation_editor.names(inline_authored("animations"))
+            defer free(names)
+            if value >= 0 and value < count(names) then inline_commit(index, names[value], false) end
+        end)
     else if property.name == "text_runs" then
         details := ui.button("Edit text runs…", name = "inline_edit_text_runs")
         wide(details)
@@ -2151,7 +2179,7 @@ fn rebuild_inline()
     groups := {}
     defer free(groups)
     // Resource controls belong at the top of the inspector, not beneath every layout knob.
-    categories := ["content", "value", "text_shadow", "layout", "style", "behavior"]
+    categories := ["animation", "content", "value", "text_shadow", "layout", "style", "behavior"]
     defer free(categories)
     order := props.editor_order(property_rows)
     defer free(order)
@@ -2165,7 +2193,7 @@ fn rebuild_inline()
                 group := ui.vbox(spacing = 8)
                 wide(group)
                 open : any = get(inspector_groups, name)
-                if open == nil then open = name == "layout" or name == "content" or name == "value" or name == "text_shadow" end
+                if open == nil then open = name == "layout" or name == "content" or name == "value" or name == "text_shadow" or name == "animation" end
                 first_letter := txt.upper(name[0])
                 suffix := txt.substring(name, 1, count(name) - 1)
                 title := "{first_letter}{suffix}"
@@ -3611,6 +3639,7 @@ fn apply_property_at(index : int, value : any, reset : bool)
     if reset then
         removed := remove(node.properties, field)
         if props.managed(removed) then free(removed) end
+        if field == "animations" then remove(node.properties, "animation") end
         if field == "choices" then
             remove(node.properties, "selected")
             remove(node.properties, "dropdown")
@@ -3627,7 +3656,7 @@ fn apply_property_at(index : int, value : any, reset : bool)
         node.properties[field] = replacement
     end
     apply_draft(candidate, -1)
-    if field == "choices" then queue_inline_rebuild() end
+    if field == "choices" or field == "animations" then queue_inline_rebuild() end
 end
 
 // Retain only stable scalar identities across modal and native-picker callbacks.
@@ -3644,6 +3673,47 @@ fn property_target(index : int) -> any
         return current.file == file and current.drag_generation == generation and
             current.node_ids[selected] == id and property_rows[index].name == field
     end
+end
+
+fn initial_animation_name() -> string
+    selected_name := inline_authored("animation")
+    if selected_name != nil then return selected_name end
+    options := animation_editor.names(inline_authored("animations"))
+    defer free(options)
+    if find(options, "default") != nil then return "default" end
+    return options[0]
+end
+
+fn animation_speed_value() -> float
+    speed := inline_authored("speed")
+    if speed == nil then return 1 end
+    return speed
+end
+
+fn open_animations()
+    if not editing() or selected < 0 then return end
+    document := documents[active]
+    id := document.node_ids[selected]
+    file := document.file
+    root := project.root
+    available := animation_editor.existing_slices(catalog, document.tree.contract)
+    defer free(available)
+    animation_editor.open(root, inline_authored("animations"), initial_animation_name(), animation_speed_value(), available,
+        fn(clips : array, initial : string)
+            if not editing() or selected < 0 or project.root != root then throw "The animation document is no longer active" end
+            current := documents[active]
+            if current.file != file or current.node_ids[selected] != id then throw "The AnimatedImage is no longer selected" end
+            candidate := docs.draft(current)
+            defer free(candidate)
+            candidate.projection = docs.rows(candidate.tree)
+            node := docs.tree_node(candidate.projection[selected])
+            if node.properties == nil then node.properties = {} end
+            node.properties.animations = copy(clips, deep = true)
+            node.properties.animation = initial
+            apply_draft(candidate, -1)
+            queue_inline_rebuild()
+        end, report)
+    animation_editor.constrain(layout_size)
 end
 
 fn close_text_runs()
@@ -4387,6 +4457,9 @@ fn add_kind(id : int)
         defer free(node)
         if control == ui.control.LABEL or control == ui.control.BUTTON then node.properties = { text := "{control}" } end
         if control == ui.control.NINEPATCH or control == ui.control.IMAGE then node.properties = { size := vec2(64, 48) } end
+        if control == ui.control.ANIMATEDIMAGE then
+            node.properties = {size := vec2(64, 48), animation := "default", animations := [animation_editor.default_animation()]}
+        end
         insertion(node, "child")
         old := find(recent_kinds, control)
         if old != nil then remove(recent_kinds, old) end
@@ -5321,7 +5394,7 @@ fn refresh_after_focus()
         return
     end
     if workspace_focus or project == nil or pickers.busy or testing or themes.interacting() then return end
-    if ui.popup_open(rich_dialog) or ui.popup_open(array_dialog) or ui.popup_open(contracts.view) or ui.popup_open(bindings.view) or ui.popup_open(atlas.view) or ui.popup_open(texture_fonts.view) or ui.popup_open(themes.view) or
+    if ui.popup_open(rich_dialog) or ui.popup_open(array_dialog) or ui.popup_open(contracts.view) or ui.popup_open(bindings.view) or ui.popup_open(atlas.view) or ui.popup_open(animation_editor.view) or ui.popup_open(texture_fonts.view) or ui.popup_open(themes.view) or
         ui.popup_open(welcome) or ui.popup_open(palette) or ui.popup_open(recovery_dialog) or ui.popup_open(rename_popup) then return end
     workspace_focus = true
     now := time.unscaled_elapsed()
@@ -5349,6 +5422,7 @@ fn resize_desktop()
     pan_start = nil
     window.set_viewport(convert(size.x, "int"), convert(size.y, "int"), scale = window.scale.STRETCH)
     atlas.fit_after_resize(layout_size)
+    animation_editor.constrain(layout_size)
     themes.constrain(layout_size)
 end
 
@@ -5620,6 +5694,8 @@ export fn start(location : string, hidden : bool)
     sync_property_body()
     ui.set_theme(desktop, editor_theme)
     atlas.start()
+    animation_editor.start()
+    animation_editor.constrain(layout_size)
     contracts.start()
     bindings.start()
     texture_fonts.start()
@@ -5860,6 +5936,18 @@ export fn update(delta : float)
             not ui.dragging() and not hierarchy_extend() and pointer_in(hierarchy, input.mouse_position())
         consumed := ui.update(desktop, size = layout_size)
         hierarchy_single_click = false
+        if ui.popup_open(animation_editor.view) then
+            shift := input.key_down("Left Shift") or input.key_down("Right Shift")
+            if not consumed and (input.key_pressed("Z", shortcut = true) or input.key_pressed("Y", shortcut = true)) then
+                if shift or input.key_pressed("Y", shortcut = true) then redo_edit()
+                else undo_edit() end
+                if editing() and selected >= 0 and docs.tree_node(projection[selected]).control == ui.control.ANIMATEDIMAGE then
+                    animation_editor.reload(inline_authored("animations"), initial_animation_name(), animation_speed_value())
+                else ui.close_popup(animation_editor.view) end
+            else animation_editor.poll(consumed) end
+            return
+        end
+        if animation_editor.is_open() then animation_editor.close() end
         if ui.popup_open(texture_fonts.view) then
             texture_fonts.poll(consumed)
             return
@@ -6114,7 +6202,7 @@ export fn draw()
         preview_dirty = true
     end
     if resource_notify and not testing and not themes.interacting() and not pickers.busy and
-        not ui.popup_open(welcome) and not ui.popup_open(recovery_dialog) and not ui.popup_open(atlas.view) and not ui.popup_open(texture_fonts.view) and
+        not ui.popup_open(welcome) and not ui.popup_open(recovery_dialog) and not ui.popup_open(atlas.view) and not ui.popup_open(animation_editor.view) and not ui.popup_open(texture_fonts.view) and
         not ui.popup_open(rich_dialog) and not ui.popup_open(array_dialog) and not ui.popup_open(contracts.view) and not ui.popup_open(bindings.view) and not ui.popup_open(relink_dialog) and not ui.popup_open(missing_dialog) and not ui.popup_open(switch_dialog) and
         not ui.popup_open(quit_dialog) and not ui.popup_open(confirm_close) and not ui.popup_open(themes.confirm) and
         not ui.popup_open(palette) and not ui.popup_open(rename_popup) and layout_drag == nil then show_missing_resources() end
@@ -6209,6 +6297,7 @@ export fn draw()
     end
     themes.render()
     atlas.render()
+    animation_editor.render()
     texture_fonts.render()
     draw.clear(background)
     draw.rect(rect(0, 0, layout_size.x, layout_size.y), #47494e, false)
@@ -6238,6 +6327,7 @@ export fn exit()
     close_array()
     contracts.exit()
     bindings.close()
+    animation_editor.exit()
     free(desktop)
     icons.finish()
     free(editor_theme)

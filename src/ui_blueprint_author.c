@@ -481,7 +481,8 @@ static bool read_resource(BlueprintAuthor *author, Value value, UiBlueprintResou
             else if (same_key(name, "region") && entry.value.kind == VALUE_RECT) {
                 resource.has_region = true;
                 resource.region = entry.value.as.rect;
-            } else return author_error(author, "image descriptor requires path and an optional rect region");
+            } else if (!(same_key(name, "slice") && value_type(entry.value) == TYPE_STRING))
+                return author_error(author, "image descriptor requires path and an optional rect region");
         }
     }
     Text location;
@@ -658,6 +659,75 @@ static bool read_text_runs(BlueprintAuthor *author, Value list, UiBlueprintPrope
     return true;
 }
 
+static bool read_animation_frame(BlueprintAuthor *author, Value value, UiBlueprintAnimationFrame *frame)
+{
+    Value image = ui_contract_field(author->heap, value, "image");
+    Value duration = ui_contract_field(author->heap, value, "duration");
+    Value slice = ui_contract_field(author->heap, value, "slice");
+    if (value.kind != VALUE_DICT || image.kind == VALUE_NIL)
+        return author_error(author, "AnimatedImage frames require an image asset descriptor");
+    *frame = (UiBlueprintAnimationFrame){.slice = UI_BLUEPRINT_NONE};
+    if (!read_resource(author, image, UI_BLUEPRINT_IMAGE, &frame->image)) return false;
+    if (slice.kind == VALUE_NIL) slice = ui_contract_field(author->heap, image, "slice");
+    if (slice.kind != VALUE_NIL) {
+        Text name;
+        if (!string_field(author, slice, &name, "AnimatedImage slice name must be a string") ||
+            !intern_string(author, name, &frame->slice)) return false;
+    }
+    if (duration.kind != VALUE_NIL) {
+        Value number;
+        if (value_coerce(duration, TYPE_FLOAT, &number) || !(number.as.decimal > 0))
+            return author_error(author, "AnimatedImage frame duration must be positive seconds");
+        frame->duration = number.as.decimal;
+    }
+    return true;
+}
+
+static bool read_animations(BlueprintAuthor *author, Value list, UiBlueprintProperty *property)
+{
+    size_t count;
+    if (!array_count(author, list, ANIMATION_CLIP_LIMIT, &count)) return false;
+    if (!count) return author_error(author, "AnimatedImage requires at least one named animation");
+    UiBlueprintAnimation *clips = author_storage(author, count * sizeof *clips);
+    if (!clips) return author_error(author, "out of memory storing AnimatedImage animations");
+    property->as.list.count = (uint32_t)count;
+    property->as.list.animations = clips;
+    for (size_t i = 0; i < count; ++i) {
+        Value entry;
+        if (!checked_heap(author, heap_array_get(author->heap, list, i, &entry))) return false;
+        Text name;
+        Value fps = ui_contract_field(author->heap, entry, "fps"), loop = ui_contract_field(author->heap, entry, "loop");
+        Value frames = ui_contract_field(author->heap, entry, "frames");
+        if (entry.kind != VALUE_DICT) return author_error(author, "AnimatedImage animation must be a record");
+        if (!string_field(author, ui_contract_field(author->heap, entry, "name"), &name, "animation requires a name"))
+            return false;
+        clips[i] = (UiBlueprintAnimation){.fps = 8, .loop = true};
+        if (!intern_string(author, name, &clips[i].name)) return false;
+        if (fps.kind != VALUE_NIL) {
+            Value number;
+            if (value_coerce(fps, TYPE_FLOAT, &number)) return author_error(author, "animation FPS must be a number");
+            clips[i].fps = number.as.decimal;
+        }
+        if (loop.kind != VALUE_NIL) {
+            if (loop.kind != VALUE_BOOL) return author_error(author, "animation loop must be a boolean");
+            clips[i].loop = loop.as.boolean;
+        }
+        size_t frame_count = 0;
+        if (frames.kind != VALUE_NIL && !array_count(author, frames, ANIMATION_FRAME_LIMIT, &frame_count)) return false;
+        clips[i].count = (uint32_t)frame_count;
+        if (frame_count) {
+            clips[i].frames = author_storage(author, frame_count * sizeof *clips[i].frames);
+            if (!clips[i].frames) return author_error(author, "out of memory storing AnimatedImage frames");
+        }
+        for (size_t j = 0; j < frame_count; ++j) {
+            Value frame;
+            if (!checked_heap(author, heap_array_get(author->heap, frames, j, &frame)) ||
+                !read_animation_frame(author, frame, clips[i].frames + j)) return false;
+        }
+    }
+    return true;
+}
+
 static bool authored_property(BlueprintAuthor *author, Value value, UiBlueprintProperty *property)
 {
     switch (ui_property_specs[property->id].type) {
@@ -673,6 +743,7 @@ static bool authored_property(BlueprintAuthor *author, Value value, UiBlueprintP
     case TYPE_ARRAY:
         if (property->id == UI_PROP_ITEMS) return read_items(author, value, property);
         if (property->id == UI_PROP_TEXT_RUNS) return read_text_runs(author, value, property);
+        if (property->id == UI_PROP_ANIMATIONS) return read_animations(author, value, property);
         return read_choices(author, value, property);
     case TYPE_RECT: {
         UiInsets insets;
@@ -849,6 +920,14 @@ static void remap_property_strings(UiBlueprintProperty *property, const uint32_t
     } else if (type == TYPE_ARRAY && property->id == UI_PROP_TEXT_RUNS) {
         for (uint32_t i = 0; i < property->as.list.count; ++i)
             property->as.list.runs[i].text = mapping[property->as.list.runs[i].text];
+    } else if (type == TYPE_ARRAY && property->id == UI_PROP_ANIMATIONS) {
+        for (uint32_t i = 0; i < property->as.list.count; ++i) {
+            UiBlueprintAnimation *clip = property->as.list.animations + i;
+            clip->name = mapping[clip->name];
+            for (uint32_t j = 0; j < clip->count; ++j)
+                if (clip->frames[j].slice != UI_BLUEPRINT_NONE)
+                    clip->frames[j].slice = mapping[clip->frames[j].slice];
+        }
     }
 }
 
@@ -888,6 +967,23 @@ static bool copy_linked_property(BlueprintAuthor *author, const LinkedBlueprint 
             if (!items) return author_error(author, "out of memory copying linked blueprint items");
             memcpy(items, property.as.list.items, count * sizeof *items);
             property.as.list.items = items;
+        } else if (property.id == UI_PROP_ANIMATIONS) {
+            UiBlueprintAnimation *clips = author_storage(author, count * sizeof *clips);
+            if (!clips) return author_error(author, "out of memory copying linked animations");
+            memcpy(clips, property.as.list.animations, count * sizeof *clips);
+            property.as.list.animations = clips;
+            for (size_t i = 0; i < count; ++i) {
+                UiBlueprintAnimation *clip = clips + i;
+                if (!clip->count) continue;
+                UiBlueprintAnimationFrame *frames = author_storage(author, clip->count * sizeof *frames);
+                if (!frames) return author_error(author, "out of memory copying linked animation frames");
+                memcpy(frames, clip->frames, clip->count * sizeof *frames);
+                clip->frames = frames;
+                for (uint32_t j = 0; j < clip->count; ++j) {
+                    if (!map_link_resource(author, link, frames[j].image)) return false;
+                    frames[j].image = link->resources[frames[j].image];
+                }
+            }
         } else {
             UiBlueprintTextRun *runs = author_storage(author, count * sizeof *runs);
             if (!runs) return author_error(author, "out of memory copying linked blueprint text runs");
@@ -1422,6 +1518,45 @@ static bool document_text_run(BlueprintReader *reader, Value array, UiBlueprintT
     return put_field(reader, array, NULL, record);
 }
 
+static bool document_animation(BlueprintReader *reader, Value array, const UiBlueprintAnimation *clip)
+{
+    Value record, frames;
+    if (!make_document_dict(reader, &record)) return false;
+    if (!put_text(reader, record, "name", clip->name) ||
+        !put_field(reader, record, "fps", (Value){.kind = VALUE_FLOAT, .as.decimal = clip->fps}) ||
+        !put_field(reader, record, "loop", value_bool(clip->loop)) || !make_document_array(reader, &frames)) {
+        heap_free(reader->heap, record);
+        return false;
+    }
+    for (uint32_t i = 0; i < clip->count; ++i) {
+        const UiBlueprintAnimationFrame *frame = clip->frames + i;
+        Value entry;
+        if (!make_document_dict(reader, &entry)) {
+            heap_free(reader->heap, frames);
+            heap_free(reader->heap, record);
+            return false;
+        }
+        if (!document_resource(reader, entry, "image", frame->image) ||
+            (frame->duration && !put_field(reader, entry, "duration", (Value){.kind = VALUE_FLOAT, .as.decimal = frame->duration})) ||
+            (frame->slice != UI_BLUEPRINT_NONE && !put_text(reader, entry, "slice", frame->slice))) {
+            heap_free(reader->heap, entry);
+            heap_free(reader->heap, frames);
+            heap_free(reader->heap, record);
+            return false;
+        }
+        if (!put_field(reader, frames, NULL, entry)) {
+            heap_free(reader->heap, frames);
+            heap_free(reader->heap, record);
+            return false;
+        }
+    }
+    if (!put_field(reader, record, "frames", frames)) {
+        heap_free(reader->heap, record);
+        return false;
+    }
+    return put_field(reader, array, NULL, record);
+}
+
 static bool document_property_list(BlueprintReader *reader, Value properties, const UiBlueprintProperty *property, const char *name)
 {
     Value array;
@@ -1430,6 +1565,7 @@ static bool document_property_list(BlueprintReader *reader, Value properties, co
         bool ok;
         if (property->id == UI_PROP_ITEMS) ok = document_item(reader, array, property->as.list.items, i);
         else if (property->id == UI_PROP_TEXT_RUNS) ok = document_text_run(reader, array, property->as.list.runs[i]);
+        else if (property->id == UI_PROP_ANIMATIONS) ok = document_animation(reader, array, property->as.list.animations + i);
         else ok = put_text(reader, array, NULL, property->as.list.choices[i]);
         if (!ok) {
             heap_free(reader->heap, array);

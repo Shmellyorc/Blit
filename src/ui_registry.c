@@ -1,4 +1,5 @@
 #include "ui_registry.h"
+#include "animation.h"
 
 #include <limits.h>
 #include <math.h>
@@ -404,6 +405,10 @@ const UiPropertySpec ui_property_specs[UI_PROPERTY_COUNT] = {
     PROPERTY(SCROLLBAR_ARROWS, "arrows", BOOL, SCROLLBARS, STYLE),
     BOUNDS(TEXT_RUNS, "text_runs", ARRAY, K(LABEL), CONTENT, COUNT, 0, UI_TEXT_RUN_LIMIT, 0),
     PROPERTY(VIRTUALIZED, "virtualized", BOOL, COLLECTIONS, BEHAVIOR),
+    BOUNDS(ANIMATIONS, "animations", ARRAY, K(ANIMATEDIMAGE), ANIMATION, COUNT, 1, ANIMATION_CLIP_LIMIT, 0),
+    BYTES(ANIMATION, "animation", K(ANIMATEDIMAGE), ANIMATION, 128),
+    PROPERTY(AUTOPLAY, "autoplay", BOOL, K(ANIMATEDIMAGE), ANIMATION),
+    NUMBER(ANIMATION_SPEED, "speed", FLOAT, K(ANIMATEDIMAGE), ANIMATION, 0.01, 32),
 };
 
 _Static_assert(UI_CONTROL_COUNT <= 64, "UI controls need to fit in the property bitset");
@@ -422,6 +427,7 @@ bool ui_property_link_override(UiPropertyId property)
     case UI_PROP_FONT: case UI_PROP_TEXT_ALIGN: case UI_PROP_TEXT_WRAP: case UI_PROP_LETTER_SPACING:
     case UI_PROP_LINE_SPACING: case UI_PROP_DIRECTION: case UI_PROP_TINT: case UI_PROP_BACKGROUND:
     case UI_PROP_THEME: case UI_PROP_VARIATION: case UI_PROP_IMAGE_MODE:
+    case UI_PROP_ANIMATION: case UI_PROP_AUTOPLAY: case UI_PROP_ANIMATION_SPEED:
         return true;
     default: return false;
     }
@@ -454,7 +460,7 @@ UiPropertyId ui_property_lookup(Text name)
 
 Text ui_property_group_name(UiPropertyGroup group)
 {
-    static const char *const names[] = {"layout", "content", "style", "value", "behavior", "text_shadow"};
+    static const char *const names[] = {"layout", "content", "style", "value", "behavior", "text_shadow", "animation"};
     return text_from_cstr(names[group]);
 }
 
@@ -581,7 +587,9 @@ Value ui_property_default(UiKind kind, UiPropertyId property)
     case UI_PROP_DROPDOWN: case UI_PROP_MODAL: case UI_PROP_DIRECTORIES: case UI_PROP_MULTIPLE:
     case UI_PROP_SCROLLBAR_ARROWS: return value_bool(false);
     case UI_PROP_SELECTED: return value_integer(0);
-    case UI_PROP_EXPANDED: case UI_PROP_RESIZABLE: case UI_PROP_VIRTUALIZED: return value_bool(true);
+    case UI_PROP_EXPANDED: case UI_PROP_RESIZABLE: case UI_PROP_VIRTUALIZED: case UI_PROP_AUTOPLAY: return value_bool(true);
+    case UI_PROP_ANIMATION: return value_string(text_from_cstr("default"));
+    case UI_PROP_ANIMATION_SPEED: return (Value){.kind = VALUE_FLOAT, .as.decimal = 1};
     case UI_PROP_DISMISS_OUTSIDE: return value_bool(kind == UI_POPUP);
     case UI_PROP_LOCATION: return value_string(text_from_cstr("."));
     case UI_PROP_ITEM_SIZE: return (Value){.kind = VALUE_VEC2, .as.vec2 = {96, 24}};
@@ -650,6 +658,7 @@ static const ParameterInfo ui_event_float = {.name = {"value", 5}, .type = TYPE_
 static const ParameterInfo ui_event_int = {.name = {"value", 5}, .type = TYPE_INT};
 static const ParameterInfo ui_event_color = {.name = {"value", 5}, .type = TYPE_COLOR};
 static const ParameterInfo ui_event_text = {.name = {"text", 4}, .type = TYPE_STRING};
+static const SignalInfo ui_animation_finished_info = {.name = {"animation_finished", 18}};
 static const SignalInfo ui_pressed_info = {.name = {"pressed", 7}};
 static const SignalInfo ui_focused_info = {.name = {"focused", 7}};
 static const SignalInfo ui_blurred_info = {.name = {"blurred", 7}};
@@ -671,6 +680,7 @@ const SignalInfo *ui_event_definition(UiKind kind, UiEvent event)
     if (!ui_event_supported(kind, event)) return NULL;
     const SignalInfo *definition = NULL;
     switch (event) {
+    case UI_EVENT_ANIMATION_FINISHED: definition = &ui_animation_finished_info; break;
     case UI_EVENT_PRESSED: definition = &ui_pressed_info; break;
     case UI_EVENT_FOCUSED: definition = &ui_focused_info; break;
     case UI_EVENT_BLURRED: definition = &ui_blurred_info; break;

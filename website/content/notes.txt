@@ -320,3 +320,19 @@ ui.enum_value Retrieve the immutable member identity string for a component-loca
 ui.component_signal Borrow a public component signal declared in the blueprint. An undeclared signal name raises a runtime error. Connect callbacks while the owning component is alive.
 ui.read_definitions Read a local shared enum and dictionary definition resource as an owned document. A missing or malformed resource raises an error.
 ui.save_definitions Validate and save a shared definitions resource. A stale expected revision or invalid document is rejected. Use the returned revision for future guarded saves and rebuild affected blueprints.
+
+animation.sequence Create an editable definition with an empty default clip.
+animation.set_clip Add or replace an ordered sequence of whole images, slices, regions and optional frame timing.
+animation.rename_clip Rename a clip while preserving playback selection.
+animation.duplicate_clip Copy a clip's frame references and durations.
+animation.delete_clip Remove a clip and select a stopped fallback in affected instances.
+animation.clip_info Read an owned snapshot of frame images, FPS, looping and timing.
+animation.frame_count Read the number of frames in a named clip.
+animation.grid_regions Generate complete row-major pixel regions using integral dimensions, offset and spacing.
+animation.select Select a named clip and stop at its first frame.
+animation.definition Get an owned handle sharing a player's animation data.
+animation.set_definition Replace an instance's definition and stop its playback.
+animation.speed Read the playback speed multiplier.
+ui.animatedimage Create an image control with an independent owned animation player.
+ui.animator Borrow the playback instance owned by an AnimatedImage.
+ui_node.animation_finished Borrow the completion signal emitted once by a finished nonlooping AnimatedImage playback.

@@ -52,6 +52,16 @@ export fn sites(tree : dict, kind : string) -> array
         if node.component != nil then
             add(found, {kind := "blueprint", field := "component", row := index, file := node.component})
         else if node.properties != nil then
+            if node.control == ui.control.ANIMATEDIMAGE and node.properties.animations != nil then
+                for clip_index, clip in node.properties.animations then
+                    for frame_index, frame in clip.frames then
+                        ref := {kind := "image", field := "animations", row := index, clip_index := clip_index,
+                            frame_index := frame_index, file := props.display(frame.image, "image")}
+                        if props.descriptor(frame.image) then ref.region = frame.image.region end
+                        add(found, ref)
+                    end
+                end
+            end
             info := ui.control_info(node.control)
             defer free(info)
             for field in info.properties then
@@ -87,6 +97,10 @@ export fn replace(tree : dict, kind : string, refs : array, file : string)
         node := docs.tree_node(rows[ref.row])
         if ref.field == "component" then node.component = file
         else if ref.field == "shared" then node.contract.shared[ref.shared_index].path = file
+        else if ref.field == "animations" then
+            frame := node.properties.animations[ref.clip_index].frames[ref.frame_index]
+            if props.descriptor(frame.image) then frame.image.path = file
+            else frame.image = file end
         else if ref.field == "enum_image" then
             member := node.contract.enums[ref.schema_index].values[ref.member_index]
             if props.descriptor(member.image) then member.image.path = file

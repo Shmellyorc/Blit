@@ -8,7 +8,7 @@
 #define UI_BLUEPRINT_STORAGE_LIMIT ((size_t)96 * 1024 * 1024)
 #define UI_BLUEPRINT_NONE UINT32_MAX
 enum {
-    UI_BLUEPRINT_VERSION = 3, UI_BLUEPRINT_NODE_LIMIT = 65536, UI_BLUEPRINT_STRING_LIMIT = 65536,
+    UI_BLUEPRINT_VERSION = 4, UI_BLUEPRINT_NODE_LIMIT = 65536, UI_BLUEPRINT_STRING_LIMIT = 65536,
     UI_BLUEPRINT_PROPERTY_LIMIT = 524288,
 };
 
@@ -39,6 +39,18 @@ typedef struct {
 } UiBlueprintTextRun;
 
 typedef struct {
+    uint32_t image, slice;
+    double duration;
+} UiBlueprintAnimationFrame;
+
+typedef struct {
+    uint32_t name, count;
+    double fps;
+    bool loop;
+    UiBlueprintAnimationFrame *frames;
+} UiBlueprintAnimation;
+
+typedef struct {
     UiPropertyId id;
     union {
         Value value;
@@ -49,6 +61,7 @@ typedef struct {
                 uint32_t *choices;
                 UiBlueprintItem *items;
                 UiBlueprintTextRun *runs;
+                UiBlueprintAnimation *animations;
             };
         } list;
     } as;

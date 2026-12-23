@@ -1,4 +1,6 @@
 import fs
+import animation
+import image
 import path
 import json
 import font
@@ -104,6 +106,66 @@ assert(ui.parent(ordinary_live.refs.button) == ordinary_live.refs.image)
 assert(ui.parent(ordinary_live.refs.image) == ordinary_live)
 free(ordinary_live)
 free(nested_structure)
+
+// Animated definitions deduplicate image resources and survive a linked blueprint round trip.
+animated_path := "assets/ui/animated.ui"
+animation_sheet := image.create(8, 8, #60b080)
+image.save(animation_sheet, "workspace/assets/animation_sheet.png")
+free(animation_sheet)
+animated_tree := {control := ui.control.ANIMATEDIMAGE, properties := {
+    autoplay := false, animation := "walk", speed := 2, animations := [
+        {name := "default", frames := []},
+        {name := "walk", fps := 12, loop := false, frames := [
+            {image := {path := "assets/atlas.bmp", region := rect(1, 1, 6, 6)}, slice := "frame_a"},
+            {image := "assets/animation_sheet.png", duration := 0.1}
+        ]}
+    ]}}
+ui.save_blueprint(animated_path, animated_tree, root = project, validate = true)
+free(animated_tree)
+animated_tree = ui.read_blueprint(animated_path, root = project)
+assert(animated_tree.properties.animations[0].name == "default" and count(animated_tree.properties.animations[0].frames) == 0)
+assert(animated_tree.properties.animations[1].frames[0].slice == "frame_a")
+assert(animated_tree.properties.animations[1].frames[1].duration == 0.1)
+ui.save_blueprint("assets/ui/animation-roundtrip.ui", animated_tree, root = project, validate = true)
+free(animated_tree)
+linked_animations := {control := ui.control.PANEL, children := [
+    {component := animated_path, refs := ["first_anim"]},
+    {component := animated_path, refs := ["second_anim"]}
+]}
+linked_live := ui.preview_blueprint("assets/ui/linked-animations.ui", linked_animations, root = project)
+free(linked_animations)
+assert(animation.current_clip(linked_live.refs.first_anim.animator) == "walk")
+assert(animation.speed(linked_live.refs.first_anim.animator) == 2)
+animation.set_frame(linked_live.refs.first_anim.animator, 1)
+assert(animation.frame(linked_live.refs.second_anim.animator) == 0)
+ui.layout(linked_live)
+assert(ui.bounds(linked_live.refs.first_anim).width == 8)
+free(linked_live)
+// Scalar animation properties participate in component bindings.
+animated_contract := {control := ui.control.VBOX, contract := {properties := [
+    {id := "clip", name := "clip", type := "string", default := "walk"},
+    {id := "running", name := "running", type := "bool", default := true},
+    {id := "rate", name := "rate", type := "number", default := 1.5}
+]}, children := [{control := ui.control.ANIMATEDIMAGE, properties := {
+    name := "actor", animations := [{name := "default", frames := []}, {name := "walk", frames := [
+        {image := "assets/animation_sheet.png"}
+    ]}]}, bindings := [
+        {property := "animation", path := ["clip"]},
+        {property := "autoplay", path := ["running"]},
+        {property := "speed", path := ["rate"]}
+    ]}]}
+animated_bound := ui.preview_blueprint("assets/ui/animated-binding.ui", animated_contract, root = project)
+free(animated_contract)
+assert(animation.current_clip(animated_bound.nodes.actor.animator) == "walk")
+assert(animation.is_playing(animated_bound.nodes.actor.animator))
+assert(animation.speed(animated_bound.nodes.actor.animator) == 1.5)
+animated_bound.properties.running = false
+assert(not animation.is_playing(animated_bound.nodes.actor.animator))
+animated_bound.properties.rate = 0.5
+assert(animation.speed(animated_bound.nodes.actor.animator) == 0.5)
+animated_bound.properties.clip = "default"
+assert(animation.frame(animated_bound.nodes.actor.animator) == -1)
+free(animated_bound)
 
 page_path := "assets/ui/page.ui"
 page := {control := ui.control.VBOX, children := [

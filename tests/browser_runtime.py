@@ -15,6 +15,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 PROGRAM = """
+import animation
 import canvas
 import draw
 import fs
@@ -22,11 +23,13 @@ import image
 import input
 import math
 import system
+import ui
 import window
 
 target := canvas.create(57, 37)
 texture := image.create(3, 4, #b496d2)
 frames := 0
+badges : any = nil
 
 fn enter()
     assert(system.platform() == system.platform.WEB)
@@ -42,6 +45,19 @@ fn enter()
     image.set_pixel(texture, 0, 1, #45e2b3)
     image.set_pixel(texture, 2, 3, #e72a65)
     window.create(114, 74, "Browser runtime", resizable = false)
+    red := image.create(4, 4, #d56877)
+    green := image.create(6, 6, #58c699)
+    sequence := animation.sequence()
+    animation.set_clip(sequence, "default", [red, green], fps = 8, loop = false)
+    badges = ui.animatedimage(sequence, autoplay = false)
+    first := badges
+    second := ui.animatedimage(sequence, autoplay = false)
+    free(sequence)
+    animation.set_frame(first.animator, 1)
+    assert(animation.frame(second.animator) == 0)
+    assert(ui.layout(first) == ui.layout(second))
+    ui.style(second, size = vec2(6, 6), offset = vec2(6, 0))
+    ui.add(first, second)
 end
 
 fn check_scaling()
@@ -83,6 +99,7 @@ fn draw()
     draw.clear(#3a2554)
     draw.rect(rect(12, 19, 10, 9), #50c8aa)
     draw.blit(texture, vec2(33, 18))
+    ui.draw(badges, position = vec2(40, 5), size = vec2(6, 6))
     draw.target(nil)
     pixels := canvas.to_image(target)
     assert(image.get_pixel(pixels, 1, 1) == #3a2554)
@@ -90,12 +107,15 @@ fn draw()
     assert(image.get_pixel(pixels, 33, 19) == #45e2b3)
     assert(image.get_pixel(pixels, 35, 21) == #e72a65)
     assert(image.get_pixel(pixels, 56, 36) == #3a2554)
+    assert(image.get_pixel(pixels, 41, 6) == #58c699)
+    assert(image.get_pixel(pixels, 47, 6) == #d56877)
     free(pixels)
     draw.blit(target, vec2(0, 0))
 end
 
 fn exit()
     assert(frames > 1)
+    free(badges)
     free(texture)
     free(target)
     print("browser runtime verified")

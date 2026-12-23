@@ -13,6 +13,8 @@ typedef struct {
     Heap *heap;
     uint64_t frame;
     AllocationSite site;
+    AnimationSystem *animations;
+    const GameClock *clock;
 } UiBlueprintInstanceContext;
 
 enum { UI_BLUEPRINT_ERROR_BYTES = 512 };

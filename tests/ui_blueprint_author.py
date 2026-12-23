@@ -133,15 +133,36 @@ assert(ui.text(two.nodes.card.nodes.caption) == "Pear")
 free(one)
 free(two)
 """
+            package_script += """
+import animation
+import image
+animated := ui.load("assets/ui/animation-roundtrip.ui")
+assert(animation.current_clip(animated.animator) == "walk")
+assert(animation.speed(animated.animator) == 2)
+sequence := animation.definition(animated.animator)
+clip := animation.clip_info(sequence, "walk")
+assert(count(clip.frames) == 2 and clip.frames[1].duration == 0.1)
+assert(image.size(clip.frames[0].image) == vec2(6, 6))
+assert(image.get_pixel(clip.frames[0].image, 0, 0) == #dca050)
+assert(image.get_pixel(clip.frames[1].image, 0, 0) == #60b080)
+free(clip)
+free(sequence)
+free(animated)
+"""
             (workspace / "main.bl").write_text(package_script, encoding="utf-8")
             publish = {"name": "Authored Blueprint", "id": "blit.blueprint-author-fixture", "version": "1.0.0",
-                       "assets": {"include": ["assets/ui/hud.ui", "assets/ui/copy.ui", "assets/ui/shared-parent.ui"]}}
+                       "assets": {"include": ["assets/ui/hud.ui", "assets/ui/copy.ui", "assets/ui/shared-parent.ui", "assets/ui/animation-roundtrip.ui"]}}
             manifest = workspace / "publish.json"
             manifest.write_text(json.dumps(publish), encoding="utf-8")
             player = Path(command(BLIT, workspace, "build", "--backend", "vm", "main.bl").splitlines()[-1])
             assert not list(player.parent.rglob("*.bl"))
             assert command(player, player.parent) == "rebuilt blueprint loaded"
             publish["assets"]["exclude"] = ["assets/ui/renamed.blitdefs"]
+            manifest.write_text(json.dumps(publish), encoding="utf-8")
+            rejected = subprocess.run([str(BLIT), "build", "--backend", "vm", "main.bl"], cwd=workspace,
+                                      env=ENV, capture_output=True, text=True, encoding="utf-8", timeout=40)
+            assert rejected.returncode != 0 and "required blueprint resource is excluded" in rejected.stderr
+            publish["assets"]["exclude"] = ["assets/animation_sheet.png"]
             manifest.write_text(json.dumps(publish), encoding="utf-8")
             rejected = subprocess.run([str(BLIT), "build", "--backend", "vm", "main.bl"], cwd=workspace,
                                       env=ENV, capture_output=True, text=True, encoding="utf-8", timeout=40)

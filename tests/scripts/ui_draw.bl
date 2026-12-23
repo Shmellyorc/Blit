@@ -1,3 +1,4 @@
+import animation
 import camera
 import canvas
 import draw
@@ -1032,6 +1033,37 @@ end
 check_texture_caption(number_target, 4)
 check_texture_caption(number_target, 8)
 check_texture_caption(number_target, 12)
+// AnimatedImage keeps layout stable across frame changes and draws through standard Image fitting.
+empty_animation := ui.animatedimage()
+assert(animation.current_clip(empty_animation.animator) == "default")
+assert(animation.frame(empty_animation.animator) == -1)
+assert(ui.layout(empty_animation) == rect(0, 0, 0, 0))
+shared_animation := animation.definition(empty_animation.animator)
+animated_frames := [image.create(4, 5, #b05045), image.create(7, 6, #60b080)]
+animation.set_clip(shared_animation, "default", animated_frames, fps = 8, loop = false)
+free(animated_frames)
+assert(ui.layout(empty_animation) == rect(0, 0, 7, 6))
+animated_first := ui.animatedimage(shared_animation, autoplay = false)
+animated_second := ui.animatedimage(shared_animation, autoplay = false)
+free(shared_animation)
+ui.style(animated_first, size = vec2(14, 12))
+ui.style(animated_second, size = vec2(14, 12), offset = vec2(16, 0))
+animated_root := ui.panel([animated_first, animated_second], size = vec2(120, 50))
+draw.clear(#22252a)
+ui.draw(animated_root)
+animated_pixels := canvas.to_image(number_target)
+assert(image.get_pixel(animated_pixels, 2, 2) == #b05045 and image.get_pixel(animated_pixels, 18, 2) == #b05045)
+free(animated_pixels)
+animation.set_frame(animated_first.animator, 1)
+ui.draw(animated_root)
+animated_pixels = canvas.to_image(number_target)
+assert(image.get_pixel(animated_pixels, 2, 2) == #60b080 and image.get_pixel(animated_pixels, 18, 2) == #b05045)
+free(animated_pixels)
+assert(ui.bounds(animated_first) == rect(0, 0, 14, 12) and ui.bounds(animated_second) == rect(16, 0, 14, 12))
+assert(animation.frame(animated_first.animator) == 1 and animation.frame(animated_second.animator) == 0)
+free(animated_root)
+free(empty_animation)
+
 // Label shadow uses the same shaped glyph pass as direct text, for both font types.
 fn compare_shadow(target : canvas, face : font)
     shadow_label := ui.label("XX", font = face, size = 12)

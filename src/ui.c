@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "animation.h"
 #include "ui_blueprint_runtime.h"
 #include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
@@ -359,6 +360,32 @@ bool ui_item_content(const UiNode *node)
     return false;
 }
 
+Animator *ui_animator(const UiNode *node)
+{
+    return node->node_overrides ? node->node_overrides->animator : NULL;
+}
+
+ObjectHandle ui_animator_handle(const UiNode *node)
+{
+    return node->node_overrides ? node->node_overrides->animator_handle : (ObjectHandle){0};
+}
+
+static void animation_size_changed(void *context)
+{
+    ui_dirty(context, true);
+}
+
+const char *ui_bind_animator(UiNode *node, Animator *player, ObjectHandle handle)
+{
+    if (node->kind != UI_ANIMATEDIMAGE || ui_animator(node)) return "expected a new AnimatedImage";
+    if (!ui_make_node_overrides(node)) return "out of memory binding AnimatedImage";
+    node->node_overrides->animator = player;
+    node->node_overrides->animator_handle = handle;
+    animation_observe_definition(player, animation_size_changed, node);
+    ui_dirty(node, true);
+    return NULL;
+}
+
 bool ui_is_container(const UiNode *node)
 {
     return ui_control_specs[node->kind].children != UI_CHILD_FREE && !ui_collection(node);
@@ -389,6 +416,7 @@ bool ui_can_focus(const UiNode *node)
 bool ui_event_supported(UiKind kind, UiEvent event)
 {
     switch (event) {
+    case UI_EVENT_ANIMATION_FINISHED: return kind == UI_ANIMATEDIMAGE;
     case UI_EVENT_PRESSED: return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CUSTOM || kind == UI_MENUITEM;
     case UI_EVENT_FOCUSED: case UI_EVENT_BLURRED:
         return kind_can_focus(kind) || ui_is_collection_kind(kind) || ui_split_kind(kind);
@@ -408,7 +436,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
 Text ui_event_name(size_t index)
 {
     static const char *const names[UI_EVENT_COUNT] = {"pressed", "changed", "submitted", "focused", "blurred",
-        "activated", "expansion_changed", "drag_started", "drag_entered", "drag_exited", "drag_ended"};
+        "activated", "expansion_changed", "drag_started", "drag_entered", "drag_exited", "drag_ended", "animation_finished"};
     return index < UI_EVENT_COUNT ? text_from_cstr(names[index]) : (Text){0};
 }
 
@@ -445,7 +473,10 @@ static UiDragBinding *prepare_drag_binding(UiNode *node)
 
 void ui_set_signal(UiNode *node, UiEvent event, ObjectHandle handle)
 {
-    if (event >= UI_EVENT_DRAG_STARTED) {
+    if (event == UI_EVENT_ANIMATION_FINISHED) {
+        Animator *player = ui_animator(node);
+        if (player) animation_set_signal(player, ANIMATION_FINISHED, handle);
+    } else if (event >= UI_EVENT_DRAG_STARTED) {
         UiDragBinding *binding = drag_binding(node);
         if (binding) binding->signals[event - UI_EVENT_DRAG_STARTED] = handle;
     } else if (event >= UI_EVENT_ACTIVATED) {
@@ -457,12 +488,14 @@ void ui_set_signal(UiNode *node, UiEvent event, ObjectHandle handle)
 
 bool ui_prepare_signal(UiNode *node, UiEvent event)
 {
+    if (event == UI_EVENT_ANIMATION_FINISHED) return ui_animator(node) != NULL;
     if (event >= UI_EVENT_DRAG_STARTED) return prepare_drag_binding(node) != NULL;
     return event < UI_EVENT_ACTIVATED || ui_make_node_overrides(node);
 }
 
 ObjectHandle ui_signal(const UiNode *node, UiEvent event)
 {
+    if (event == UI_EVENT_ANIMATION_FINISHED) return animation_signal(ui_animator(node), ANIMATION_FINISHED);
     if (event >= UI_EVENT_DRAG_STARTED) {
         const UiDragBinding *binding = drag_binding(node);
         return binding ? binding->signals[event - UI_EVENT_DRAG_STARTED] : (ObjectHandle){0};

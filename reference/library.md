@@ -892,15 +892,23 @@ events derived from touch and synthetic touch events derived from a mouse.
 
 `import animation`
 
-An animation definition divides a sheet into complete cells indexed across
-rows from zero. It retains a snapshot of the sheet. Instances share its
-clips and have independent playback state. Free a sheet or a definition
-handle when finished with it. Existing instances retain their data.
+A sheet animation definition divides a sheet into complete cells indexed
+across rows from zero. Editable sequence definitions can use images, slices
+and regions from multiple sources. Instances share their definition and
+have independent playback state. Free a sheet or a definition handle when
+finished with it. Existing instances retain their data.
 
 | Function | Behavior |
 | --- | --- |
 | `animation.create(sheet, width, height) -> animation` | Creates a definition with the given cell dimensions. Omit both dimensions to define frames with rectangles alone. |
 | `animation.add(definition, clip, frames, fps = 12, durations, loop = true, events)` | Adds a named clip with 1 through 4,096 frames. A frame can be a sheet cell index or an integral source rectangle. Durations in seconds override FPS. Optional event strings or nil attach one entry per frame. All three array parameters accept temporaries. |
+| `animation.sequence() -> animation` | Creates an owned editable definition with an empty `default` clip, 8 FPS and looping enabled. |
+| `animation.set_clip(definition, clip, frames, fps = 8, loop = true, source)` | Adds or replaces an editable named clip with up to 4,096 ordered frames. Pass image or slice handles, rectangles with a shared `source`, or records containing `image`, optional `region`, `duration` in seconds and `event`. An empty array clears the frames. |
+| `animation.rename_clip(definition, clip, name)`, `animation.duplicate_clip(definition, clip, name)`, `animation.delete_clip(definition, clip)` | Manage editable named clips. Duplicate retains image resources and frame timing. Names are nonempty and unique. |
+| `animation.clip_info(source, clip) -> dict`, `animation.frame_count(source, clip) -> int` | Read an owned snapshot with `fps`, `loop` and ordered `frames`, or read a count. Each snapshot frame holds an image handle, optional duration and event. |
+| `animation.grid_regions(image_size, cell_size, offset = vec2(0, 0), spacing = vec2(0, 0)) -> array[rect]` | Returns complete pixel regions in row-major order. Dimensions, offsets and spacing must be integral, and cells must be positive and in bounds. |
+| `animation.definition(instance) -> animation`, `animation.set_definition(instance, definition)` | Returns an owned handle sharing the player's definition, or replaces the definition and stops playback. |
+| `animation.select(instance, clip)`, `animation.speed(instance) -> float` | Selects a clip stopped at its first frame, or queries the current speed multiplier. |
 | `animation.instance(definition, automatic = true, unscaled = false) -> animator` | Creates an owned playback instance. Automatic instances advance on the runtime clock. |
 | `animation.has_clip(source, clip)`, `animation.clips(source) -> array[string]` | Check an exact clip name or get an owned snapshot of clip names in insertion order. Either an animation definition or a playback instance can supply the clips. |
 | `animation.current_clip(instance)`, `animation.progress(instance)` | Return the selected clip name and normalized playback position, respectively. Each returns nil when the instance has no selected clip. |
@@ -928,6 +936,20 @@ includes the return leg, visiting each endpoint once in a loop. A
 nonlooping ping-pong clip returns to its first frame before finishing. A
 completed clip reports progress 1. After a seek to 1, the next positive
 advance wraps a loop or completes a one-shot.
+
+For editable sequences, get `clip_info`, edit its frame array and call
+`set_clip` with the resulting order and timing. Insert, remove, reorder or
+duplicate entries using ordinary array operations. Free the snapshot afterward.
+The definition retains the frame image data independently, with shared backing
+storage. Edits affect every instance sharing that definition. Replacing a
+selected clip restarts its frame position, preserving playing or paused state
+when it has frames. Renaming preserves the selection and progress. Deleting
+selects `default` or the first remaining clip and stops affected instances;
+deleting the last clip creates an empty `default`. Empty clips can be selected
+and played safely, remain stopped, report frame `-1` and draw nothing.
+A positive duration must be below one hour. An FPS must produce a positive
+representable duration below one hour. Speed is independent per player.
+The existing single-sheet particle API uses definitions from `animation.create`.
 
 Deep-copying an owner containing an instance creates independent playback state
 with fresh signals. Copied definition handles share the clip data.
@@ -1670,9 +1692,16 @@ after `window.present()`. Headless games can service them with `input.poll()`.
 
 `import ui`
 
-Free the root of a menu when you close it. Its containers free their
-children for you. If you move a child to another container, the new parent
-takes care of it. If you detach it, attach it elsewhere or free it yourself.
+Free the root of a menu when you close it. Every control can own child
+controls, including Images, Labels, Buttons and AnimatedImages. Move an
+attached child with `ui.reparent`, which transfers ownership without
+recreating it. Detach a child to own it again. Cycles and duplicate
+attachment are rejected. Ordinary controls let children position themselves
+within their parent using offsets, anchors and alignment. Their children
+leave the parent's intrinsic dimensions unchanged. Containers apply their
+usual layout to direct children. Split panels still provide two panes;
+tooltips and collection templates use their dedicated attachment functions.
+Visibility, clipping, drawing order and input follow the hierarchy.
 
 You can give a new container a single unattached control or an array of
 unattached controls that you own. Blit checks every child before accepting
@@ -1719,7 +1748,7 @@ intrinsic size and the layout of overlay children.
 | `ui.get_tooltip(node) -> any` | Return the node's borrowed tooltip, or nil. |
 | `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
 | `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Labels accept color runs. Other text controls accept strings. Pass nil to inherit a font again. |
-| `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight, child_horizontal : ui.align, child_vertical : ui.align, text_valign : ui.align)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit or use the font’s default if no positive size is inherited. An explicit control size takes precedence over stretch. |
+| `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight, child_horizontal : ui.align, child_vertical : ui.align, text_valign : ui.align, shadow_color, shadow_offset)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit or use the font’s default if no positive size is inherited. An explicit control size takes precedence over stretch. |
 | `ui.layout(node, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
 | `ui.scroll_limit(node) -> vec2` | Read the largest horizontal and vertical pixel offsets allowed by the last layout. Virtualized collections scroll vertically. A control with no scrollable content returns `vec2(0, 0)`. |
@@ -2145,6 +2174,8 @@ results after use.
 
 | Function | Behavior |
 | --- | --- |
+| `ui.animatedimage(definition, animation, autoplay = true, speed = 1, name = "", mode = ui.image_mode.STRETCH) -> ui_node` | Creates an AnimatedImage with an owned automatic player. Omit the definition for an empty `default` sequence. Use the optional animation name to choose the initial clip. |
+| `ui.animator(node) -> animator` | Borrows the AnimatedImage player. Access the same player through `node.animator` and its completion signal through `node.animation_finished`. |
 | `ui.image(image, name = "", mode = ui.image_mode.STRETCH)`, `ui.ninepatch(image, borders, name = "")` | Retain an image for display. A `ninepatch` value in the `borders` argument selects the texture region and fill modes. Numeric, vector, and rectangle insets use the stretch-only path. |
 | `ui.button(text, name = "")`, `ui.texturebutton(image, name = "", hover, pressed, disabled, borders, focused, mode = ui.image_mode.STRETCH)` | Create caption or image buttons. Omit the texture button image to use a theme skin. Missing states use the normal image. The display mode applies to all the button's plain state textures. |
 | `ui.checkbox(text, checked = false, name = "")`, `ui.toggleswitch(text = "", checked = false, name = "")` | Create controls with a boolean value. |
@@ -2202,7 +2233,25 @@ at its full logical resolution.
 The [independent viewport example](../examples/ui_viewport.bl) draws a 640×360
 HUD over a 160×90 world in a 1280×720 window and switches resolution at runtime.
 
-Image and TextureButton use the same `ui.image_mode` values. `STRETCH` fills
+Labels accept `shadow_color` (RGBA, default `#00000000`) and `shadow_offset`
+(`vec2(0, 0)`) through `ui.style` or `ui.theme_style`. A transparent shadow
+skips painting. Offset components are signed logical pixels. The shadow
+uses the same glyph shaping, wrapping and clipping as the text, with both
+texture and scalable fonts. Its offset and color leave layout measurements
+unchanged.
+
+AnimatedImage uses the same shared layout and image modes as Image. Its
+natural dimensions are the maximum frame width and height across the entire
+animation definition, so playback and clip selection leave layout stable.
+An authored size overrides this natural size. Empty definitions have zero
+intrinsic image size. The control owns its automatic player; borrow it for
+playback and free the control (or its owning root) for cleanup. Independent
+controls can share an editable definition. A completed one-shot emits
+`animation_finished()` once. A completed frame stays visible until stopped,
+seeked or restarted. The [AnimatedImage example](../examples/ui_animatedimage.bl)
+creates a shared definition and a shadowed Label child entirely in code.
+
+Image, AnimatedImage and TextureButton use the same `ui.image_mode` values. `STRETCH` fills
 the draw bounds and remains the default. `CENTER` keeps the texture's
 original logical dimensions and clips it if it is larger than the draw
 bounds. `FIT` preserves the aspect ratio and fits the whole image. `COVER`
@@ -2280,7 +2329,7 @@ camera. Layout and typography queries can be exercised before opening a GPU.
 | `ui.save_theme(path : string, document : dict, root : string = project, expected_revision : string, authoring : bool = false) -> string` | Validates a theme document and its resources, writes a portable `.uitheme` asset, and returns its content revision. Authoring mode validates the document structure and defers media checks. |
 | `ui.preview_theme(document : dict, root : string = project, repair_from : dict, authoring : bool = false) -> ui_theme` | Prepares a draft as a retained theme. Use `repair_from` with ordinary validation to preview a repair while tolerating still-missing references from the previous document. Authoring mode previews the available media while preserving unresolved references in the draft. |
 | `ui.theme_info() -> dict` | Returns owned metadata for the editable style fields and palette names in a binary theme rule. Free the result after use. |
-| `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "", child_horizontal : ui.align, child_vertical : ui.align, text_valign : ui.align)` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
+| `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "", child_horizontal : ui.align, child_vertical : ui.align, text_valign : ui.align, shadow_color, shadow_offset)` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
 | `ui.theme_colors(theme, control, text, surface, hover, pressed, disabled, accent, focus, background, variation = "")` | Sets supplied palette colors. Surface and interaction colors apply to built-in controls. Accent colors apply to indicators and focus colors apply to the focus outline. Use background for a flat fill on any node. |
 | `ui.theme_skin(theme, control, normal, hover, pressed, disabled, borders, focused)` | Replaces the rule's complete skin. Missing states use normal. Omit all images to clear the rule's skin. Optional borders apply ninepatch to every supplied image and must fit each one. |
 | `ui.theme_skin_part(theme, control, part, paint, state = ui.state.NORMAL, patch, variation = "")` | Sets or clears a component paint for a control and state. Use `ui.control.ALL` for a general rule or supply a variation name for a named rule. |

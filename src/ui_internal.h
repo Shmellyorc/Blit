@@ -169,7 +169,7 @@ typedef struct UiBlueprintRefs UiBlueprintRefs;
 
 typedef struct {
     UiDragCallbacks callbacks;
-    ObjectHandle signals[UI_EVENT_COUNT - UI_EVENT_DRAG_STARTED];
+    ObjectHandle signals[UI_EVENT_DRAG_ENDED - UI_EVENT_DRAG_STARTED + 1];
 } UiDragBinding;
 
 typedef struct UiNodeOverrides {
@@ -178,6 +178,8 @@ typedef struct UiNodeOverrides {
     UiLayoutOptions layout;
     UiPageLayout *pages;
     UiCanvasBinding *canvas;
+    Animator *animator;
+    ObjectHandle animator_handle;
     UiColorPicker *color_picker;
     UiCollection *collection;
     UiItemTemplate *item_template;

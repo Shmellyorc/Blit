@@ -1,4 +1,5 @@
 #include "ui_blueprint.h"
+#include "animation.h"
 #include "archive.h"
 #include "binary.h"
 
@@ -363,6 +364,50 @@ static bool codec_text_runs(BlueprintCodec *codec, UiBlueprintProperty *property
     return true;
 }
 
+static bool codec_animations(BlueprintCodec *codec, UiBlueprintProperty *property)
+{
+    uint32_t count = property->as.list.count;
+    UiBlueprintAnimation *clips = codec_table(codec, codec->input ? NULL : property->as.list.animations, &count,
+                                                ANIMATION_CLIP_LIMIT, sizeof *clips, 11);
+    if (codec->error) return false;
+    if (!count) return invalid(codec, "AnimatedImage requires at least one named animation");
+    for (uint32_t i = 0; i < count; ++i) {
+        UiBlueprintAnimation clip = clips[i];
+        uint8_t loop = clip.loop ? 1 : 0;
+        if (!text_index(codec, &clip.name) || !real_word(codec, &clip.fps) || !byte_word(codec, &loop)) return false;
+        Text name = codec->definition.strings[clip.name];
+        uint64_t duration;
+        if (!name.length || name.length > 128 || memchr(name.data, '\0', name.length) || loop > 1 ||
+            !(clip.fps > 0) || !game_clock_duration(1 / clip.fps, &duration) || !duration ||
+            duration >= UINT64_C(3600000000000))
+            return invalid(codec, "invalid AnimatedImage animation name, FPS or loop setting");
+        for (uint32_t j = 0; j < i; ++j)
+            if (clips[j].name == clip.name) return invalid(codec, "AnimatedImage animation names must be unique");
+        clip.loop = loop != 0;
+        clip.frames = codec_table(codec, codec->input ? NULL : clip.frames, &clip.count,
+                                  ANIMATION_FRAME_LIMIT, sizeof *clip.frames, 10);
+        if (codec->error) return false;
+        for (uint32_t j = 0; j < clip.count; ++j) {
+            UiBlueprintAnimationFrame frame = clip.frames[j];
+            uint32_t slice = frame.slice == UI_BLUEPRINT_NONE ? 0 : frame.slice + 1;
+            if (!resource_index(codec, &frame.image, UI_BLUEPRINT_IMAGE) || !index_word(codec, &slice) ||
+                !real_word(codec, &frame.duration)) return false;
+            if (slice > codec->definition.string_count || (slice && codec->definition.strings[slice - 1].length > 128) ||
+                (frame.duration != 0 && (!game_clock_duration(frame.duration, &duration) || !duration ||
+                                        duration >= UINT64_C(3600000000000))))
+                return invalid(codec, "invalid AnimatedImage frame slice or duration");
+            frame.slice = slice ? slice - 1 : UI_BLUEPRINT_NONE;
+            if (codec->input) clip.frames[j] = frame;
+        }
+        if (codec->input) clips[i] = clip;
+    }
+    if (codec->input) {
+        property->as.list.count = count;
+        property->as.list.animations = clips;
+    }
+    return true;
+}
+
 static bool scalar_bounds(BlueprintCodec *codec, UiPropertyId id, double value)
 {
     const UiPropertySpec *spec = &ui_property_specs[id];
@@ -459,6 +504,7 @@ static bool codec_property(BlueprintCodec *codec, UiKind kind, UiBlueprintProper
         if (id == UI_PROP_ITEMS) return codec_items(codec, kind, property);
         if (id == UI_PROP_TEXT_RUNS && codec->version >= 2) return codec_text_runs(codec, property);
         if (id == UI_PROP_CHOICES) return codec_choices(codec, property);
+        if (id == UI_PROP_ANIMATIONS && codec->version >= 4) return codec_animations(codec, property);
         return invalid(codec, "unsupported UI blueprint list property");
     default: return codec_scalar(codec, kind, property);
     }
@@ -470,7 +516,8 @@ static bool codec_node(BlueprintCodec *codec, UiBlueprintNode *node)
     uint8_t relation = (uint8_t)node->relation;
     if ((unsigned)node->relation > UI_BLUEPRINT_ITEM_TEMPLATE ||
         !index_word(codec, &kind) || !byte_word(codec, &relation) ||
-        kind >= UI_CONTROL_COUNT || kind == UI_ALL || relation > UI_BLUEPRINT_ITEM_TEMPLATE)
+        kind >= UI_CONTROL_COUNT || kind == UI_ALL || (kind == UI_ANIMATEDIMAGE && codec->version < 4) ||
+        relation > UI_BLUEPRINT_ITEM_TEMPLATE)
         return invalid(codec, "invalid UI blueprint control or relationship");
     node->kind = (UiKind)kind;
     node->relation = (UiBlueprintRelation)relation;
@@ -536,6 +583,8 @@ static bool codec_nodes(BlueprintCodec *codec, UiBlueprintTopology *topology)
             return invalid(codec, "UI blueprint node has an invalid property span");
         UiPropertyId previous = UI_PROPERTY_COUNT;
         bool plain_text = false;
+        uint32_t initial_animation = UI_BLUEPRINT_NONE;
+        UiBlueprintProperty animations = {0};
         for (uint32_t j = 0; j < node.property_count; ++j, ++next_property) {
             UiBlueprintProperty property = def->properties[next_property];
             if (!codec_property(codec, node.kind, &property)) return false;
@@ -543,8 +592,17 @@ static bool codec_nodes(BlueprintCodec *codec, UiBlueprintTopology *topology)
             if (property.id == UI_PROP_TEXT_RUNS && plain_text)
                 return invalid(codec, "UI blueprint labels accept either text or text_runs");
             plain_text |= property.id == UI_PROP_TEXT;
+            if (property.id == UI_PROP_ANIMATIONS) animations = property;
+            if (property.id == UI_PROP_ANIMATION) initial_animation = property.as.index;
             previous = property.id;
             if (codec->input) def->properties[next_property] = property;
+        }
+        if (node.kind == UI_ANIMATEDIMAGE && initial_animation != UI_BLUEPRINT_NONE) {
+            bool found = !animations.as.list.count &&
+                text_equal(def->strings[initial_animation], text_from_cstr("default"));
+            for (uint32_t j = 0; j < animations.as.list.count && !found; ++j)
+                found = animations.as.list.animations[j].name == initial_animation;
+            if (!found) return invalid(codec, "AnimatedImage initial animation does not exist");
         }
         if (codec->input) def->nodes[i] = node;
         if (!validate_parent(codec, i, topology, ancestors, &depth)) return false;
@@ -735,6 +793,8 @@ static bool codec_definition(BlueprintCodec *codec)
 const char *ui_blueprint_encode(const UiBlueprint *definition, FileBytes *file)
 {
     uint32_t version = definition->version >= 3 || definition->metadata_count || definition->blob_count ? 3 : 2;
+    for (uint32_t i = 0; i < definition->node_count; ++i)
+        if (definition->nodes[i].kind == UI_ANIMATEDIMAGE) version = 4;
     BlueprintCodec codec = {.version = version, .definition = *definition};
     uint8_t header[BLUEPRINT_HEADER] = {0};
     if (!append(&codec, header, sizeof header) || !codec_definition(&codec)) {

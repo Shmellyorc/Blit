@@ -52,6 +52,11 @@ export fn blueprint(root : string, file : string, tree : dict) -> int
         if node.component != nil then
             node.component = repaired(root, file, node.component, changes)
         else if node.properties != nil then
+            if node.control == ui.control.ANIMATEDIMAGE and node.properties.animations != nil then
+                for clip in node.properties.animations then
+                    for frame in clip.frames then repair_image(root, file, frame, "image", changes) end
+                end
+            end
             info := ui.control_info(node.control)
             defer free(info)
             for field in info.properties then

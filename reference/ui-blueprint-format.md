@@ -1,6 +1,6 @@
 # Binary UI blueprint format
 
-A `.ui` file describes one retained control tree. It can represent a menu, a HUD or a reusable component. It stores values, resource paths and direct reference indices. Code and event handlers belong in Blit source. Saves use format version 2. The loader also reads version 1 files.
+A `.ui` file describes one retained control tree. It can represent a menu, a HUD or a reusable component. It stores values, resource paths and direct reference indices. Code and event handlers belong in Blit source. Saves use version 2, version 3 for component contracts, or version 4 for AnimatedImage. The loader also reads older versions.
 
 Run `blitui check assets/ui/hud.ui` from the project root to validate a saved blueprint and its nested dependencies without opening the editor. Use `--root PROJECT` to select another project directory. The blueprint path is relative to that directory. Windows also accepts backslashes. A failed check exits with a diagnostic that identifies the affected file or dependency chain.
 
@@ -32,6 +32,15 @@ record with string `text` and a native `color`. Plain strings and omitted
 or nil colors inherit the current text color. The limit is 4,096 runs
 and 65,536 UTF-8 bytes in their concatenated text.
 
+An AnimatedImage accepts `animations` as an array of named records with
+`name`, `fps`, `loop` and `frames`. Each frame contains `image` (path or
+path/region record), optional `slice` (authoring label), and optional positive
+`duration` in seconds. An empty frame array is valid. `animation` selects
+the initial clip; `autoplay` defaults to true and `speed` to 1. The image
+resource table deduplicates frame references and includes them in publishing.
+Label `shadow_color` and `shadow_offset` use their normal color and vector
+encodings, with transparent and zero defaults.
+
 The `theme` property names a binary `.uitheme` asset. The prepared blueprint
 retains the loaded theme and its media. Set `variation` on a node to use its
 named theme rules. Publishing includes theme assets and their referenced
@@ -59,7 +68,7 @@ Component roots and item-template roots bound that index. A named linked
 instance is visible in its containing scope. Its descendants are visible
 through that instance's own `nodes` view. Repeated names inside one scope
 produce a diagnostic when code looks up that name. The legacy reference
-table continues to serve `.refs` lookups in both supported file versions.
+table continues to serve `.refs` lookups in each supported file version.
 
 Each node property stores its registry ID followed by the value in the registry's type. Strings, resources and ninepatches use indices into their tables. Booleans occupy one byte, integers and RGBA colors use four bytes, and enums use their unsigned ordinal. Vectors and rectangles contain two and four binary64 components. Choice lists contain a count followed by string indices. An item list contains a count followed by nonnegative signed 64-bit IDs, caption indices, encoded parent indices and a state byte whose low bits hold disabled and expanded. Captions are limited to 4,096 bytes. Version 1 TreeView items require parents to appear first. Version 2 allows forward parent indices and rejects cycles.
 
@@ -78,6 +87,13 @@ The version 2 Label text run property stores a count followed by a string
 index and color flag for each run. Flag zero inherits the current text
 color. Flag one is followed by the four-byte color. The runtime joins
 the text and calculates its color transitions during preparation.
+
+Version 4 animation records store a clip count, then a name string index,
+FPS binary64, loop byte and frame count per clip. Each frame stores an image
+resource index, optional slice label string index plus one (zero for absent)
+and binary64 duration (zero for FPS timing). The reader validates unique
+names, complete resource indices and finite positive timing values. Prepared
+instances share the resolved frame definitions.
 
 During authoring the codec checks property values, child policies, scoped names and component records. The runtime reader checks the binary envelope, storage limits, record types and indices, and uses the depth-first node order to obtain subtree bounds in the same pass. It enforces the runtime tree depth limit, a 65,536-node limit and a 32 MiB file limit. Asset paths use forward slashes and project-relative components.
 

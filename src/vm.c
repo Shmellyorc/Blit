@@ -3820,7 +3820,8 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
                 return false;
             }
             Image *image = animation_image(player);
-            failure = image ? graphics_blit_image(graphics, image, &options) : "animation instance has no selected clip";
+            failure = image ? graphics_blit_image(graphics, image, &options) :
+                      animation_editable(animation_definition(player)) ? NULL : "animation instance has no selected clip";
         } else {
             return runtime_error(vm, frame, "draw.blit expects an image, canvas or animation instance");
         }
@@ -6401,6 +6402,7 @@ static bool dispatch_animation_notices(Vm *vm, Fiber *origin, Frame caller)
     bool ok = true;
     for (size_t i = 0; ok && !vm->exit_requested && i < vm->animations.notice_count; ++i) {
         AnimationNotice notice = vm->animations.notices[i];
+        if (!heap_signal(&vm->heap, notice.signal)) continue;
         Value args[] = {notice.tag, value_integer(notice.frame)};
         CallSite site = notice.tag.kind == VALUE_VOID ? (CallSite){0} : (CallSite){parameters, 2};
         ok = dispatch_native_signal(vm, origin, caller, notice.signal, site, site.count ? args : NULL);
@@ -6589,6 +6591,212 @@ static bool native_animation_clips(Vm *vm, const Frame *frame, NativeId operatio
     return check_heap(vm, frame, span, status);
 }
 
+static bool edit_animation_definition(Vm *vm, const Frame *frame, Value source, AnimationDef **result)
+{
+    Span span = active_span(frame);
+    if (source.kind == VALUE_ANIMATOR) {
+        Animator *player;
+        if (!check_heap(vm, frame, span, heap_get_animator(&vm->heap, source, &player))) return false;
+        *result = animation_definition(player);
+        return true;
+    }
+    return check_heap(vm, frame, span, heap_get_animation(&vm->heap, source, result));
+}
+
+static bool read_sequence_frame(Vm *vm, const Frame *frame, Value input, const Image *source,
+                                AnimationImageSpec *spec)
+{
+    Span span = active_span(frame);
+    spec->image = source;
+    Value image = input, region = {.kind = VALUE_NIL}, duration = {.kind = VALUE_NIL}, event = {.kind = VALUE_NIL};
+    if (input.kind == VALUE_RECT) {
+        region = input;
+        image.kind = VALUE_NIL;
+    } else if (input.kind == VALUE_DICT) {
+        image = ui_contract_field(&vm->heap, input, "image");
+        region = ui_contract_field(&vm->heap, input, "region");
+        duration = ui_contract_field(&vm->heap, input, "duration");
+        event = ui_contract_field(&vm->heap, input, "event");
+    }
+    if (image.kind != VALUE_NIL) {
+        Image *handle;
+        if (!check_heap(vm, frame, span, heap_get_image(&vm->heap, image, &handle))) return false;
+        spec->image = handle;
+    }
+    if (region.kind != VALUE_NIL) {
+        if (region.kind != VALUE_RECT)
+            return animation_failure(vm, frame, NATIVE_ANIMATION_SET_CLIP, "frame region must be a rectangle");
+        spec->region = region.as.rect;
+        spec->has_region = true;
+    }
+    if (duration.kind != VALUE_NIL) {
+        Value number;
+        if (value_coerce(duration, TYPE_FLOAT, &number) || !(number.as.decimal > 0))
+            return animation_failure(vm, frame, NATIVE_ANIMATION_SET_CLIP, "frame duration must be positive seconds or nil");
+        spec->duration = number.as.decimal;
+    }
+    if (event.kind != VALUE_NIL) spec->event = event;
+    return true;
+}
+
+static bool native_sequence_set_clip(Vm *vm, const Frame *frame, AnimationDef *definition, const Slot *args)
+{
+    Span span = active_span(frame);
+    Image *source = NULL;
+    if (args[5].bound && !check_heap(vm, frame, span, heap_get_image(&vm->heap, args[5].value, &source))) return false;
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[2].value, &count))) return false;
+    if (count > ANIMATION_FRAME_LIMIT)
+        return animation_failure(vm, frame, NATIVE_ANIMATION_SET_CLIP, "animation clip supports at most 4096 frames");
+    AnimationImageSpec *specs = count ? calloc(count, sizeof *specs) : NULL;
+    if (count && !specs)
+        return animation_failure(vm, frame, NATIVE_ANIMATION_SET_CLIP, "out of memory reading animation frames");
+    bool ok = true;
+    for (size_t i = 0; i < count && ok; ++i) {
+        Value entry;
+        ok = check_heap(vm, frame, span, heap_array_get(&vm->heap, args[2].value, i, &entry)) &&
+             read_sequence_frame(vm, frame, entry, source, specs + i);
+    }
+    if (ok) {
+        const char *failure = animation_set_clip(definition, value_string_text(args[1].value), specs, count,
+                                                args[3].bound ? args[3].value.as.decimal : 8,
+                                                !args[4].bound || args[4].value.as.boolean, &vm->game_clock);
+        ok = animation_failure(vm, frame, NATIVE_ANIMATION_SET_CLIP, failure);
+    }
+    free(specs);
+    return ok;
+}
+
+static bool native_sequence_clip_info(Vm *vm, const Frame *frame, AnimationDef *definition,
+                                      NativeId operation, Text name, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t index, count;
+    double fps;
+    bool loop;
+    if (!animation_clip_index(definition, name, &index) || !animation_clip_info(definition, index, &count, &fps, &loop))
+        return animation_failure(vm, frame, operation, "animation clip does not exist");
+    if (operation == NATIVE_ANIMATION_FRAME_COUNT) {
+        *result = value_integer((int64_t)count);
+        return true;
+    }
+    const char *names[] = {"fps", "loop"};
+    Value values[] = {{.kind = VALUE_FLOAT, .as.decimal = fps}, value_bool(loop)};
+    if (!named_values(vm, frame, names, values, 2, result)) return false;
+    Value frames = {0};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, &frames);
+    if (status == HEAP_OK) {
+        status = heap_dict_insert(&vm->heap, *result, value_string(text_from_cstr("frames")), frames, TYPE_INFER, true);
+        if (status != HEAP_OK) heap_free(&vm->heap, frames);
+    }
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        AnimationImageSpec spec;
+        animation_clip_frame(definition, index, i, &spec);
+        Image *copy;
+        const char *failure = image_clone(spec.image, &copy);
+        if (failure) {
+            heap_free(&vm->heap, *result);
+            return animation_failure(vm, frame, operation, failure);
+        }
+        Value image = {0}, entry = {0};
+        status = heap_make_image(&vm->heap, copy, frame->id, site, &image);
+        if (status != HEAP_OK) {
+            image_destroy(copy);
+            break;
+        }
+        const char *frame_names[] = {"duration", "event"};
+        Value frame_values[] = {spec.duration > 0 ? (Value){.kind = VALUE_FLOAT, .as.decimal = spec.duration} : (Value){.kind = VALUE_NIL},
+            spec.event.kind == VALUE_VOID ? (Value){.kind = VALUE_NIL} : spec.event};
+        if (!named_values(vm, frame, frame_names, frame_values, 2, &entry)) {
+            heap_free(&vm->heap, image);
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_dict_insert(&vm->heap, entry, value_string(text_from_cstr("image")), image, TYPE_INFER, true);
+        if (status != HEAP_OK) heap_free(&vm->heap, image);
+        if (status == HEAP_OK) status = heap_array_add(&vm->heap, frames, entry, true);
+        if (status != HEAP_OK) heap_free(&vm->heap, entry);
+    }
+    if (status != HEAP_OK) heap_free(&vm->heap, *result);
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_animation_grid(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    Vec2 image = args[0].value.as.vec2, cell = args[1].value.as.vec2;
+    Vec2 offset = args[2].bound ? args[2].value.as.vec2 : (Vec2){0};
+    Vec2 spacing = args[3].bound ? args[3].value.as.vec2 : (Vec2){0};
+    size_t count;
+    const char *failure = animation_grid_regions(image, cell, offset, spacing, NULL, &count);
+    if (!animation_failure(vm, frame, NATIVE_ANIMATION_GRID_REGIONS, failure)) return false;
+    Rect *regions = count ? malloc(count * sizeof *regions) : NULL;
+    if (count && !regions) return animation_failure(vm, frame, NATIVE_ANIMATION_GRID_REGIONS, "out of memory generating animation grid");
+    animation_grid_regions(image, cell, offset, spacing, regions, &count);
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_RECT, 0, frame->id, site, result);
+    if (status == HEAP_OK) {
+        status = heap_array_reserve(&vm->heap, *result, count);
+        for (size_t i = 0; status == HEAP_OK && i < count; ++i)
+            status = heap_array_add(&vm->heap, *result, (Value){.kind = VALUE_RECT, .as.rect = regions[i]}, false);
+        if (status != HEAP_OK) heap_free(&vm->heap, *result);
+    }
+    free(regions);
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_animation_edit(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    AnimationDef *definition;
+    if (operation == NATIVE_ANIMATION_SEQUENCE) {
+        const char *failure = animation_sequence(&definition);
+        if (!animation_failure(vm, frame, operation, failure)) return false;
+        HeapStatus status = heap_make_animation(&vm->heap, definition, frame->id, site, result);
+        if (status != HEAP_OK) animation_release(definition);
+        return check_heap(vm, frame, span, status);
+    }
+    if (operation == NATIVE_ANIMATION_GRID_REGIONS) return native_animation_grid(vm, frame, args, result);
+    if (operation == NATIVE_ANIMATION_CLIP_INFO || operation == NATIVE_ANIMATION_FRAME_COUNT) {
+        return edit_animation_definition(vm, frame, args[0].value, &definition) &&
+               native_sequence_clip_info(vm, frame, definition, operation, value_string_text(args[1].value), result);
+    }
+    if (operation >= NATIVE_ANIMATION_SELECT) {
+        Animator *player;
+        if (!check_heap(vm, frame, span, heap_get_animator(&vm->heap, args[0].value, &player))) return false;
+        if (operation == NATIVE_ANIMATION_DEFINITION) {
+            definition = animation_definition(player);
+            animation_retain(definition);
+            HeapStatus status = heap_make_animation(&vm->heap, definition, frame->id, site, result);
+            if (status != HEAP_OK) animation_release(definition);
+            return check_heap(vm, frame, span, status);
+        }
+        if (operation == NATIVE_ANIMATION_SPEED) {
+            *result = (Value){.kind = VALUE_FLOAT, .as.decimal = animation_playback_speed(player)};
+            return true;
+        }
+        uint64_t now;
+        if (!scheduler_now(vm, &now)) return animation_failure(vm, frame, operation, "cannot read animation clock");
+        if (operation == NATIVE_ANIMATION_SELECT)
+            return animation_failure(vm, frame, operation, animation_select(player, value_string_text(args[1].value), &vm->game_clock));
+        if (!check_heap(vm, frame, span, heap_get_animation(&vm->heap, args[1].value, &definition))) return false;
+        return animation_failure(vm, frame, operation, animation_replace_definition(player, definition, &vm->game_clock));
+    }
+    if (!check_heap(vm, frame, span, heap_get_animation(&vm->heap, args[0].value, &definition))) return false;
+    Text name = value_string_text(args[1].value);
+    if (operation == NATIVE_ANIMATION_RENAME_CLIP)
+        return animation_failure(vm, frame, operation, animation_rename_clip(definition, name, value_string_text(args[2].value)));
+    if (operation == NATIVE_ANIMATION_DUPLICATE_CLIP)
+        return animation_failure(vm, frame, operation, animation_duplicate_clip(definition, name, value_string_text(args[2].value)));
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) return animation_failure(vm, frame, operation, "cannot read animation clock");
+    if (operation == NATIVE_ANIMATION_DELETE_CLIP)
+        return animation_failure(vm, frame, operation, animation_delete_clip(definition, name, &vm->game_clock));
+    return native_sequence_set_clip(vm, frame, definition, args);
+}
+
 static bool native_animation(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     if (operation <= NATIVE_ANIMATION_INSTANCE) {
@@ -6651,6 +6859,10 @@ static bool native_animation(Vm *vm, const Frame *frame, NativeId operation, con
     case NATIVE_ANIMATION_FRAME: case NATIVE_ANIMATION_CELL: {
         int64_t selected;
         if (!animation_frame(player, operation == NATIVE_ANIMATION_CELL, &selected)) {
+            if (animation_editable(animation_definition(player))) {
+                *result = operation == NATIVE_ANIMATION_FRAME ? value_integer(-1) : (Value){.kind = VALUE_NIL};
+                break;
+            }
             return animation_failure(vm, frame, operation, "animation instance has no selected clip");
         }
         *result = selected >= 0 ? value_integer(selected) : (Value){.kind = VALUE_NIL};
@@ -8803,7 +9015,7 @@ static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId oper
     StringBuilder detail = {0};
     char issue[UI_BLUEPRINT_ERROR_BYTES];
     char revision[UI_ASSET_REVISION_SIZE];
-    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site};
+    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site, &vm->animations, &vm->game_clock};
     if (!failure && open) {
         failure = ui_blueprint_open_tree(&vm->heap, frame->id, site, root, path, result);
     } else if (!failure && check) {
@@ -8959,7 +9171,7 @@ static bool native_ui_blueprint(Vm *vm, const Frame *frame, NativeId operation, 
 {
     Span span = active_span(frame);
     AllocationSite site = {&frame->fn->module->source, span};
-    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site};
+    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site, &vm->animations, &vm->game_clock};
     UiPreparedBlueprint *prepared;
     char detail[UI_BLUEPRINT_ERROR_BYTES];
     if (operation == NATIVE_UI_INSTANTIATE) {
@@ -9238,6 +9450,48 @@ static bool native_ui_filedialog(Vm *vm, const Frame *frame, const Slot *args, V
         return ui_failure(vm, frame, NATIVE_UI_FILEDIALOG, "UI names and text must be valid UTF-8");
     AllocationSite site = {&frame->fn->module->source, active_span(frame)};
     return ui_failure(vm, frame, NATIVE_UI_FILEDIALOG, ui_make_file_dialog(&vm->heap, frame->id, site, options, result));
+}
+
+static bool native_ui_animatedimage(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    AnimationDef *definition = NULL;
+    if (args[0].bound && !check_heap(vm, frame, span, heap_get_animation(&vm->heap, args[0].value, &definition)))
+        return false;
+    Text initial = args[1].bound ? value_string_text(args[1].value) : (Text){0};
+    Text name = args[4].bound ? value_string_text(args[4].value) : (Text){0};
+    if (!valid_utf8(name) || !valid_utf8(initial))
+        return ui_failure(vm, frame, NATIVE_UI_ANIMATEDIMAGE, "UI names and animation names must be valid UTF-8");
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) return ui_failure(vm, frame, NATIVE_UI_ANIMATEDIMAGE, "cannot read animation clock");
+    UiNode *node = NULL;
+    const char *failure = ui_create(UI_ANIMATEDIMAGE, name, (Text){0}, ui_default_style(UI_ANIMATEDIMAGE), 0, &node);
+    if (!failure && args[5].bound) failure = ui_set_image_mode(node, (UiImageMode)args[5].value.as.enumeration.integer);
+    if (failure) {
+        ui_destroy(node);
+        return ui_failure(vm, frame, NATIVE_UI_ANIMATEDIMAGE, failure);
+    }
+    HeapStatus status = heap_make_ui(&vm->heap, node, frame->id, site, result);
+    if (status != HEAP_OK) {
+        ui_destroy(node);
+        return check_heap(vm, frame, span, status);
+    }
+    failure = heap_ui_animate(&vm->heap, *result, &vm->animations, &vm->game_clock, definition, initial,
+                              !args[2].bound || args[2].value.as.boolean,
+                              args[3].bound ? args[3].value.as.decimal : 1, frame->id, site);
+    if (failure) heap_free(&vm->heap, *result);
+    return ui_failure(vm, frame, NATIVE_UI_ANIMATEDIMAGE, failure);
+}
+
+static bool native_ui_get_animator(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    UiNode *node;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+    ObjectHandle handle = ui_animator_handle(node);
+    if (!handle.generation) return ui_failure(vm, frame, NATIVE_UI_ANIMATOR, "expected an AnimatedImage");
+    *result = (Value){.kind = VALUE_ANIMATOR, .as.object.handle = handle};
+    return true;
 }
 
 static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
@@ -9990,7 +10244,8 @@ static bool call_ui_row(Vm *vm, const Frame *frame, Value owner, Value view, Val
 static bool make_blueprint_row(Vm *vm, const Frame *frame, Value view, const UiItemTemplate *template, NativeId operation)
 {
     Span span = active_span(frame);
-    UiBlueprintInstanceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, span}};
+    UiBlueprintInstanceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, span},
+                                          &vm->animations, &vm->game_clock};
     Value row;
     char detail[UI_BLUEPRINT_ERROR_BYTES];
     const char *failure = ui_blueprint_create_row(template, context, &row, detail);
@@ -11133,7 +11388,8 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         return ui_failure(vm, frame, operation, "a row callback cannot access the rest of its layout tree");
     switch (operation) {
     case NATIVE_UI_GET_PROPERTY: case NATIVE_UI_SET_PROPERTY: case NATIVE_UI_ENUM_VALUE: case NATIVE_UI_COMPONENT_SIGNAL: {
-        UiBlueprintInstanceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, span}};
+        UiBlueprintInstanceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, span},
+                                          &vm->animations, &vm->game_clock};
         Text name = value_string_text(args[1].value);
         if (operation == NATIVE_UI_GET_PROPERTY) failure = ui_component_get(context, node, name, result);
         else if (operation == NATIVE_UI_SET_PROPERTY) {
@@ -13489,6 +13745,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_ANIMATION_CREATE && id <= NATIVE_ANIMATION_SET_PROGRESS) {
         return native_animation(vm, frame, id, args, result);
     }
+    if (id >= NATIVE_ANIMATION_SEQUENCE && id <= NATIVE_ANIMATION_SPEED) {
+        return native_animation_edit(vm, frame, id, args, result);
+    }
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
@@ -13504,6 +13763,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {
         return native_particles(vm, frame, id, args, result);
     }
+    if (id == NATIVE_UI_ANIMATEDIMAGE) return native_ui_animatedimage(vm, frame, args, result);
+    if (id == NATIVE_UI_ANIMATOR) return native_ui_get_animator(vm, frame, args, result);
     if (natives[id].result == TYPE_UI_NODE) {
         UiKind control = ui_control_from_constructor(id);
         if (control == UI_FILEDIALOG) return native_ui_filedialog(vm, frame, args, result);
@@ -13958,6 +14219,8 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_PHYSICS_MOVE_AND_SLIDE: case NATIVE_PHYSICS_CONTACT_ENTER: case NATIVE_PHYSICS_CONTACT_EXIT:
     case NATIVE_AUDIO_LOOP: case NATIVE_AUDIO_FADE: case NATIVE_AUDIO_SPATIAL: case NATIVE_AUDIO_ROUTE:
     case NATIVE_AUDIO_FINISHED:
+    case NATIVE_ANIMATION_SET_CLIP: case NATIVE_ANIMATION_RENAME_CLIP: case NATIVE_ANIMATION_DUPLICATE_CLIP:
+    case NATIVE_ANIMATION_DELETE_CLIP: case NATIVE_ANIMATION_SELECT: case NATIVE_ANIMATION_SET_DEFINITION:
     case NATIVE_ANIMATION_ADD: case NATIVE_ANIMATION_UPDATE: case NATIVE_ANIMATION_SET_PROGRESS:
     case NATIVE_ANIMATION_EVENT: case NATIVE_ANIMATION_FINISHED: case NATIVE_TWEEN_FINISHED:
     case NATIVE_TILEMAP_ADD_LAYER: case NATIVE_TILEMAP_SET_LAYER: case NATIVE_TILEMAP_ADD_TILESET: case NATIVE_TILEMAP_SET:
@@ -14049,6 +14312,8 @@ static unsigned native_temporary_collections(NativeId operation)
         return 1u << 2;
     case NATIVE_RESOURCE_PRELOAD:
         return 3; // image and sound paths
+    case NATIVE_ANIMATION_SET_CLIP:
+        return (1u << 2) | (1u << 5);
     case NATIVE_ANIMATION_ADD:
         return (1u << 2) | (1u << 4) | (1u << 6); // frames, durations, events
     case NATIVE_TILEMAP_ANIMATE:
@@ -14514,7 +14779,8 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
             arguments[i].span = active_span(&caller);
         }
         UiBlueprintInstanceContext context = {&vm->heap, caller.id,
-            {caller.fn ? &caller.fn->module->source : NULL, active_span(&caller)}};
+            {caller.fn ? &caller.fn->module->source : NULL, active_span(&caller)},
+            &vm->animations, &vm->game_clock};
         if (signal->contract_owner.generation) {
             const char *failure = ui_component_validate_signal(context, signal->contract_owner, signal->contract_signal, values);
             if (failure) ok = runtime_error(vm, &caller, failure);

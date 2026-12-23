@@ -54,7 +54,9 @@ end
 
 fn sample_tree(control : ui.control, info : dict) -> dict
     node := {control := control, refs := ["example"], properties := sample_properties(info)}
-    if control == ui.control.TREEVIEW then
+    if control == ui.control.ANIMATEDIMAGE then
+        node.properties.size = vec2(96, 48)
+    else if control == ui.control.TREEVIEW then
         node.properties.items = [{id := 1, text := "Branch", expanded := true}, {id := 2, parent := 1, text := "Child"},
             {id := 3, text := "Unavailable", disabled := true}]
     else if info.collection then

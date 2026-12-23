@@ -54,7 +54,8 @@ assert(fs.exists("skin.ui"))
 assert(not fs.exists(".blitui/recovery") and not fs.exists("station.uiproject"))
 print("Game assets verified")
 """
-PATH_GAME = """import canvas
+PATH_GAME = """import animation
+import canvas
 import draw
 import fs
 import image
@@ -74,12 +75,15 @@ assert(image.get_pixel(pixels, 75, 8) == #c6432b)
 assert(image.get_pixel(pixels, 100, 8) == #126ca1)
 assert(image.get_pixel(pixels, 42, 38) == #126ca1)
 assert(ui.text(hud.refs.caption) == "HUD")
+assert(image.get_pixel(pixels, 70, 60) == #c6432b)
+animation.set_frame(hud.nodes.badge.animator, 1)
 free(pixels)
 ui.focus(hud.refs.states)
 draw.target(target)
 ui.draw(hud, size = vec2(160, 90))
 pixels = canvas.to_image(target)
 assert(image.get_pixel(pixels, 75, 8) == #126ca1)
+assert(image.get_pixel(pixels, 70, 60) == #126ca1)
 free(pixels)
 ui.style(hud.refs.states, enabled = false)
 ui.draw(hud, size = vec2(160, 90))
@@ -532,6 +536,41 @@ def replay_array_drag(app, root, packaged=None):
     assert result == EXPECTED
 
 
+def replay_animation_editor(app, root, packaged=None):
+    prepare(root, "animation_editor")
+
+    def execute(mode, trace=None):
+        if packaged is None:
+            prefix = ("--replay-input", trace) if trace is not None else ()
+            return run(BLIT, app, *prefix, "driver.bl", "--", root, mode)
+        prefix = ("--blit-replay-input", trace) if trace is not None else ()
+        return run(packaged, root, *prefix, root, mode)
+
+    x, y, cell, fx, fy, f2x, f2y, tx, ty = map(float, execute("animation_editor_measure").split())
+
+    def click(px, py):
+        return mouse_frame(px, py, b"\x03\x01") + mouse_frame(px, py, b"\x04\x01")
+
+    def key(px, py, event, code, modifiers=0):
+        return mouse_frame(px, py, struct.pack("<BHHB", event, code, modifiers, 0))
+
+    trace = root / "animation-editor.inp"
+    trace.write_bytes(INPUT_MAGIC
+                      + click(x, y)
+                      + key(x, y, 1, 224, 0x0040) + click(x + cell * 2, y)
+                      + key(x, y, 1, 225, 0x0041) + click(x, y + cell)
+                      + key(x, y, 2, 225, 0x0040) + key(x, y, 2, 224)
+                      + click(fx, fy)
+                      + key(fx, fy, 1, 224, 0x0040) + click(f2x, f2y) + key(fx, fy, 2, 224)
+                      + mouse_frame(fx, fy) + mouse_frame(fx, fy, b"\x03\x01")
+                      + mouse_frame(tx, ty) + mouse_frame(tx, ty) + mouse_frame(tx, ty, b"\x04\x01")
+                      + key(tx, ty, 1, 224, 0x0040) + key(tx, ty, 1, 7, 0x0040)
+                      + key(tx, ty, 2, 7, 0x0040) + key(tx, ty, 2, 224)
+                      + key(tx, ty, 1, 76) + key(tx, ty, 2, 76)
+                      + mouse_frame(fx, fy, b"\x03\x03") + mouse_frame(fx, fy, b"\x04\x03"))
+    assert execute("animation_editor_replay", trace) == EXPECTED
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blitui test ") as directory:
         stage = Path(directory)
@@ -552,6 +591,7 @@ def main():
         replay_toolbar(app, stage / "toolbar")
         replay_hierarchy_selection(app, stage / "hierarchy-selection")
         replay_array_drag(app, stage / "array-drag")
+        replay_animation_editor(app, stage / "animation-editor")
         replay_label(app, stage / "texture_font")
         verify_texture_game(stage / "texture_font", stage)
         print("Replaying atlas, viewport, resources and recovery from source", flush=True)
@@ -572,6 +612,7 @@ def main():
             replay_toolbar(app, stage / "standalone-toolbar", packaged=player)
             replay_hierarchy_selection(app, stage / "standalone-hierarchy-selection", packaged=player)
             replay_array_drag(app, stage / "standalone-array-drag", packaged=player)
+            replay_animation_editor(app, stage / "standalone-animation-editor", packaged=player)
             replay_label(app, stage / "standalone-texture_font", packaged=player)
             replay_recovery(player, app, stage / "standalone-recovery")
             replay_viewport(app, stage / "standalone-viewport", packaged=player)

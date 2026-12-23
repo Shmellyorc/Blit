@@ -79,6 +79,64 @@ print(ui.child_count(menu))
 free(menu)
 ```
 
+### Parent controls freely
+
+A Label may own an Image or another Label. The child uses the selected
+parent's available rectangle and can be positioned using offsets. A container
+child continues using its own layout for its descendants.
+
+```blit
+import ui
+
+parent := ui.label("Mission", size = 18)
+ui.style(parent, size = vec2(120, 48))
+child := ui.label("Ready", size = 12)
+ui.style(child, offset = vec2(8, 24))
+ui.add(parent, child)
+ui.layout(parent)
+assert(ui.parent(child) == parent)
+free(parent)
+```
+
+### Give a Label a text shadow
+
+A shadow uses the existing font and does not change the Label's natural size.
+Signed offsets are in logical pixels. Alpha zero disables its paint pass.
+
+```blit
+import ui
+
+caption := ui.label("Moonrise", size = 24)
+before := ui.layout(caption)
+ui.style(caption, shadow_color = #000000a0, shadow_offset = vec2(2, 2))
+assert(ui.layout(caption) == before)
+free(caption)
+```
+
+### Build an AnimatedImage in code
+
+Share one editable definition between two controls. Each control owns its
+player, so adjusting one frame or speed leaves the other independent.
+
+```blit
+import animation
+import image
+import ui
+
+sheet := image.create(32, 16, #9ed9b7)
+regions := animation.grid_regions(image.size(sheet), vec2(16, 16))
+clips := animation.sequence()
+animation.set_clip(clips, "default", regions, fps = 8, source = sheet)
+free(regions)
+free(sheet)
+a := ui.animatedimage(clips, autoplay = false)
+b := ui.animatedimage(clips, autoplay = false)
+free(clips)
+animation.set_frame(a.animator, 1)
+assert(animation.frame(b.animator) == 0)
+free(ui.hbox([a, b]))
+```
+
 ### Inspect a control
 
 Read the runtime registry when building an inspector or a control picker.

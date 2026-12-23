@@ -1646,6 +1646,10 @@ HeapStatus heap_ui_signal(Heap *heap, Value parent, UiEvent event, const SignalI
     if (status != HEAP_OK) {
         return status;
     }
+    if (event == UI_EVENT_ANIMATION_FINISHED) {
+        Value animator = {.kind = VALUE_ANIMATOR, .as.object.handle = ui_animator_handle(owner->ui)};
+        return heap_animator_signal(heap, animator, ANIMATION_FINISHED, definition, frame, site, result);
+    }
     ObjectHandle existing = ui_signal(owner->ui, event);
     if (existing.generation) {
         *result = (Value){VALUE_SIGNAL, {.object = {.handle = existing}}};
@@ -3001,12 +3005,49 @@ HeapStatus heap_ui_adopt_value(Heap *heap, Value node, Value value)
     if (status == HEAP_OK) status = resolve_managed(heap, value, &child);
     if (status != HEAP_OK) return status;
     if (child->owner.generation || !has_claim(child, value) ||
-        (value.kind != VALUE_DICT && value.kind != VALUE_SIGNAL)) return HEAP_ELEMENT_TYPE;
+        (value.kind != VALUE_DICT && value.kind != VALUE_SIGNAL && value.kind != VALUE_ANIMATOR)) return HEAP_ELEMENT_TYPE;
     if (heap_mutation_blocked(heap, node) || heap_mutation_blocked(heap, value)) return HEAP_MUTATION_GUARDED;
     Array *array = &owner->array;
     if (!reserve(&array->data, &array->capacity, array->count + 1, sizeof(Entry))) return HEAP_NO_MEMORY;
     ((Entry *)array->data)[array->count++] = make_entry(heap, owner, value, true);
     return HEAP_OK;
+}
+
+const char *heap_ui_animate(Heap *heap, Value owner, AnimationSystem *system, const GameClock *clock,
+                            AnimationDef *definition, Text initial, bool autoplay, double speed,
+                            uint64_t frame, AllocationSite site)
+{
+    UiNode *node;
+    HeapStatus status = heap_get_ui(heap, owner, &node);
+    if (status != HEAP_OK) return heap_status_message(status);
+    if (!system || !clock) return "AnimatedImage requires an animation system";
+    bool created = definition == NULL;
+    const char *failure = created ? animation_sequence(&definition) : NULL;
+    Animator *player = NULL;
+    if (!failure) failure = animation_instance(system, definition, true, false, &player);
+    if (created) animation_release(definition);
+    if (!failure) failure = animation_speed(player, speed, clock);
+    if (!failure && (initial.length || animation_clip_count(animation_definition(player)))) {
+        failure = animation_select(player, initial, clock);
+        if (!failure && autoplay) failure = animation_play(player, animation_current_clip(player),
+                                                           ANIMATION_FORWARD, -1, true, clock);
+    }
+    if (failure) {
+        animation_destroy_player(player);
+        return failure;
+    }
+    Value animator;
+    status = heap_make_animator(heap, player, frame, site, &animator);
+    if (status != HEAP_OK) {
+        animation_destroy_player(player);
+        return heap_status_message(status);
+    }
+    status = heap_ui_adopt_value(heap, owner, animator);
+    if (status != HEAP_OK) {
+        heap_free(heap, animator);
+        return heap_status_message(status);
+    }
+    return ui_bind_animator(node, player, animator.as.object.handle);
 }
 
 HeapStatus heap_ui_adopt_children(Heap *heap, Value parent_value, Value children)

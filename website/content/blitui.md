@@ -75,7 +75,7 @@ BlitUI exposes the retained UI controls through the Add dialog. Choose a control
 
 ### Choose a control
 
-- Labels, rich captions, Images and TextureButtons display text and artwork.
+- Labels, rich captions, Images, AnimatedImages and TextureButtons display text and artwork.
 - Buttons, CheckBoxes, Sliders and OptionButtons provide interactive values and signals.
 - VBox, HBox, Grid, flow, scroll and split containers arrange children.
 - ListView, GridView and TreeView display collections with stable item IDs and optional reusable row templates.
@@ -108,6 +108,96 @@ In an HBox, child horizontal alignment controls where the entire group sits alon
 The child's Horizontal and Vertical fields control its placement in its parent. Use Inherit or reset to follow the container's child defaults. Text HAlign and VAlign instead position text within the selected control.
 
 Turn on Layout to inspect bounds, padding and anchors. Use the center move grip on independently positioned controls, and the resize handles or the Inspector to change dimensions. Flow and grid children are arranged by their containers.
+
+## Parenting and shadows
+
+Any ordinary control can own other controls. Create an Image inside a Button,
+a Label inside another Label or an AnimatedImage inside an Image. Drag a row
+in the hierarchy onto its new parent to reparent it. Drag between rows to
+reorder siblings. Undo and redo restore hierarchy changes. Ordinary controls
+place their children freely using offsets and alignment. Containers arrange
+their direct children according to their layout rules.
+
+Select a Label and expand **Text Shadow** in Properties. Choose Shadow Color
+with the existing RGBA picker and enter the signed X and Y Shadow Offset.
+Alpha zero disables the shadow and both offset components default to zero.
+Shadows use the same texture or scalable font as the foreground text and
+leave its layout size unchanged. Reset removes the authored override.
+
+```blit
+import ui
+
+label := ui.label("Ready", size = 22)
+ui.style(label, shadow_color = #000000a0, shadow_offset = vec2(2, 2))
+child := ui.label("Online", size = 12)
+ui.style(child, offset = vec2(0, 28))
+ui.add(label, child)
+free(label)
+```
+
+## AnimatedImage
+
+Add AnimatedImage from the Graphics category. Its Animation section contains
+the initial animation, **Edit Animations**, Autoplay and Speed. Its appearance
+and layout use the same image fitting and styling options as Image. A new
+control has an empty `default` animation.
+
+### Author frames
+
+1. Open **Edit Animations**. Select a named clip or use the name controls to
+   add, rename, duplicate or delete it.
+2. Browse to a source image. In Existing slices, choose named image regions
+   from project enums. In Grid slicing, enter the cell width, height, X/Y
+   offsets and X/Y spacing to overlay complete cells on the image.
+3. Click frames, Ctrl-click to toggle, Shift-click to select a range or use
+   Select all and Clear. Add the selected frames. Repeat with another source
+   image to make a mixed-image animation.
+4. In the frame strip, drag selected frames to reorder them, use Ctrl+D to
+   duplicate selected references and Delete to remove them. Right-click for
+   duplicate, remove and duration commands. Scroll horizontally for long clips.
+5. Set FPS, Loop and optional per-frame duration in milliseconds. Zero uses
+   the FPS interval. Use the preview Play, Pause, Stop, Restart and slider
+   controls to inspect the selected animation.
+
+The canvas reflects animation edits immediately. Each edit participates in
+undo and redo. Preview playback leaves saved playback settings and document
+history unchanged. Save the blueprint to keep the changes. The image resource
+catalog includes the frame dependencies, so missing assets can be repaired
+through the normal project resource workflow.
+
+### Use an AnimatedImage in code
+
+The loaded control owns its playback instance. Two controls can share the
+same editable definition with independent speed, selection and frame position.
+Its intrinsic size is the largest width and height across its definition.
+An empty clip is safe to select and play and draws nothing. Nonlooping playback
+emits `animation_finished()` once and holds its last frame until stopped or
+restarted.
+
+```blit
+import ui
+import image
+import animation
+
+sheet := image.create(32, 16, #78b9a0)
+regions := animation.grid_regions(image.size(sheet), vec2(16, 16))
+definition := animation.sequence()
+animation.set_clip(definition, "default", regions, fps = 6, source = sheet)
+free(regions)
+free(sheet)
+a := ui.animatedimage(definition, autoplay = false)
+b := ui.animatedimage(definition, speed = 0.5)
+free(definition)
+animation.play(a.animator, "default")
+a.animation_finished.connect(fn()
+    print("Animation completed")
+end)
+root := ui.hbox([a, b])
+free(root)
+```
+
+See the [Sprite animation reference](/stdlib/next/animation/) for playback,
+frame editing, shared definitions and querying animation state.
 
 ## Responsive layouts
 
@@ -155,7 +245,7 @@ A reusable component is a saved blueprint linked into another blueprint. Author 
 
 ### Build and reuse a slot
 
-Create a slot blueprint with an Image, Label and Button. Define the public data and internal bindings it needs. Save the slot and open your inventory blueprint. Drag the slot from Blueprints to a compatible container in the hierarchy.
+Create a slot blueprint with an Image, Label and Button. Define the public data and internal bindings it needs. Save the slot and open your inventory blueprint. Drag the slot from Blueprints into a suitable parent in the hierarchy.
 
 The slot maintains its own named-node scope. Two instances can have the same internal node names. Select each instance to configure its public properties, name, root layout and styling.
 

@@ -163,6 +163,8 @@ def result_help(row):
         text = "If a node is found, it belongs to the interface. Do not free it separately."
     elif result == "any" and (mod, name) in OPTIONAL_RESOURCES:
         text = "If the result is not <code>nil</code>, call <code>free()</code> when finished."
+    elif mod == "ui" and name == "animator":
+        text = "The AnimatedImage owns the player. Use the borrowed handle while the control is alive."
     elif result in OWNED_RESOURCES:
         text = "Call <code>free()</code> on this resource when you finish using it."
     elif result in ("array", "dict"):

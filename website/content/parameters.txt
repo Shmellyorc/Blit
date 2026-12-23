@@ -689,3 +689,11 @@ ui.enum_value.type Name of the authored local or imported enum definition.
 ui.enum_value.member Name of the member in the chosen enum definition.
 ui.component_signal.name Name of the component's declared public signal.
 ui.save_definitions.document Editable shared enum and dictionary definitions document.
+animation.set_clip.frames Ordered image handles, regions with a source, or frame records with optional duration and event.
+animation.set_clip.source Shared image for frame entries that supply only a region.
+animation.grid_regions.image_size Size of the source image in pixels.
+ui.animatedimage.definition Animation definition to share with the new control.
+ui.animatedimage.animation Initial named animation to select.
+ui.animatedimage.autoplay Begin automatic playback on creation.
+ui.animatedimage.speed Playback speed multiplier for this control.
+shadow_offset Signed horizontal and vertical displacement of a text shadow in logical pixels.

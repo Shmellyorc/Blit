@@ -1,0 +1,76 @@
+import animation
+import draw
+import image
+import input
+import system
+import ui
+import window
+
+root : any = nil
+first : any = nil
+second : any = nil
+smoke := false
+frames := 0
+
+export fn enter()
+    args := system.arguments()
+    smoke = find(args, "--smoke") != nil
+    free(args)
+    window.create(640, 320, "Animated badges", 320, 160, scale = window.scale.PIXEL_PERFECT, hidden = smoke)
+
+    // A four-cell sheet generated in memory. Each cell has a different glow.
+    sheet := image.create(64, 16, #00000000)
+    palette := [#6baf8c, #a4dca0, #fce0a2, #a4dca0]
+    for frame in 4 then
+        for y in 16 then
+            for x in 16 then
+                if (x - 7) * (x - 7) + (y - 7) * (y - 7) < 46 then
+                    image.set_pixel(sheet, frame * 16 + x, y, palette[frame])
+                end
+            end
+        end
+    end
+    free(palette)
+    definition := animation.sequence()
+    regions := animation.grid_regions(image.size(sheet), vec2(16, 16))
+    animation.set_clip(definition, "default", regions, fps = 5, source = sheet)
+    free(regions)
+    free(sheet)
+
+    first = ui.animatedimage(definition, mode = ui.image_mode.FIT)
+    second = ui.animatedimage(definition, speed = 0.5, mode = ui.image_mode.FIT)
+    free(definition)
+    ui.style(first, size = vec2(64, 64))
+    ui.style(second, size = vec2(64, 64))
+
+    caption := ui.label("Ready", size = 13)
+    ui.style(caption, offset = vec2(3, 46), shadow_color = #000000c0, shadow_offset = vec2(1, 1))
+    ui.add(first, caption)
+    root = ui.hbox([first, second], spacing = 24)
+    ui.style(root, padding = vec2(16, 12))
+end
+
+export fn update(delta : float)
+    ui.update(root)
+    if input.key_pressed("Escape") then window.close() end
+    if smoke then
+        frames += 1
+        if frames == 3 then
+            animation.pause(first.animator)
+            animation.set_frame(first.animator, 2)
+            assert(animation.frame(first.animator) == 2)
+            assert(animation.is_playing(second.animator))
+            print("animated badges verified")
+            window.close()
+        end
+    end
+end
+
+export fn draw()
+    draw.clear(#222f42)
+    ui.draw(root, position = vec2(76, 36))
+end
+
+export fn exit()
+    free(root)
+end

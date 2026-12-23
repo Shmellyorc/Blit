@@ -1,3 +1,4 @@
+import animation
 import archive
 import canvas
 import draw
@@ -1425,6 +1426,222 @@ fn replay_array_drag(root : string, measure : bool)
     free(saved)
 end
 
+fn animation_editor_tick(poll : bool)
+    if poll then input.poll() end
+    designer.update(0)
+    designer.draw()
+end
+
+fn replay_animation_editor(root : string, measure : bool)
+    file := "animation-editor.ui"
+    if measure then
+        sheet := image.create(32, 32, #60b080)
+        image.save(sheet, path.join(root, "animation-sheet.png"))
+        free(sheet)
+        named_sheet := image.create(24, 12, #93aae0)
+        image.save(named_sheet, path.join(root, "named-sheet.png"))
+        free(named_sheet)
+        definitions := {version := 1, id := "badge-frames", enums := [{id := "frames", name := "Frames", values := [
+            {id := "idle", name := "IDLE", image := {path := "named-sheet.png", region := rect(0, 0, 12, 12)}},
+            {id := "wave", name := "WAVE", image := {path := "named-sheet.png", region := rect(12, 0, 12, 12)}}
+        ]}]}
+        ui.save_definitions("badge-frames.blitdefs", definitions, root = root)
+        free(definitions)
+        frames := []
+        for i in 4 then
+            add(frames, {image := {path := "animation-sheet.png", region := rect(i * 8, 0, 8, 8)}})
+        end
+        tree := {control := ui.control.LABEL, properties := {
+            text := "Parent", size := vec2(320, 180), shadow_color := #000000a0, shadow_offset := vec2(2, 2)
+        }, children := [{control := ui.control.ANIMATEDIMAGE, properties := {
+            size := vec2(64, 48), offset := vec2(10, 20), autoplay := false,
+            animations := [{name := "default", fps := 8, loop := true, frames := frames}]
+        }}]}
+        ui.save_blueprint(file, tree, root = root)
+        free(tree)
+    end
+    designer.start(path.join(root, file), true)
+    ui.select_item(named("hierarchy"), 0, selected = false)
+    ui.select_item(named("hierarchy"), 1)
+    designer.draw()
+    select_property("animations")
+    ui.activate(named("inline_edit_animations"))
+    designer.draw()
+    assert(ui.popup_open(named("animation_editor")))
+    source := named("animation_source")
+    ui.set_text(source, "animation-sheet.png")
+    source.submitted.emit("animation-sheet.png")
+    animation_editor_tick(false)
+    ui.set_value(named("animation_source_mode"), 1)
+    animation_editor_tick(false)
+    ui.set_value(named("animation_cell_width"), 8)
+    animation_editor_tick(false)
+    ui.set_value(named("animation_cell_height"), 8)
+    animation_editor_tick(false)
+    grid := ui.canvas_bounds(named("animation_source_grid"))
+    side := math.min(grid.width, grid.height)
+    first_x := grid.x + (grid.width - side) * 0.5 + side / 8
+    first_y := grid.y + (grid.height - side) * 0.5 + side / 8
+    frame_0 := ui.bounds(named("animation_frame_0"))
+    frame_2 := ui.bounds(named("animation_frame_2"))
+    frame_3 := ui.bounds(named("animation_frame_3"))
+    if measure then
+        print(first_x, first_y, side / 4, frame_0.x + 36, frame_0.y + 26,
+            frame_2.x + 36, frame_2.y + 26, frame_3.x + 70, frame_3.y + 26)
+        return
+    end
+    // Pointer selection: plain, Ctrl-toggle, then Ctrl+Shift range in the source grid.
+    for i in 10 then animation_editor_tick(true) end
+    assert(ui.text(named("animation_source_count")) == "4 selected / 16", ui.text(named("animation_source_count")))
+    ui.activate(named("animation_add_frames"))
+    animation_editor_tick(false)
+    assert(ui.text(named("animation_frame_count")) == "Animation frames  ·  8")
+    // Multi-select frames 0 and 2, then drag them together after frame 3.
+    for i in 11 then animation_editor_tick(true) end
+    assert(not ui.dragging())
+    // The two copied frames remain selected for Ctrl+D and Delete.
+    for i in 4 then animation_editor_tick(true) end
+    assert(ui.text(named("animation_frame_count")) == "Animation frames  ·  10")
+    for i in 2 then animation_editor_tick(true) end
+    assert(ui.text(named("animation_frame_count")) == "Animation frames  ·  8")
+    for i in 2 then animation_editor_tick(true) end
+    menu := named("animation_frame_menu")
+    assert(ui.popup_open(menu))
+    ui.activate(ui.child(menu, 2))
+    animation_editor_tick(false)
+    assert(ui.focused() == named("animation_frame_duration"))
+    ui.set_value(named("animation_frame_duration"), 180)
+    ui.activate(named("animation_apply_duration"))
+    animation_editor_tick(false)
+    ui.set_text(named("animation_name_entry"), "walk")
+    ui.activate(named("animation_rename"))
+    animation_editor_tick(false)
+    assert(ui.text(named("animation_name_entry")) == "walk")
+    ui.close_popup(named("animation_editor"))
+    animation_editor_tick(false)
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint(file, root = root)
+    clip := saved.children[0].properties.animations[0]
+    assert(saved.children[0].properties.animation == "walk" and clip.name == "walk" and count(clip.frames) == 8)
+    assert(clip.frames[0].image.region == rect(8, 0, 8, 8) and clip.frames[0].duration == 0.18)
+    assert(clip.frames[1].image.region == rect(24, 0, 8, 8))
+    assert(clip.frames[2].image.region == rect(0, 0, 8, 8))
+    assert(clip.frames[3].image.region == rect(16, 0, 8, 8))
+    assert(clip.frames[4].image.region == rect(0, 0, 8, 8))
+    assert(clip.frames[5].image.region == rect(16, 0, 8, 8))
+    assert(clip.frames[6].image.region == rect(24, 0, 8, 8))
+    assert(clip.frames[7].image.region == rect(0, 8, 8, 8))
+    free(saved)
+    command("edit_menu", "undo")
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.animation == "default")
+    assert(saved.children[0].properties.animations[0].frames[0].duration == 0.18)
+    free(saved)
+    command("edit_menu", "undo")
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.animations[0].frames[0].duration == nil)
+    free(saved)
+    command("edit_menu", "redo")
+    command("edit_menu", "redo")
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.animation == "walk")
+    free(saved)
+
+    // Existing named slices from shared project definitions and a second source image.
+    select_property("animations")
+    ui.activate(named("inline_edit_animations"))
+    animation_editor_tick(false)
+    source = named("animation_source")
+    ui.set_text(source, "named-sheet.png")
+    source.submitted.emit("named-sheet.png")
+    animation_editor_tick(false)
+    assert(ui.text(named("animation_source_count")) == "0 selected / 2")
+    ui.activate(named("animation_source_all"))
+    animation_editor_tick(false)
+    ui.activate(named("animation_add_frames"))
+    animation_editor_tick(false)
+    assert(ui.text(named("animation_frame_count")) == "Animation frames  ·  10")
+    ui.set_value(named("animation_fps"), 10)
+    animation_editor_tick(false)
+    ui.set_value(named("animation_loop"), false)
+    animation_editor_tick(false)
+    ui.activate(named("animation_play"))
+    animation_editor_tick(false)
+    preview_player := named("animation_preview_image").animator
+    assert(animation.is_playing(preview_player))
+    ui.activate(named("animation_pause"))
+    animation_editor_tick(false)
+    assert(animation.is_paused(preview_player))
+    ui.set_value(named("animation_scrub"), 1)
+    animation_editor_tick(false)
+    assert(animation.frame(preview_player) == 9)
+    ui.activate(named("animation_stop"))
+    animation_editor_tick(false)
+    assert(animation.frame(preview_player) == 0)
+    ui.activate(named("animation_restart"))
+    animation_editor_tick(false)
+    assert(animation.is_playing(preview_player))
+    ui.activate(named("animation_duplicate"))
+    animation_editor_tick(false)
+    assert(ui.text(named("animation_name_entry")) == "walk copy")
+    ui.activate(named("animation_delete"))
+    animation_editor_tick(false)
+    ui.set_text(named("animation_name_entry"), "idle")
+    ui.activate(named("animation_add"))
+    animation_editor_tick(false)
+    assert(ui.text(named("animation_frame_count")) == "Animation frames  ·  0")
+    ui.activate(named("animation_delete"))
+    animation_editor_tick(false)
+    ui.close_popup(named("animation_editor"))
+    animation_editor_tick(false)
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(count(saved.children[0].properties.animations) == 1)
+    clip = saved.children[0].properties.animations[0]
+    assert(clip.fps == 10 and not clip.loop and count(clip.frames) == 10)
+    assert(clip.frames[8].slice == "IDLE" and clip.frames[9].slice == "WAVE")
+    assert(clip.frames[9].image.path == "named-sheet.png" and clip.frames[9].image.region == rect(12, 0, 12, 12))
+    free(saved)
+
+    // The shadow controls use the standard color and vector editors.
+    ui.select_item(named("hierarchy"), 1, selected = false)
+    ui.select_item(named("hierarchy"), 0)
+    shadow := ui.child(select_property("shadow_color"), 1)
+    ui.set_value(shadow, #301010b0)
+    select_property("shadow_offset")
+    x := named("inline_shadow_offset_X")
+    y := named("inline_shadow_offset_Y")
+    ui.set_text(x, "-3")
+    ui.set_text(y, "4")
+    x.submitted.emit("-3")
+    designer.draw()
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.properties.shadow_color == #301010b0 and saved.properties.shadow_offset == vec2(-3, 4))
+    free(saved)
+    command("edit_menu", "undo")
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.properties.shadow_offset == vec2(2, 2))
+    free(saved)
+    command("edit_menu", "redo")
+
+    // The palette creates a default empty animation beneath the selected ordinary control.
+    ui.activate(named("add_control"))
+    ui.set_text(named("control_search"), "AnimatedImage")
+    ui.activate(named("insert_control"))
+    designer.draw()
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(count(saved.children) == 2 and saved.children[1].control == ui.control.ANIMATEDIMAGE)
+    assert(saved.children[1].properties.animations[0].name == "default")
+    assert(count(saved.children[1].properties.animations[0].frames) == 0)
+    free(saved)
+end
+
 fn open_project_blueprint(file : string)
     browser := named("blueprints")
     id := designer.asset_id(file)
@@ -2320,7 +2537,14 @@ fn verify_game_paths(root : string)
         {component := "ui/components/patch.ui"},
         {control := ui.control.PANEL, properties := {theme := "ui/skin.uitheme", size := vec2(45, 28), offset := vec2(0, 30)},
             children := [{control := ui.control.LABEL, properties := {font := "graphics/face.ttf", text := "HUD"},
-                refs := ["caption"]}]}
+                refs := ["caption"]}]},
+        {control := ui.control.ANIMATEDIMAGE, properties := {name := "badge", size := vec2(20, 16), offset := vec2(65, 54), autoplay := false, animations := [
+            {name := "default", fps := 8, loop := false, frames := [
+                {image := {path := "graphics/ui.png", region := rect(0, 0, 8, 12)}, slice := "red"},
+                {image := {path := "graphics/ui.png", region := rect(8, 0, 8, 12)}, duration := 0.15}
+            ]}
+        ]}, children := [{control := ui.control.LABEL, properties := {text := "Badge", shadow_color := #000000a0,
+            shadow_offset := vec2(2, 2), offset := vec2(0, 20)}}]}
     ]}
     defer free(authored)
     ui.save_blueprint("ui/screen.ui", authored, root = workspace, validate = true)
@@ -2371,6 +2595,9 @@ fn verify_game_paths(root : string)
     assert(tree.children[3].component == component)
     assert(tree.children[4].properties.theme == "assets/ui/skin.uitheme")
     assert(tree.children[4].children[0].properties.font == "assets/graphics/face.ttf")
+    frames := tree.children[5].properties.animations[0].frames
+    assert(frames[0].image.path == "assets/graphics/ui.png" and frames[0].slice == "red")
+    assert(frames[1].image.path == "assets/graphics/ui.png" and frames[1].image.region == rect(8, 0, 8, 12))
 end
 
 fn verify_resource_cards(root : string)
@@ -2901,6 +3128,12 @@ export fn enter()
         end
     else if mode == "label_replay" then
         replay_label(root)
+    else if mode == "animation_editor_measure" or mode == "animation_editor_replay" then
+        replay_animation_editor(root, mode == "animation_editor_measure")
+        if mode == "animation_editor_measure" then
+            window.close()
+            return
+        end
     else if mode == "array_drag_measure" or mode == "array_drag_replay" then
         replay_array_drag(root, mode == "array_drag_measure")
         if mode == "array_drag_measure" then

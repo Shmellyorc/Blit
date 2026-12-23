@@ -1,0 +1,923 @@
+import animation
+import canvas
+import draw
+import image
+import input
+import math
+import path
+import text
+import ui
+import "./properties" as props
+import "./pickers" as pickers
+import "./viewport" as viewport
+
+const frame_limit := 4096
+const clip_limit := 128
+const card_size := vec2(86, 88)
+
+fn wide(node : ui_node)
+    ui.style(node, horizontal = ui.align.STRETCH)
+end
+
+fn number(minimum : float, maximum : float, value : float, name : string) -> ui_node
+    field := ui.spinbox(minimum, maximum, value = value, increment = 1, name = name)
+    ui.style(field, size = vec2(76, 28))
+    return field
+end
+
+export fn default_animation() -> dict
+    return {name := "default", fps := 8, loop := true, frames := []}
+end
+
+export fn names(authored : any) -> array
+    result := []
+    if authored != nil then
+        for clip in authored then add(result, clip.name) end
+    end
+    if count(result) == 0 then add(result, "default") end
+    return result
+end
+
+fn index_of(clips : array, name : string) -> int
+    for index, clip in clips then
+        if clip.name == name then return index end
+    end
+    return -1
+end
+
+fn slice_entries(output : array, enums : any)
+    if enums == nil then return end
+    for schema in enums then
+        if schema.values == nil then continue end
+        for member in schema.values then
+            if not props.descriptor(member.image) or member.image.region == nil then continue end
+            name := member.name
+            if member.image.slice != nil and member.image.slice != "" then name = member.image.slice end
+            add(output, {name := name, image := {path := member.image.path, region := member.image.region}})
+        end
+    end
+end
+
+export fn existing_slices(catalog : dict, contract : any) -> array
+    found := []
+    if contract != nil then slice_entries(found, contract.enums) end
+    for asset in catalog.assets then
+        if asset.kind == "definitions" and asset.definitions != nil then
+            slice_entries(found, asset.definitions.enums)
+        end
+    end
+    return found
+end
+
+clip_picker := ui.optionbutton(["default"], dropdown = true, name = "animation_edit_name")
+clip_name := ui.textbox("default", name = "animation_name_entry")
+clip_add := ui.button("Add", name = "animation_add")
+clip_rename := ui.button("Rename", name = "animation_rename")
+clip_duplicate := ui.button("Duplicate", name = "animation_duplicate")
+clip_delete := ui.button("Delete", name = "animation_delete")
+source_path := ui.textbox("", name = "animation_source")
+browse := ui.button("Browse…", name = "animation_browse")
+source_mode := ui.optionbutton(["Existing slices", "Grid slicing"], dropdown = true, name = "animation_source_mode")
+cell_x := number(1, 16384, 16, "animation_cell_width")
+cell_y := number(1, 16384, 16, "animation_cell_height")
+offset_x := number(0, 16384, 0, "animation_grid_offset_x")
+offset_y := number(0, 16384, 0, "animation_grid_offset_y")
+spacing_x := number(0, 16384, 0, "animation_grid_spacing_x")
+spacing_y := number(0, 16384, 0, "animation_grid_spacing_y")
+grid_fields := ui.hbox([ui.label("Cell W / H", size = 13), cell_x, cell_y,
+    ui.label("Offset X / Y", size = 13), offset_x, offset_y,
+    ui.label("Spacing X / Y", size = 13), spacing_x, spacing_y], spacing = 6)
+
+source_view := ui.canvasview(size = vec2(-1, 166), name = "animation_source_grid")
+slice_cards := ui.grid(columns = 5, spacing = 4, name = "animation_slice_cards")
+slice_scroll := ui.scroll(slice_cards, size = vec2(-1, 166), name = "animation_slice_scroll")
+select_all_source := ui.button("Select all", name = "animation_source_all")
+clear_source := ui.button("Clear", name = "animation_source_clear")
+add_frames := ui.button("Add selected frames", name = "animation_add_frames")
+source_summary := ui.label("", name = "animation_source_count", size = 13)
+
+frame_cards := ui.hbox(spacing = 6, name = "animation_frame_cards")
+frame_scroll := ui.scroll(frame_cards, size = vec2(-1, card_size.y + 6), name = "animation_frame_scroll")
+frame_scrollbar := ui.hscrollbar(0, 1, name = "animation_frame_scrollbar")
+frame_count := ui.label("Animation frames", name = "animation_frame_count", size = 13)
+select_all_frames := ui.button("Select all", name = "animation_frames_all")
+clear_frames := ui.button("Clear", name = "animation_frames_clear")
+duplicate_frames := ui.button("Duplicate", name = "animation_frames_duplicate")
+remove_frames := ui.button("Remove", name = "animation_frames_remove")
+duration_field := number(0, 3599999, 0, "animation_frame_duration")
+duration_apply := ui.button("Set duration", name = "animation_apply_duration")
+fps_field := ui.spinbox(0.001, 1000000000, value = 8, increment = 0.001, name = "animation_fps")
+ui.style(fps_field, size = vec2(84, 28))
+loop_field := ui.checkbox("Loop", checked = true, name = "animation_loop")
+
+preview_definition := animation.sequence()
+preview_image := ui.animatedimage(preview_definition, autoplay = false, mode = ui.image_mode.FIT, name = "animation_preview_image")
+preview_view := ui.canvasview(children = preview_image, size = vec2(-1, 100), name = "animation_preview")
+play := ui.button("Play", name = "animation_play")
+pause := ui.button("Pause", name = "animation_pause")
+stop := ui.button("Stop", name = "animation_stop")
+restart := ui.button("Restart", name = "animation_restart")
+scrub := ui.hslider(0, 1, name = "animation_scrub")
+playback_status := ui.label("Frame 0 / 0", size = 13, name = "animation_playback_status")
+note := ui.label("", size = 12, name = "animation_editor_status")
+
+menu_duplicate := ui.menuitem("Duplicate")
+menu_remove := ui.menuitem("Remove")
+menu_duration := ui.menuitem("Set duration")
+frame_menu := ui.popupmenu([menu_duplicate, menu_remove, menu_duration], name = "animation_frame_menu")
+
+ui.style(clip_picker, size = vec2(156, 30))
+ui.style(clip_name, horizontal = ui.align.STRETCH, minimum = vec2(100, 26))
+ui.style(source_path, horizontal = ui.align.STRETCH)
+ui.style(source_view, horizontal = ui.align.STRETCH)
+ui.style(slice_scroll, horizontal = ui.align.STRETCH)
+ui.style(frame_scroll, horizontal = ui.align.STRETCH)
+ui.style(frame_scrollbar, horizontal = ui.align.STRETCH, size = vec2(-1, 14))
+ui.style(source_summary, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)
+ui.style(frame_count, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)
+ui.style(preview_view, horizontal = ui.align.STRETCH)
+ui.style(preview_image, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+ui.style(scrub, horizontal = ui.align.STRETCH)
+ui.style(note, horizontal = ui.align.STRETCH)
+
+clip_row := ui.hbox([ui.label("Animation"), clip_picker, clip_name, clip_add, clip_rename, clip_duplicate, clip_delete], spacing = 5)
+source_row := ui.hbox([ui.label("Image"), source_path, browse, source_mode], spacing = 6)
+select_row := ui.hbox([source_summary, select_all_source, clear_source, add_frames], spacing = 5)
+frame_header := ui.hbox([frame_count, select_all_frames, clear_frames, duplicate_frames, remove_frames], spacing = 5)
+timing_row := ui.hbox([ui.label("Duration (ms, 0 = FPS)", size = 12), duration_field, duration_apply,
+    ui.label("FPS"), fps_field, loop_field], spacing = 5)
+playback_row := ui.hbox([play, pause, stop, restart, scrub, playback_status], spacing = 5)
+wide(clip_row)
+wide(source_row)
+wide(grid_fields)
+wide(select_row)
+wide(frame_header)
+wide(timing_row)
+wide(playback_row)
+body := ui.vbox([clip_row, source_row, grid_fields, source_view, slice_scroll, select_row,
+    frame_header, frame_scroll, frame_scrollbar, timing_row, preview_view, playback_row, note, frame_menu], spacing = 5)
+wide(body)
+content_scroll := ui.scroll(body, name = "animation_editor_scroll")
+ui.style(content_scroll, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+export view := ui.dialog(content_scroll, title = "Animation Editor", size = vec2(900, 680), name = "animation_editor")
+
+clips := []
+slices := []
+candidates := []
+source_selection := []
+frame_selection := []
+textures := {}
+project_root := ""
+source_file := ""
+initial_name := "default"
+selected_clip := 0
+source_anchor := -1
+frame_anchor := -1
+last_playback_frame := -2
+source_canvas : any
+preview_canvas : any
+placeholder : any
+source_texture : any
+commit_edit : any
+notify : any
+pending := ""
+pending_index := -1
+pending_destination := -1
+requested_source := ""
+refreshing := false
+opening := false
+source_dirty := true
+frame_dirty := true
+preview_dirty := true
+
+fn status(message : string)
+    ui.set_text(note, message)
+    if message != "" and notify != nil then notify(message) end
+end
+
+fn current() -> dict
+    return clips[selected_clip]
+end
+
+fn selected(indices : array, index : int) -> bool
+    return find(indices, index) != nil
+end
+
+fn select_index(indices : array, index : int, anchor : int) -> int
+    shift := input.key_down("Left Shift") or input.key_down("Right Shift")
+    control := input.key_down("Left Ctrl") or input.key_down("Right Ctrl")
+    if shift and anchor >= 0 then
+        if not control then clear(indices) end
+        for i in math.min(anchor, index)..math.max(anchor, index) + 1 then
+            if not selected(indices, i) then add(indices, i) end
+        end
+        return anchor
+    end
+    if control then
+        old := find(indices, index)
+        if old == nil then add(indices, index)
+        else remove(indices, old) end
+    else
+        clear(indices)
+        add(indices, index)
+    end
+    return index
+end
+
+fn select_all(indices : array, total : int)
+    clear(indices)
+    for index in total then add(indices, index) end
+end
+
+fn schedule(operation : string, index : int, destination : int)
+    pending = operation
+    pending_index = index
+    pending_destination = destination
+end
+
+fn load_texture(file : string) -> image
+    existing : any = get(textures, file)
+    if existing != nil then return existing end
+    texture := image.load(path.join(project_root, file))
+    textures[file] = texture
+    return get(textures, file)
+end
+
+fn texture_for(frame : dict) -> image
+    file := props.display(frame.image, "image")
+    texture := load_texture(file)
+    region := rect(0, 0, image.size(texture).x, image.size(texture).y)
+    if props.descriptor(frame.image) and frame.image.region != nil then region = frame.image.region end
+    return image.slice(texture, convert(region.x, "int"), convert(region.y, "int"),
+        convert(region.width, "int"), convert(region.height, "int"))
+end
+
+fn thumbnail(frame : dict) -> image
+    try
+        return texture_for(frame)
+    catch problem
+        status(problem)
+        return image.slice(placeholder, 0, 0, 8, 8)
+    end
+end
+
+fn color_card(button : ui_node, index : int, frame : bool)
+    chosen := selected(frame_selection, index)
+    if not frame then chosen = selected(source_selection, index) end
+    background := #343841
+    if chosen then background = #4276bb
+    else if frame and last_playback_frame == index then background = #526b58 end
+    ui.paint(button, background = background)
+end
+
+fn card(frame : dict, index : int, sequence : bool) -> ui_node
+    name := "animation_slice_{index}"
+    if sequence then name = "animation_frame_{index}" end
+    button := ui.button("", name = name)
+    ui.style(button, size = card_size, minimum = vec2(0, 0), padding = 0)
+    color_card(button, index, sequence)
+    texture := thumbnail(frame)
+    picture := ui.image(texture, mode = ui.image_mode.FIT)
+    free(texture)
+    ui.style(picture, size = vec2(card_size.x - 12, 52), offset = vec2(6, 5))
+    ui.add(button, picture)
+    caption := "{index}"
+    if not sequence then caption = "{frame.name}" end
+    label := ui.label(caption, size = 12)
+    ui.style(label, size = vec2(card_size.x - 8, 16), offset = vec2(4, 57), clip = true)
+    ui.add(button, label)
+    if sequence then
+        duration := 1000 / current().fps
+        if frame.duration != nil then duration = frame.duration * 1000 end
+        timing := ui.label("{math.round(duration)} ms", size = 11)
+        ui.style(timing, offset = vec2(4, 73), size = vec2(card_size.x - 8, 14), clip = true)
+        ui.add(button, timing)
+        discard := ui.button("×", name = "animation_remove_frame_{index}")
+        ui.style(discard, size = vec2(20, 20), minimum = vec2(0, 0), padding = 0,
+            horizontal = ui.align.END, vertical = ui.align.START, layer = 1)
+        discard.pressed.connect(fn() schedule("remove_one", index, -1) end)
+        ui.add(button, discard)
+        button.pressed.connect(fn() schedule("select_frame", index, -1) end)
+        ui.drag_source(button, fn(source : ui_node, item : any) -> any
+            return {frame := index, owner := frame_cards}
+        end, preview = fn(source : ui_node, item : any) -> ui_node
+            return ui.panel(ui.label("Frame {index}"), padding = 6)
+        end)
+        ui.drop_target(button, fn(target : ui_node, payload : any, point : vec2) -> bool
+            return props.descriptor(payload) and payload.owner == frame_cards and payload.frame != nil
+        end, fn(target : ui_node, payload : any, point : vec2)
+            box := ui.bounds(target)
+            destination := index
+            if point.x >= box.x + box.width * 0.5 then destination += 1 end
+            schedule("move_frames", payload.frame, destination)
+        end)
+    else
+        button.pressed.connect(fn() schedule("select_source", index, -1) end)
+    end
+    return button
+end
+
+fn clear_children(parent : ui_node)
+    for ui.child_count(parent) > 0 then free(ui.detach(parent, ui.child(parent, 0))) end
+end
+
+fn rebuild_selection()
+    if ui.value(source_mode) == 0 then
+        for i in ui.child_count(slice_cards) then color_card(ui.child(slice_cards, i), i, false) end
+    end
+    for i in ui.child_count(frame_cards) then color_card(ui.child(frame_cards, i), i, true) end
+    ui.set_text(source_summary, "{count(source_selection)} selected / {count(candidates)}")
+    ui.style(add_frames, enabled = count(source_selection) > 0)
+    ui.style(duplicate_frames, enabled = count(frame_selection) > 0)
+    ui.style(remove_frames, enabled = count(frame_selection) > 0)
+    ui.style(duration_apply, enabled = count(frame_selection) > 0)
+    source_dirty = true
+end
+
+fn refresh_candidates()
+    clear(candidates)
+    clear(source_selection)
+    source_anchor = -1
+    clear_children(slice_cards)
+    grid := ui.value(source_mode) == 1
+    ui.style(grid_fields, visible = grid)
+    ui.style(source_view, visible = grid)
+    ui.style(slice_scroll, visible = not grid)
+    if source_texture != nil then
+        if grid then
+            try
+                regions := animation.grid_regions(image.size(source_texture), vec2(ui.value(cell_x), ui.value(cell_y)),
+                    vec2(ui.value(offset_x), ui.value(offset_y)), vec2(ui.value(spacing_x), ui.value(spacing_y)))
+                defer free(regions)
+                for index, region in regions then
+                    add(candidates, {name := "{index}", image := {path := source_file, region := region}})
+                end
+            catch problem
+                status(problem)
+            end
+        else
+            for frame in slices then
+                if frame.image.path != source_file then continue end
+                candidate := {name := frame.name, slice := frame.name, image := copy(frame.image, deep = true)}
+                add(candidates, candidate)
+            end
+            if count(candidates) == 0 then add(candidates, {name := "Whole image", image := source_file}) end
+            for index, frame in candidates then ui.add(slice_cards, card(frame, index, false)) end
+        end
+    end
+    rebuild_selection()
+end
+
+fn select_source(file : string)
+    source_file = ""
+    source_texture = nil
+    if file != "" then
+        try
+            source_file = pickers.resource_path(project_root, file)
+            source_texture = load_texture(source_file)
+            status("")
+        catch problem
+            status(problem)
+        end
+    end
+    ui.set_text(source_path, file)
+    refresh_candidates()
+end
+
+fn rebuild_preview()
+    if not opening then return end
+    frames := []
+    defer free(frames)
+    clip := current()
+    for frame in clip.frames then
+        texture := thumbnail(frame)
+        record := {image := texture}
+        if frame.duration != nil then record.duration = frame.duration end
+        add(frames, record)
+    end
+    animation.set_clip(preview_definition, "default", frames, fps = clip.fps, loop = clip.loop)
+    last_playback_frame = -2
+    preview_dirty = false
+end
+
+fn rebuild_frames()
+    offset := ui.scroll_offset(frame_scroll)
+    restore_focus := frame_context()
+    clear_children(frame_cards)
+    clip := current()
+    for index, frame in clip.frames then ui.add(frame_cards, card(frame, index, true)) end
+    ui.set_text(frame_count, "Animation frames  ·  {count(clip.frames)}")
+    refreshing = true
+    ui.set_value(fps_field, clip.fps)
+    ui.set_value(loop_field, clip.loop)
+    ui.set_text(clip_name, clip.name)
+    refreshing = false
+    ui.set_scroll(frame_scroll, offset)
+    if restore_focus and count(frame_selection) > 0 and frame_selection[0] < ui.child_count(frame_cards) then
+        ui.focus(ui.child(frame_cards, frame_selection[0]))
+    end
+    rebuild_selection()
+    frame_dirty = false
+end
+
+fn rebuild_clips()
+    options := names(clips)
+    defer free(options)
+    refreshing = true
+    ui.set_choices(clip_picker, options, selected = selected_clip)
+    refreshing = false
+    frame_dirty = true
+    preview_dirty = true
+end
+
+fn edit_name(name : string) -> string
+    result := text.trim(name)
+    if result == "" or count(result) > 128 then throw "Enter an animation name up to 128 characters" end
+    return result
+end
+
+fn unique_name(base : string) -> string
+    base = text.substring(base, 0, math.min(count(base), 110))
+    name := "{base} copy"
+    suffix := 2
+    for index_of(clips, name) >= 0 then
+        name = "{base} copy {suffix}"
+        suffix += 1
+    end
+    return name
+end
+
+fn modify_clip(operation : string)
+    clip := current()
+    if operation == "add_clip" then
+        if count(clips) >= clip_limit then throw "Animation limit reached" end
+        name := edit_name(ui.text(clip_name))
+        if index_of(clips, name) >= 0 then throw "An animation with that name already exists" end
+        entry := default_animation()
+        entry.name = name
+        add(clips, entry)
+        selected_clip = count(clips) - 1
+    else if operation == "rename_clip" then
+        name := edit_name(ui.text(clip_name))
+        if name != clip.name and index_of(clips, name) >= 0 then throw "An animation with that name already exists" end
+        if initial_name == clip.name then initial_name = name end
+        clip.name = name
+    else if operation == "duplicate_clip" then
+        if count(clips) >= clip_limit then throw "Animation limit reached" end
+        clone := copy(clip, deep = true)
+        clone.name = unique_name(clip.name)
+        add(clips, clone)
+        selected_clip = count(clips) - 1
+    else if operation == "delete_clip" then
+        old := clip.name
+        free(remove(clips, selected_clip))
+        if count(clips) == 0 then add(clips, default_animation()) end
+        selected_clip = math.min(selected_clip, count(clips) - 1)
+        if initial_name == old then
+            initial_name = "default"
+            if index_of(clips, initial_name) < 0 then initial_name = clips[0].name end
+        end
+    end
+    clear(frame_selection)
+    frame_anchor = -1
+end
+
+fn modify_frame_order(operation : string, index : int, destination : int)
+    clip := current()
+    frames := clip.frames
+    count_before := count(frames)
+    if operation == "remove_one" or (operation == "move_frames" and not selected(frame_selection, index)) then
+        clear(frame_selection)
+        add(frame_selection, index)
+    end
+    if operation == "duplicate_frames" and count_before + count(frame_selection) > frame_limit then throw "Animation frame limit reached" end
+    replacement := []
+    moving := []
+    defer free(moving)
+    insert_at := 0
+    last := -1
+    for i in count_before then
+        chosen := selected(frame_selection, i)
+        if chosen then
+            last = i
+            if operation == "move_frames" or operation == "duplicate_frames" then
+                add(moving, copy(frames[i], deep = true))
+            end
+        end
+        if (operation != "remove_frames" and operation != "remove_one" and operation != "move_frames") or not chosen then
+            add(replacement, copy(frames[i], deep = true))
+            if i < destination then insert_at += 1 end
+        end
+    end
+    if operation == "duplicate_frames" then insert_at = last + 1 end
+    clear(frame_selection)
+    for i in count(moving) then
+        add(replacement, copy(moving[i], deep = true), index = insert_at + i)
+        add(frame_selection, insert_at + i)
+    end
+    clip.frames = replacement
+    frame_anchor = -1
+end
+
+fn modify_frames(operation : string, index : int, destination : int)
+    clip := current()
+    frames := clip.frames
+    switch operation
+    case "add_frames" then
+        if count(frames) + count(source_selection) > frame_limit then throw "Animation frame limit reached" end
+        for i in source_selection then
+            candidate := candidates[i]
+            record := {image := candidate.image}
+            if props.managed(candidate.image) then record.image = copy(candidate.image, deep = true) end
+            if candidate.slice != nil then record.slice = candidate.slice end
+            add(frames, record)
+        end
+    case "duration" then
+        duration := ui.value(duration_field) / 1000
+        for i in frame_selection then
+            if duration == 0 then remove(frames[i], "duration")
+            else frames[i].duration = duration end
+        end
+    case "fps" then clip.fps = ui.value(fps_field)
+    case "loop" then clip.loop = ui.value(loop_field)
+    else modify_frame_order(operation, index, destination)
+    end
+end
+
+fn commit_operation(operation : string, index : int, destination : int)
+    previous := copy(clips, deep = true)
+    old_initial := initial_name
+    old_index := selected_clip
+    try
+        if operation == "add_clip" or operation == "rename_clip" or operation == "duplicate_clip" or operation == "delete_clip" then
+            modify_clip(operation)
+        else modify_frames(operation, index, destination) end
+        callback := commit_edit
+        callback(clips, initial_name)
+        status("")
+        free(previous)
+    catch problem
+        free(clips)
+        clips = previous
+        initial_name = old_initial
+        selected_clip = old_index
+        clear(frame_selection)
+        status(problem)
+    end
+    rebuild_clips()
+end
+
+fn choose_frame(index : int)
+    if index < 0 or index >= count(current().frames) then return end
+    frame_anchor = select_index(frame_selection, index, frame_anchor)
+    player := preview_image.animator
+    animation.pause(player)
+    animation.set_frame(player, index)
+    frame := current().frames[index]
+    duration := 0
+    if frame.duration != nil then duration = frame.duration * 1000 end
+    ui.set_value(duration_field, duration)
+    rebuild_selection()
+end
+
+fn process_pending()
+    operation := pending
+    index := pending_index
+    destination := pending_destination
+    pending = ""
+    if operation == "" then return end
+    if operation == "source" then select_source(requested_source)
+    else if operation == "grid" then refresh_candidates()
+    else if operation == "choose_clip" then
+        selected_clip = index
+        clear(frame_selection)
+        frame_anchor = -1
+        animation.stop(preview_image.animator)
+        rebuild_clips()
+    else if operation == "select_source" then
+        source_anchor = select_index(source_selection, index, source_anchor)
+        rebuild_selection()
+    else if operation == "select_frame" then choose_frame(index)
+    else if operation == "source_all" then
+        select_all(source_selection, count(candidates))
+        rebuild_selection()
+    else if operation == "source_clear" then
+        clear(source_selection)
+        source_anchor = -1
+        rebuild_selection()
+    else if operation == "frame_all" then
+        select_all(frame_selection, count(current().frames))
+        rebuild_selection()
+    else if operation == "frame_clear" then
+        clear(frame_selection)
+        frame_anchor = -1
+        rebuild_selection()
+    else if operation == "duration_focus" then ui.focus(duration_field)
+    else commit_operation(operation, index, destination) end
+end
+
+fn choose_file()
+    if not opening then return end
+    root := project_root
+    try
+        file := await pickers.resource(root, source_file, "image")
+        if file == nil or not opening or root != project_root then return end
+        requested_source = file
+        schedule("source", -1, -1)
+    catch problem
+        status(problem)
+    end
+end
+
+fn checker(size : vec2)
+    draw.clear(#202125)
+    for y in math.ceil(size.y / 12) then
+        for x in math.ceil(size.x / 12) then
+            if (x + y) % 2 == 0 then draw.rect(rect(x * 12, y * 12, 12, 12), #303e4e) end
+        end
+    end
+end
+
+fn fitted_box(size : vec2) -> rect
+    pixels := image.size(source_texture)
+    scale := math.min(size.x / pixels.x, size.y / pixels.y)
+    drawn := pixels * scale
+    offset := (size - drawn) * 0.5
+    return rect(offset.x, offset.y, drawn.x, drawn.y)
+end
+
+export fn constrain(size : vec2)
+    width := math.min(900, math.max(100, size.x - 18))
+    height := math.min(680, math.max(100, size.y - 18))
+    ui.style(view, size = vec2(width, height))
+    ui.style(body, size = vec2(width - 18, -1))
+end
+
+export fn render()
+    if not opening or not ui.popup_open(view) then return end
+    preview_area := ui.canvas_bounds(preview_view)
+    preview_size := vec2(math.max(1, math.floor(preview_area.width)), math.max(1, math.floor(preview_area.height)))
+    if canvas.size(preview_canvas) != preview_size then
+        canvas.resize(preview_canvas, convert(preview_size.x, "int"), convert(preview_size.y, "int"))
+        draw.target(preview_canvas)
+        checker(preview_size)
+        draw.target(nil)
+    end
+    if ui.value(source_mode) == 1 then
+        area := ui.canvas_bounds(source_view)
+        size := vec2(math.max(1, math.floor(area.width)), math.max(1, math.floor(area.height)))
+        if canvas.size(source_canvas) != size then
+            canvas.resize(source_canvas, convert(size.x, "int"), convert(size.y, "int"))
+            source_dirty = true
+        end
+        if source_dirty then
+            source_dirty = false
+            draw.target(source_canvas)
+            checker(size)
+            if source_texture != nil then
+                box := fitted_box(size)
+                pixels := image.size(source_texture)
+                scale := box.width / pixels.x
+                draw.blit(source_texture, vec2(box.x, box.y), scale = vec2(scale, scale))
+                for index, frame in candidates then
+                    region := frame.image.region
+                    cell := rect(box.x + region.x * scale, box.y + region.y * scale, region.width * scale, region.height * scale)
+                    if selected(source_selection, index) then draw.rect(cell, #6799f04a) end
+                    border := #7b8794
+                    if selected(source_selection, index) then border = #86b4ff end
+                    draw.rect(cell, border, filled = false)
+                end
+            end
+            draw.target(nil)
+        end
+    end
+end
+
+fn select_grid(point : vec2)
+    if source_texture == nil or ui.value(source_mode) != 1 then return end
+    area := ui.canvas_bounds(source_view)
+    if not viewport.contains(area, point) then return end
+    size := canvas.size(source_canvas)
+    box := fitted_box(size)
+    local := viewport.unproject(point, area, size)
+    pixels := image.size(source_texture)
+    if not viewport.contains(box, local) then return end
+    pixel := vec2((local.x - box.x) * pixels.x / box.width, (local.y - box.y) * pixels.y / box.height)
+    for index, frame in candidates then
+        if viewport.contains(frame.image.region, pixel) then
+            source_anchor = select_index(source_selection, index, source_anchor)
+            rebuild_selection()
+            return
+        end
+    end
+end
+
+fn update_playback()
+    player := preview_image.animator
+    frame := animation.frame(player)
+    total := count(current().frames)
+    if frame == last_playback_frame then return end
+    previous := last_playback_frame
+    last_playback_frame = frame
+    if previous >= 0 and previous < ui.child_count(frame_cards) then color_card(ui.child(frame_cards, previous), previous, true) end
+    if frame >= 0 and frame < ui.child_count(frame_cards) then color_card(ui.child(frame_cards, frame), frame, true) end
+    ui.set_text(playback_status, "Frame {frame + 1} / {total}")
+    refreshing = true
+    progress := 0.0
+    if total > 1 and frame >= 0 then progress = frame / (total - 1) end
+    ui.set_value(scrub, progress)
+    refreshing = false
+end
+
+fn frame_context() -> bool
+    focus : any = ui.focused()
+    if focus == select_all_frames or focus == clear_frames or focus == duplicate_frames or focus == remove_frames or
+        focus == frame_scrollbar then return true end
+    for focus != nil then
+        if focus == frame_cards or focus == frame_scroll then return true end
+        focus = ui.parent(focus)
+    end
+    return false
+end
+
+export fn poll(consumed : bool)
+    if not opening or not ui.popup_open(view) then return end
+    process_pending()
+    if frame_dirty then rebuild_frames() end
+    if preview_dirty then rebuild_preview() end
+    if input.mouse_released("left") and not ui.dragging() then select_grid(input.mouse_position()) end
+    if input.mouse_pressed("right") then
+        point := input.mouse_position()
+        for index in ui.child_count(frame_cards) then
+            if viewport.contains(ui.bounds(ui.child(frame_cards, index)), point) and viewport.contains(ui.bounds(frame_scroll), point) then
+                if not selected(frame_selection, index) then
+                    clear(frame_selection)
+                    add(frame_selection, index)
+                    frame_anchor = index
+                    rebuild_selection()
+                end
+                origin := ui.bounds(body)
+                ui.style(frame_menu, offset = point - vec2(origin.x, origin.y))
+                ui.open_popup(frame_menu)
+                break
+            end
+        end
+    end
+    if not consumed and not ui.popup_open(frame_menu) and count(frame_selection) > 0 and frame_context() then
+        if input.key_pressed("D", shortcut = true) then schedule("duplicate_frames", -1, -1)
+        else if input.key_pressed("Delete") then schedule("remove_frames", -1, -1) end
+    end
+    limit := ui.scroll_limit(frame_scroll).x
+    ui.style(frame_scrollbar, visible = limit > 0)
+    if limit > 0 then
+        refreshing = true
+        ui.range_style(frame_scrollbar, page = ui.bounds(frame_scroll).width / limit)
+        ui.set_value(frame_scrollbar, math.clamp(ui.scroll_offset(frame_scroll).x / limit, 0, 1))
+        refreshing = false
+    end
+    update_playback()
+end
+
+fn connect_grid(field : ui_node)
+    field.changed.connect(fn(value : float) if not refreshing then schedule("grid", -1, -1) end end)
+end
+
+export fn start()
+    source_canvas = canvas.create(300, 160)
+    preview_canvas = canvas.create(300, 100)
+    placeholder = image.create(8, 8, #bc4264)
+    ui.set_canvas(source_view, source_canvas, stretch = true)
+    ui.set_canvas(preview_view, preview_canvas, stretch = true)
+    draw.target(preview_canvas)
+    checker(canvas.size(preview_canvas))
+    draw.target(nil)
+    clip_picker.changed.connect(fn(index : int) if not refreshing then schedule("choose_clip", index, -1) end end)
+    clip_add.pressed.connect(fn() schedule("add_clip", -1, -1) end)
+    clip_rename.pressed.connect(fn() schedule("rename_clip", -1, -1) end)
+    clip_duplicate.pressed.connect(fn() schedule("duplicate_clip", -1, -1) end)
+    clip_delete.pressed.connect(fn() schedule("delete_clip", -1, -1) end)
+    source_path.submitted.connect(fn(value : string) requested_source = text.trim(value) schedule("source", -1, -1) end)
+    browse.pressed.connect(choose_file)
+    source_mode.changed.connect(fn(index : int) if not refreshing then schedule("grid", -1, -1) end end)
+    connect_grid(cell_x)
+    connect_grid(cell_y)
+    connect_grid(offset_x)
+    connect_grid(offset_y)
+    connect_grid(spacing_x)
+    connect_grid(spacing_y)
+    select_all_source.pressed.connect(fn() schedule("source_all", -1, -1) end)
+    clear_source.pressed.connect(fn() schedule("source_clear", -1, -1) end)
+    add_frames.pressed.connect(fn() schedule("add_frames", -1, -1) end)
+    select_all_frames.pressed.connect(fn() schedule("frame_all", -1, -1) end)
+    clear_frames.pressed.connect(fn() schedule("frame_clear", -1, -1) end)
+    duplicate_frames.pressed.connect(fn() schedule("duplicate_frames", -1, -1) end)
+    remove_frames.pressed.connect(fn() schedule("remove_frames", -1, -1) end)
+    duration_apply.pressed.connect(fn() schedule("duration", -1, -1) end)
+    fps_field.changed.connect(fn(value : float) if not refreshing then schedule("fps", -1, -1) end end)
+    loop_field.changed.connect(fn(value : bool) if not refreshing then schedule("loop", -1, -1) end end)
+    frame_scrollbar.changed.connect(fn(value : float)
+        if not refreshing then ui.set_scroll(frame_scroll, vec2(value * ui.scroll_limit(frame_scroll).x, 0)) end
+    end)
+    menu_duplicate.pressed.connect(fn() schedule("duplicate_frames", -1, -1) end)
+    menu_remove.pressed.connect(fn() schedule("remove_frames", -1, -1) end)
+    menu_duration.pressed.connect(fn() schedule("duration_focus", -1, -1) end)
+    play.pressed.connect(fn() animation.play(preview_image.animator, "default", restart = false) end)
+    pause.pressed.connect(fn()
+        player := preview_image.animator
+        if animation.is_paused(player) then animation.resume(player)
+        else animation.pause(player) end
+    end)
+    stop.pressed.connect(fn() animation.stop(preview_image.animator) end)
+    restart.pressed.connect(fn() animation.play(preview_image.animator, "default") end)
+    scrub.changed.connect(fn(value : float)
+        if refreshing or count(current().frames) == 0 then return end
+        player := preview_image.animator
+        animation.pause(player)
+        animation.set_frame(player, convert(math.round(value * (count(current().frames) - 1)), "int"))
+    end)
+end
+
+fn replace_clips(authored : any, initial : string)
+    previous := ""
+    if count(clips) > 0 then previous = current().name end
+    clear(clips)
+    if authored != nil then
+        for clip in authored then add(clips, copy(clip, deep = true)) end
+    end
+    if count(clips) == 0 then add(clips, default_animation()) end
+    initial_name = initial
+    if index_of(clips, initial_name) < 0 then initial_name = clips[0].name end
+    selected_clip = index_of(clips, previous)
+    if selected_clip < 0 then selected_clip = index_of(clips, initial_name) end
+    clear(frame_selection)
+    frame_anchor = -1
+    animation.stop(preview_image.animator)
+    rebuild_clips()
+end
+
+export fn reload(authored : any, initial : string, speed : float)
+    if not opening then return end
+    replace_clips(authored, initial)
+    animation.set_speed(preview_image.animator, speed)
+end
+
+export fn open(root : string, authored : any, initial : string, speed : float, available : array, commit : fn, report : fn)
+    project_root = root
+    commit_edit = commit
+    notify = report
+    opening = true
+    clear(textures)
+    source_texture = nil
+    source_file = ""
+    clear(slices)
+    for frame in available then add(slices, copy(frame, deep = true)) end
+    replace_clips(authored, initial)
+    animation.set_speed(preview_image.animator, speed)
+    refreshing = true
+    ui.set_value(source_mode, 0)
+    refreshing = false
+    if count(current().frames) > 0 then
+        select_source(props.display(current().frames[0].image, "image"))
+    else select_source("") end
+    status("")
+    ui.open_popup(view)
+end
+
+export fn close()
+    if not opening then return end
+    opening = false
+    pending = ""
+    animation.stop(preview_image.animator)
+    empty := []
+    animation.set_clip(preview_definition, "default", empty)
+    free(empty)
+    commit_edit = nil
+    notify = nil
+    source_texture = nil
+    clear(textures)
+    clear(candidates)
+    clear(slices)
+    clear(clips)
+    clear(frame_selection)
+    clear(source_selection)
+    clear_children(frame_cards)
+    clear_children(slice_cards)
+end
+
+export fn is_open() -> bool
+    return opening
+end
+
+export fn exit()
+    close()
+    free(clips)
+    free(slices)
+    free(candidates)
+    free(source_selection)
+    free(frame_selection)
+    free(textures)
+    free(preview_definition)
+    if source_canvas != nil then free(source_canvas) end
+    if preview_canvas != nil then free(preview_canvas) end
+    if placeholder != nil then free(placeholder) end
+end

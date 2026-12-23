@@ -6,6 +6,7 @@
 #include "value.h"
 
 typedef struct UiNode UiNode;
+typedef struct Animator Animator;
 typedef struct UiThemeResource UiThemeResource;
 typedef struct UiPreparedBlueprint UiPreparedBlueprint;
 typedef struct UiItemTemplate UiItemTemplate;
@@ -34,7 +35,7 @@ typedef enum {
     UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_TABPANEL, UI_FOLDPANEL, UI_CANVASVIEW,
     UI_TOGGLESWITCH, UI_HSLIDER, UI_VSLIDER, UI_SCROLLBAR, UI_HSCROLLBAR, UI_VSCROLLBAR,
     UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_MENUBUTTON, UI_COLORPICKER, UI_COLORPICKERBUTTON, UI_GRIDVIEW, UI_TREEVIEW, UI_POPUP, UI_DIALOG, UI_WINDOW,
-    UI_POPUPMENU, UI_MENUBAR, UI_MENUITEM, UI_FILEDIALOG, UI_TOOLTIP, UI_CONTROL_COUNT,
+    UI_POPUPMENU, UI_MENUBAR, UI_MENUITEM, UI_FILEDIALOG, UI_TOOLTIP, UI_ANIMATEDIMAGE, UI_CONTROL_COUNT,
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH, UI_ALIGN_UNSET } UiAlign;
@@ -165,7 +166,7 @@ typedef struct {
 typedef enum {
     UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_FOCUSED, UI_EVENT_BLURRED,
     UI_EVENT_ACTIVATED, UI_EVENT_EXPANSION_CHANGED, UI_EVENT_DRAG_STARTED, UI_EVENT_DRAG_ENTERED,
-    UI_EVENT_DRAG_EXITED, UI_EVENT_DRAG_ENDED, UI_EVENT_COUNT,
+    UI_EVENT_DRAG_EXITED, UI_EVENT_DRAG_ENDED, UI_EVENT_ANIMATION_FINISHED, UI_EVENT_COUNT,
 } UiEvent;
 
 typedef struct {
@@ -213,6 +214,9 @@ void ui_set_handle(UiNode *node, ObjectHandle handle);
 ObjectHandle ui_handle(const UiNode *node);
 UiKind ui_kind(const UiNode *node);
 const UiNode *ui_parent(const UiNode *node);
+Animator *ui_animator(const UiNode *node);
+ObjectHandle ui_animator_handle(const UiNode *node);
+const char *ui_bind_animator(UiNode *node, Animator *player, ObjectHandle handle);
 UiNode *ui_child(const UiNode *node, size_t index);
 size_t ui_child_count(const UiNode *node);
 size_t ui_public_child_count(const UiNode *node);

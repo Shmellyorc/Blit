@@ -7,7 +7,7 @@ export fn category(control : ui.control) -> string
         ui.control.HFLOW, ui.control.VFLOW, ui.control.ASPECTRATIOPANEL, ui.control.SPLITPANEL, ui.control.HSPLIT, ui.control.VSPLIT then
         return "Layout"
     case ui.control.LABEL, ui.control.TEXTBOX, ui.control.TEXTAREA then return "Text"
-    case ui.control.IMAGE, ui.control.NINEPATCH, ui.control.CANVASVIEW then return "Graphics"
+    case ui.control.IMAGE, ui.control.NINEPATCH, ui.control.CANVASVIEW, ui.control.ANIMATEDIMAGE then return "Graphics"
     case ui.control.BUTTON, ui.control.TEXTUREBUTTON, ui.control.CHECKBOX, ui.control.TOGGLESWITCH,
         ui.control.OPTIONBUTTON, ui.control.SLIDER, ui.control.HSLIDER, ui.control.VSLIDER,
         ui.control.SPINBOX, ui.control.COLORPICKER, ui.control.COLORPICKERBUTTON then return "Input"
@@ -34,6 +34,7 @@ export fn icon(control : ui.control) -> string
     case ui.control.LISTVIEW then return "list"
     case ui.control.LABEL then return "label"
     case ui.control.IMAGE then return "image"
+    case ui.control.ANIMATEDIMAGE then return "play"
     case ui.control.BUTTON then return "button"
     case ui.control.TEXTUREBUTTON then return "texture"
     case ui.control.CHECKBOX then return "checkbox"

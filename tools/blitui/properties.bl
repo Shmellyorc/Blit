@@ -12,7 +12,7 @@ end
 
 export fn editable(property : dict) -> bool
     if property.runtime_only then return false end
-    if property.choices != nil or property.name == "text_runs" or property.name == "choices" or property.name == "items" then return true end
+    if property.choices != nil or property.name == "text_runs" or property.name == "choices" or property.name == "items" or property.name == "animations" then return true end
     kind := property.type
     return kind == "bool" or kind == "string" or kind == "float" or kind == "int" or
     kind == "vec2" or kind == "rect" or kind == "color" or
@@ -53,12 +53,13 @@ export fn editor_order(properties : array) -> array
     order := []
     for index, property in properties then
         name := property.name
-        if name == "child_horizontal" or name == "child_vertical" or name == "text_valign" then continue end
+        if name == "child_horizontal" or name == "child_vertical" or name == "text_valign" or name == "animations" then continue end
         add(order, index)
         if name == "vertical" then
             append_field(properties, order, "child_horizontal")
             append_field(properties, order, "child_vertical")
-        else if name == "text_align" then append_field(properties, order, "text_valign") end
+        else if name == "text_align" then append_field(properties, order, "text_valign")
+        else if name == "animation" then append_field(properties, order, "animations") end
     end
     return order
 end
@@ -68,6 +69,10 @@ export fn caption(property : dict) -> string
     if property.name == "text_valign" then return "text VAlign" end
     if property.name == "shadow_color" then return "Shadow Color" end
     if property.name == "shadow_offset" then return "Shadow Offset" end
+    if property.name == "animation" then return "Animation" end
+    if property.name == "animations" then return "Animations" end
+    if property.name == "autoplay" then return "Autoplay" end
+    if property.name == "speed" then return "Speed" end
     return text.replace(property.name, "_", " ")
 end
 

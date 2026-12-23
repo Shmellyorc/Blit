@@ -96,7 +96,7 @@ editor checks for changes when you return to its window and refreshes cached
 images when their file metadata changes while you work. Use the refresh
 arrow to rescan immediately, including after a same-size image replacement.
 Drag a project image to the design canvas to create an
-Image inside a compatible container, or onto an Image to replace its texture.
+Image under a control, or onto an Image to replace its texture.
 Drop on the explicit inspector row to edit a TextureButton state or a patch.
 Edit a linked component in its own tab.
 
@@ -128,13 +128,49 @@ node by name, kind, or reference. Use F2, a double-click, or the hierarchy
 context menu to rename a local node. Enter commits and Escape cancels. A node
 name is separate from its exposed references. **Make root** promotes a child
 that can contain the old root; **Change type** rejects incompatible authored
-data instead of discarding it. Reparenting between free-position containers
-preserves the rendered position where the destination layout permits it.
+data instead of discarding it. Every control can parent another control; ordinary controls use free
+positioning, and containers retain their own arrangement rules. Reparenting
+between freely positioned parents preserves the rendered position where the destination layout permits it.
 Drag a blueprint from the project browser into the hierarchy to link it.
 Drop a component into a free collection template slot to reuse it for
 logical rows. Drop a Tooltip blueprint onto a control to attach it. The
 designer checks the saved dependency graph and reports the chain when a
 link would create a cycle.
+
+### Text shadows and animation
+
+Select a Label and expand **Text Shadow**. Choose the RGBA **Shadow Color**
+and adjust both components of **Shadow Offset** in logical pixels. Alpha
+zero disables the shadow. Negative offsets move it left or up. The canvas
+updates immediately and the text retains its existing layout measurements.
+The reset arrows restore transparent color and a zero offset or inherited
+values.
+
+Add an AnimatedImage from the Graphics category. It starts with an empty
+`default` animation. In **Animation**, set the initial animation, Autoplay
+and Speed. Open **Edit Animations** to create, rename, duplicate or delete
+named clips, select a source image and author the frame sequence.
+
+**Existing slices** lists image regions from the current blueprint's enum
+contract and shared `.blitdefs` enums. **Grid slicing** overlays selectable
+cells on the source. Set cell width and height, X/Y offset and X/Y spacing.
+Only complete cells are offered. Click a slice or cell, use Ctrl-click to
+toggle or Shift-click for a range, or use Select all and Clear. Add the
+selected frames at the end of the sequence. You can repeat this with other
+source images.
+
+In the horizontal frame strip, Ctrl-click toggles selection and Shift-click
+selects a range. Drag selected frames to reorder them together. Ctrl+D
+copies frame references, Delete removes them, and the context menu offers
+duplication, removal and duration editing. Set the FPS and Loop for each
+clip. Apply a duration in milliseconds to selected frames; zero restores
+FPS timing. Use Play, Pause, Stop, Restart or the scrub slider to inspect
+playback at the configured speed. Preview advancement leaves the draft
+clean. Sequence edits apply immediately to the draft and canvas and can be
+undone or redone. Save the blueprint to publish its changes to disk.
+Renaming a selected initial animation updates its name; deleting one uses
+`default` or the first remaining animation. Image paths and selected regions
+are saved with each frame and participate in resource repair and publishing.
 
 ### Public component properties
 

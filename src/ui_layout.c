@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "animation.h"
 #include "ui_input.h"
 
 #include <math.h>
@@ -424,6 +425,11 @@ static const char *measure_uncached(UiNode *node, const Font *font, uint64_t rev
     if (node->kind != UI_PANEL || node->child_count) {
         const char *failure = measure_content(node, font, revision, has_local_font, size, offered, &content);
         if (failure) return failure;
+    }
+    if (node->kind == UI_ANIMATEDIMAGE && ui_animator(node)) {
+        Vec2 size = animation_intrinsic_size(animation_definition(ui_animator(node)));
+        content.x = fmax(content.x, size.x);
+        content.y = fmax(content.y, size.y);
     }
     const UiSkin *skin = ui_effective_skin(node);
     if (skin) {

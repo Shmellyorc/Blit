@@ -201,3 +201,6 @@ window.set_mode.height Omit width and height together to use the desktop resolut
 window.set_mode.refresh_rate Omit to select the supported refresh rate nearest the desktop refresh rate.
 xpack.key Omit for an unencrypted pack.
 ui.set_canvas.stretch Omit to use the authored CanvasView stretch setting, or false when no stretch was authored.
+animation.set_clip.source Omit when each frame supplies an image or image slice.
+ui.animatedimage.definition Omit to create an empty editable default sequence.
+ui.animatedimage.animation Omit to select default, or the first available clip.

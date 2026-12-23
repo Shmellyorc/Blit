@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "animation.h"
 #include "ui_input.h"
 #include "camera.h"
 #include "draw_geometry.h"
@@ -194,12 +195,18 @@ static const char *skin_image(Graphics *graphics, Rect box, Rect display, Image 
     return draw_image_mode(graphics, display, image, mode, tint);
 }
 
+static Rect image_display(const UiNode *node, UiImageMode mode)
+{
+    return (node->kind == UI_IMAGE || node->kind == UI_ANIMATEDIMAGE) && mode != UI_IMAGE_STRETCH ?
+           ui_content_bounds(node) : node->bounds;
+}
+
 static const char *draw_background(const UiDraw *draw, const UiNode *node, const UiTheme *theme,
                                    uint32_t tint, UiSkinState state, Image *image, const UiSkin *skin, const UiPartRule *part)
 {
     if (part || image) {
         UiImageMode mode = node->node_overrides ? node->node_overrides->image_mode : UI_IMAGE_STRETCH;
-        Rect display = node->kind == UI_IMAGE && mode != UI_IMAGE_STRETCH ? ui_content_bounds(node) : node->bounds;
+        Rect display = image_display(node, mode);
         if (!part) return skin_image(draw->graphics, node->bounds, display, image, skin, mode, tint);
         if (mode != UI_IMAGE_STRETCH && part->image && !part->patch.source[2])
             return draw_image_mode(draw->graphics, display, part->image, mode, color_multiply(tint, part->color));
@@ -1072,6 +1079,14 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
             failure = fill(draw->graphics, node->bounds, color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
         } else {
             failure = draw_background(draw, node, theme, tint, state, image, skin, background);
+        }
+    }
+    if (!failure && own_visible && node->kind == UI_ANIMATEDIMAGE) {
+        Animator *player = ui_animator(node);
+        Image *frame = player ? animation_image(player) : NULL;
+        if (frame) {
+            UiImageMode mode = node->node_overrides->image_mode;
+            failure = draw_image_mode(draw->graphics, image_display(node, mode), frame, mode, tint);
         }
     }
     if (!failure && own_visible && node->kind == UI_SPINBOX) {
