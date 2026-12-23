@@ -841,10 +841,10 @@ if(BUILD_TESTING)
             set(blit_designer_timeout 90)
             if(WIN32 AND BLIT_PROCESSOR MATCHES "^(arm64|aarch64)$")
                 # The hosted ARM64 D3D12 software device needs more time for the full replay.
-                set(blit_designer_timeout 480)
+                set(blit_designer_timeout 900)
             elseif(WIN32)
-                # The hosted D3D12 software device can be slow across repeated launches.
-                set(blit_designer_timeout 240)
+                # Source and source-free animation authoring add more repeated software GPU draws.
+                set(blit_designer_timeout 600)
             elseif(BLIT_SANITIZERS)
                 # The full replay runs dozens of instrumented source and packaged processes.
                 set(blit_designer_timeout 180)
