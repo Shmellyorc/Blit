@@ -81,6 +81,10 @@ for row in CATALOG:
 for title, (ic, names) in LIB_GROUPS.items():
     NAV_LIB[title] = (ic, [(LIB + n + "/", n) for n in names.split()])
 assert {n for _, names in LIB_GROUPS.values() for n in names.split()} == modules
+module_tip_rows = [line.split(" ", 1) for line in (DATA / "module-tips.txt").read_text().splitlines()]
+MODULE_TIPS = dict(module_tip_rows)
+if len(MODULE_TIPS) != len(module_tip_rows) or set(MODULE_TIPS) != modules or not all(MODULE_TIPS.values()):
+    raise ValueError("Every public module and built-in type needs one practical tip")
 NOTES = {}
 CALL_FORMS = defaultdict(list)
 DIAGS = {
@@ -484,14 +488,11 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
 def module_panel(title, related):
     if title not in ROWS:
         return (
-            "Expand a category or search for a module. Each module reference links to practical guides.",
+            "Start with a practical guide when learning a new feature, then keep the module reference open to check argument defaults and resource ownership",
             related or link(PRACTICAL_INDEX, "Practical guides by module")
             + link("/docs/types/", "Built-in types") + link("/examples/", "Examples"),
         )
-    category = next(name for name, (_, names) in LIB_GROUPS.items() if title in names.split())
-    how = f"Use `import {title}` to access this module." if imported(title) else "Available without an import."
-    noun = "Module" if imported(title) else "Type" if title != "core" else "Built-ins"
-    return f"{noun} · {title}\n\nCategory · {category}\n\n{how}", related
+    return MODULE_TIPS[title], related
 
 
 def imported(mod):

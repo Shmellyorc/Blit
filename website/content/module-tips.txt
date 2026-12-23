@@ -1,0 +1,65 @@
+animation Share one animation definition across your actors and give each actor its own playback instance so pausing one leaves the others moving
+archive Call `finish()` before freeing an archive builder so the staged files are written to their destination
+array Use `slice()` when you need a separate list, and keep the original owner alive if the slice contains borrowed objects
+audio Keep the voice handle when playing a sound so you can fade or stop that particular play while the other voices continue
+binary Write down the byte offset and byte order of each field in your file format, then use those same settings every time you read it
+blit Pair each pushed clip or mask with `pop_clip()` so the next sprite you draw is not accidentally cut off
+camera Reset the drawing camera to `nil` before drawing the score or HUD so it stays fixed on screen as the player moves
+canvas Reset the drawing target to `nil` when you finish drawing into a canvas, and free any image copied from it separately
+checked_binary Use a checked buffer for structured binary data when you want reads to catch a wrong field offset, type or byte order
+color Blend toward a warning color with `lerp()` when an actor takes damage, keeping the normal color available for recovery
+compress Set a decoded size limit before unpacking a save or asset, since a small compressed file can expand into a much larger array
+core When you remove an item that its collection owns, you take responsibility for freeing it or giving it to another owner
+date Use calendar dates for save timestamps and game time for cooldowns so changes to the system clock cannot affect gameplay
+debug Draw the performance overlay after your game graphics so the background and sprites cannot cover the live counters
+dict Use `contains(key)` to check whether a key exists, even when its stored value is `nil`
+draw Draw your background first, then the actors and finally the HUD, since later draw calls cover earlier ones
+easing Compare different easing curves halfway through the same movement to see how the speed changes along the way
+enum Use an enum for states such as menu, playing and paused so game transitions are easy to read and check
+font Measure a label with the same font and size you intend to draw it with so your text fits and aligns correctly
+fs Use a stream when you only need part of a large file, and free the open file and any byte arrays you kept when finished
+geometry Convert the pointer position to the same coordinate space as an object before testing whether the player clicked it
+grid Decide whether your game allows diagonal moves before choosing which neighbors a cell can reach
+http Check the response status before decoding its body, because a server can return an ordinary response with an HTTP error status
+image Free each loaded image handle separately, even when repeated loads share pixel data
+input Use named actions for movement and rebind those actions when the player changes a key or gamepad control
+json When loading a settings dictionary, use `get()` with a fallback for missing settings and free the decoded collection after applying them
+locale Test translated counts of zero, one and several items, since different languages choose different plural forms
+math Use `clamp()` to keep health within its limits and `wrap()` to cycle a menu selection from the last slot back to the first
+monitor Refresh your display list when a monitor connects or disconnects so the settings menu does not try to use a missing display
+net Use a peer only while it is connected, and free the host when you finish the multiplayer session
+ninepatch Choose borders that fit within the source rectangle so you can reuse the patch at different panel sizes without distorting the corners
+noise Keep the seed fixed while changing sample spacing so you can see how the size of hills and valleys changes
+particles Set a live particle limit for continuous trails, and avoid storing list positions because they can change as particles expire
+patch Set the edge fill to `TILE` when resizing a pixel art panel so its border pattern repeats at its original size
+path Use `join()` to build asset paths across operating systems and check that the resulting file exists when you open it
+pathfinding When a door closes, update the blocked cells and request a fresh route before the character follows its old path
+physics Step the world manually when reproducing a physics bug so each run advances the same amount of simulated time
+random Record the seed and reproduce the same calls in the same order when a random encounter or loot drop is hard to debug
+random_generator Give level generation its own random generator so combat and loot rolls do not change the layout of a seeded map
+rect Use `grow()` to create a larger pickup or button hit area while keeping the original rectangle for collision and drawing
+resource Free the information snapshot after inspecting an asset, leaving the original asset available for use
+rpc Send a notification when a message needs no reply, and keep processing network events while waiting for a request result
+runtime Free the statistics dictionary after reading the counters you need, especially when sampling performance every frame
+scene Keep the instance returned when you add a scene so you can close the right one if several copies are open
+signal Connect a listener when it needs an event and disconnect it when it should stop reacting to later emissions
+socket Let a local server choose an available port by binding port zero, then read the assigned port with `local_address()` before connecting
+spatial Update an actor's indexed bounds as it moves and remove its entry when it leaves the level so nearby searches stay accurate
+steam Test game startup without an active Steam client so local play remains available if initialization fails
+string Check the length before indexing a player name and remember that a visible Unicode character can span several code points
+system Treat a cancelled file picker as a normal outcome and keep the player's current selection when the result is `nil`
+tcp Keep incomplete message bytes between reads, since a single TCP receive can return only part of a message
+test Use `defer` to free resources inside a test so the cleanup runs when the test exits and the next test can start fresh
+text Trim whitespace from player input before using it and free the array returned by `split()` after joining or displaying its entries
+tile_room Remove a persistent actor from the room's owned data before unloading so the actor can survive the transition to another room
+tilemap Look up a map layer by its name and check its type before deciding how to read its tiles, objects or metadata
+time Use `unscaled = true` for menu delays that must continue while the game clock is paused
+timer Start a timer before awaiting its completion signal and keep the timer alive until the wait finishes
+tween Keep the object a tween animates alive until the movement finishes, since freeing the borrowed object cancels the tween
+udp Use datagrams for updates such as player positions that can tolerate packet loss, and discard old updates when newer positions arrive
+ui Attach menu controls to a root container so freeing the root also releases the controls it owns
+ui_node Connect a button's `pressed` signal so real input and scripted activation can share the same callback
+vec2 Use `move_toward()` when following a target so the final movement stops at the destination without overshooting
+window Let Blit present frames when you define a draw callback, and call `present()` yourself when using a manual window loop
+ws Wait for the connection to report `OPEN` before sending and keep polling during the closing handshake
+xpack Inspect a pack's game ID before mounting it, and only enable scripts from packs whose source you trust
