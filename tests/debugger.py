@@ -320,4 +320,79 @@ outer()
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 
-print("Debug protocol, conditional stops, stepping, coroutine stacks, and ownership verified")
+    shared = root / "shared_lifecycle.bl"
+    shared.write_text('''export values := []
+fn enter()
+    add(values, 9)
+end
+fn exit()
+    assert(values[0] == 9)
+    free(values)
+end
+''', encoding="utf-8")
+    lifecycle = root / "lifecycle.bl"
+    lifecycle.write_text('''import "./shared_lifecycle.bl" as shared
+actor := dict { id : int, payload : array = [7] }
+(self : actor) fn enter()
+    assert(self.id == 42)
+end
+(self : actor) fn exit()
+    assert(self.payload[0] == 7)
+end
+fn spawn() -> actor
+    item := actor()
+    item.id = 42
+    return item
+end
+instance := spawn()
+free(instance)
+assert(shared.values[0] == 9)
+print("automatic lifecycle verified")
+''', encoding="utf-8")
+    with Client() as client:
+        client.launch(lifecycle, virtualTime=True)
+        breakpoints = {}
+        for path, lines in [(shared, [3, 6]), (lifecycle, [4, 7])]:
+            result = client.request("setBreakpoints", {"source": {"path": str(path)},
+                                    "breakpoints": [{"line": line} for line in lines]})["breakpoints"]
+            for line, point in zip(lines, result):
+                assert point["verified"], point
+                breakpoints[path, line] = point["id"]
+        client.request("configurationDone")
+        for path, line, name, expression, value in [
+            (shared, 3, "enter", None, None),
+            (lifecycle, 4, "enter", "self.id", "42"),
+            (lifecycle, 7, "exit", "self.payload[0]", "7"),
+            (shared, 6, "exit", None, None),
+        ]:
+            stopped = client.event("stopped")
+            assert stopped["hitBreakpointIds"] == [breakpoints[path, line]], stopped
+            thread = stopped["threadId"]
+            top = client.frames(thread)[0]
+            assert top["name"] == name and top["line"] == line and Path(top["source"]["path"]) == path, top
+            if expression:
+                result = client.request("evaluate", {"expression": expression, "frameId": top["id"]})
+                assert result["result"] == value, result
+            client.request("continue", {"threadId": thread})
+        assert client.event("exited")["exitCode"] == 0
+        client.event("terminated")
+        assert any(event.get("event") == "output" and "automatic lifecycle verified" in event["body"]["output"]
+                   for event in client.inbox), client.inbox
+        client.request("disconnect")
+        assert client.proc.wait(timeout=5) == 0
+
+    with Client() as client:
+        client.launch(lifecycle)
+        [point] = client.request("setBreakpoints", {"source": {"path": str(lifecycle)},
+                                 "breakpoints": [{"line": 4}]})["breakpoints"]
+        client.request("configurationDone")
+        assert client.event("stopped")["hitBreakpointIds"] == [point["id"]]
+        client.request("terminate")
+        assert client.event("exited")["exitCode"] == 0
+        client.event("terminated")
+        assert not any(event.get("event") == "output" and event["body"]["category"] == "stderr"
+                       for event in client.inbox), client.inbox
+        client.request("disconnect")
+        assert client.proc.wait(timeout=5) == 0
+
+print("Debug protocol, conditional stops, stepping, coroutine stacks, automatic lifecycles, and ownership verified")

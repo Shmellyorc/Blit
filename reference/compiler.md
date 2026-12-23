@@ -194,6 +194,8 @@ executable line is reached. Expand collections, scene handles, and supported
 native resources to inspect their fields and properties. The
 `unhandled` exception filter stops on uncaught VM errors before the active frames
 are unwound. Native operation names are available in exception details when known.
+Breakpoints also work inside automatic instance and module lifecycle callbacks,
+including before an exiting instance's owned resources are released.
 
 Conditions and evaluation accept read-only expressions over literals, variables,
 operators, and array or dictionary entries. Breakpoints stop before the line executes.

@@ -353,6 +353,7 @@ struct Vm {
     unsigned startup_depth;
     unsigned cleanup_depth;
     unsigned lifecycle_depth;
+    unsigned lifecycle_debug_depth;
     Fiber lifecycle_fiber;
     Scene *retiring_scene;
     unsigned collection_callback_depth;
@@ -14225,9 +14226,15 @@ static bool run_lifecycle_callback(Vm *vm, Frame caller, Value callable)
     Failure first = take_failure(vm);
     record_fiber_origin(fiber, origin);
     AllocationSite site = vm->heap.current_site;
+    unsigned previous_debug_depth = vm->lifecycle_debug_depth;
+    // Normal lifecycle callbacks are inspectable, but deferred failure cleanup
+    // and forced debugger shutdown must finish without further checkpoints.
+    bool debug_callback = vm->options->debugger && !vm->debugger_stopped && !first.diag.code &&
+                          (!vm->lifecycle_depth || previous_debug_depth);
     vm->fiber = fiber;
     ++vm->lifecycle_depth;
     ++vm->cleanup_depth;
+    vm->lifecycle_debug_depth = debug_callback ? vm->cleanup_depth : 0;
     bool ok = invoke_function(vm, caller, callable, fn, (CallSite){0}, NO_INDEX, NULL) &&
               execute_guarded(vm, 0, 0, false);
     if (ok && fiber->result.kind != VALUE_VOID) {
@@ -14235,7 +14242,7 @@ static bool run_lifecycle_callback(Vm *vm, Frame caller, Value callable)
         ok = runtime_error(vm, &caller, "lifecycle callback must return void");
     }
     Failure failure = {0};
-    if (!ok || fiber == &nested) {
+    if (!ok || fiber == &nested || fiber->frames.count) {
         if (!ok) save_trace(vm);
         failure = dispose_fiber(vm, fiber);
     } else {
@@ -14245,6 +14252,7 @@ static bool run_lifecycle_callback(Vm *vm, Frame caller, Value callable)
     }
     --vm->cleanup_depth;
     --vm->lifecycle_depth;
+    vm->lifecycle_debug_depth = previous_debug_depth;
     vm->fiber = origin;
     vm->heap.current_site = site;
     if (first.diag.code) {
@@ -15162,7 +15170,9 @@ static bool register_defer(Vm *vm, const Frame *frame, Instruction ins)
 static bool debug_checkpoint(Vm *vm, bool idle)
 {
     const VmDebugger *debugger = vm->options->debugger;
-    if (debugger && !vm->cleanup_depth && !debugger->checkpoint(debugger->context, vm, idle)) {
+    bool lifecycle = vm->lifecycle_debug_depth && vm->cleanup_depth == vm->lifecycle_debug_depth &&
+                     !vm->debugger_stopped;
+    if (debugger && (!vm->cleanup_depth || lifecycle) && !debugger->checkpoint(debugger->context, vm, idle)) {
         vm->exit_requested = true;
         vm->debugger_stopped = true;
         return false;
