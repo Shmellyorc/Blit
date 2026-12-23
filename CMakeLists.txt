@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Blit VERSION 0.2.1 LANGUAGES C)
+project(Blit VERSION 0.3.0 LANGUAGES C)
 if(VCPKG_TOOLCHAIN OR EMSCRIPTEN)
     # Static dependency targets can require the C++ link driver.
     enable_language(CXX)
