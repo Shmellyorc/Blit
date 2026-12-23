@@ -825,7 +825,10 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/blitui.py" $<TARGET_FILE:blit>
                 "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
             set(blit_designer_timeout 90)
-            if(WIN32)
+            if(WIN32 AND BLIT_PROCESSOR MATCHES "^(arm64|aarch64)$")
+                # The hosted ARM64 D3D12 software device needs more time for the full replay.
+                set(blit_designer_timeout 480)
+            elseif(WIN32)
                 # The hosted D3D12 software device can be slow across repeated launches.
                 set(blit_designer_timeout 240)
             elseif(BLIT_SANITIZERS)
