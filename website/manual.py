@@ -784,7 +784,7 @@ handler on exit before freeing the registry.
             body = practical_index() + "<h2>Browse guide chapters</h2>" + body
         manual(
             where,
-            "Reference index · " + version_label(VERSION),
+            "Full Index" if lib else "Reference index · " + version_label(VERSION),
             body,
             "Browse all "
             + (
