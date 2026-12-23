@@ -3,6 +3,11 @@ import ui
 controls := ui.controls()
 assert(find(controls, ui.control.TREEVIEW) != nil and find(controls, ui.control.CANVASVIEW) != nil)
 assert(find(controls, ui.control.ALL) == nil)
+for parent in controls then
+    for child in controls then
+        assert(ui.control_accepts(parent, child) == (child != ui.control.TOOLTIP))
+    end
+end
 free(controls)
 
 fn property(info : dict, key : string) -> any
@@ -28,7 +33,7 @@ end
 
 button := ui.control_info(ui.control.BUTTON)
 assert(button.name == "BUTTON" and button.constructor == "button")
-assert(button.child_policy == "none" and button.child_limit == 0)
+assert(button.child_policy == "free" and button.child_limit > 0)
 assert(parameter(button, "text").required)
 assert(not parameter(button, "name").required)
 assert(property(button, "size")["default"] == vec2(-1, -1))
@@ -42,7 +47,13 @@ text_valign := property(button, "text_valign")
 assert(text_valign.default == nil and count(text_valign.choices) == 3 and find(text_valign.choices, ui.align.STRETCH) == nil)
 assert(property(button, "image_mode").default == ui.image_mode.STRETCH)
 assert(property(button, "columns") == nil and parameter(button, "columns") == nil)
+assert(property(button, "shadow_color") == nil and property(button, "shadow_offset") == nil)
 free(button)
+label_info := ui.control_info(ui.control.LABEL)
+assert(property(label_info, "shadow_color").default == #00000000)
+assert(property(label_info, "shadow_offset").default == vec2(0, 0))
+assert(property(label_info, "shadow_color").group == "text_shadow")
+free(label_info)
 
 hbox_info := ui.control_info(ui.control.HBOX)
 vbox_info := ui.control_info(ui.control.VBOX)
@@ -118,7 +129,7 @@ catch problem
 end
 
 tree := ui.control_info(ui.control.TREEVIEW)
-assert(tree.collection and tree.child_limit == 0)
+assert(tree.collection and tree.child_limit > 0)
 assert(property(tree, "item_size").minimum == vec2(0, 1) and property(tree, "item_size")["default"] == vec2(96, 24))
 assert(property(tree, "virtualized")["default"])
 assert(part(tree, ui.part.EXPANDER) != nil and find(tree.signals, "expansion_changed") != nil)
@@ -178,19 +189,19 @@ for control in pickers then
 end
 free(pickers)
 file := ui.control_info(ui.control.FILEDIALOG)
-assert(file.child_policy == "private" and file.child_limit == 0)
+assert(file.child_policy == "private" and file.child_limit > 0)
 assert(property(file, "size")["default"] == vec2(540, 380))
 assert(property(file, "title").default_rule == "directories")
 assert(part(file, ui.part.FRAME) != nil)
 free(file)
 
 assert(ui.control_accepts(ui.control.MENUBAR, ui.control.MENUITEM))
-assert(not ui.control_accepts(ui.control.MENUBAR, ui.control.BUTTON))
+assert(ui.control_accepts(ui.control.MENUBAR, ui.control.BUTTON))
 assert(ui.control_accepts(ui.control.MENUITEM, ui.control.POPUPMENU))
 assert(ui.control_accepts(ui.control.POPUPMENU, ui.control.HSEPARATOR))
-assert(not ui.control_accepts(ui.control.POPUPMENU, ui.control.VSEPARATOR))
-assert(not ui.control_accepts(ui.control.TABPANEL, ui.control.POPUP))
-assert(not ui.control_accepts(ui.control.FILEDIALOG, ui.control.PANEL))
+assert(ui.control_accepts(ui.control.POPUPMENU, ui.control.VSEPARATOR))
+assert(ui.control_accepts(ui.control.TABPANEL, ui.control.POPUP))
+assert(ui.control_accepts(ui.control.FILEDIALOG, ui.control.PANEL))
 assert(not ui.control_accepts(ui.control.PANEL, ui.control.TOOLTIP))
 assert(ui.control_accepts(ui.control.TOOLTIP, ui.control.LABEL))
 all := ui.control_info(ui.control.ALL)

@@ -9075,7 +9075,7 @@ static bool native_ui_control_info(Vm *vm, const Frame *frame, const Slot *args,
     UiKind kind = (UiKind)control;
     const UiControlSpec *spec = &ui_control_specs[kind];
     const Native *ctor = spec->constructor == NATIVE_COUNT ? NULL : &natives[spec->constructor];
-    size_t child_limit = spec->children == UI_CHILD_PRIVATE ? 0 : ui_child_policy_limit(spec->children);
+    size_t child_limit = ui_child_policy_limit(spec->children);
     const char *fields[] = {"id", "control", "name", "constructor", "child_policy", "child_limit", "collection", "tooltip",
                              "floating"};
     Value values[] = {value_integer(control), args[0].value, value_string(ui_control_names[kind]),
@@ -9657,11 +9657,13 @@ static bool native_ui_theme_style(Vm *vm, const Frame *frame, UiThemeResource *t
     }
     UiKind style_kind = kind == UI_ALL ? UI_STACKPANEL : kind;
     UiLayoutOptions layout = {0};
-    const UiPropertyId extensions[] = {UI_PROP_CHILD_HORIZONTAL, UI_PROP_CHILD_VERTICAL, UI_PROP_TEXT_VALIGN};
+    const UiPropertyId extensions[] = {UI_PROP_CHILD_HORIZONTAL, UI_PROP_CHILD_VERTICAL, UI_PROP_TEXT_VALIGN,
+                                       UI_PROP_SHADOW_COLOR, UI_PROP_SHADOW_OFFSET};
     for (unsigned i = 0; i < sizeof extensions / sizeof *extensions; ++i) {
         if (!args[i + 13].bound) continue;
         UiPropertyId property = extensions[i];
-        const char *failure = ui_style_property(style_kind, property, args[i + 13].value, &style.style, &layout, &style.fields);
+        UiKind property_kind = kind == UI_ALL && property >= UI_PROP_SHADOW_COLOR ? UI_LABEL : style_kind;
+        const char *failure = ui_style_property(property_kind, property, args[i + 13].value, &style.style, &layout, &style.fields);
         if (failure) return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE, failure);
     }
     Text variation = args[12].bound ? value_string_text(args[12].value) : (Text){0};
@@ -10008,15 +10010,15 @@ static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *n
     if (template) {
         Value view = heap_ui_ref(node);
         if (ui_item_rows_need_reset(node)) {
-            while (ui_child_count(node)) {
+            while (ui_private_child_count(node)) {
                 if (!check_heap(vm, frame, active_span(frame), heap_ui_discard_row(&vm->heap, view, frame->id))) return false;
             }
         }
         size_t capacity = ui_prepare_item_rows(node, clip);
-        while (ui_child_count(node) > capacity) {
+        while (ui_private_child_count(node) > capacity) {
             if (!check_heap(vm, frame, active_span(frame), heap_ui_discard_row(&vm->heap, view, frame->id))) return false;
         }
-        while (ui_child_count(node) < capacity) {
+        while (ui_private_child_count(node) < capacity) {
             bool ok = factory.kind == VALUE_NIL ? make_blueprint_row(vm, frame, view, template, operation) :
                                                 call_ui_row(vm, frame, owner, view, factory, NULL, 0, operation);
             if (!ok) return false;
@@ -10039,7 +10041,7 @@ static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *n
         UiNode *child = ui_child(node, i);
         if (!ui_has_item_templates(child) || ui_overlay_kind(ui_kind(child))) continue;
         Rect child_clip = clip;
-        if (collection) {
+        if (collection && ui_is_private_child(child)) {
             Rect row = ui_bounds(child);
             double x = fmax(clip.x, row.x), y = fmax(clip.y, row.y);
             child_clip = (Rect){x, y, fmax(0, fmin(clip.x + clip.width, row.x + row.width) - x),
@@ -10140,7 +10142,7 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
         Text caption = args[2].bound ? value_string_text(args[2].value) : text_from_cstr("caption");
         if (caption.length > 128 || !valid_utf8(caption))
             return ui_failure(vm, frame, operation, "row caption name must be UTF-8 and at most 128 bytes");
-        while (ui_child_count(node)) {
+        while (ui_private_child_count(node)) {
             HeapStatus status = heap_ui_discard_row(&vm->heap, args[0].value, frame->id);
             if (status != HEAP_OK) return check_heap(vm, frame, span, status);
         }
@@ -11181,7 +11183,7 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     case NATIVE_UI_CHILD: {
         int64_t index = args[1].value.as.integer;
         *result = heap_ui_ref(index >= 0 && (uint64_t)index < ui_public_child_count(node) ?
-                              ui_child(node, (size_t)index) : NULL);
+                              ui_public_child(node, (size_t)index) : NULL);
         return true;
     }
     case NATIVE_UI_CHILD_COUNT:
@@ -13506,7 +13508,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         UiKind control = ui_control_from_constructor(id);
         if (control == UI_FILEDIALOG) return native_ui_filedialog(vm, frame, args, result);
         if (control != UI_CONTROL_COUNT) {
-            if (control == UI_LABEL || ui_control_specs[control].children != UI_CHILD_NONE)
+            if (control == UI_LABEL || ui_control_specs[control].children != UI_CHILD_FREE)
                 return native_ui_create(vm, frame, id, args, result);
             return native_ui_control(vm, frame, id, args, result);
         }

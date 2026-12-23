@@ -171,6 +171,8 @@ static bool member(ThemeCodec *codec, int *value, int limit)
     return true;
 }
 
+static bool color(ThemeCodec *codec, uint32_t *value);
+
 static bool style_fields(ThemeCodec *codec, UiThemeStyle *style)
 {
     uint64_t fields = style->fields;
@@ -192,7 +194,9 @@ static bool style_fields(ThemeCodec *codec, UiThemeStyle *style)
         ((fields & UI_STYLE_FONT_SIZE) && !real(codec, &value->font_size)) ||
         ((fields & UI_STYLE_CHILD_HORIZONTAL) && !member(codec, &child_horizontal, UI_ALIGN_COUNT)) ||
         ((fields & UI_STYLE_CHILD_VERTICAL) && !member(codec, &child_vertical, UI_ALIGN_COUNT)) ||
-        ((fields & UI_STYLE_TEXT_VALIGN) && !member(codec, &text_valign, (int)ui_property_enum_count(UI_PROP_TEXT_VALIGN)))) return false;
+        ((fields & UI_STYLE_TEXT_VALIGN) && !member(codec, &text_valign, (int)ui_property_enum_count(UI_PROP_TEXT_VALIGN))) ||
+        ((fields & UI_STYLE_SHADOW_COLOR) && !color(codec, &value->shadow_color)) ||
+        ((fields & UI_STYLE_SHADOW_OFFSET) && !vector(codec, &value->shadow_offset))) return false;
     value->horizontal = (UiAlign)horizontal;
     value->vertical = (UiAlign)vertical;
     value->child_horizontal = (UiAlign)child_horizontal;
@@ -298,6 +302,9 @@ static bool rule(ThemeCodec *codec, UiThemeRuleRecord *record, Arena *arena)
         (((record->style.fields & UI_STYLE_CHILD_HORIZONTAL) && !ui_property_applies((UiKind)record->control, UI_PROP_CHILD_HORIZONTAL)) ||
          ((record->style.fields & UI_STYLE_CHILD_VERTICAL) && !ui_property_applies((UiKind)record->control, UI_PROP_CHILD_VERTICAL))))
         return invalid(codec, "UI theme child alignment does not apply to its control");
+    if (record->control != UI_ALL && record->control != UI_LABEL &&
+        (record->style.fields & (UI_STYLE_SHADOW_COLOR | UI_STYLE_SHADOW_OFFSET)))
+        return invalid(codec, "UI theme text shadow does not apply to its control");
     if (!typography_fields(codec, &record->style) ||
         !text(codec, &record->font, ARCHIVE_NAME_LIMIT, true) || !palette(codec, &record->colors) ||
         !count(codec, &record->paint_count)) return false;

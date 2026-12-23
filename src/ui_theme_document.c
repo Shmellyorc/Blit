@@ -18,6 +18,7 @@ static const ThemeField theme_fields[] = {
     STYLE(SIZE, size), STYLE(MINIMUM, minimum), STYLE(PADDING, padding), STYLE(MARGIN, margin),
     STYLE(SPACING, spacing), STYLE(HORIZONTAL, horizontal), STYLE(VERTICAL, vertical), STYLE(FONT_SIZE, font_size),
     STYLE(CHILD_HORIZONTAL, child_horizontal), STYLE(CHILD_VERTICAL, child_vertical), STYLE(TEXT_VALIGN, text_valign),
+    STYLE(SHADOW_COLOR, shadow_color), STYLE(SHADOW_OFFSET, shadow_offset),
     TEXT_STYLE(TEXT_ALIGN, ALIGN, align), TEXT_STYLE(TEXT_WRAP, WRAP, wrap),
     TEXT_STYLE(LETTER_SPACING, SPACING, spacing), TEXT_STYLE(LINE_SPACING, LINE_SPACING, line_spacing),
     TEXT_STYLE(DIRECTION, DIRECTION, direction),
@@ -154,7 +155,8 @@ static bool read_style(ThemeAuthor *author, UiThemeRuleRecord *rule, Value value
                 if (!set_typography(&rule->style, field, input)) error = "invalid UI theme typography value";
             } else {
                 UiLayoutOptions layout = {0};
-                UiKind kind = rule->control == UI_ALL ? UI_STACKPANEL : (UiKind)rule->control;
+                UiKind kind = rule->control == UI_ALL ?
+                    (id == UI_PROP_SHADOW_COLOR || id == UI_PROP_SHADOW_OFFSET ? UI_LABEL : UI_STACKPANEL) : (UiKind)rule->control;
                 error = ui_style_property(kind, id, input, &rule->style.style, &layout, &rule->style.fields);
             }
         }
@@ -332,6 +334,7 @@ static Value field_value(const UiThemeStyle *style, const ThemeField *field)
     switch (type) {
     case TYPE_FLOAT: return (Value){.kind = VALUE_FLOAT, .as.decimal = *(const double *)member};
     case TYPE_VEC2: return (Value){.kind = VALUE_VEC2, .as.vec2 = *(const Vec2 *)member};
+    case TYPE_COLOR: return (Value){.kind = VALUE_COLOR, .as.color = *(const uint32_t *)member};
     case TYPE_RECT: {
         const UiInsets *value = member;
         return (Value){.kind = VALUE_RECT, .as.rect = {value->left, value->top, value->right, value->bottom}};

@@ -72,8 +72,8 @@ void ui_free_file_dialog(UiFileDialog *dialog)
 
 UiNode *ui_file_dialog_owner(const UiNode *part)
 {
-    for (UiNode *parent = part ? part->parent : NULL; parent; parent = parent->parent) {
-        if (parent->kind == UI_FILEDIALOG) return parent;
+    for (; part && part->parent; part = part->parent) {
+        if (part->parent->kind == UI_FILEDIALOG && part->private_child) return part->parent;
     }
     return NULL;
 }
@@ -324,7 +324,8 @@ static const char *make_part(Heap *heap, uint64_t frame, AllocationSite site, Va
         return heap_status_message(status);
     }
     Value parent = part->parent == FILE_PART_COUNT ? root : heap_ui_ref(dialog->parts[part->parent]);
-    status = heap_ui_add(heap, parent, child, false);
+    status = part->parent == FILE_PART_COUNT ? heap_ui_add_private(heap, parent, child) :
+                                             heap_ui_add(heap, parent, child, false);
     if (status != HEAP_OK) {
         heap_free(heap, child);
         return heap_status_message(status);

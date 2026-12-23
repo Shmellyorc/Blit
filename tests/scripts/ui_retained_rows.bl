@@ -18,6 +18,9 @@ fn verify(view : ui_node, tree : bool)
         add(items, item)
     end
     ui.style(view, padding = 0, spacing = 0)
+    badge := ui.button("Badge", name = "badge")
+    ui.style(badge, size = vec2(16, 12), minimum = vec2(0, 0), padding = 0, offset = vec2(20, 6))
+    ui.add(view, badge)
     ui.set_items(view, items, item_size = vec2(46, 20), virtualized = false)
     ui.set_item_template(view, fn() -> ui_node
         state.created += 1
@@ -27,7 +30,12 @@ fn verify(view : ui_node, tree : bool)
         state.rows[id] = row
     end)
     ui.layout(view, size = vec2(50, 42))
-    assert(state.created == 24 and ui.child_count(view) == 0)
+    assert(state.created == 24 and ui.child_count(view) == 1)
+    assert(ui.child(view, 0) == badge and ui.find(view, "badge") == badge)
+    assert(ui.bounds(badge) == rect(20, 6, 16, 12))
+    assert(ui.pick(view, vec2(21, 7)) == badge)
+    ui.focus(badge)
+    ui.focus(nil)
     first := state.rows[0]
     assert(ui.text(first) == "Item 0" and visible(first))
     if tree then
@@ -70,6 +78,10 @@ fn verify(view : ui_node, tree : bool)
         assert(count(words) > 1)
     end
     ui.set_item_template(view, nil)
+    assert(ui.child_count(view) == 1 and ui.child(view, 0) == badge)
+    detached := ui.detach(view, badge)
+    assert(detached == badge)
+    free(detached)
 end
 
 fn verify_nested()

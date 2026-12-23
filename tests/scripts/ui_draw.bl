@@ -81,6 +81,39 @@ assert(image.get_pixel(pixels, 103, 87) == #fffffe or image.get_pixel(pixels, 10
 free(pixels)
 free(view)
 
+// Descendants of ordinary controls participate in paint order, clipping and visual picking.
+image_host := ui.label("")
+ui.style(image_host, size = vec2(20, 12), offset = vec2(8, 8))
+host_child := ui.panel(name = "decoration", size = vec2(12, 8))
+ui.style(host_child, offset = vec2(15, 4))
+ui.paint(host_child, background = #e24d6a)
+ui.add(image_host, host_child)
+parenting_root := ui.panel(image_host, size = vec2(100, 87))
+draw.clear(#202030)
+ui.draw(parenting_root)
+painted := canvas.to_image(surface)
+assert(image.get_pixel(painted, 30, 13) == #e24d6a)
+free(painted)
+assert(ui.pick(parenting_root, vec2(30, 13)) == host_child)
+ui.style(image_host, clip = true)
+draw.clear(#202030)
+ui.draw(parenting_root)
+painted = canvas.to_image(surface)
+assert(image.get_pixel(painted, 30, 13) == #202030)
+free(painted)
+assert(ui.pick(parenting_root, vec2(30, 13)) == parenting_root)
+ui.style(image_host, visible = false)
+draw.clear(#202030)
+ui.draw(parenting_root)
+painted = canvas.to_image(surface)
+assert(image.get_pixel(painted, 24, 13) == #202030)
+free(painted)
+free(parenting_root)
+
+// Restore the scene for the layer-change checks below.
+draw.clear(#000000)
+ui.draw(root, position = vec2(2, 2))
+
 // Changing layers switches between sorted and insertion order without rebuilding the tree.
 ui.style(front, layer = -1)
 ui.draw(root, position = vec2(2, 2))
@@ -999,6 +1032,63 @@ end
 check_texture_caption(number_target, 4)
 check_texture_caption(number_target, 8)
 check_texture_caption(number_target, 12)
+// Label shadow uses the same shaped glyph pass as direct text, for both font types.
+fn compare_shadow(target : canvas, face : font)
+    shadow_label := ui.label("XX", font = face, size = 12)
+    defer free(shadow_label)
+    ui.theme(shadow_label, text = #e9eaee)
+    extent := ui.layout(shadow_label)
+    shadow_theme := ui.theme_create()
+    defer free(shadow_theme)
+    ui.set_theme(shadow_label, shadow_theme)
+    ink := #e6a13280
+    offsets := [vec2(8, 7), vec2(-7, -3), vec2(0, 0)]
+    defer free(offsets)
+    for offset in offsets then
+        ui.theme_style(shadow_theme, ui.control.LABEL, shadow_color = ink, shadow_offset = offset)
+        assert(ui.layout(shadow_label) == extent)
+        draw.clear(#22252a)
+        ui.draw(shadow_label, position = vec2(20, 20))
+        actual := canvas.to_image(target)
+        draw.clear(#22252a)
+        draw.text("XX", vec2(20, 20) + offset, font = face, size = 12, color = ink)
+        draw.text("XX", vec2(20, 20), font = face, size = 12, color = #e9eaee)
+        expected := canvas.to_image(target)
+        for y in 50 then
+            for x in 120 then
+                assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y), "shadow pixel {x}, {y}")
+            end
+        end
+        free(expected)
+        free(actual)
+    end
+    // Explicit transparent override suppresses a theme shadow without changing measurement.
+    ui.style(shadow_label, shadow_color = #ff000000, shadow_offset = vec2(18, -12))
+    assert(ui.layout(shadow_label) == extent)
+    draw.clear(#22252a)
+    ui.draw(shadow_label, position = vec2(20, 20))
+    actual := canvas.to_image(target)
+    draw.clear(#22252a)
+    draw.text("XX", vec2(20, 20), font = face, size = 12, color = #e9eaee)
+    expected := canvas.to_image(target)
+    for y in 50 then
+        for x in 120 then assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y)) end
+    end
+    free(expected)
+    free(actual)
+end
+scalable_shadow_font := font.default()
+compare_shadow(number_target, scalable_shadow_font)
+free(scalable_shadow_font)
+shadow_sheet := image.create(5, 7, #ff00ff)
+for y in 5 then
+    for x in 3 then image.set_pixel(shadow_sheet, x + 1, y + 1, #ffffff) end
+end
+texture_shadow_font := font.from_image(shadow_sheet, "X", spacing = 1)
+free(shadow_sheet)
+compare_shadow(number_target, texture_shadow_font)
+free(texture_shadow_font)
+
 draw.target(nil)
 free(number_target)
 print("UI themed controls and clipping verified")

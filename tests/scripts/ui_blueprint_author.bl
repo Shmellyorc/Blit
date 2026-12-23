@@ -41,7 +41,8 @@ draft := {
         {component := card_path, refs := ["right"], properties := {name := "right"}},
         {control := ui.control.TREEVIEW, refs := ["tree"], properties := {
             size := vec2(128, 60), items := [{id := 2, parent := 1, text := "Two"}, {id := 1, expanded := true, text := "One"}]
-        }, item_template := {component := card_path}},
+        }, children := [{control := ui.control.LABEL, refs := ["badge"], properties := {text := "Badge"}}],
+           item_template := {component := card_path}},
         {control := ui.control.OPTIONBUTTON, refs := ["choice"], properties := {
             choices := ["A", "B"], selected := 1
         }, tooltip := {control := ui.control.TOOLTIP, children := [
@@ -59,6 +60,7 @@ ui.set_text(preview.refs.left.refs.caption, "Accepted")
 assert(ui.text(preview.refs.right.refs.caption) == "Quest")
 assert(ui.text(preview.refs.choice) == "B")
 assert(ui.item_expanded(preview.refs.tree, 1))
+assert(ui.parent(preview.refs.badge) == preview.refs.tree and ui.child(preview.refs.tree, 0) == preview.refs.badge)
 ui.layout(preview, size = vec2(160, 130))
 ui.reparent(preview, preview.refs.left.refs.caption)
 assert(ui.text(preview.refs.left.refs.caption) == "Accepted")
@@ -84,6 +86,24 @@ for index in 0..count(first_bytes) - 1 then
 end
 free(first_bytes)
 free(copy_bytes)
+
+// Authoring an ordinary control hierarchy uses the same blueprint child relation.
+ordinary_path := "assets/ui/ordinary.ui"
+nested_structure := {control := ui.control.LABEL, properties := {text := "Parent", shadow_color := #221144aa, shadow_offset := vec2(-2, 4)}, children := [
+    {control := ui.control.IMAGE, refs := ["image"], properties := {size := vec2(20, 20)}, children := [
+        {control := ui.control.BUTTON, refs := ["button"], properties := {text := "Child"}}
+    ]}
+]}
+ui.save_blueprint(ordinary_path, nested_structure, root = project)
+free(nested_structure)
+nested_structure = ui.read_blueprint(ordinary_path, root = project)
+assert(nested_structure.children[0].children[0].control == ui.control.BUTTON)
+assert(nested_structure.properties.shadow_color == #221144aa and nested_structure.properties.shadow_offset == vec2(-2, 4))
+ordinary_live := ui.preview_blueprint(ordinary_path, nested_structure, root = project)
+assert(ui.parent(ordinary_live.refs.button) == ordinary_live.refs.image)
+assert(ui.parent(ordinary_live.refs.image) == ordinary_live)
+free(ordinary_live)
+free(nested_structure)
 
 page_path := "assets/ui/page.ui"
 page := {control := ui.control.VBOX, children := [

@@ -66,6 +66,8 @@ end
 export fn caption(property : dict) -> string
     if property.name == "text_align" then return "text HAlign" end
     if property.name == "text_valign" then return "text VAlign" end
+    if property.name == "shadow_color" then return "Shadow Color" end
+    if property.name == "shadow_offset" then return "Shadow Offset" end
     return text.replace(property.name, "_", " ")
 end
 

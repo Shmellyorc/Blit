@@ -101,6 +101,8 @@ typedef struct {
     Vec2 minimum;
     Vec2 offset;
     Vec2 anchor;
+    Vec2 shadow_offset;
+    uint32_t shadow_color;
     UiInsets padding;
     UiInsets margin;
     double spacing;
@@ -123,7 +125,8 @@ enum {
     UI_STYLE_VERTICAL = 1u << 6, UI_STYLE_FONT_SIZE = 1u << 7,
     UI_STYLE_CHILD_HORIZONTAL = 1u << 8, UI_STYLE_CHILD_VERTICAL = 1u << 9,
     UI_STYLE_TEXT_VALIGN = 1u << 10,
-    UI_STYLE_FIELDS = (UI_STYLE_TEXT_VALIGN << 1) - 1,
+    UI_STYLE_SHADOW_COLOR = 1u << 11, UI_STYLE_SHADOW_OFFSET = 1u << 12,
+    UI_STYLE_FIELDS = (UI_STYLE_SHADOW_OFFSET << 1) - 1,
 };
 
 enum { UI_CHILD_LIMIT = 4096, UI_DEPTH_LIMIT = 64 };
@@ -213,6 +216,9 @@ const UiNode *ui_parent(const UiNode *node);
 UiNode *ui_child(const UiNode *node, size_t index);
 size_t ui_child_count(const UiNode *node);
 size_t ui_public_child_count(const UiNode *node);
+UiNode *ui_public_child(const UiNode *node, size_t index);
+size_t ui_private_child_count(const UiNode *node);
+bool ui_is_private_child(const UiNode *node);
 bool ui_is_container(const UiNode *node);
 bool ui_is_text_control(const UiNode *node);
 bool ui_can_focus(const UiNode *node);
@@ -226,6 +232,7 @@ bool ui_accepts_child(const UiNode *parent, const UiNode *child);
 size_t ui_child_limit(const UiNode *node);
 bool ui_reserve_children(UiNode *parent, size_t count);
 void ui_attach(UiNode *parent, UiNode *child);
+void ui_attach_private(UiNode *parent, UiNode *child);
 void ui_detach(UiNode *child);
 UiNode *ui_find(UiNode *node, Text name);
 Text ui_name(const UiNode *node);

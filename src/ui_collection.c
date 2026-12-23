@@ -355,7 +355,7 @@ static void install_items(UiNode *node, UiCollection *next)
         template->reset_rows |= reset_rows;
         if (!++template->generation) {
             template->generation = 1;
-            for (size_t i = 0; i < node->child_count; ++i) {
+            for (size_t i = 0; i < node->private_children; ++i) {
                 UiNodeOverrides *data = node->children[i]->node_overrides;
                 if (data) data->binding_generation = 0;
             }
@@ -388,8 +388,8 @@ bool ui_items_virtualized(const UiNode *node)
 const char *ui_set_items_mode(UiNode *node, const UiItemSpec *items, size_t count, Vec2 size, bool multiple, bool virtualized)
 {
     const UiCollection *old = ui_collection(node);
-    if (!ui_is_collection_kind(node->kind) || (node->child_count && !old))
-        return "collection items require a listview, gridview or treeview without ordinary children";
+    if (!ui_is_collection_kind(node->kind))
+        return "collection items require a listview, gridview or treeview";
     UiCollection *next;
     const char *failure = build_items(node->kind, old, items, count, size, multiple, &next);
     if (failure) return failure;
@@ -794,7 +794,7 @@ bool ui_item_rows_need_reset(const UiNode *view)
 size_t ui_prepare_item_rows(UiNode *view, Rect clip)
 {
     UiItemTemplate *template = view->node_overrides->item_template;
-    if (!view->child_count) template->reset_rows = false;
+    if (!view->private_children) template->reset_rows = false;
     const UiCollection *collection = view->node_overrides->collection;
     Rect area = ui_content_bounds(view);
     Rect visible = ui_intersection(area, clip);
@@ -883,7 +883,7 @@ const char *ui_set_item_template(UiNode *view, Value factory, Value binder, Text
 size_t ui_next_item_row(const UiNode *view, size_t position)
 {
     const UiItemTemplate *template = view->node_overrides->item_template;
-    if (!template || !template->columns || !view->child_count) return SIZE_MAX;
+    if (!template || !template->columns || !view->private_children) return SIZE_MAX;
     if (position == SIZE_MAX) position = template->first;
     else {
         size_t stride = view->node_overrides->collection->columns;
@@ -935,16 +935,16 @@ const char *ui_invalidate_item(UiNode *view, int64_t id)
 UiNode *ui_item_row_node(const UiNode *view, size_t position)
 {
     const UiItemTemplate *template = view->node_overrides->item_template;
-    if (!template || position < template->first || position >= template->end || !view->child_count) return NULL;
+    if (!template || position < template->first || position >= template->end || !view->private_children) return NULL;
     const UiCollection *collection = ui_collection(view);
     size_t stride = collection->columns;
     size_t column = (position - template->first) % stride;
     if (column >= template->columns) return NULL;
     if (collection->retained_rows) {
         size_t slot = collection->items[ui_collection_index(collection, position)].retained_slot;
-        return slot < view->child_count ? view->children[slot] : NULL;
+        return slot < view->private_children ? view->children[slot] : NULL;
     }
-    size_t slot = (position / stride * template->columns + column) % view->child_count;
+    size_t slot = (position / stride * template->columns + column) % view->private_children;
     return view->children[slot];
 }
 

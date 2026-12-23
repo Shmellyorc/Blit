@@ -2151,7 +2151,7 @@ fn rebuild_inline()
     groups := {}
     defer free(groups)
     // Resource controls belong at the top of the inspector, not beneath every layout knob.
-    categories := ["content", "value", "layout", "style", "behavior"]
+    categories := ["content", "value", "text_shadow", "layout", "style", "behavior"]
     defer free(categories)
     order := props.editor_order(property_rows)
     defer free(order)
@@ -2165,11 +2165,12 @@ fn rebuild_inline()
                 group := ui.vbox(spacing = 8)
                 wide(group)
                 open : any = get(inspector_groups, name)
-                if open == nil then open = name == "layout" or name == "content" or name == "value" end
+                if open == nil then open = name == "layout" or name == "content" or name == "value" or name == "text_shadow" end
                 first_letter := txt.upper(name[0])
                 suffix := txt.substring(name, 1, count(name) - 1)
-                fold := ui.foldpanel(group, title = "{first_letter}{suffix}",
-                    padding = 6, expanded = open)
+                title := "{first_letter}{suffix}"
+                if name == "text_shadow" then title = "Text Shadow" end
+                fold := ui.foldpanel(group, title = title, padding = 6, expanded = open)
                 fold.changed.connect(fn(value : bool) inspector_groups[name] = value end)
                 wide(fold)
                 groups[name] = ui.child(fold, 0)
@@ -2511,7 +2512,7 @@ fn traits(control : ui.control) -> dict
     if get(control_traits, control) == nil then
         info := ui.control_info(control)
         defer free(info)
-        control_traits[control] = {limit := info.child_limit, collection := info.collection, floating := info.floating}
+        control_traits[control] = {limit := info.child_limit, policy := info.child_policy, collection := info.collection, floating := info.floating}
     end
     return control_traits[control]
 end
@@ -4212,10 +4213,6 @@ fn show_palette()
             report("Edit the children in the component's own blueprint")
             return
         end
-        if parent.item_template != nil or (parent.properties != nil and parent.properties.items != nil) then
-            report("Edit the row template to change virtualized collection content")
-            return
-        end
         parent_control = parent.control
         limit := traits(parent_control).limit
         children := parent.children
@@ -4224,7 +4221,7 @@ fn show_palette()
             return
         end
     else if count(projection) > 0 then
-        report("Select a container to add a child")
+        report("Select a control to add a child")
         return
     end
     clear(palette_controls)
@@ -4327,7 +4324,9 @@ end
 fn preserve_reparent_offset(candidate : dict, moved_id : int, source : int, parent_index : int)
     if preview == nil or parent_index == projection[source].parent then return end
     target := docs.tree_node(projection[parent_index])
-    if target.control != ui.control.PANEL and target.control != ui.control.STACK and target.control != ui.control.PADDING then return end
+    policy := traits(target.control)
+    if target.control != ui.control.PANEL and target.control != ui.control.STACK and target.control != ui.control.PADDING and
+        policy.policy != "free" and policy.policy != "menu_entry" and not policy.collection then return end
     previous := preview_node(source)
     if previous == nil then return end
     if preview_dirty and preview.sample == nil then ui.layout(preview.root, size = dimensions()) end
@@ -4430,9 +4429,6 @@ fn add_attachment(relation : string)
             defer free(info)
             if not info.collection then
                 throw "Select a ListView, GridView or TreeView to add a row template"
-            end
-            if owner.children != nil and count(owner.children) > 0 then
-                throw "Remove ordinary children before adding a row template"
             end
             kind = ui.control.HBOX
             caption = "Item"
@@ -4606,11 +4602,9 @@ fn component_drop_relation(data : dict, target : int, placement : string) -> str
         if parent.tooltip == nil then return "tooltip" end
         return ""
     end
-    if placement == "inside" and slots.collection and child_count == 0 then
-        if parent.item_template == nil and not data.floating then return "item_template" end
-        return ""
+    if placement == "inside" and slots.collection and child_count == 0 and parent.item_template == nil and not data.floating then
+        return "item_template"
     end
-    if parent.item_template != nil or (parent.properties != nil and parent.properties.items != nil) then return "" end
     if child_count < slots.limit and ui.control_accepts(parent.control, data.control) then return "child" end
     return ""
 end
@@ -4630,9 +4624,6 @@ fn can_drop(target : ui_node, data : any, pointer : vec2, item : any, placement 
     parent := index
     if placement != "inside" then parent = projection[index].parent end
     parent_node := docs.tree_node(projection[parent])
-    if parent_node.item_template != nil or (parent_node.properties != nil and parent_node.properties.items != nil) then
-        return false
-    end
     children := 0
     if parent_node.children != nil then children = count(parent_node.children) end
     if projection[source].parent == parent then children -= 1 end
@@ -4702,7 +4693,6 @@ fn canvas_drop_destination(target : ui_node, data : any, pointer : vec2) -> any
         return {index := index, relation := relation}
     end
     if node.control == nil or not ui.control_accepts(node.control, ui.control.IMAGE) then return nil end
-    if node.item_template != nil or (node.properties != nil and node.properties.items != nil) then return nil end
     if node.children != nil and count(node.children) >= traits(node.control).limit then return nil end
     return {index := index, relation := "child", position := pos}
 end

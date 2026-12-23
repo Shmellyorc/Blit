@@ -83,7 +83,7 @@ typedef struct {
 typedef struct {
     uint32_t end, item_template, template_root;
     uint16_t children;
-    bool tooltip, virtual_items;
+    bool tooltip;
 } UiBlueprintTopology;
 
 typedef struct {

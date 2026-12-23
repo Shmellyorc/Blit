@@ -276,6 +276,7 @@ HeapStatus heap_ui_signal(Heap *heap, Value node, UiEvent event, const SignalInf
 HeapStatus heap_ui_adopt_value(Heap *heap, Value node, Value value);
 HeapStatus heap_ui_adopt_children(Heap *heap, Value parent, Value children);
 HeapStatus heap_ui_add(Heap *heap, Value parent, Value child, bool reparent);
+HeapStatus heap_ui_add_private(Heap *heap, Value parent, Value child);
 HeapStatus heap_ui_reserve(Heap *heap, Value parent, size_t children);
 HeapStatus heap_ui_set_tooltip(Heap *heap, Value owner, Value tooltip, uint64_t delay);
 HeapStatus heap_ui_adopt_row(Heap *heap, Value view, Value row, uint64_t factory_frame);

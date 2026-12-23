@@ -44,7 +44,7 @@ bool ui_focusable(const UiNode *node)
         return false;
     }
     for (const UiNode *item = node; item; item = item->parent) {
-        if (!ui_participates(item) || !item->style.enabled || ui_has_items(item->parent) ||
+        if (!ui_participates(item) || !item->style.enabled || (item->private_child && ui_has_items(item->parent)) ||
             item->kind == UI_TOOLTIP ||
             (ui_overlay_kind(item->kind) && !ui_overlay_open(item))) {
             return false;
@@ -729,7 +729,7 @@ static const char *move_tab(UiNode *node, int direction, UiNotices *notices)
     for (int64_t i = 1; i <= count; ++i) {
         int64_t index = (start + direction * i + count) % count;
         const UiNode *tab = node->children[index];
-        if (tab->style.visible && tab->style.enabled) return select_tab(node, index, notices);
+        if (!ui_overlay_kind(tab->kind) && tab->style.visible && tab->style.enabled) return select_tab(node, index, notices);
     }
     return NULL;
 }
@@ -853,12 +853,12 @@ static void scan_focus(UiNode *node, FocusSearch *search)
         }
         search->last = node;
     }
-    if (ui_has_items(node)) return;
     if (node->kind == UI_TABPANEL) {
         UiNode *active = ui_pages(node)->active;
         if (active) scan_focus(active, search);
     } else if (node->kind != UI_FOLDPANEL || ui_expanded(node)) {
-        for (size_t i = 0; i < node->child_count; ++i) {
+        size_t first = ui_collection(node) ? node->private_children : 0;
+        for (size_t i = first; i < node->child_count; ++i) {
             if (ui_in_flow(node->children[i])) scan_focus(node->children[i], search);
         }
     }
@@ -881,7 +881,7 @@ bool ui_overlay_path_visible(const UiNode *node, const UiNode *root, bool sample
 {
     if (!ui_inside_tree(node, root)) return false;
     for (const UiNode *item = node; item; item = item->parent) {
-        if (!ui_participates(item) || !item->style.enabled || ui_has_items(item->parent) ||
+        if (!ui_participates(item) || !item->style.enabled || (item->private_child && ui_has_items(item->parent)) ||
             (item != node && ui_overlay_kind(item->kind) && !ui_overlay_open(item) &&
              (!sample || item->kind == UI_TOOLTIP))) return false;
     }
@@ -1152,7 +1152,7 @@ const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve 
     const char *failure = ui_prune_overlays(interaction, root, resolve, context, notices);
     if (failure || ui_overlay_open(node)) return failure;
     for (UiNode *item = node; item; item = item->parent) {
-        if (!ui_participates(item) || !item->style.enabled || ui_has_items(item->parent) ||
+        if (!ui_participates(item) || !item->style.enabled || (item->private_child && ui_has_items(item->parent)) ||
             (item != node && ui_overlay_kind(item->kind) && !ui_overlay_open(item)))
             return "a popup requires a visible, enabled UI hierarchy";
     }
@@ -1266,15 +1266,17 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
         return NULL;
     }
     const char *failure = NULL;
-    if (hit->visual && ui_has_items(node)) {
-        UiNode *item = ui_visible_item_row(node, NULL, &point, NULL);
-        if (item) failure = hit_node(item, ui_clip_child(item, clip), point, hit);
-    } else if (node->child_count && !ui_has_items(node) && ui_contains_point(content, point)) {
+    size_t children = ui_paint_child_count(node);
+    if (children && ui_contains_point(content, point)) {
         if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
-        for (size_t i = node->child_count; i > 0 && !hit->node && !failure; --i) {
+        for (size_t i = children; i > 0 && !hit->node && !failure; --i) {
             UiNode *child = node->paint[i - 1].node;
             if (ui_in_flow(child)) failure = hit_node(child, content, point, hit);
         }
+    }
+    if (!failure && !hit->node && hit->visual && ui_has_items(node)) {
+        UiNode *item = ui_visible_item_row(node, NULL, &point, NULL);
+        if (item) failure = hit_node(item, ui_clip_child(item, clip), point, hit);
     }
     if (!failure && !hit->node && inside &&
         (hit->visual || (!split && !page_panel && ui_can_focus(node)) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {

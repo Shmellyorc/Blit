@@ -73,7 +73,7 @@ UiKind ui_control_from_constructor(NativeId constructor)
 
 Text ui_child_policy_name(UiChildPolicy policy)
 {
-    static const char *const names[] = {"none", "nodes", "inline", "split", "list", "menu_bar", "menu_entry", "menu_rows", "private"};
+    static const char *const names[] = {"none", "nodes", "inline", "split", "list", "menu_bar", "menu_entry", "menu_rows", "private", "free"};
     return text_from_cstr(names[policy]);
 }
 
@@ -81,15 +81,8 @@ bool ui_controls_accept_child(UiKind parent, UiKind child, bool authoring)
 {
     if ((unsigned)parent >= UI_CONTROL_COUNT || (unsigned)child >= UI_CONTROL_COUNT || child == UI_ALL || child == UI_TOOLTIP)
         return false;
-    switch (ui_control_specs[parent].children) {
-    case UI_CHILD_NONE: return false;
-    case UI_CHILD_INLINE: case UI_CHILD_SPLIT: return !ui_control_has(child, UI_CONTROL_FLOATING);
-    case UI_CHILD_MENU_BAR: return child == UI_MENUITEM;
-    case UI_CHILD_MENU_ENTRY: return child == UI_POPUPMENU;
-    case UI_CHILD_MENU_ROWS: return child == UI_MENUITEM || child == UI_HSEPARATOR;
-    case UI_CHILD_PRIVATE: return !authoring;
-    default: return true;
-    }
+    (void)authoring;
+    return ui_control_specs[parent].children != UI_CHILD_NONE;
 }
 
 static uint32_t control_part_mask(UiKind kind)
@@ -461,7 +454,7 @@ UiPropertyId ui_property_lookup(Text name)
 
 Text ui_property_group_name(UiPropertyGroup group)
 {
-    static const char *const names[] = {"layout", "content", "style", "value", "behavior"};
+    static const char *const names[] = {"layout", "content", "style", "value", "behavior", "text_shadow"};
     return text_from_cstr(names[group]);
 }
 
@@ -518,6 +511,7 @@ const char *ui_style_property(UiKind kind, UiPropertyId property, Value value, U
     if (spec->type != TYPE_RECT && value_coerce(value, spec->type, &input)) return "value does not match the UI style property type";
     switch (spec->type) {
     case TYPE_VEC2: *(Vec2 *)field = input.as.vec2; break;
+    case TYPE_COLOR: *(uint32_t *)field = input.as.color; break;
     case TYPE_RECT:
         if (!ui_read_insets(value, field)) return "padding and margin require a number, vec2 or rect";
         break;
@@ -547,6 +541,7 @@ static Value style_property_default(UiKind kind, UiPropertyId property)
     const void *field = (const char *)(member->layout_options ? (const void *)&options : (const void *)&style) + member->offset;
     switch (ui_property_specs[property].type) {
     case TYPE_VEC2: return (Value){.kind = VALUE_VEC2, .as.vec2 = *(const Vec2 *)field};
+    case TYPE_COLOR: return (Value){.kind = VALUE_COLOR, .as.color = *(const uint32_t *)field};
     case TYPE_RECT: {
         UiInsets insets = *(const UiInsets *)field;
         return (Value){.kind = VALUE_RECT, .as.rect = {insets.left, insets.top, insets.right, insets.bottom}};
@@ -635,6 +630,7 @@ bool ui_valid_style(UiStyle style)
 {
     return valid_pair(UI_PROP_SIZE, style.size) && valid_pair(UI_PROP_MINIMUM, style.minimum) &&
            valid_pair(UI_PROP_OFFSET, style.offset) && valid_pair(UI_PROP_ANCHOR, style.anchor) &&
+           valid_pair(UI_PROP_SHADOW_OFFSET, style.shadow_offset) &&
            ui_valid_insets(style.padding) && ui_valid_insets(style.margin) &&
            ui_property_number_valid(UI_PROP_SPACING, style.spacing) && ui_property_number_valid(UI_PROP_FONT_SIZE, style.font_size) &&
            ui_property_number_valid(UI_PROP_COLUMNS, style.columns) &&

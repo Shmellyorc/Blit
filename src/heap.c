@@ -2928,10 +2928,11 @@ static void own_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
     ((Entry *)owned->data)[owned->count++] = (Entry){.value = heap_ui_ref(child->ui), .owned = true};
 }
 
-static void attach_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
+static void attach_ui(Heap *heap, ManagedObject *parent, ManagedObject *child, bool internal)
 {
     own_ui(heap, parent, child);
-    ui_attach(parent->ui, child->ui);
+    if (internal) ui_attach_private(parent->ui, child->ui);
+    else ui_attach(parent->ui, child->ui);
 }
 
 static size_t ui_child_slot(const ManagedObject *parent, ObjectHandle child)
@@ -3020,7 +3021,7 @@ HeapStatus heap_ui_adopt_children(Heap *heap, Value parent_value, Value children
         return status;
     }
     size_t count = array->array.count;
-    if (!ui_is_container(parent->ui) || count > ui_child_limit(parent->ui) - ui_child_count(parent->ui) ||
+    if (count > ui_child_limit(parent->ui) - ui_public_child_count(parent->ui) ||
         !has_claim(array, children) || (count && is_packed(array->array.element)) ||
         owned_by(heap, parent_value.as.object.handle, children.as.object.handle)) {
         return HEAP_UI_CHILDREN;
@@ -3046,7 +3047,7 @@ HeapStatus heap_ui_adopt_children(Heap *heap, Value parent_value, Value children
     }
     for (size_t i = 0; i < count; ++i) {
         ManagedObject *child = &heap->objects[entries[i].value.as.object.handle.index];
-        attach_ui(heap, parent, child);
+        attach_ui(heap, parent, child, false);
     }
     array->array.count = 0;
     destroy_tree(heap, children.as.object.handle.index);
@@ -3075,7 +3076,7 @@ HeapStatus heap_ui_adopt_row(Heap *heap, Value parent_value, Value child_value, 
         return HEAP_UI_TREE;
     if (child->active_iterators) return HEAP_ITERATING;
     if (!reserve_ui_children(parent, 1)) return HEAP_NO_MEMORY;
-    attach_ui(heap, parent, child);
+    attach_ui(heap, parent, child, true);
     return HEAP_OK;
 }
 
@@ -3084,7 +3085,7 @@ HeapStatus heap_ui_discard_row(Heap *heap, Value parent_value, uint64_t frame)
     ManagedObject *parent;
     HeapStatus status = resolve_ui(heap, parent_value, &parent);
     if (status != HEAP_OK) return status;
-    size_t count = ui_child_count(parent->ui);
+    size_t count = ui_private_child_count(parent->ui);
     if (!ui_has_items(parent->ui) || !count) return HEAP_UI_TREE;
     UiNode *child = ui_child(parent->ui, count - 1);
     ObjectHandle handle = ui_handle(child);
@@ -3106,7 +3107,7 @@ HeapStatus heap_ui_reserve(Heap *heap, Value value, size_t children)
     return reserve_ui_children(parent, children) ? HEAP_OK : HEAP_NO_MEMORY;
 }
 
-HeapStatus heap_ui_add(Heap *heap, Value parent_value, Value child_value, bool reparent)
+static HeapStatus add_ui_child(Heap *heap, Value parent_value, Value child_value, bool reparent, bool internal)
 {
     if (heap_mutation_blocked(heap, parent_value) || heap_mutation_blocked(heap, child_value))
         return HEAP_MUTATION_GUARDED;
@@ -3147,8 +3148,18 @@ HeapStatus heap_ui_add(Heap *heap, Value parent_value, Value child_value, bool r
         --old->array.count;
         memmove(entries + slot, entries + slot + 1, (old->array.count - slot) * sizeof *entries);
     }
-    attach_ui(heap, parent, child);
+    attach_ui(heap, parent, child, internal);
     return HEAP_OK;
+}
+
+HeapStatus heap_ui_add(Heap *heap, Value parent, Value child, bool reparent)
+{
+    return add_ui_child(heap, parent, child, reparent, false);
+}
+
+HeapStatus heap_ui_add_private(Heap *heap, Value parent, Value child)
+{
+    return add_ui_child(heap, parent, child, false, true);
 }
 
 HeapStatus heap_ui_detach(Heap *heap, Value parent_value, Value child_value, uint64_t frame, Value *result)

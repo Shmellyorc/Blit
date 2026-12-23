@@ -890,6 +890,11 @@ static const char *draw_control(const UiDraw *draw, UiNode *node, const UiTheme 
             caret_box = (Rect){cursor.x, cursor.y - height, width, height};
             failure = draw_selection(draw, node, origin, tint, accent);
         }
+        if (!failure && node->kind == UI_LABEL && (node->style.shadow_color & UINT32_C(0xff))) {
+            Vec2 shadow = {origin.x + node->style.shadow_offset.x, origin.y + node->style.shadow_offset.y};
+            failure = text_draw_styled(draw->graphics, &node->glyphs, shadow, node->style.shadow_color,
+                                       NULL, 0, tint, UINT64_MAX, 0, false);
+        }
         if (!failure) {
             failure = node->text_color_count ?
                 text_draw_styled(draw->graphics, &node->glyphs, origin, theme->colors[UI_TEXT_COLOR],
@@ -1099,7 +1104,8 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         content_clip = ui_intersection(content_clip, ui_overlay_body(node));
         failure = set_draw_scissor(draw, &content_clip);
     }
-    if (!failure && node->child_count && drawable(content_clip) && !items) {
+    size_t children = ui_paint_child_count(node);
+    if (!failure && children && drawable(content_clip)) {
         if (node->kind == UI_TABPANEL) {
             UiNode *active = ui_pages(node)->active;
             if (active) failure = draw_node(draw, active, overrides, tint, content_clip, enabled);
@@ -1107,7 +1113,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
             if (!ui_paint_order(node)) {
                 failure = "out of memory ordering UI layers";
             }
-            for (size_t i = 0; i < node->child_count && !failure; ++i) {
+            for (size_t i = 0; i < children && !failure; ++i) {
                 UiNode *child = node->paint[i].node;
                 if (ui_in_flow(child)) failure = draw_node(draw, child, overrides, tint, content_clip, enabled);
             }

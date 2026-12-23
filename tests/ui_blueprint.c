@@ -292,6 +292,9 @@ static void test_round_trip(void)
     check_error(ui_blueprint_encode(&definition, &file), "UI blueprint property does not apply to its control");
     nodes[1].kind = UI_LABEL;
     nodes[0].kind = UI_MENUBAR;
+    CHECK(!ui_blueprint_encode(&definition, &file));
+    free(file.data);
+    nodes[0].kind = UI_HSPLIT;
     check_error(ui_blueprint_encode(&definition, &file), "UI blueprint parent cannot contain this child");
     nodes[0].kind = UI_PANEL;
     items[1].parent = 1;

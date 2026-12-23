@@ -42,7 +42,7 @@ static void refresh_pages(UiNode *node)
         pages->active = NULL;
         for (size_t i = 0; i < node->child_count; ++i) {
             UiNode *child = node->children[i];
-            if (child->style.visible && child->style.enabled) {
+            if (!ui_overlay_kind(child->kind) && child->style.visible && child->style.enabled) {
                 pages->active = child;
                 break;
             }
@@ -50,7 +50,7 @@ static void refresh_pages(UiNode *node)
     }
     for (size_t i = 0; i < node->child_count; ++i) {
         UiNode *child = node->children[i];
-        child->suppressed = node->kind == UI_TABPANEL ? child != pages->active : !pages->expanded;
+        child->suppressed = node->kind == UI_TABPANEL ? !ui_overlay_kind(child->kind) && child != pages->active : !pages->expanded;
     }
     ui_dirty(node, true);
 }
@@ -72,7 +72,7 @@ const char *ui_select_tab(UiNode *node, int64_t index)
         return "tab selection requires a tab panel and a valid child index";
     }
     UiNode *child = node->children[index];
-    if (!child->style.visible || !child->style.enabled) return "tab is hidden or disabled";
+    if (ui_overlay_kind(child->kind) || !child->style.visible || !child->style.enabled) return "tab is hidden or disabled";
     UiPageLayout *pages = ui_pages(node);
     if (pages->active != child) {
         if (pages->active) pages->active->suppressed = true;
@@ -249,6 +249,7 @@ void ui_destroy(UiNode *node)
     if (tooltip) ui_detach(tooltip);
     for (size_t i = 0; i < node->child_count; ++i) {
         node->children[i]->parent = NULL;
+        node->children[i]->private_child = false;
         node->children[i]->active_item_row = 0;
         node->children[i]->suppressed = false;
         ui_refresh_theme_tree(node->children[i]);
@@ -333,19 +334,34 @@ size_t ui_child_count(const UiNode *node)
 
 size_t ui_public_child_count(const UiNode *node)
 {
-    return node->kind == UI_FILEDIALOG || ui_has_items(node) ? 0 : node->child_count;
+    return node->child_count - node->private_children;
+}
+
+UiNode *ui_public_child(const UiNode *node, size_t index)
+{
+    return index < ui_public_child_count(node) ? node->children[node->private_children + index] : NULL;
+}
+
+size_t ui_private_child_count(const UiNode *node)
+{
+    return node->private_children;
+}
+
+bool ui_is_private_child(const UiNode *node)
+{
+    return node->private_child;
 }
 
 bool ui_item_content(const UiNode *node)
 {
     for (; node && node->parent; node = node->parent)
-        if (ui_has_items(node->parent)) return true;
+        if (node->private_child && ui_has_items(node->parent)) return true;
     return false;
 }
 
 bool ui_is_container(const UiNode *node)
 {
-    return ui_control_specs[node->kind].children != UI_CHILD_NONE && !ui_collection(node);
+    return ui_control_specs[node->kind].children != UI_CHILD_FREE && !ui_collection(node);
 }
 
 bool ui_is_split(const UiNode *node)
@@ -513,7 +529,7 @@ static bool fits_child(const UiNode *parent, const UiNode *child)
 
 bool ui_accepts_child(const UiNode *parent, const UiNode *child)
 {
-    return ui_is_container(parent) && parent->child_count < ui_child_limit(parent) &&
+    return ui_public_child_count(parent) < ui_child_limit(parent) &&
            ui_controls_accept_child(parent->kind, child->kind, false) &&
            fits_child(parent, child);
 }
@@ -521,17 +537,18 @@ bool ui_accepts_child(const UiNode *parent, const UiNode *child)
 bool ui_accepts_item_content(const UiNode *view, const UiNode *child)
 {
     return ui_has_items(view) && ui_item_template(view) &&
-           view->child_count < ui_child_limit(view) && fits_child(view, child);
+           view->private_children < UI_ITEM_LIMIT && fits_child(view, child);
 }
 
 size_t ui_child_limit(const UiNode *node)
 {
-    return ui_collection(node) ? UI_ITEM_LIMIT : ui_child_policy_limit(ui_control_specs[node->kind].children);
+    return ui_child_policy_limit(ui_control_specs[node->kind].children);
 }
 
 bool ui_reserve_children(UiNode *parent, size_t count)
 {
-    return count <= ui_child_limit(parent) &&
+    size_t private_limit = parent->kind == UI_FILEDIALOG ? 1 : ui_collection(parent) ? UI_ITEM_LIMIT : 0;
+    return count <= ui_child_limit(parent) + private_limit &&
            (count <= parent->child_capacity ||
             reserve(&parent->children, &parent->child_capacity, count, sizeof *parent->children));
 }
@@ -590,12 +607,17 @@ static void unlink_child(UiNode *parent, UiNode *child)
         child->parent = NULL;
         return;
     }
+    bool was_private = child->private_child;
     bool affects_layout = ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible);
     size_t index = parent->child_count - 1;
     while (parent->children[index] != child) {
         --index;
     }
     --parent->child_count;
+    if (child->private_child) {
+        --parent->private_children;
+        child->private_child = false;
+    }
     if (index < parent->child_count) {
         memmove(parent->children + index, parent->children + index + 1,
                 (parent->child_count - index) * sizeof *parent->children);
@@ -613,7 +635,7 @@ static void unlink_child(UiNode *parent, UiNode *child)
         --parent->item_template_children;
         ui_refresh_item_templates(parent);
     }
-    if (child->responsive_layout && !ui_has_items(parent)) responsive_child(parent, false);
+    if (child->responsive_layout && (!ui_has_items(parent) || !was_private)) responsive_child(parent, false);
     parent->paint_dirty = true;
     if (parent->kind == UI_TABPANEL) {
         UiPageLayout *pages = ui_pages(parent);
@@ -639,7 +661,7 @@ void ui_detach(UiNode *child)
     }
 }
 
-void ui_attach(UiNode *parent, UiNode *child)
+static void attach_child(UiNode *parent, UiNode *child, bool internal)
 {
     UiNode *old_parent = child->parent;
     if (old_parent == parent) return;
@@ -648,7 +670,14 @@ void ui_attach(UiNode *parent, UiNode *child)
         ui_dirty(child, true);
     }
     child->parent = parent;
-    parent->children[parent->child_count++] = child;
+    size_t index = internal ? parent->private_children++ : parent->child_count;
+    if (index < parent->child_count) {
+        memmove(parent->children + index + 1, parent->children + index,
+                (parent->child_count - index) * sizeof *parent->children);
+    }
+    parent->children[index] = child;
+    ++parent->child_count;
+    child->private_child = internal;
     if (child->has_item_templates) {
         ++parent->item_template_children;
         ui_refresh_item_templates(parent);
@@ -657,16 +686,16 @@ void ui_attach(UiNode *parent, UiNode *child)
         ui_set_checked(child, true);
     }
     const UiCollection *collection = ui_collection(parent);
-    if (child->responsive_layout && !collection) responsive_child(parent, true);
+    if (child->responsive_layout && (!collection || !internal)) responsive_child(parent, true);
     parent->paint_dirty = true;
     if (parent->kind == UI_TABPANEL) {
         UiPageLayout *pages = ui_pages(parent);
-        if (!pages->active && child->style.visible && child->style.enabled) pages->active = child;
+        if (!pages->active && !ui_overlay_kind(child->kind) && child->style.visible && child->style.enabled) pages->active = child;
         pages->headers_dirty = true;
-        child->suppressed = child != pages->active;
+        child->suppressed = !ui_overlay_kind(child->kind) && child != pages->active;
     } else if (parent->kind == UI_FOLDPANEL) {
         child->suppressed = !ui_expanded(parent);
-    } else if (collection && collection->retained_rows) {
+    } else if (internal && collection && collection->retained_rows) {
         child->suppressed = true;
     }
     if ((!parent->measure_dirty || !parent->arrange_dirty) &&
@@ -680,6 +709,16 @@ void ui_attach(UiNode *parent, UiNode *child)
     }
 }
 
+void ui_attach(UiNode *parent, UiNode *child)
+{
+    attach_child(parent, child, false);
+}
+
+void ui_attach_private(UiNode *parent, UiNode *child)
+{
+    attach_child(parent, child, true);
+}
+
 UiNode *ui_find(UiNode *node, Text name)
 {
     if (name.length && text_equal(node->name, name)) {
@@ -687,7 +726,7 @@ UiNode *ui_find(UiNode *node, Text name)
     }
     size_t count = ui_public_child_count(node);
     for (size_t i = 0; i < count; ++i) {
-        UiNode *match = ui_find(node->children[i], name);
+        UiNode *match = ui_find(ui_public_child(node, i), name);
         if (match) {
             return match;
         }
@@ -950,14 +989,16 @@ bool ui_paint_order(UiNode *node)
     if (!node->paint_dirty) {
         return true;
     }
-    if (!reserve(&node->paint, &node->paint_capacity, node->child_count, sizeof *node->paint)) {
+    size_t count = ui_paint_child_count(node);
+    size_t first = ui_collection(node) ? node->private_children : 0;
+    if (!reserve(&node->paint, &node->paint_capacity, count, sizeof *node->paint)) {
         return false;
     }
-    for (size_t i = 0; i < node->child_count; ++i) {
-        node->paint[i] = (UiPaintChild){node->children[i], i};
+    for (size_t i = 0; i < count; ++i) {
+        node->paint[i] = (UiPaintChild){node->children[first + i], i};
     }
-    if (node->child_count > 1) {
-        qsort(node->paint, node->child_count, sizeof *node->paint, compare_layers);
+    if (count > 1) {
+        qsort(node->paint, count, sizeof *node->paint, compare_layers);
     }
     node->paint_dirty = false;
     return true;

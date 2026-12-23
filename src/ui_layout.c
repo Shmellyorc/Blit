@@ -41,6 +41,7 @@ typedef enum { CHILD_OVERLAY, CHILD_GRID, CHILD_SPLIT, CHILD_HORIZONTAL, CHILD_V
 
 static ChildLayout child_layout(const UiNode *node)
 {
+    if (ui_collection(node)) return CHILD_OVERLAY;
     if (node->kind == UI_GRID) return CHILD_GRID;
     if (ui_split_kind(node->kind)) return CHILD_SPLIT;
     if (horizontal_flow(node)) return CHILD_HORIZONTAL;
@@ -275,9 +276,12 @@ static const char *measure_content(UiNode *node, const Font *font, uint64_t revi
                                    double size, Vec2 offered, Vec2 *result)
 {
     Vec2 content = {0, 0};
-    bool horizontal = node->child_count && horizontal_flow(node);
-    bool vertical = node->child_count && vertical_flow(node);
+    const UiCollection *collection = ui_collection(node);
+    bool horizontal = !collection && node->child_count && horizontal_flow(node);
+    bool vertical = !collection && node->child_count && vertical_flow(node);
     bool wrapping = ui_wraps(node->kind);
+    UiChildPolicy policy = ui_control_specs[node->kind].children;
+    bool sizes_to_children = policy != UI_CHILD_FREE && policy != UI_CHILD_MENU_ENTRY && !collection;
     UiInsets padding = node->style.padding;
     Vec2 limits = {-1, -1};
     UiPageLayout *pages = ui_has_header(node->kind) ? ui_pages(node) : NULL;
@@ -292,9 +296,8 @@ static const char *measure_content(UiNode *node, const Font *font, uint64_t revi
                         content_offer(node, false, offered.y, padding.top + padding.bottom)};
         if (pages && limits.y >= 0) limits.y = fmax(0, limits.y - pages->height);
     }
-    const UiCollection *collection = ui_collection(node);
-    size_t layout_children = collection ? 0 : node->child_count;
-    for (size_t i = 0; i < layout_children; ++i) {
+    size_t first_child = collection ? node->private_children : 0;
+    for (size_t i = first_child; i < node->child_count; ++i) {
         UiNode *child = node->children[i];
         if (!ui_in_flow(child)) {
             continue;
@@ -310,6 +313,7 @@ static const char *measure_content(UiNode *node, const Font *font, uint64_t revi
         if (failure) {
             return failure;
         }
+        if (!sizes_to_children) continue;
         Vec2 extent = outer_size(child);
         if (horizontal) content.x += extent.x;
         else if (extent.x > content.x) content.x = extent.x;
@@ -1030,7 +1034,8 @@ static void arrange_grid(UiNode *node, Rect area)
 
 static void arrange_overlay(UiNode *node, Rect area)
 {
-    for (size_t i = 0; i < node->child_count; ++i) {
+    size_t first = ui_collection(node) ? node->private_children : 0;
+    for (size_t i = first; i < node->child_count; ++i) {
         UiNode *child = node->children[i];
         if (ui_in_flow(child)) {
             UiAlign horizontal = child->style.horizontal, vertical = child->style.vertical;
@@ -1044,7 +1049,9 @@ static void arrange_uncached(UiNode *node, Rect box)
     node->bounds = box;
     node->arrange_dirty = false;
     if (ui_collection(node)) {
-        ui_collection_arrange(node, ui_content_bounds(node));
+        Rect area = ui_content_bounds(node);
+        ui_collection_arrange(node, area);
+        arrange_overlay(node, area);
         return;
     }
     if (!node->child_count && !ui_scroll_viewport(node->kind)) return;
@@ -1219,7 +1226,7 @@ Rect ui_clip_child(const UiNode *child, Rect clip)
 {
     const UiNode *parent = child->parent;
     clip = ui_child_viewport(parent, clip);
-    return ui_has_items(parent) ? ui_intersection(clip, child->bounds) : clip;
+    return ui_has_items(parent) && child->private_child ? ui_intersection(clip, child->bounds) : clip;
 }
 
 Rect ui_visible_bounds(const UiNode *node, const UiNode *preview_overlay)
@@ -1283,7 +1290,7 @@ size_t ui_alignment_guides(const UiNode *node, Vec2 tolerance, const UiNode *pre
     gather_alignment(box, ui_content_bounds(parent), tolerance, vertical, horizontal);
     size_t children = ui_public_child_count(parent);
     for (size_t i = 0; i < children; ++i) {
-        const UiNode *sibling = parent->children[i];
+        const UiNode *sibling = ui_public_child(parent, i);
         if (sibling == node) continue;
         Rect clipped = ui_visible_bounds(sibling, preview_overlay);
         if (clipped.width > 0 && clipped.height > 0)
@@ -1328,7 +1335,7 @@ UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_over
             details.alignment = flow_anchor(horizontal, horizontal ? x : cross, horizontal ? cross : y);
         }
         else details.alignment = overlay_anchor(parent, x, y);
-        details.independent_position = layout == CHILD_OVERLAY && !ui_collection(parent) &&
+        details.independent_position = layout == CHILD_OVERLAY && !node->private_child &&
                                        node != preview_overlay && ui_in_flow(node);
     }
     if (node->kind == UI_ANCHOR || node->kind == UI_ASPECTRATIOPANEL || node->kind == UI_CENTER) {
@@ -1358,7 +1365,7 @@ const char *ui_layout_item_rows(UiNode *view)
         }
         template->active_row_count = 0;
     } else {
-        for (size_t i = 0; i < view->child_count; ++i) view->children[i]->suppressed = true;
+        for (size_t i = 0; i < view->private_children; ++i) view->children[i]->suppressed = true;
     }
     for (size_t i = ui_next_item_row(view, SIZE_MAX); i != SIZE_MAX; i = ui_next_item_row(view, i)) {
         UiNode *row = ui_item_row_node(view, i);

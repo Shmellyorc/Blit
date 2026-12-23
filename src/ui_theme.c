@@ -86,6 +86,8 @@ static void copy_style(UiStyle *target, const UiStyle *source, unsigned fields)
     if (fields & UI_STYLE_CHILD_HORIZONTAL) { target->child_horizontal = source->child_horizontal; }
     if (fields & UI_STYLE_CHILD_VERTICAL) { target->child_vertical = source->child_vertical; }
     if (fields & UI_STYLE_TEXT_VALIGN) { target->text_valign = source->text_valign; }
+    if (fields & UI_STYLE_SHADOW_COLOR) { target->shadow_color = source->shadow_color; }
+    if (fields & UI_STYLE_SHADOW_OFFSET) { target->shadow_offset = source->shadow_offset; }
 }
 
 void ui_merge_colors(UiTheme *target, const UiTheme *source, unsigned fields)
@@ -498,7 +500,7 @@ static bool refresh_matching_subtree(UiNode *node, bool layout, const UiThemeRes
     bool dirty = false;
     if (theme_matches(selector, node)) {
         if (selector->style_fields) {
-            dirty = refresh_style_fields(node, themes, count, selector->style_fields);
+            dirty = refresh_style_fields(node, themes, count, selector->style_fields) && layout;
         } else {
             refresh_from_themes(node, themes, count);
             dirty = layout;
@@ -698,7 +700,9 @@ const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, Text variati
     rule->fields |= style->fields;
     if (style->fields || style->text_fields || style->set_font) {
         unsigned style_fields = !style->set_font && !style->text_fields ? style->fields : 0;
-        refresh_attached(theme, (ThemeSelector){kind, variation, style_fields}, true);
+        unsigned paint_fields = UI_STYLE_SHADOW_COLOR | UI_STYLE_SHADOW_OFFSET;
+        bool layout = style->set_font || style->text_fields || (style->fields & ~paint_fields);
+        refresh_attached(theme, (ThemeSelector){kind, variation, style_fields}, layout);
     }
     if (style->set_font) {
         font_destroy(old);

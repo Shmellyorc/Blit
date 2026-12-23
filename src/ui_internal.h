@@ -290,6 +290,7 @@ struct UiNode {
     UiSkin skin;
     TextAlign themed_alignment;
     uint32_t active_item_row;
+    uint32_t private_children;
     TextLayoutOptions text_style;
     UiRange range;
     Text *choices;
@@ -317,6 +318,7 @@ struct UiNode {
     bool has_themed_parts;
     bool responsive_layout;
     bool suppressed;
+    bool private_child;
     bool has_item_templates : 1;
     bool has_theme_ancestor : 1;
 };
@@ -370,7 +372,11 @@ static inline bool ui_titled_overlay(UiKind kind)
 
 static inline UiNode *ui_submenu(const UiNode *node)
 {
-    return node && node->kind == UI_MENUITEM && node->child_count ? node->children[0] : NULL;
+    if (node && node->kind == UI_MENUITEM) {
+        for (size_t i = 0; i < node->child_count; ++i)
+            if (node->children[i]->kind == UI_POPUPMENU) return node->children[i];
+    }
+    return NULL;
 }
 
 static inline bool ui_has_header(UiKind kind)
@@ -414,6 +420,11 @@ double ui_part_line_thickness(const UiPartRule *rule, bool horizontal);
 void ui_destroy_node_overrides(UiNodeOverrides *style);
 TextAlign ui_text_alignment(const UiNode *node);
 TextLayoutOptions ui_resolved_text_style(const UiNode *node);
+static inline size_t ui_paint_child_count(const UiNode *node)
+{
+    return ui_collection(node) ? node->child_count - node->private_children : node->child_count;
+}
+
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);
 Rect ui_overlay_body(const UiNode *node);

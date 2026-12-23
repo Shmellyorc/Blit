@@ -6,7 +6,7 @@
 
 typedef enum {
     UI_CHILD_NONE, UI_CHILD_NODES, UI_CHILD_INLINE, UI_CHILD_SPLIT, UI_CHILD_LIST,
-    UI_CHILD_MENU_BAR, UI_CHILD_MENU_ENTRY, UI_CHILD_MENU_ROWS, UI_CHILD_PRIVATE,
+    UI_CHILD_MENU_BAR, UI_CHILD_MENU_ENTRY, UI_CHILD_MENU_ROWS, UI_CHILD_PRIVATE, UI_CHILD_FREE,
 } UiChildPolicy;
 
 enum {
@@ -46,7 +46,6 @@ static inline size_t ui_child_policy_limit(UiChildPolicy policy)
     switch (policy) {
     case UI_CHILD_NONE: return 0;
     case UI_CHILD_SPLIT: return 2;
-    case UI_CHILD_MENU_ENTRY: case UI_CHILD_PRIVATE: return 1;
     default: return UI_CHILD_LIMIT;
     }
 }
@@ -69,7 +68,7 @@ typedef enum {
 #define STYLE(id, name, field, type, parameter, group, kinds, domain, lo, hi, special, flag, storage) UI_PROP_##id,
 #include "ui_style_properties.def"
 #undef STYLE
-    UI_PROP_STYLE_LAST = UI_PROP_TEXT_VALIGN,
+    UI_PROP_STYLE_LAST = UI_PROP_SHADOW_OFFSET,
     UI_PROP_LAYOUT_AXIS = 32, UI_PROP_RATIO, UI_PROP_SPLIT,
     UI_PROP_NAME, UI_PROP_TEXT, UI_PROP_TITLE, UI_PROP_FONT, UI_PROP_TEXT_ALIGN, UI_PROP_TEXT_WRAP,
     UI_PROP_LETTER_SPACING, UI_PROP_LINE_SPACING, UI_PROP_DIRECTION, UI_PROP_TINT, UI_PROP_BACKGROUND,
@@ -83,7 +82,7 @@ typedef enum {
     UI_PROP_TEXT_RUNS, UI_PROP_VIRTUALIZED, UI_PROPERTY_COUNT,
 } UiPropertyId;
 
-typedef enum { UI_GROUP_LAYOUT, UI_GROUP_CONTENT, UI_GROUP_STYLE, UI_GROUP_VALUE, UI_GROUP_BEHAVIOR } UiPropertyGroup;
+typedef enum { UI_GROUP_LAYOUT, UI_GROUP_CONTENT, UI_GROUP_STYLE, UI_GROUP_VALUE, UI_GROUP_BEHAVIOR, UI_GROUP_TEXT_SHADOW } UiPropertyGroup;
 
 typedef enum { UI_DOMAIN_NONE, UI_DOMAIN_NUMBER, UI_DOMAIN_SENTINEL, UI_DOMAIN_BYTES, UI_DOMAIN_COUNT } UiPropertyDomain;
 

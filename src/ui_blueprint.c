@@ -481,7 +481,7 @@ static bool codec_node(BlueprintCodec *codec, UiBlueprintNode *node)
     return true;
 }
 
-static bool validate_parent(BlueprintCodec *codec, uint32_t index, bool virtual_items,
+static bool validate_parent(BlueprintCodec *codec, uint32_t index,
                             UiBlueprintTopology *topology, uint32_t *ancestors, size_t *depth)
 {
     UiBlueprintNode *nodes = codec->definition.nodes;
@@ -497,7 +497,7 @@ static bool validate_parent(BlueprintCodec *codec, uint32_t index, bool virtual_
         UiBlueprintTopology *owner = &topology[node->parent];
         switch (node->relation) {
         case UI_BLUEPRINT_CHILD:
-            if (owner->virtual_items || owner->children >= ui_child_policy_limit(ui_control_specs[parent->kind].children) ||
+            if (owner->children >= ui_child_policy_limit(ui_control_specs[parent->kind].children) ||
                 (codec->read == BLUEPRINT_AUTHORING && !ui_controls_accept_child(parent->kind, node->kind, true)))
                 return invalid(codec, "UI blueprint parent cannot contain this child");
             ++owner->children;
@@ -508,16 +508,14 @@ static bool validate_parent(BlueprintCodec *codec, uint32_t index, bool virtual_
             owner->tooltip = true;
             break;
         case UI_BLUEPRINT_ITEM_TEMPLATE:
-            if (owner->item_template || owner->children || !ui_is_collection_kind(parent->kind) ||
+            if (owner->item_template || !ui_is_collection_kind(parent->kind) ||
                 ui_control_has(node->kind, UI_CONTROL_FLOATING))
                 return invalid(codec, "invalid UI blueprint item template attachment");
             owner->item_template = index;
-            owner->virtual_items = true;
             break;
         }
         topology[index].template_root = node->relation == UI_BLUEPRINT_ITEM_TEMPLATE ? index : owner->template_root;
     }
-    topology[index].virtual_items = virtual_items;
     ancestors[(*depth)++] = index;
     return true;
 }
@@ -537,7 +535,6 @@ static bool codec_nodes(BlueprintCodec *codec, UiBlueprintTopology *topology)
         if (node.property_count > def->property_count - next_property)
             return invalid(codec, "UI blueprint node has an invalid property span");
         UiPropertyId previous = UI_PROPERTY_COUNT;
-        bool virtual_items = false;
         bool plain_text = false;
         for (uint32_t j = 0; j < node.property_count; ++j, ++next_property) {
             UiBlueprintProperty property = def->properties[next_property];
@@ -547,11 +544,10 @@ static bool codec_nodes(BlueprintCodec *codec, UiBlueprintTopology *topology)
                 return invalid(codec, "UI blueprint labels accept either text or text_runs");
             plain_text |= property.id == UI_PROP_TEXT;
             previous = property.id;
-            virtual_items |= property.id == UI_PROP_ITEMS;
             if (codec->input) def->properties[next_property] = property;
         }
         if (codec->input) def->nodes[i] = node;
-        if (!validate_parent(codec, i, virtual_items, topology, ancestors, &depth)) return false;
+        if (!validate_parent(codec, i, topology, ancestors, &depth)) return false;
     }
     while (depth) topology[ancestors[--depth]].end = def->node_count;
     return next_property == def->property_count || invalid(codec, "UI blueprint contains unassigned properties");

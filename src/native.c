@@ -1614,6 +1614,7 @@ static const ParameterInfo ui_theme_style_parameters[] = {
     GAME_PARAMETER("variation", TYPE_STRING),
     GAME_PARAMETER("child_horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("child_vertical", TYPE_UI_ALIGN),
     GAME_PARAMETER("text_valign", TYPE_UI_ALIGN),
+    GAME_PARAMETER("shadow_color", TYPE_COLOR), GAME_PARAMETER("shadow_offset", TYPE_VEC2),
 };
 static const ParameterInfo ui_theme_colors_parameters[] = {
     GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),

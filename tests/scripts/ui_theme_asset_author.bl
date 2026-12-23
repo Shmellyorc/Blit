@@ -80,7 +80,7 @@ free(bounds_error)
 alignment := {rules := [
     {control := ui.control.HBOX, style := {child_vertical := ui.align.CENTER, child_horizontal := ui.align.END}},
     {control := ui.control.VBOX, style := {child_horizontal := ui.align.END, child_vertical := ui.align.CENTER}},
-    {control := ui.control.LABEL, style := {text_valign := ui.align.END}}
+    {control := ui.control.LABEL, style := {text_valign := ui.align.END, shadow_color := #0a203080, shadow_offset := vec2(-3, 2)}}
 ]}
 ui.save_theme("assets/alignment.uitheme", alignment)
 free(alignment)
@@ -88,6 +88,7 @@ alignment = ui.read_theme("assets/alignment.uitheme")
 assert(alignment.rules[0].style.child_vertical == ui.align.CENTER and alignment.rules[0].style.child_horizontal == ui.align.END)
 assert(alignment.rules[1].style.child_horizontal == ui.align.END and alignment.rules[1].style.child_vertical == ui.align.CENTER)
 assert(alignment.rules[2].style.text_valign == ui.align.END)
+assert(alignment.rules[2].style.shadow_color == #0a203080 and alignment.rules[2].style.shadow_offset == vec2(-3, 2))
 ui.save_theme("assets/alignment-roundtrip.uitheme", alignment)
 free(alignment)
 row := ui.hbox([ui.panel(ui.panel(size = vec2(10, 6)))], size = vec2(50, 30))
