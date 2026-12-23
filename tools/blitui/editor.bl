@@ -3708,7 +3708,10 @@ fn open_animations()
             candidate.projection = docs.rows(candidate.tree)
             node := docs.tree_node(candidate.projection[selected])
             if node.properties == nil then node.properties = {} end
-            node.properties.animations = copy(clips, deep = true)
+            if node.properties.animations == nil then node.properties.animations = [] end
+            authored := node.properties.animations
+            clear(authored)
+            for clip in clips then add(authored, copy(clip, deep = true)) end
             node.properties.animation = initial
             apply_draft(candidate, -1)
             queue_inline_rebuild()
@@ -4458,7 +4461,9 @@ fn add_kind(id : int)
         if control == ui.control.LABEL or control == ui.control.BUTTON then node.properties = { text := "{control}" } end
         if control == ui.control.NINEPATCH or control == ui.control.IMAGE then node.properties = { size := vec2(64, 48) } end
         if control == ui.control.ANIMATEDIMAGE then
-            node.properties = {size := vec2(64, 48), animation := "default", animations := [animation_editor.default_animation()]}
+            clips := []
+            add(clips, animation_editor.default_animation())
+            node.properties = {size := vec2(64, 48), animation := "default", animations := clips}
         end
         insertion(node, "child")
         old := find(recent_kinds, control)

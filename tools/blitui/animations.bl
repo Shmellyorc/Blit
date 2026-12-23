@@ -546,6 +546,7 @@ end
 
 fn commit_operation(operation : string, index : int, destination : int)
     previous := copy(clips, deep = true)
+    defer free(previous)
     old_initial := initial_name
     old_index := selected_clip
     try
@@ -555,10 +556,9 @@ fn commit_operation(operation : string, index : int, destination : int)
         callback := commit_edit
         callback(clips, initial_name)
         status("")
-        free(previous)
     catch problem
-        free(clips)
-        clips = previous
+        clear(clips)
+        for clip in previous then add(clips, copy(clip, deep = true)) end
         initial_name = old_initial
         selected_clip = old_index
         clear(frame_selection)
