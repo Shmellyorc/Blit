@@ -61,7 +61,7 @@ def downloads(items):
         (notes or "<p>GitHub has no published releases yet.</p>")
         + "<nav>"
         + link(url, "All releases on GitHub")
-        + link(DOC + "migration/", "Migrating from Blit 0.1.0")
+        + link(DOC + "migration/", "Migrating to Blit 0.3.0")
         + "</nav>",
     )
 

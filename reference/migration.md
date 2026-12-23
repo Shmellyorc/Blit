@@ -1,4 +1,69 @@
-# Migrating from Blit 0.1.0
+# Migrating to Blit 0.3.0
+
+## Upgrading from Blit 0.2.1
+
+Keep a copy of the complete old SDK, your project and a known-good save.
+Extract the new SDK into a separate directory and select its `bin` directory
+on your PATH. Install the matching editor extension. Check the project entry,
+run the game and rebuild any distributed games or expansion packs using the
+new tools.
+
+```sh
+blit --version
+blit --check main.bl
+blit main.bl
+blit build
+```
+
+Use the same compiler and player for a package. Blit 0.3.0 reads compiled
+image formats 3, 4 and 5. Programs defining named dictionary receiver methods
+are written as format 5, which needs a compatible player. Other programs use
+format 4. Rebuild from source when changing SDK versions, and ship the entire
+new package. [Compiled programs](publishing.md#compiled-programs)
+
+### Maps and ownership
+
+Existing LDtk and Tiled map assets work with the imported layer names. The
+three-argument `tilemap.register_entity(registry, identifier, factory)` still
+calls factories with the entity. Use its optional fourth argument to pass an
+array of additional values. The registry snapshots the array, borrows
+resources that already have an owner and owns temporary arguments. Resource
+ownership and scene/module initialization rules remain the same. Images,
+sounds and fonts may keep an unused backing in the bounded asset cache after
+the last owner is released. Keep calling `free` according to ownership.
+[Entity factories](library.md#entity-factories)
+
+### Retained UI and authored assets
+
+Existing runtime UI code continues to work. The `.ui` loader accepts formats 1
+and 2. The Designer saves format 2 and supports shared `.blitdefs` resources,
+public properties, custom signals and reusable components. Keep definitions,
+blueprints, themes and their referenced images or fonts together when
+publishing. Existing `.refs` lookups continue to work. New scoped `.nodes`,
+`.properties` and `.enums` accessors are optional. Instances have independent
+property values. Use explicit text size to scale a texture font, or leave the
+size unset to use its native pixel dimensions. Check the layout and caption
+alignment when reopening older UI files. [BlitUI](blitui.md)
+
+### Browser publishing
+
+Use `web-wasm32` for broad compatibility and `web-wasm64` where WebAssembly
+Memory64 is available. The SDK includes precompiled players with `low`,
+`normal`, `high` and `maximum` growth ceilings. The normal mode is the default.
+Test the chosen memory mode on the browsers and devices you support. WebGPU
+is tried first, then WebGL 2 automatically. Serve the complete output over
+HTTPS or localhost and replay input, resizing and saving.
+
+```sh
+blit build --target web-wasm32
+blit build --target web-wasm64
+```
+
+[Browser publishing and memory modes](publishing.md#browser)
+
+### Projects from Blit 0.1.0
+
+The following migration notes also apply when upgrading from earlier SDKs.
 
 ## Source and package compatibility
 
@@ -6,9 +71,9 @@
 names in existing scripts. Use an explicit alias for a file with a reserved
 word as its base name, for example `import "./case.bl" as cases`. Rebuild
 compiled programs, games and expansion packs with matching compiler and
-player versions. Blit 0.2.1 writes compiled image format 4 and still reads
-format 3 and existing format 4 packages. Use the 0.2.1 player for packages
-built with computed dictionary keys.
+player versions. Blit 0.3.0 reads compiled image formats 3, 4 and 5. Use the matching SDK
+player for packages built with computed dictionary keys or named dictionary
+receiver methods.
 
 ## Typed defaults
 

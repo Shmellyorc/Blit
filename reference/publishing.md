@@ -259,11 +259,14 @@ Memory64 and uses 64-bit addresses for linear memory. Blit numbers, ownership
 and game APIs follow the same rules for both targets. `system.architecture()` reports
 `system.architecture.WASM32` or `system.architecture.WASM64` inside the game.
 
-Blit exercised both runtimes on Linux in Chromium 155 and Brave 159 with
-WebGPU and WebGL 2. WASM64 requires the browser's Memory64 feature. Older
-browsers without it can use a WASM32 build. Browser support for Memory64
-alone does not guarantee graphics or game compatibility. Safari, Firefox
-and mobile game compatibility with WASM64 remain unqualified.
+Blit exercised both runtimes on Linux in Chromium 155 with hardware WebGPU
+and automatic WebGL 2 fallback. Both targets also passed standard Chromium
+startup without extra browser flags, using WebGL 2 on the tested workstation.
+Brave 159 passed earlier WebGPU and WebGL 2 checks. Firefox 162 passed a
+flag-free startup and execution check using the maximum memory mode in both
+architectures. Full Firefox game and graphics compatibility, Safari and
+mobile compatibility still require device-specific testing. WASM64 needs
+Memory64 support. Use WASM32 on browsers that lack it.
 [WebAssembly browser feature status](https://webassembly.org/features/).
 
 A named browser profile can set `memory` in `blit.project`:

@@ -20,7 +20,7 @@ Inspired by the simplicity of fantasy consoles, without their artificial limitat
 - Write game logic in Blit with typed values, arrays, dictionaries, functions, signals and coroutines.
 - Build native standalone games and use the built-in tools for debugging, formatting and editor integration.
 
-The current published SDK is **v0.2.1**. The development branch adds the integrated BlitUI visual interface Designer, reusable data-driven components, and newer browser publishing and engine features. Use the documentation edition for the SDK you have installed. [See the published v0.2.1 documentation](https://blit-lang.com/docs/0.2.1/) or the [development language reference](reference/language.md) and [development library reference](reference/library.md).
+This source tree and its references describe **Blit v0.3.0**. Visit [Downloads](https://blit-lang.com/downloads/) for published SDKs, and choose the documentation edition that matches your installed version. See the [language reference](reference/language.md), [standard library reference](reference/library.md) and [migration guide](reference/migration.md).
 
 ![A Blit graphics showcase](website/assets/blit_showcase.webp)
 
@@ -66,11 +66,11 @@ For a standalone game package, run `blit build`. The [first game guide](https://
 
 ## Platforms and tools
 
-Native SDK releases cover Windows and Linux (x64 and ARM64) and universal macOS (Intel and Apple Silicon). The development SDK also provides browser publishing targets for WASM32 and WASM64 with WebGPU and WebGL 2 rendering. Check the [downloads](https://blit-lang.com/downloads/) and [publishing reference](reference/publishing.md) for the edition and targets you need.
+Native SDK releases cover Windows and Linux (x64 and ARM64) and universal macOS (Intel and Apple Silicon). Blit v0.3.0 also provides browser publishing targets for WASM32 and WASM64 with WebGPU and WebGL 2 rendering. Check the [downloads](https://blit-lang.com/downloads/) and [publishing reference](reference/publishing.md) for the edition and targets you need.
 
 Develop with VS Code, VSCodium, Vim or Neovim. See [editor integration](reference/editors.md) for language services and the debugger.
 
-BlitUI is available in the development SDK. Use it to design HUDs, dialogs and menus, share themes and components, and wire public data and signals into your game. See [BlitUI](reference/blitui.md) for the Designer workflow.
+BlitUI is included in Blit v0.3.0. Use it to design HUDs, dialogs and menus, share themes and components, and wire public data and signals into your game. See [BlitUI](reference/blitui.md) for the Designer workflow.
 
 ## Examples
 

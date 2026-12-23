@@ -12,7 +12,7 @@ from playwright.sync_api import sync_playwright
 
 from releases import packages, releases
 from test_navigation import check_library_navigation
-from ui import DOC, GIT, LIB, OUT, SDK_VERSION, VERSION, slug
+from ui import DOC, GIT, LIB, OUT, STABLE_VERSION, VERSION, slug
 
 
 class Site(SimpleHTTPRequestHandler):
@@ -131,7 +131,7 @@ def check_menus(page, origin):
         for route, parent, child in [
             (LIB + "draw/", "/docs/", "/stdlib/"),
             ("/docs/types/vec2/", "/docs/", "/docs/types/"),
-            (f"/docs/{SDK_VERSION}/", "/docs/", "/docs/"),
+            ("/docs/0.2.1/", "/docs/", "/docs/"),
             ("/search/", "/docs/", "/search/"),
         ]:
             page.goto(origin + route)
@@ -229,7 +229,7 @@ cases = [
     "/docs/types/",
     "/docs/types/vec2/",
     "/community/",
-    f"/docs/{SDK_VERSION}/",
+    "/docs/0.2.1/",
 ]
 stable, _ = packages(releases(False))
 out = Path(os.getenv("CAPTURES") or tempfile.mkdtemp())
@@ -272,7 +272,7 @@ with sync_playwright() as pw:
                 assert page.locator("#language").evaluate(
                     "el => getComputedStyle(el, '::after').backgroundImage.includes('lookout.webp')"
                 )
-            elif route == f"/docs/{SDK_VERSION}/":
+            elif route == "/docs/0.2.1/":
                 assert page.locator("#language").evaluate(
                     """el => [getComputedStyle(el), getComputedStyle(el, '::after')]
                         .every(style => style.backgroundImage === 'none')"""
@@ -387,7 +387,7 @@ with sync_playwright() as pw:
         page.goto(origin + DOC + ui_chapter + "#navigate-named-nodes")
         assert page.get_by_text("Development documentation for the unreleased SDK.", exact=False).is_visible()
         assert page.get_by_role("heading", name="Navigate named nodes").is_visible()
-        page.goto(origin + f"/docs/{SDK_VERSION}/" + ui_chapter)
+        page.goto(origin + f"/docs/{STABLE_VERSION}/" + ui_chapter)
         assert page.get_by_role("heading", name="Navigate named nodes").count() == 0
         page.goto(origin + DOC)
     for term, want in [

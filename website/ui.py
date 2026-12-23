@@ -15,8 +15,12 @@ OUT = BASE / "dist"
 SCRIPT_HASH = sha256((BASE / "assets/site.js").read_bytes()).hexdigest()[:12]
 STYLE_HASH = sha256((BASE / "assets/style.css").read_bytes()).hexdigest()[:12]
 SDK_VERSION = re.search(r"project\(Blit VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
-# Publish unreleased language changes alongside the archived stable manuals.
-VERSION = "next" if SDK_VERSION in ("0.2.0", "0.2.1") else SDK_VERSION
+# Keep the development edition separate until the corresponding stable release is published.
+STABLE_VERSION = next((row["tag_name"].removeprefix("v")
+                       for row in json.loads((DATA / "releases.json").read_text())
+                       if not row["prerelease"]), None)
+VERSION = SDK_VERSION if SDK_VERSION == STABLE_VERSION else "next"
+SDK_NAME = "Development SDK" if VERSION == "next" else f"Blit {VERSION} SDK"
 DOC = f"/docs/{VERSION}/"
 LIB = f"/stdlib/{VERSION}/"
 DOMAIN = "https://blit-lang.com"
@@ -178,6 +182,8 @@ def code(source, filename="main.bl", lang="blit"):
 
 
 def md(source):
+    source = source.replace("{{sdk}}", SDK_NAME).replace("/docs/next/", DOC).replace("/stdlib/next/", LIB)
+
     def block(m):
         lang = m[1] or "text"
         label = m[2] or {"blit": "Blit", "sh": "Terminal", "bash": "Terminal"}.get(lang, lang)

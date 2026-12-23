@@ -2,11 +2,11 @@
 
 import blitui
 
-from ui import CATALOG, DOC, LIB, VERSION, banner, button, code, esc, link, md, page, slug, version_label
+from ui import CATALOG, DOC, LIB, SDK_NAME, VERSION, banner, button, code, esc, link, md, page, slug, version_label
 
 
 TOOLS = {
-    "blitui": ("BlitUI", "Build your game's HUD and menus with the Development SDK."),
+    "blitui": ("BlitUI", f"Build your game's HUD and menus with the {SDK_NAME}."),
     "debugger": ("Debugger", "Stop at a breakpoint and inspect game state, ownership and scene instances."),
     "profiler": ("Profiler", "Find expensive calls and measure CPU time, GPU work and allocations."),
     "formatter": ("Formatter", "Format Blit source with one command or your editor's formatting action."),
@@ -73,9 +73,9 @@ def tools():
                     for key, (title, description) in TOOLS.items())
     page("/tools/", "Development tools", "Build, inspect and publish a game with the Blit SDK.",
          banner("Tools", "Build, inspect and publish a game.")
-         + """<article class="reading tool-intro"><h2>From source to a standalone game</h2>
+         + f"""<article class="reading tool-intro"><h2>From source to a standalone game</h2>
          <p>Write game logic in Blit, check it with the compiler and publish a standalone game.
-         The Development SDK includes BlitUI for building menus and HUDs in your game project.</p></article>"""
+         The {SDK_NAME} includes BlitUI for building menus and HUDs in your game project.</p></article>"""
          + f'<div class="samples tool-cards">{cards}</div>', "/tools/", "toolbox", "tools")
 
     blitui.pages()

@@ -1,4 +1,4 @@
-from ui import DATA, DOC, LIB, button, coastal_hero, code, icon, link, md, page
+from ui import DATA, DOC, LIB, SDK_NAME, VERSION, button, coastal_hero, code, icon, link, md, page
 
 
 def highlights(items):
@@ -17,7 +17,7 @@ def home():
     )
     top = highlights([
         ("gamepad-2", "Build Games", "Move a character, follow it with a camera and test collisions.", "/examples/platformer/"),
-        ("layers", "Visual UI", "Design menus and HUDs in BlitUI with the Development SDK.", "/tools/blitui/"),
+        ("layers", "Visual UI", f"Design menus and HUDs in BlitUI with the {SDK_NAME}.", "/tools/blitui/"),
         ("package", "Pack & Publish", "Bundle a game with its assets. Ship extra levels as XPacks.", "/tools/publishing/"),
         ("code-xml", "Powerful Language", "Use signals for events and coroutines to wait for the next frame.", "#language"),
     ])
@@ -32,11 +32,11 @@ def home():
     <li>{link(DOC + "graphics/canvases/", "Offscreen canvases")}</li>
     </ul></div><a href="/examples/road/"><img alt="Open the source for the Mode 7 sunset road" width="320" height="144" src="/assets/road.webp"></a></section>"""
     cards = [
-        ("/tools/blitui/", "BlitUI Designer", "Design reusable components, bind their public data and connect signals to your game in the Development SDK.",
+        ("/tools/blitui/", "BlitUI Designer", f"Design reusable components, bind their public data and connect signals to your game in the {SDK_NAME}.",
          "blitui/designer.webp", 1660, 924, "Lantern Reach inventory with a linked slot selected in BlitUI"),
         ("/examples/grove/", "Maps & Worlds", "Load LDtk or Tiled maps. Use entity factories to spawn actors and stream rooms as the player moves.",
          "signal.webp", 256, 128, "A forest mill drawn from LDtk water and scenery layers"),
-        (DOC + "graphics/texture-mapping/", "Automatic Atlas Packing", "Blit packs sprites together and batches compatible draws. The Development SDK also caches assets and evicts unused data.",
+        (DOC + "graphics/texture-mapping/", "Automatic Atlas Packing", f"Blit packs sprites together and batches compatible draws. The {SDK_NAME} also caches assets and evicts unused data.",
          "packing.svg", 300, 150, "A hero, tree, chest, crystal and sword packed together, with the sword rotated to fit"),
     ]
     features = '<section class="triptych">' + "".join(
@@ -56,7 +56,8 @@ def home():
     {code((DATA / "first-game.bl").read_text())}</section>"""
     bottom = highlights([
         ("bolt", "Three Execution Paths", "Run in the VM, use MIR JIT on Linux or build native AOT code.", DOC + "tools/execution-backends/"),
-        ("monitor", "Publish Anywhere", "Desktop today. Development adds WASM32 and WASM64 with WebGPU and automatic WebGL 2 fallback.", DOC + "publishing/runtime-targets/"),
+        ("monitor", "Publish Anywhere", ("Desktop today. Development adds WASM32 and WASM64 with WebGPU and automatic WebGL 2 fallback." if VERSION == "next"
+         else "Publish desktop and browser games with WASM32 and WASM64, WebGPU and automatic WebGL 2 fallback."), DOC + "publishing/runtime-targets/"),
         ("layers", "Development Tools", "Use the debugger, profiler, formatter and language server.", "/tools/"),
         ("box", "XPacks", "Add maps, music and scripts to a game after launch.", DOC + "publishing/build-an-expansion/"),
     ])
@@ -109,7 +110,7 @@ The register VM preserves debugging and runtime checks. MIR trades compilation t
 
 [Signal Ridge](/examples/platformer/) loads an LDtk course, moves a character with physics and follows it with a camera. The same program draws the HUD and handles gamepad input. For a smaller example, [open the forest mill](/examples/grove/). Its LDtk file describes the stream and tells Blit where to place each tree, fence and building.
 
-Write game logic in Blit and design interfaces with BlitUI in the Development SDK. Use your preferred art and code editors. Standalone packaging puts compiled scripts, a compatible player and selected assets together so players don’t have to install a development environment. [Build a game]({DOC}publishing/build-a-game/).""")
+Write game logic in Blit and design interfaces with BlitUI in the {SDK_NAME}. Use your preferred art and code editors. Standalone packaging puts compiled scripts, a compatible player and selected assets together so players don’t have to install a development environment. [Build a game]({DOC}publishing/build-a-game/).""")
     page(
         "/why-blit/",
         "Why Blit",

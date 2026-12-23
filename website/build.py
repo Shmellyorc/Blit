@@ -56,10 +56,10 @@ def search(url, title, body):
         yield [name, where, " ".join(text)]
 
 
-def build(refresh, browser_games=None):
+def build(browser_games=None):
     subprocess.run([sys.executable, BASE / "catalog.py", "--verify-inputs"], check=True)
-    # Fetch release information before replacing a working local build.
-    items = releases.releases(refresh)
+    # Load the edition data before replacing a working local build.
+    items = releases.releases(False)
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(BASE / "assets", OUT / "assets")
@@ -106,4 +106,12 @@ if __name__ == "__main__":
     args = options.parse_args()
     if args.browser_games is not None and not args.browser_games.is_dir():
         options.error("--browser-games requires a directory of published game packages")
-    build(args.refresh, args.browser_games)
+    if args.refresh:
+        # Reload the edition-dependent templates after fetching the published releases.
+        releases.releases(True)
+        command = [sys.executable, str(BASE / "build.py")]
+        if args.browser_games is not None:
+            command.extend(("--browser-games", str(args.browser_games)))
+        subprocess.run(command, check=True)
+    else:
+        build(args.browser_games)

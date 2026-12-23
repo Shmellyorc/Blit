@@ -19,7 +19,7 @@ The following measurements used the same local CPU and OS. Each tests one operat
 - **Preloading** · Seven warm-filesystem runs with four 2,048 × 2,048 images at `06daf229f59b93b0dfcd28fd4b8b56f9943cd1a3`. Median caller time was 228.92 ms for direct loading and 0.23 ms for queueing a preload. All four preloaded images were ready after 231.71 ms. The advantage was getting control back on the game thread sooner.
 - **Spatial queries** · Five trials at `2fefa0e343fad1f1b03dde77cbf954697c93dba9` compared the native tree with a linear C scan over 16,384 objects. Median time for 8,192 queries was 8.09 ms with the index and 858.04 ms with the scan. The index used 3,850,960 bytes. The balance depends on scene density and update rate.
 
-### Asset caching in the Development SDK
+### Asset caching in the {{sdk}}
 
 In three paired Linux Vulkan runs, a 60-transition scene replay loaded and released the same image, decoded sound and font in each scene. With [asset caching and idle eviction](https://github.com/Shmellyorc/Blit/commit/bd7cd381365d37b4eb656eb03844721b4786ff56), median process time fell from 765.4 ms to 264.4 ms. Texture uploads fell from 720 to 12. Median peak process memory rose by 736 KiB while the cache kept idle resources ready for reuse.
 

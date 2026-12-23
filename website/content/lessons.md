@@ -404,7 +404,7 @@ Start a timer before waiting for it. Keep it alive until the wait finishes, then
 
 Keep the entry file, output name and asset rules in `blit.project`. Build from the project folder first. If an asset works during development but vanishes from the package, check which paths the manifest includes.
 
-Use the schema that matches your SDK. A setting available in Development may be absent from a released compiler.
+Use the schema that matches your SDK. Settings added in a newer SDK may be absent from an older compiler.
 
 ## Compiled programs
 
@@ -420,7 +420,7 @@ Test from a fresh folder containing only the output. Keep the launcher and its c
 
 ## Runtime targets
 
-Select the platform your players use. Desktop builds include a player for the chosen system. The Development SDK also supplies browser players for WASM32 and WASM64.
+Select the platform your players use. Desktop builds include a player for the chosen system. The {{sdk}} also supplies browser players for WASM32 and WASM64.
 
 The browser memory mode sets a growth limit. A game starts smaller and grows as needed. The browser still has to support the chosen target.
 
@@ -436,7 +436,7 @@ Start by testing the game without Steam. Once that path works, load a bridge bui
 
 The local bridge and a running client serve different roles. Having the library on disk does not guarantee an active session.
 
-## Migrating from Blit 0.1.0
+## Migrating to Blit 0.3.0
 
 Make a copy of the project before updating it. Run the compiler on the entry file, fix the first error and repeat. Then play through startup, a scene change and shutdown.
 

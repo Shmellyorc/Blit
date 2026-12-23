@@ -2,7 +2,7 @@
 
 ## Designer overview
 
-BlitUI is a visual editor for retained game interfaces, included in the Development SDK. It saves your layout and styling as reusable blueprint assets that you can load from ordinary Blit code.
+BlitUI is a visual editor for retained game interfaces, included in the {{sdk}}. It saves your layout and styling as reusable blueprint assets that you can load from ordinary Blit code.
 
 ### Find your way around
 

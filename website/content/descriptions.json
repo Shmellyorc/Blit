@@ -72,7 +72,7 @@
   "Runtime targets": "Stage Blit runtime bundles and package games for Linux, Windows and macOS. Check architecture requirements and platform-specific files.",
   "Build an expansion": "Create an XPack manifest, package a bonus level, verify the target game ID and launch a scene from a trusted expansion.",
   "Optional Steamworks bridge": "Build the optional Blit Steamworks bridge with an authorized SDK, select a library for local testing and check initialization.",
-  "Migrating from Blit 0.1.0": "Update a Blit 0.1.0 project for 0.2.0. Review typed defaults, lifecycle changes, window return values and enum replacements with working examples.",
+  "Migrating to Blit 0.3.0": "Upgrade projects to Blit 0.3.0. Review SDK and package compatibility, tilemap factories, retained UI, browser publishing and earlier language migration notes.",
   "Build and test": "Build the Blit SDK with CMake, run targeted compiler tests and qualify packaged games with graphics, audio and multiplayer checks.",
   "Blit 0.1.0 platform evidence": "Review the platforms and adapters tested for Blit 0.1.0, known gaps in device coverage and commands for recording a new test environment.",
   "Performance workload": "Run Blit’s native simulation benchmark, verify the checksum and compare interpreter, JIT and compiled execution using profiler reports."

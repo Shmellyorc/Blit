@@ -1,10 +1,10 @@
-"""BlitUI product page and its dedicated Development documentation."""
+"""BlitUI product page and its dedicated documentation."""
 
 import re
 
 from lxml import html
 
-from ui import DATA, DOC, LIB, button, code, esc, icon, link, md, page, slug, turn_link
+from ui import DATA, DOC, LIB, SDK_NAME, VERSION, button, code, esc, icon, link, md, page, slug, turn_link
 
 LANDING = "/tools/blitui/"
 GUIDES = LANDING + "docs/"
@@ -115,7 +115,7 @@ def landing():
             '<section class="blitui-intro"><h1>Design. Compose. Reuse.</h1>'
             '<p class="lead">Build beautiful, data-driven game interfaces with BlitUI, the integrated visual '
             'interface designer for Blit.</p>'
-            '<p class="hint">Available in the Development SDK.</p>'
+            + ('<p class="hint">Available in the Development SDK.</p>' if VERSION == "next" else "")
             + figure("designer", "Lantern Reach inventory, reusable slots and the linked component inspector.", True)
             + actions() + "</section>")
     for title, key, topic, description, caption in sections:
@@ -145,7 +145,7 @@ def landing():
              + button(LIB + "ui/", "UI reference", secondary=True)
              + "</div></section></div>")
     page(LANDING, "BlitUI visual interface designer",
-         "Design, compose and reuse game interfaces with BlitUI, the visual Designer in the Development SDK.",
+         f"Design, compose and reuse game interfaces with BlitUI, the visual Designer in the {SDK_NAME}.",
          body, LANDING, "toolbox", "tools blitui")
 
 
@@ -231,7 +231,7 @@ def documentation():
             body = ('<div class="manual">' + sidebar(groups, title) + toc
                     + '<div class="chapter"><div class="crumb">' + link("/", "Blit") + " › "
                     + link(LANDING, "BlitUI") + " › " + esc(group) + "</div>"
-                    + f'<h1 class="chapter-title">{esc(title)}</h1><p class="hint">BlitUI · Development SDK</p>'
+                    + f'<h1 class="chapter-title">{esc(title)}</h1><p class="hint">BlitUI · {SDK_NAME}</p>'
                     + html.tostring(tree, encoding="unicode")
                     + f'<nav class="turn" aria-label="Previous and next guide">{prev}{following}</nav></div></div>')
             page(url, title + " · BlitUI Documentation", " ".join(description.split())[:180],

@@ -19,7 +19,8 @@ from ui import (
     LIB,
     SECTION_TITLES,
     ROOT,
-    SDK_VERSION,
+    SDK_NAME,
+    STABLE_VERSION,
     SYMBOLS,
     VERSION,
     banner,
@@ -354,6 +355,8 @@ def rewrite(source, file):
             href = "/license/#third-party"
         elif href == "../schemas/blit.project.schema.json":
             href = "/blit.project.schema.json"
+        elif href == "blitui.md":
+            href = "/tools/blitui/docs/"
         else:
             href = LOOKUP[href]
         return "](" + href + ")"
@@ -469,8 +472,11 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
     if lib and marker:
         heading_html += '<span class="module-kind">' + ('Module' if imported(title) else 'Built in') + '</span>'
     if VERSION == "next":
-        stable = link(root + SDK_VERSION + "/", f"Blit {SDK_VERSION}")
-        body += f'<p class="hint">Development documentation for the unreleased SDK. Read the manual for {stable} if you installed the published version.</p>'
+        body += '<p class="hint">Development documentation for the unreleased SDK.'
+        if STABLE_VERSION:
+            stable = link(root + STABLE_VERSION + "/", f"Blit {STABLE_VERSION}")
+            body += f' Read the manual for {stable} if you installed the published version.'
+        body += '</p>'
     manual_class = "manual" if lib else "manual guide-manual"
     page(
         url,
@@ -873,7 +879,7 @@ def library():
     summaries, listings = quick_examples()
     if set(summaries) != set(ROWS):
         raise ValueError("Check standard library descriptions against the registry")
-    index = ('<p>Browse every module and built-in type in the Development SDK by category. '
+    index = (f'<p>Browse every module and built-in type in the {SDK_NAME} by category. '
              + link(PRACTICAL_INDEX, "Find practical guides by module") + ".</p>")
     for group, (_, items) in NAV_LIB.items():
         index += f'<h3>{esc(group)}</h3><div class="module-directory">'

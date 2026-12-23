@@ -101,7 +101,7 @@ blit build --target macos-universal
 
 ## Runtime targets / Browser
 
-With the matching development browser runtimes installed, package the
+With the matching browser runtimes installed, package the
 same project for WebAssembly.
 
 ```sh
