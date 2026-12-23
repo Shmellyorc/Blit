@@ -468,12 +468,13 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
     if VERSION == "next":
         stable = link(root + SDK_VERSION + "/", f"Blit {SDK_VERSION}")
         body += f'<p class="hint">Development documentation for the unreleased SDK. Read the manual for {stable} if you installed the published version.</p>'
+    manual_class = "manual" if lib else "manual guide-manual"
     page(
         url,
         ("Standard library overview" if lib and landing else title) + (" · Stdlib" if lib else " · Docs"),
         description,
         hero
-        + f'<div class="manual">{side(url, lib)}{toc}<div class="chapter">'
+        + f'<div class="{manual_class}">{side(url, lib)}{toc}<div class="chapter">'
         + ("" if lib else f'<div class="crumb">{bread}</div>')
         + f'{heading_html}{body}<nav class="turn">{around}</nav></div></div>',
         root,

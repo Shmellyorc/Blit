@@ -1808,6 +1808,18 @@ body:not([data-version="next"]) .reference .banner p {
   gap: 2.6%;
   margin-inline: 1.9% 1.6%;
 }
+@media (min-width: 801px) {
+  .guide-manual {
+    grid-template-columns: 19.2% minmax(0, 1fr) 20%;
+    margin-inline: 1.9% 1.6%;
+  }
+  .guide-manual .contents .find {
+    flex-wrap: wrap;
+  }
+  .guide-manual .contents .find kbd {
+    flex-shrink: 0;
+  }
+}
 .library .contents,
 .library .onpage aside,
 .library .onpage nav {
