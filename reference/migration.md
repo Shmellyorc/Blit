@@ -4,12 +4,13 @@
 
 Keep a copy of the complete old SDK, your project and a known-good save.
 Extract the new SDK into a separate directory and select its `bin` directory
-on your PATH. Install the matching editor extension. Check the project entry,
+on your PATH. Confirm the installed version in `share/blit/sdk-version.txt` and
+install the matching editor extension. Check the project entry,
 run the game and rebuild any distributed games or expansion packs using the
 new tools.
 
 ```sh
-blit --version
+blit --help
 blit --check main.bl
 blit main.bl
 blit build
