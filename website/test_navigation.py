@@ -133,6 +133,13 @@ def check_library_navigation(page, origin, captures=None):
                 item.click()
                 page.wait_for_url(origin + LIB + module + "/")
                 assert page.locator(".chapter-title").inner_text() == module
+                assert page.locator(".library .chapter article td:first-child code").evaluate_all(
+                    """names => names.every(name => {
+                        const range = document.createRange();
+                        range.selectNodeContents(name);
+                        return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size === 1;
+                    })"""
+                ), (width, module, "API name split across lines")
                 if width == 390:
                     page.locator(".contents > summary").click()
                 active = page.locator(".contents .selected")
