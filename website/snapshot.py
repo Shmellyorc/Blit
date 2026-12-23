@@ -4,7 +4,7 @@ import json
 import re
 import zipfile
 
-from ui import BASE, DATA, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, edition_links, site_header
+from ui import BASE, DATA, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, edition_links, icon, site_header
 
 EDITIONS = BASE / "editions"
 
@@ -28,6 +28,12 @@ def snapshot():
         for path in paths:
             bundle.writestr(path.relative_to(OUT).as_posix(), path.read_bytes())
     print(f"Saved {len(paths)} files for Blit {VERSION}")
+
+
+def archived_turn(match):
+    # Keep the archived titles, targets and source archives intact.
+    links = re.sub(r"(<a\b[^>]*>)← ", lambda m: m[1] + icon("arrow-left"), match[0])
+    return re.sub(r" →(</a>)", lambda m: icon("arrow-right") + m[1], links)
 
 
 def restore(items):
@@ -60,6 +66,7 @@ def restore(items):
                                   lambda _: site_header(url, section, latest) + edition_links(section, url), text, count=1, flags=re.S)
                     text = re.sub(r"/assets/style\.css\?v=[a-f0-9]+", "/assets/style.css?v=" + STYLE_HASH, text)
                     text = re.sub(r"/assets/site\.js\?v=[a-f0-9]+", "/assets/site.js?v=" + SCRIPT_HASH, text)
+                    text = re.sub(r'<nav class="turn"[^>]*>.*?</nav>', archived_turn, text, flags=re.S)
                     data = text.encode()
                 dest = OUT / name
                 dest.parent.mkdir(parents=True, exist_ok=True)

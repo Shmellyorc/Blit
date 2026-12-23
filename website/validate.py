@@ -170,6 +170,7 @@ def validate():
             assert int(img.get("width")) > 0 and int(img.get("height")) > 0
         for a in doc.xpath("//a"):
             assert a.text_content().strip() or a.xpath('.//img[@alt!=""]'), (url, a.attrib)
+            assert not re.search(r"[←→↑↓↖↗↘↙⇐⇒⟵⟶➜➝➔➡⬅]", a.text_content()), (url, a.text_content())
         for dst in doc.xpath('//@href|//@src|//@srcset|//meta[@property="og:image"]/@content'):
             links[url].add(dst)
         for node in doc.xpath('//code[@class="signature"]'):

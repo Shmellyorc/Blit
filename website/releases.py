@@ -107,7 +107,7 @@ def platforms(items):
                 continue
             a = files[cpu]
             actions += f"""<a class="btn" data-cpu="{cpu}" href="{esc(a["browser_download_url"])}"
-            aria-label="Download Blit for {label} {title}">{title} ↓ <small>{a["size"] / 1048576:.1f} MiB</small></a>"""
+            aria-label="Download Blit for {label} {title}">{title} {icon("download")} <small>{a["size"] / 1048576:.1f} MiB</small></a>"""
         if "universal" in files:
             actions += "<p>Intel + Apple Silicon</p>"
         if not actions:
@@ -124,7 +124,7 @@ def platforms(items):
     url = latest["html_url"] if latest else GIT + "/releases"
     extras = {a["name"]: a["browser_download_url"] for a in latest["assets"]} if latest else {}
     panel = f"""<aside class="paper"><h2>{esc(tag)}</h2><p>{status}</p>
-    {link(url, icon("github") + " GitHub ↗")}{link(extras.get("INSTALL.md", "/docs/#installation"), icon("file-text") + " Installation")}
+    {link(url, icon("github") + " GitHub")}{link(extras.get("INSTALL.md", "/docs/#installation"), icon("file-text") + " Installation")}
     {link(extras["SHA256SUMS"], icon("file-text") + " SHA-256") if "SHA256SUMS" in extras else ""}
     {link(extras["blit-vscode.vsix"], icon("folder") + " VS Code extension") if "blit-vscode.vsix" in extras else ""}
     {link("/changelog/", "Version history")}</aside>"""

@@ -33,6 +33,7 @@ from ui import (
     page,
     slug,
     sym,
+    turn_link,
     version_label,
 )
 
@@ -453,8 +454,8 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
         it for _, items in (NAV_LIB if lib else NAV_DOC).values() for it in items
     ]
     idx = next((i for i, (u, t) in enumerate(ordered) if u == url), 0)
-    around = (link(ordered[idx - 1][0], "← " + ordered[idx - 1][1]) if idx else "") + (
-        link(ordered[idx + 1][0], ordered[idx + 1][1] + " →") if idx + 1 < len(ordered) else ""
+    around = (turn_link(*ordered[idx - 1], previous=True) if idx else "") + (
+        turn_link(*ordered[idx + 1]) if idx + 1 < len(ordered) else ""
     )
     group = next((group for group, (_, items) in NAV_DOC.items() if any(u == url for u, _ in items)), "Get Started")
     bread = link("/", "Home") + " › " + link(root, "Docs") + f" › {esc(group)} › {esc(title)}"

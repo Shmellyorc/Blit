@@ -4,7 +4,7 @@ import re
 
 from lxml import html
 
-from ui import DATA, DOC, LIB, button, code, esc, icon, link, md, page, slug
+from ui import DATA, DOC, LIB, button, code, esc, icon, link, md, page, slug, turn_link
 
 LANDING = "/tools/blitui/"
 GUIDES = LANDING + "docs/"
@@ -226,8 +226,8 @@ def documentation():
                    + link(LIB + "ui/", "UI standard library") + link(DOC + "interfaces/retained-ui/", "Retained UI guide")
                    + "</aside></details>")
             idx = ordered.index(title)
-            prev = link(guide_url(ordered[idx - 1]), "← " + esc(ordered[idx - 1])) if idx else ""
-            following = link(guide_url(ordered[idx + 1]), esc(ordered[idx + 1]) + " →") if idx + 1 < len(ordered) else ""
+            prev = turn_link(guide_url(ordered[idx - 1]), ordered[idx - 1], previous=True) if idx else ""
+            following = turn_link(guide_url(ordered[idx + 1]), ordered[idx + 1]) if idx + 1 < len(ordered) else ""
             body = ('<div class="manual">' + sidebar(groups, title) + toc
                     + '<div class="chapter"><div class="crumb">' + link("/", "Blit") + " › "
                     + link(LANDING, "BlitUI") + " › " + esc(group) + "</div>"

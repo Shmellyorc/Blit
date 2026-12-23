@@ -71,6 +71,12 @@ def link(url, label, cls=""):
     return f'<a href="{esc(url)}" class="{cls}">{label}</a>'
 
 
+def turn_link(url, title, previous=False):
+    arrow = icon("arrow-left" if previous else "arrow-right")
+    label = esc(title)
+    return link(url, arrow + label if previous else label + arrow)
+
+
 def button(url, label, secondary=False):
     return link(
         url, label + ("" if secondary else icon("arrow-right")), "btn outline" if secondary else "btn"

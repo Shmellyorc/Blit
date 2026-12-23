@@ -1241,6 +1241,15 @@ code:not(pre code) {
   justify-content: space-between;
   padding-top: 1em;
 }
+.turn a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.turn a .icon {
+  width: 1em;
+  height: 1em;
+}
 .scroll {
   overflow: auto;
 }
@@ -1965,10 +1974,6 @@ body:not([data-version="next"]) .reference .banner p {
 }
 .library:not(.guide-outline) .related a .icon {
   margin-right: 0.5em;
-}
-.library:not(.guide-outline) .related a:after {
-  content: "→";
-  float: right;
 }
 .library:not(.guide-outline) .onpage nav:before {
   content: attr(data-title);
