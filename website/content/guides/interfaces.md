@@ -146,8 +146,9 @@ The child check works with control kinds before you create a node.
 import ui
 
 info := ui.control_info(ui.control.MENUITEM)
-assert(info.constructor == "menuitem" and info.child_limit == 1)
+assert(info.constructor == "menuitem")
 assert(ui.control_accepts(ui.control.MENUITEM, ui.control.POPUPMENU))
+assert(ui.control_accepts(ui.control.MENUITEM, ui.control.LABEL))
 free(info)
 ```
 
