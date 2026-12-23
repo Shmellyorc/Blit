@@ -41,7 +41,45 @@ def check_task(page, href, title):
     }"""), (href, title, "guide task must include visible prose and a listing")
 
 
+def check_outline_follow(page, origin, captures=None):
+    page.set_viewport_size({"width": 1440, "height": 600})
+    for route, anchor, name in (
+        ("/stdlib/", "wrap", "stdlib"),
+        (DOC, "build-publish", "guides"),
+    ):
+        page.goto(origin + route)
+        page.evaluate("document.fonts.ready")
+        panel = page.locator(".onpage")
+        assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
+        assert panel.locator(".tip").count() == 1 or route == DOC
+        assert panel.locator(".related").count() == 1
+        first = panel.locator("nav a").first.get_attribute("href")
+        # Scroll the article using the wheel, without touching the outline.
+        page.mouse.move(314, 250)
+        distance = page.locator(f'[id="{anchor}"]').bounding_box()["y"] - 100
+        page.mouse.wheel(0, distance)
+        active = panel.locator(f'nav a[href="#{anchor}"][aria-current]')
+        active.wait_for()
+        assert panel.evaluate("el => el.scrollTop > 0"), route
+        assert active.evaluate("""link => {
+            const item = link.getBoundingClientRect();
+            const panel = link.closest('.onpage');
+            const bounds = panel.getBoundingClientRect();
+            return item.top >= Math.max(0, bounds.top) - 1
+                && item.bottom <= Math.min(innerHeight, bounds.top + panel.clientHeight) + 1;
+        }"""), route
+        if captures:
+            page.screenshot(path=captures / f"outline-{name}-down.png")
+        page.mouse.wheel(0, -page.evaluate("scrollY"))
+        panel.locator(f'nav a[href="{first}"][aria-current]').wait_for()
+        assert panel.evaluate("el => el.scrollTop === 0"), route
+        if captures:
+            page.screenshot(path=captures / f"outline-{name}-up.png")
+    print("Outline followed page scrolling down and up on Stdlib and Guides", flush=True)
+
+
 def check_library_navigation(page, origin, captures=None):
+    check_outline_follow(page, origin, captures)
     inventory = {row[0] for row in CATALOG}
     targets = {}
     for width in (1440, 1024, 390):

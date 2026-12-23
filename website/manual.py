@@ -434,19 +434,17 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
         if not related:
             related = "".join(html.tostring(a, encoding="unicode") for a in tree.xpath(".//nav/a")[:4])
         related = related or link("/docs/", "Your First Game") + link("/examples/", "Examples")
-        if tip:
-            tip = f'<aside class="tip"><strong>{icon("tip")} Tip</strong>{md(tip)}</aside>'
         if not landing:
             body = (md(introduction) if introduction else f'<p class="lead">{esc(description)}</p>') + body
     else:
         tip, related = module_panel(title, related)
+    if tip:
+        tip = f'<aside class="tip"><strong>{icon("tip")} Tip</strong>{md(tip)}</aside>'
     extra = f'<aside class="related"><strong>Related</strong>{related}</aside>' if related else ""
     label = "On This Page"
-    if lib and title in ROWS:
-        label = "Functions" if all(row[2] == "function" for row in ROWS[title]) else "Members"
     toc = (f'<details class="onpage"><summary>{icon("list")} {label}</summary>'
-           + (tip if lib else "") + f'<nav aria-label="On this page" data-title="{label}">' + "".join(jumps) + "</nav>"
-           + ("" if lib else tip) + extra + "</details>")
+           + f'<nav aria-label="On this page" data-title="{label}">' + "".join(jumps) + "</nav>"
+           + tip + extra + "</details>")
     ordered = [(root, "Overview" if lib else "Getting Started")] + [
         it for _, items in (NAV_LIB if lib else NAV_DOC).values() for it in items
     ]
@@ -479,18 +477,21 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
         + f'{heading_html}{body}<nav class="turn">{around}</nav></div></div>',
         root,
         picture,
-        "reference" + (" library" if lib else " tutorial" if landing else ""),
+        "reference" + (" library guide-outline" if lib else " tutorial" if landing else ""),
     )
 
 
 def module_panel(title, related):
     if title not in ROWS:
-        return "", related
+        return (
+            "Expand a category or search for a module. Each module reference links to practical guides.",
+            related or link(PRACTICAL_INDEX, "Practical guides by module")
+            + link("/docs/types/", "Built-in types") + link("/examples/", "Examples"),
+        )
     category = next(name for name, (_, names) in LIB_GROUPS.items() if title in names.split())
-    how = f"import {title}" if imported(title) else "Built in"
+    how = f"Use `import {title}` to access this module." if imported(title) else "Available without an import."
     noun = "Module" if imported(title) else "Type" if title != "core" else "Built-ins"
-    return (f'<aside class="module-info"><strong>{noun} · {title}</strong><p>Category · {category}</p>'
-            f'<p><code>{how}</code></p></aside>', related)
+    return f"{noun} · {title}\n\nCategory · {category}\n\n{how}", related
 
 
 def imported(mod):
@@ -976,9 +977,9 @@ def library():
         neighbors = next(names.split() for _, names in LIB_GROUPS.values() if mod in names.split())
         if mod == "draw":
             neighbors = ["image", "tilemap", "window"]
-        connections = "".join(link(LIB + n + "/", icon(POPULAR.get(n, "box")) + n)
+        connections = "".join(link(LIB + n + "/", n)
                               for n in [n for n in neighbors if n != mod][:3])
-        connections += link("/examples/", icon("book-open") + "Examples")
+        connections += link("/examples/", "Examples")
         manual(
             LIB + mod + "/",
             mod,

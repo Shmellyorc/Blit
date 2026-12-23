@@ -92,17 +92,44 @@ if (active) {
 const jumps = all(".onpage nav a");
 if (jumps.length) {
   const headings = jumps.map((a) => document.getElementById(a.hash.slice(1)));
+  const outline = jumps[0].closest(".onpage");
+  let selected = -1;
   let ticking = false;
+
+  function reveal(link, panel) {
+    if (panel.scrollHeight <= panel.clientHeight) return;
+    const bounds = panel.getBoundingClientRect();
+    const top = Math.max(0, bounds.top + panel.clientTop);
+    const bottom = Math.min(innerHeight, bounds.top + panel.clientTop + panel.clientHeight);
+    if (bottom <= top) return;
+    const item = link.getBoundingClientRect();
+    if (item.top < top) panel.scrollTop += item.top - top;
+    else if (item.bottom > bottom) panel.scrollTop += item.bottom - bottom;
+  }
+
   function track() {
     ticking = false;
-    const current = headings.findLastIndex(
+    const current = Math.max(0, headings.findLastIndex(
       (h) => h && h.getBoundingClientRect().top < 130,
-    );
+    ));
+    if (current === selected) return;
+    selected = current;
     jumps.forEach((a, i) => {
-      if (i === Math.max(0, current))
-        a.setAttribute("aria-current", "location");
+      if (i === selected) a.setAttribute("aria-current", "location");
       else a.removeAttribute("aria-current");
     });
+    if (outline.open) {
+      const active = jumps[selected];
+      const nav = active.closest("nav");
+      // Move only the outline's own scroll containers, never the article.
+      if (selected === 0) {
+        nav.scrollTop = 0;
+        outline.scrollTop = 0;
+      } else {
+        reveal(active, nav);
+        reveal(active, outline);
+      }
+    }
   }
   addEventListener(
     "scroll",

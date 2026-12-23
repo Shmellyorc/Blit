@@ -1809,6 +1809,9 @@ body:not([data-version="next"]) .reference .banner p {
   margin-inline: 1.9% 1.6%;
 }
 @media (min-width: 801px) {
+  .library.guide-outline .manual {
+    grid-template-columns: 19.2% minmax(0, 1fr) 20%;
+  }
   .guide-manual {
     grid-template-columns: 19.2% minmax(0, 1fr) 20%;
     margin-inline: 1.9% 1.6%;
@@ -1821,8 +1824,8 @@ body:not([data-version="next"]) .reference .banner p {
   }
 }
 .library .contents,
-.library .onpage aside,
-.library .onpage nav {
+.library:not(.guide-outline) .onpage aside,
+.library:not(.guide-outline) .onpage nav {
   border: 1px solid var(--rule);
   border-radius: 0.6em;
   padding: 0.7em 0.4em;
@@ -1903,22 +1906,22 @@ body:not([data-version="next"]) .reference .banner p {
   background: var(--violet);
   font: bold 0.96em/1.45 var(--serif);
 }
-.library .onpage {
+.library:not(.guide-outline) .onpage {
   padding: 0;
   border: none;
 }
-.library .onpage aside,
-.library .onpage nav {
+.library:not(.guide-outline) .onpage aside,
+.library:not(.guide-outline) .onpage nav {
   margin-bottom: 1.3em;
   padding: 0.8em 1em;
 }
-.library .onpage nav a {
+.library:not(.guide-outline) .onpage nav a {
   padding: 0.32em 0 0.32em 1.25em;
   font: 600 0.87em/1.15 monospace;
   border: none;
   border-bottom: 1px solid #a7968877;
 }
-.library .onpage nav a:before {
+.library:not(.guide-outline) .onpage nav a:before {
   content: "";
   position: absolute;
   top: 0.65em;
@@ -1928,18 +1931,18 @@ body:not([data-version="next"]) .reference .banner p {
   height: 0.52em;
   border-radius: 50%;
 }
-.library .onpage nav a[aria-current]:before {
+.library:not(.guide-outline) .onpage nav a[aria-current]:before {
   background: var(--ink);
 }
-.library .onpage strong,
-.library .onpage summary,
+.library:not(.guide-outline) .onpage strong,
+.library:not(.guide-outline) .onpage summary,
 .brush {
   position: relative;
   display: block;
   margin-bottom: 0.66em;
   width: fit-content;
 }
-.library .onpage strong:after {
+.library:not(.guide-outline) .onpage strong:after {
   content: "";
   position: absolute;
   bottom: -0.28em;
@@ -1949,25 +1952,25 @@ body:not([data-version="next"]) .reference .banner p {
   background: var(--orange);
   mask: var(--mark);
 }
-.library .onpage aside p {
+.library:not(.guide-outline) .onpage aside p {
   font-size: 0.92em;
   margin-top: 0.45em;
 }
-.library .related a {
+.library:not(.guide-outline) .related a {
   font-size: 0.94em;
   border-bottom: 1px solid #a7968877;
 }
-.library .related a:before {
+.library:not(.guide-outline) .related a:before {
   content: none;
 }
-.library .related a .icon {
+.library:not(.guide-outline) .related a .icon {
   margin-right: 0.5em;
 }
-.library .related a:after {
+.library:not(.guide-outline) .related a:after {
   content: "→";
   float: right;
 }
-.library .onpage nav:before {
+.library:not(.guide-outline) .onpage nav:before {
   content: attr(data-title);
   display: block;
   font: italic 780 1.36em var(--serif);
@@ -2028,12 +2031,12 @@ body:not([data-version="next"]) .reference .banner p {
   margin-top: 0.25em;
 }
 @media (min-width: 801px) {
-  .library .onpage[open] > summary {
+  .library:not(.guide-outline) .onpage[open] > summary {
     display: none;
   }
 }
 @media (max-width: 800px) {
-  .library .onpage summary {
+  .library:not(.guide-outline) .onpage summary {
     width: 100%;
   }
   .library > .find {
@@ -2087,12 +2090,12 @@ body:not([data-version="next"]) .reference .banner p {
 .library .module-info {
   padding-bottom: 0.8em;
 }
-.library .onpage nav {
+.library:not(.guide-outline) .onpage nav {
   max-height: 49dvh;
   overflow: auto;
   scrollbar-width: thin;
 }
-.library .onpage nav a {
+.library:not(.guide-outline) .onpage nav a {
   white-space: normal;
 }
 @media (min-width: 801px) {
@@ -2107,10 +2110,10 @@ body:not([data-version="next"]) .reference .banner p {
 :is(.home, .coastal-hero) h1 {
   text-shadow: 0 1px 3px var(--navy);
 }
-.library .onpage a {
+.library:not(.guide-outline) .onpage a {
   font-weight: bold;
 }
-.library .onpage .module-info p:first-of-type {
+.library:not(.guide-outline) .onpage .module-info p:first-of-type {
   border-top: 1px solid #998065;
   padding-top: 0.4em;
 }
