@@ -986,7 +986,8 @@ static bool validate_program(ImageCodec *codec, Diagnostic *diag)
             return false;
         }
     }
-    return program_callbacks(program, program->entry, program->lifecycle, false, diag);
+    return program_prepare_lifecycles(program, diag) &&
+           program_callbacks(program, program->entry, program->lifecycle, false, diag);
 }
 
 static bool prepare_modules(ImageCodec *codec)

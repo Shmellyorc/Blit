@@ -46,11 +46,14 @@ typedef struct {
     Span span;
     const char *code;
     bool warning;
-    DiagnosticNote notes[2];
+    DiagnosticNote notes[4];
     size_t note_count;
     char message[512];
     const char *help;
     Text native_operation;
+    const char *resource_kind;
+    const char *memory_operation;
+    const char *lifetime;
 } Diagnostic;
 
 typedef struct {

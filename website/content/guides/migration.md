@@ -41,6 +41,23 @@ fn exit()
 end
 ```
 
+### Move an owned child after a helper call
+
+If an old helper returned a dictionary containing a borrowed parameter,
+release the original owner yourself or attach it to the result at the call
+site. Here the result takes ownership after the helper returns.
+
+```blit
+fn describe(data : array) -> dict
+    return {size := count(data)}
+end
+
+data := [10, 20]
+record := describe(data)
+record.data = data
+free(record)
+```
+
 ## Migrating to Blit 0.3.0 / Native execution
 
 Compare the output of a script under automatic execution and the interpreter. Then package the same project for the VM.

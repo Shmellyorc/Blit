@@ -329,8 +329,9 @@ export fn place(candidate : dict, projection : array, source : int, target : int
     for index in length then add(moved_ids, candidate.node_ids[source + index]) end
     parent := target
     if placement != "inside" then parent = projection[target].parent end
-    moved := detach(projection, source)
-    destination := insert_at(projection, moved, target, placement, "child")
+    pending := [detach(projection, source)]
+    defer free(pending)
+    destination := insert_at(projection, pending, target, placement, "child")
     defer free(destination)
     if destination.first == source and parent == projection[source].parent then return false end
     empty := []
@@ -374,7 +375,8 @@ export fn promote_root(candidate : dict, projection : array, source : int)
     candidate.node_ids = ids
 end
 
-fn insert_at(projection : array, node : dict, target : int, placement : string, relation : string) -> dict
+fn insert_at(projection : array, pending : array, target : int, placement : string, relation : string) -> dict
+    node := remove(pending, 0)
     anchor := tree_node(projection[target])
     parent := anchor
     if placement != "inside" then parent = tree_node(projection[projection[target].parent]) end
@@ -395,8 +397,9 @@ fn insert_at(projection : array, node : dict, target : int, placement : string, 
     return {first := selected, length := entries[selected].after - selected}
 end
 
-export fn insert_node(candidate : dict, projection : array, node : dict, target : int, placement : string, relation : string) -> int
+export fn insert_node(candidate : dict, projection : array, pending : array, target : int, placement : string, relation : string) -> int
     if count(projection) == 0 then
+        node := remove(pending, 0)
         candidate.tree = node
         entries := rows(node)
         defer free(entries)
@@ -405,7 +408,7 @@ export fn insert_node(candidate : dict, projection : array, node : dict, target 
         candidate.next_node_id += count(entries)
         return first
     end
-    destination := insert_at(projection, node, target, placement, relation)
+    destination := insert_at(projection, pending, target, placement, relation)
     defer free(destination)
     first := candidate.next_node_id
     ids := new_node_ids(first, destination.length)

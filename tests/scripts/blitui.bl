@@ -13,7 +13,7 @@ import system
 import text
 import ui
 import window
-import "./main" as designer
+import "./editor" as designer
 import "./pickers" as pickers
 import "./properties" as props
 import "./recovery-driver" as recovery_driver

@@ -58,41 +58,42 @@ apply := ui.button("Use selection", name = "atlas_apply")
 cancel := ui.button("Cancel", name = "atlas_cancel")
 status := ui.label("Drag to select texture pixels", size = 12, name = "atlas_status")
 
-fn pair(first : string, a : ui_node, second : string, b : ui_node) -> ui_node
-    ui.style(a, size = vec2(72, 24))
-    ui.style(b, size = vec2(72, 24))
-    return ui.hbox([ui.label(first, size = 12), a, ui.label(second, size = 12), b], spacing = 5)
+fn pair_label(caption : string, field : ui_node) -> ui_node
+    ui.style(field, size = vec2(72, 24))
+    return ui.label(caption, size = 12)
 end
 
 atlas_top := ui.hbox([
-    icons.action(zoom_out, "zoom_out", "", "", vec2(37, 31)),
+    ui.panel([zoom_out, icons.decorate_action(zoom_out, "zoom_out", "", "")], size = vec2(37, 31)),
     zoom_label,
-    icons.action(zoom_in, "zoom_in", "", "", vec2(37, 31)),
-    icons.action(fit_texture, "fit", "", "", vec2(37, 31)),
-    icons.action(pan_tool, "move", "", "", vec2(37, 31)),
-    icons.action(toolbar_grid, "grid", "", "", vec2(37, 31)),
-    icons.action(toolbar_snap, "magnet", "", "", vec2(37, 31)),
+    ui.panel([zoom_in, icons.decorate_action(zoom_in, "zoom_in", "", "")], size = vec2(37, 31)),
+    ui.panel([fit_texture, icons.decorate_action(fit_texture, "fit", "", "")], size = vec2(37, 31)),
+    ui.panel([pan_tool, icons.decorate_action(pan_tool, "move", "", "")], size = vec2(37, 31)),
+    ui.panel([toolbar_grid, icons.decorate_action(toolbar_grid, "grid", "", "")], size = vec2(37, 31)),
+    ui.panel([toolbar_snap, icons.decorate_action(toolbar_snap, "magnet", "", "")], size = vec2(37, 31)),
     maximize
 ], spacing = 5)
 grid_controls := ui.foldpanel(ui.vbox([ui.hbox([show_grid, grid_snap], spacing = 5),
-    ui.label("Cell size", size = 12), pair("X", cell_x, "Y", cell_y),
-    ui.label("Offset", size = 12), pair("X", grid_x, "Y", grid_y),
-    ui.label("Spacing", size = 12), pair("X", gap_x, "Y", gap_y)], spacing = 5), title = "Selection Grid",
+    ui.label("Cell size", size = 12), ui.hbox([pair_label("X", cell_x), cell_x, pair_label("Y", cell_y), cell_y], spacing = 5),
+    ui.label("Offset", size = 12), ui.hbox([pair_label("X", grid_x), grid_x, pair_label("Y", grid_y), grid_y], spacing = 5),
+    ui.label("Spacing", size = 12), ui.hbox([pair_label("X", gap_x), gap_x, pair_label("Y", gap_y), gap_y], spacing = 5)], spacing = 5), title = "Selection Grid",
     padding = 5, expanded = true, name = "atlas_grid_section")
-region_controls := ui.foldpanel(ui.vbox([pair("X", region_x, "Y", region_y), pair("W", region_width, "H", region_height),
+region_controls := ui.foldpanel(ui.vbox([ui.hbox([pair_label("X", region_x), region_x, pair_label("Y", region_y), region_y], spacing = 5), ui.hbox([pair_label("W", region_width), region_width, pair_label("H", region_height), region_height], spacing = 5),
     ui.hbox([whole, reset_region], spacing = 5)], spacing = 5), title = "Region", padding = 5, expanded = true, name = "atlas_region_section")
-patch_options := ui.vbox([ui.label("Patch source", size = 12), pair("X", patch_x, "Y", patch_y),
-    pair("W", patch_width, "H", patch_height), patch_whole, ui.label("Borders", size = 12),
-    pair("L", left, "T", top), pair("R", right, "B", bottom), ui.label("Edge fill", size = 12), edge_fill,
+patch_options := ui.vbox([ui.label("Patch source", size = 12), ui.hbox([pair_label("X", patch_x), patch_x, pair_label("Y", patch_y), patch_y], spacing = 5),
+    ui.hbox([pair_label("W", patch_width), patch_width, pair_label("H", patch_height), patch_height], spacing = 5), patch_whole, ui.label("Borders", size = 12),
+    ui.hbox([pair_label("L", left), left, pair_label("T", top), top], spacing = 5), ui.hbox([pair_label("R", right), right, pair_label("B", bottom), bottom], spacing = 5), ui.label("Edge fill", size = 12), edge_fill,
     ui.label("Center fill", size = 12), center_fill], spacing = 5)
 patch_controls := ui.foldpanel(ui.vbox([mode, patch_options], spacing = 5), title = "Ninepatch", padding = 5,
     expanded = true, name = "atlas_patch_section")
-preview_dimensions := pair("W", preview_width, "H", preview_height)
+preview_dimensions := ui.hbox([pair_label("W", preview_width), preview_width, pair_label("H", preview_height), preview_height], spacing = 5)
 preview_controls := ui.foldpanel(ui.vbox([preview_dimensions, result_view], spacing = 5), title = "Preview", padding = 5,
     expanded = true, name = "atlas_preview_section")
 form := ui.vbox([grid_controls, region_controls, patch_controls, preview_controls], spacing = 6)
 inspector := ui.scroll(form, name = "atlas_inspector")
 inspector_bar := scrollbars.attach(inspector, "atlas_inspector_scrollbar")
+inspector_bar.strip = ui.hbox([inspector, remove(inspector_bar, "bar")], spacing = 4)
+ui.style(inspector_bar.strip, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
 atlas_pane := ui.hsplit([atlas_view, remove(inspector_bar, "strip")], position = 0.66, spacing = 7, name = "atlas_split")
 footer := ui.hbox([status, cancel, apply], spacing = 7, name = "atlas_footer")
 content := ui.vbox([atlas_top, atlas_pane, footer], spacing = 7, padding = 8)

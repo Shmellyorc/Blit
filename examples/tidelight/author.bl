@@ -74,8 +74,8 @@ fn stretch(horizontal : bool) -> dict
     return { control := ui.control.PANEL, properties := { vertical := ui.align.STRETCH } }
 end
 
-fn plate(children : array, variation : string) -> dict
-    return { control := ui.control.PANEL, properties := { variation := variation }, children := children }
+fn plate(variation : string) -> dict
+    return { control := ui.control.PANEL, properties := { variation := variation } }
 end
 
 quest := { control := ui.control.VBOX, properties := { spacing := 2 }, children := [
@@ -86,13 +86,14 @@ quest := { control := ui.control.VBOX, properties := { spacing := 2 }, children 
 ui.save_blueprint(quest_path, quest)
 free(quest)
 
-item := plate([
+item := plate("notice")
+item.children = [
         { control := ui.control.VBOX, properties := { padding := rect(14, 7, 14, 7), spacing := 2 }, children := [
                 label("SAMPLE ACQUIRED", "eyebrow"),
                 { control := ui.control.LABEL,
                     properties := { name := "caption", text := "Brine Glass", variation := "title" } }
             ] }
-    ], "notice")
+    ]
 ui.save_blueprint(item_path, item)
 free(item)
 
@@ -137,7 +138,8 @@ ui.save_blueprint("assets/ui/inventory.ui", inventory)
 free(inventory)
 
 fn status() -> dict
-    return plate([
+    result := plate("plate")
+    result.children = [
             { control := ui.control.VBOX, properties := { padding := 14, spacing := 6 }, children := [
                     { control := ui.control.LABEL, properties := {
                             variation := "eyebrow", text_runs := [{ text := "TIDELIGHT", color := #f6dfb4 }, " SURVEY"]
@@ -150,11 +152,13 @@ fn status() -> dict
                             size := vec2(192, 8), range_minimum := 0, range_maximum := 100, range_value := 100
                         } }
                 ] }
-        ], "plate")
+        ]
+    return result
 end
 
 fn navigation() -> dict
-    return plate([
+    result := plate("plate")
+    result.children = [
             { control := ui.control.VBOX, properties := { padding := 12, spacing := 8 }, children := [
                     label("SECTOR MAP", "eyebrow"),
                     { control := ui.control.CANVASVIEW, properties := {
@@ -165,7 +169,8 @@ fn navigation() -> dict
                     { component := quest_path, properties := { name := "samples" } },
                     { component := quest_path, properties := { name := "relay" } }
                 ] }
-        ], "plate")
+        ]
+    return result
 end
 
 hud := { control := ui.control.VBOX, properties := { padding := 20, spacing := 12, theme := theme_path }, children := [

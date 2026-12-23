@@ -24,7 +24,7 @@ typedef enum {
     HEAP_UNCOPYABLE_TILE_WORLD, HEAP_UNCOPYABLE_ROOM_STREAM, HEAP_UNCOPYABLE_TILE_ROOM,
     HEAP_UNKNOWN_FIELD,
     HEAP_NO_DEFAULT,
-    HEAP_MUTATION_GUARDED,
+    HEAP_MUTATION_GUARDED, HEAP_LIFECYCLE_FAILED, HEAP_LIFECYCLE_REENTRY,
 } HeapStatus;
 
 typedef struct {
@@ -34,6 +34,12 @@ typedef struct {
 } RootLocation;
 
 typedef Value (*HeapReadRoot)(void *context, RootLocation location);
+typedef bool (*HeapLifecycleCallback)(void *context, Value receiver, uint32_t function, bool entering,
+                                      uint64_t *scene);
+typedef struct HeapLifecycleGuard {
+    ObjectHandle object;
+    struct HeapLifecycleGuard *previous;
+} HeapLifecycleGuard;
 
 typedef struct {
     const Source *source;
@@ -49,6 +55,8 @@ typedef struct {
     ValueKind kind;
     AllocationSite allocated;
     AllocationSite released;
+    AllocationSite transfer;
+    AllocationSite collection;
 } HeapAllocation;
 
 typedef struct {
@@ -69,6 +77,7 @@ typedef struct ArrayIterator ArrayIterator;
 typedef struct SignalState SignalState;
 typedef struct SignalInfo SignalInfo;
 typedef struct AllocationHistory AllocationHistory;
+typedef struct OwnershipTrace OwnershipTrace;
 
 typedef struct {
     uint64_t allocations;
@@ -112,6 +121,7 @@ typedef struct HeapMutationGuard {
     ObjectHandle object;
     struct HeapMutationGuard *previous;
     ObjectHandle exempt_subtree;
+    bool lifecycle_release;
 } HeapMutationGuard;
 
 typedef struct HeapRootJournal {
@@ -139,13 +149,22 @@ typedef struct {
     size_t iterator_capacity;
     uint32_t iterator_free;
     HeapMutationGuard *mutation_guards;
+    HeapLifecycleGuard *lifecycle_guards;
+    HeapLifecycleCallback lifecycle_callback;
+    void *lifecycle_context;
+    size_t entered_records;
     HeapRootJournal *root_journals;
     AllocationHistory *history;
+    OwnershipTrace *ownership_traces;
+    size_t ownership_trace_capacity;
     Camera *cameras;
     size_t history_count;
     size_t history_capacity;
     AllocationSite current_site;
     ObjectHandle last_stale;
+    ObjectHandle last_borrowed;
+    ValueKind last_stale_kind;
+    bool repeated_release;
     bool debug;
     bool history_incomplete;
     bool track_usage; // Set before the first allocation for per-frame profiling.
@@ -155,15 +174,20 @@ typedef struct {
 const char *heap_status_message(HeapStatus status);
 HeapStatus heap_check(Heap *heap, Value value);
 bool heap_mutation_blocked(const Heap *heap, Value value);
+bool heap_signal_disconnect_blocked(const Heap *heap, Value value);
 bool heap_canvas_mutation_blocked(const Heap *heap, const Canvas *canvas);
 HeapStatus heap_guard_collection(Heap *heap, Value collection, HeapMutationGuard *guard);
 void heap_unguard_collection(Heap *heap, HeapMutationGuard *guard);
 bool heap_reference_live(const Heap *heap, Value value);
 void heap_note_stale(const Heap *heap, Diagnostic *diag);
+void heap_note_borrowed_release(const Heap *heap, Diagnostic *diag);
+void heap_note_temporary_borrow(Heap *heap, Value value, uint64_t frame, AllocationSite site);
 HeapStatus heap_value_type(Heap *heap, Value value, Type *type);
 HeapStatus heap_record_type(Heap *heap, Value record, Type *type);
 const char *heap_coerce(Heap *heap, Value value, Type type, Value *result);
 Value heap_borrow(Value value);
+HeapStatus heap_lifecycle_complete(Heap *heap, Value owned);
+HeapStatus heap_lifecycle_explicit(Heap *heap, Value receiver, uint32_t function, bool *handled);
 HeapStatus heap_bind(Heap *heap, RootLocation location, Value prior, Value incoming, Value *result);
 HeapStatus heap_return(Heap *heap, uint64_t from, uint64_t caller, Value input, Value *result);
 void heap_root_scope(Heap *heap, Value value, uint64_t scope);

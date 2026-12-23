@@ -2,19 +2,23 @@
 
 ## Entry lifecycle
 
-Blit starts by running the statements outside functions in imported files.
-Next it runs those statements in your entry file, usually `main.bl`. Only
-then does it call `enter()` in the entry file, if you defined it.
+Blit initializes imported modules in dependency order. For each module it
+runs the statements outside functions, followed by a zero-argument `enter()`
+returning `void`, if defined. Next it runs the entry file's top-level
+statements, then calls the entry file's `enter()`, if defined. Modules first
+imported by a scene initialize when that dependency is needed, and retain
+their state across scene removals and additions.
 
 This order matters for game assets. Suppose `enter()` loads your sprite
 sheet. An imported file that builds an animation at the top of the file
 will try to read that sheet too early. Put that work in a function and
 call it once the sheet has loaded.
 
-Imported files can export ordinary functions called `enter`, `fixed_update`,
-`update`, `draw` or `exit`. Choose their parameters and call them through
-the import name, as in `player.update(actor, dt)`. Each scene runs its own
-callbacks with its own state. You can import `draw` and still write
+Imported files can export ordinary functions called `fixed_update`, `update`
+and `draw`, with their own parameters and result types. Functions named
+`enter` or `exit` with other signatures are ordinary functions too. Call
+these through the import name, as in `player.update(actor, dt)`. Each scene
+runs its own callbacks with its own state. You can import `draw` and still write
 `fn draw()` in the entry file. The name `draw.clear` uses the import.
 
 If a window is open after startup, defining any of the three frame callbacks
@@ -38,6 +42,16 @@ deferred cleanup for pending coroutines before it calls your optional
 `exit()` function. Keep `exit()` synchronous. A fatal error or forced
 debugger stop still runs deferred cleanup but skips entry and scene exit
 callbacks.
+
+After scenes and the entry finish cleanup, imported modules' zero-argument
+`exit()` functions returning `void` run in reverse initialization order.
+This happens before runtime services shut down and before memory diagnostics.
+Only initialized modules participate. A failed module `enter()` invokes its
+`exit()` for partial cleanup. Module callbacks are synchronous. Use ordinary
+functions for asynchronous loading or developer-controlled operations. Prior
+explicit calls to a completed module `enter()` or `exit()` have no effect.
+An explicit module `exit()` ends its lifecycle early, so leave shared resource
+cleanup to automatic shutdown to keep dependents safe.
 
 To run your own loop, leave out the frame callbacks and call `window.poll()`
 and `window.present()` yourself. With no window open after startup, Blit
@@ -143,6 +157,7 @@ named dictionary. Put the parenthesized receiver before `fn` and keep
 `fn` followed by the method name. Add `export` before the receiver for
 a public method. Give the method an explicit result type, such as `void`,
 and choose a receiver name as you would for an ordinary function parameter.
+Zero-argument `enter()` and `exit()` may omit the result type.
 To update older source, move each receiver group before `fn` when you
 next rebuild the game. Existing compiled games still run.
 
@@ -185,6 +200,62 @@ distinct from the record's fields.
 separately. The Beacon Crossing example in `examples/grid_entities` uses
 one registry and dispatches `unit.update(delta)` and `unit.draw()` for
 players, walkers, guards and signs.
+
+Zero-argument receiver methods named `enter()` and `exit()` returning `void`
+are instance lifecycle callbacks. Direct construction enters when the named
+dictionary's fields are initialized. In a function returning a collection,
+Blit waits for construction to finish, including assignments and deferred
+work before return. This covers ordinary functions, named factories, nested
+factory calls and an owned instance returned as part of a collection.
+Publishing the owning value into a longer-lived binding or collection also
+completes construction. Finish initializing an instance before publishing it.
+
+```blit
+food := dict { ready : bool = false }
+
+(self : food) fn enter()
+    assert(self.ready)
+end
+
+(self : food) fn exit()
+    print("Food removed")
+end
+
+fn food.create() -> food
+    item := food()
+    item.ready = true
+    return item
+end
+
+entities := [food.create(), food.create()]
+collected := remove(entities, 0)
+free(collected)
+free(entities)
+```
+
+Freeing a record calls its `exit()` before releasing the record and its owned
+resources. Freeing or clearing an owning collection runs cleanup for its
+owned instances, including nested collections. All callbacks in that released
+tree can still access its owned resources during cleanup. Removing or moving
+an owned instance preserves its lifecycle. Borrows never acquire a lifecycle
+of their own. A copied named dictionary has a new lifecycle, while a shallow
+copy's borrowed children keep their existing lifetimes.
+
+Callbacks run synchronously. A lifecycle callback cannot await, launch a
+suspending function, recursively destroy its own instance or reenter its
+lifecycle. It may disconnect signals, clear borrowed or scalar fields on its
+own receiver and perform ordinary synchronous work. The released tree's owned
+resources remain attached throughout cleanup.
+An instance freed before construction completes has no exit callback. If
+`enter()` fails, `exit()` can undo partial work, and the original error is
+preserved. An error in cleanup still lets the runtime release the owned tree.
+Legacy explicit calls are permitted once per stage. An explicit `enter()` on
+an already entered instance or `exit()` on an already exited instance does
+nothing. Calling `enter()` after `exit()` or `exit()` before construction
+completes is an error. Automatic lifecycle handling never schedules receiver
+`update()` or `draw()`; call those methods in your game's own update and draw
+loops. A bound receiver method, such as `food_item.on_move`, can be connected
+to a signal. Disconnect it in `exit()` if the signal outlives the instance.
 
 ### Strings
 
@@ -328,8 +399,10 @@ a newly created array to another array, the outer array normally takes
 care of it. Clearing or freeing the outer array also frees the children
 it owns.
 
-Only one collection can own a child. If another collection already owns
-it or taking it would create a cycle, the new entry can borrow it instead.
+Only an owning reference can transfer ownership to a collection. A borrowed
+reference stays borrowed, even when no collection currently owns the resource.
+Only one collection can own a child. If another collection already owns it or
+taking it would create a cycle, the new entry borrows it instead.
 Use `add` with `adopt = false`, or pass `false` as the third argument,
 to borrow deliberately. Clearing the array leaves borrowed children alive.
 
@@ -338,6 +411,14 @@ another owner. Removing a borrowed child leaves that job with its owner.
 Reading by index, assigning an array to a second name or passing it as
 an ordinary argument also gives you a borrowed reference. A function
 can give you ownership of an array it creates or detaches.
+
+An ordinary function parameter always borrows its argument. Returning the
+parameter directly or putting it in a returned dictionary preserves that
+borrow. Keep the owner accessible at the call site, particularly for a new
+allocation. Passing an anonymous owning allocation to a borrowed parameter
+can leave you with no owner to free; BL5002 identifies the allocation and
+the borrowed argument. Construct owned children inside a factory or attach
+them to the returned collection at the owning call site.
 
 Reassigning a variable that owns an array frees the previous array. Blit
 rejects a replacement that depends on something it would free. You’ll

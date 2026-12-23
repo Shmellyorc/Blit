@@ -68,10 +68,20 @@ failure. A fatal error keeps its original location and stack trace as the
 runtime unwinds defers. Fatal errors and forced debugger termination suppress
 leak warnings.
 
+BL5001 identifies borrowed releases, repeated releases and stale access when
+those operations can be distinguished. BL5002 identifies a remaining owning
+allocation, including temporary owning arguments passed straight to a borrowed
+script parameter. Keep the original owner accessible, or create the resource
+inside the factory that returns its owner. Use `--debug-memory` to include
+available previous release and ownership transfer locations, including the
+owning collection's allocation site.
+
 `blit --diagnostics=json FILE.bl` emits one UTF-8 JSON object per diagnostic on
 standard error, including compiler warnings. Script output continues to use standard
 output. Each event has `version` (currently `1`), `severity` (`error` or `warning`),
 `code`, `message`, `location`, `help`, `nativeOperation`, `related`, and `trace`.
+Memory diagnostics can also include `resourceKind`, `memoryOperation` and
+`lifetime` when the runtime has that information.
 `help`, `nativeOperation` and `location` can be `null`. A location has `file`,
 `start`, and exclusive `end`. Each position has a zero-based `byte` offset and
 one-based `line`, `column` (Unicode code points), and `utf16Column` values.

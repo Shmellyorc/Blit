@@ -34,6 +34,8 @@ rule_panel := ui.scroll(ui.vbox([ui.label("Control rules"), rules, ui.label("Con
         ui.label("Named variation"), variation, ui.hflow([new_rule, rename_rule, remove_rule], spacing = 5)],
     spacing = 6, padding = 8), name = "theme_rule_panel")
 rule_scrollbar := scrollbars.attach(rule_panel, "theme_rule_scrollbar")
+rule_scrollbar.strip = ui.hbox([rule_panel, remove(rule_scrollbar, "bar")], spacing = 4)
+ui.style(rule_scrollbar.strip, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
 styles := ui.listview(name = "theme_styles")
 style_key := ui.label("Select a layout, typography or palette field", size = 13, name = "theme_style_key")
 style_slot := ui.panel(name = "theme_style_editor")
@@ -43,6 +45,8 @@ browse_font := ui.button("Browse font", name = "theme_browse_font")
 styles_page := ui.scroll(ui.vbox([styles, style_key, style_slot, ui.hflow([apply_style, reset_style, browse_font], spacing = 6)],
     padding = 8, spacing = 6), name = "Style & Palette")
 style_scrollbar := scrollbars.attach(styles_page, "theme_style_scrollbar")
+style_scrollbar.strip = ui.hbox([styles_page, remove(style_scrollbar, "bar")], spacing = 4)
+ui.style(style_scrollbar.strip, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
 parts := ui.listview(name = "theme_parts")
 states := ui.listview(name = "theme_states")
 part_page := ui.vbox([ui.label("Component"), parts], spacing = 5)
@@ -61,6 +65,8 @@ paint_page := ui.scroll(ui.vbox([ui.hsplit([part_page, state_page], position = 0
         ui.hflow([apply_paint, remove_paint, clear_region], spacing = 5)],
     padding = 8, spacing = 6), name = "Component paints")
 paint_scrollbar := scrollbars.attach(paint_page, "theme_paint_scrollbar")
+paint_scrollbar.strip = ui.hbox([paint_page, remove(paint_scrollbar, "bar")], spacing = 4)
+ui.style(paint_scrollbar.strip, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
 detail := ui.tabpanel([
     ui.panel(remove(style_scrollbar, "strip"), name = "Style & Palette"),
     ui.panel(remove(paint_scrollbar, "strip"), name = "Component paints")], name = "theme_pages")
@@ -71,6 +77,8 @@ interact_button := ui.button("Test controls", name = "theme_interact")
 preview_panel := ui.scroll(ui.vbox([preview_header, preview_surface, preview_hint, interact_button], spacing = 6,
     padding = 9), name = "theme_preview_panel")
 preview_scrollbar := scrollbars.attach(preview_panel, "theme_preview_scrollbar")
+preview_scrollbar.strip = ui.hbox([preview_panel, remove(preview_scrollbar, "bar")], spacing = 4)
+ui.style(preview_scrollbar.strip, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
 editors := ui.hsplit([detail, remove(preview_scrollbar, "strip")], position = 0.61, spacing = 7)
 workspace := ui.hsplit([remove(rule_scrollbar, "strip"), editors], position = 0.235, spacing = 7, name = "theme_workspace")
 status := ui.label("", size = 13, name = "theme_status")

@@ -2,7 +2,7 @@
 
 When does a player get its sprite? Blit runs imported files before it calls the main file’s `enter()`. If you load a sprite sheet in `enter()`, wait until after that load to create animations that use the sheet.
 
-Keep movement in `update` and drawing in `draw`. Release the resources your game owns in `exit` on a normal shutdown.
+Keep movement in `update` and drawing in `draw`. Release the resources your game owns in `exit` on a normal shutdown. Imported modules can initialize their own shared resources in `enter` and release them in `exit` when the application finishes.
 
 ## Switch statements
 
@@ -44,7 +44,7 @@ Use `defer` just after opening a resource when the function should release it on
 
 Give the score its own file so the HUD and the game can share the same total. Export the operations the rest of the game needs and leave the running total private.
 
-Importing a file runs its top-level code. Put setup that needs a loaded map or image in a function and call it once the asset is ready.
+Importing a file runs its top-level code and its optional zero-argument `enter`. Keep shared images owned by that module and free them in its `exit`. Other modules and instances can borrow those images across scene changes.
 
 ## Internal graphics shaders
 

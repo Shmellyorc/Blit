@@ -121,6 +121,18 @@ static void write_json(FILE *out, const Diagnostic *diag, const DiagnosticFrame 
     } else {
         fputs("null", out);
     }
+    if (diag->resource_kind) {
+        fputs(",\"resourceKind\":", out);
+        json_cstr(out, diag->resource_kind);
+    }
+    if (diag->memory_operation) {
+        fputs(",\"memoryOperation\":", out);
+        json_cstr(out, diag->memory_operation);
+    }
+    if (diag->lifetime) {
+        fputs(",\"lifetime\":", out);
+        json_cstr(out, diag->lifetime);
+    }
     fputs(",\"related\":[", out);
     for (size_t i = 0; i < diag->note_count; ++i) {
         DiagnosticNote note = diag->notes[i];
@@ -287,6 +299,9 @@ static void write_text(FILE *out, DiagnosticStyle style, const Diagnostic *diag,
         text_write(out, text_from_cstr(diag->help));
         fputc('\n', out);
     }
+    if (diag->resource_kind) fprintf(out, "  resource kind: %s\n", diag->resource_kind);
+    if (diag->memory_operation) fprintf(out, "  memory operation: %s\n", diag->memory_operation);
+    if (diag->lifetime) fprintf(out, "  lifetime: %s\n", diag->lifetime);
     if (diag->native_operation.data) {
         fputs("  native operation: ", out);
         text_write(out, diag->native_operation);

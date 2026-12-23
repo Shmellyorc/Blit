@@ -14,6 +14,14 @@ dictionary snapshots. Release owned snapshots and handles with `free`.
 Each library documents borrowed handles, including physics bodies
 returned by queries and children attached to a UI tree.
 
+Storing a borrowed handle in a dictionary or array preserves its lifetime.
+Only an owning reference can transfer ownership into a collection. A named
+dictionary's `exit` method runs before its owned resources are released. Keep
+shared images, fonts and other resources in their importing module and
+release them in that module's zero-argument `exit`. Every scene and instance
+can borrow the same live handle. Independent loads still get independent
+handles and share cached backing where the asset cache permits.
+
 Check for nil when a query can miss, such as `fs.info` or
 `physics.raycast`. Check the result of a boolean request such as
 `window.set_monitor` before assuming it took effect. Invalid values,
@@ -2670,6 +2678,10 @@ function bound to a different instance. Pausing a participating scene pauses
 those tasks, and removing one cancels them. On removal, their defers unwind
 before `exit()`. The runtime then removes the scene's signal connections
 and releases its owned globals.
+The receiver lifecycle runs for owned instances released with those globals.
+Imported module globals remain shared across simultaneous scenes and scene
+reentry. A module's `exit()` runs at application shutdown, after the scenes
+and the entry, in reverse module initialization order.
 An outstanding iterator on a borrowed scene collection can delay resource
 release until the iterator closes. Scene callbacks and closures carry an
 instance identity, so an exported callback saved past removal raises a clear
@@ -2952,9 +2964,9 @@ Core functions are available without an import.
 | `assert(condition : bool, message : string) -> void` | Raises a runtime error when the condition is false. The message is optional and defaults to `"assertion failed"`. |
 | `count(value) -> number` | Returns the number of collection entries or string code points. Accepts temporary collections. |
 | `get(collection, index, fallback)` | Looks up a collection entry or one string code point. Pass a typed enum value to look up an enum key. Managed entries are borrowed. An optional fallback is returned for an absent dictionary key or a nonnegative exact integer index beyond an array or string's end. A present `nil` entry returns `nil`. |
-| `set(collection, index, value) -> void` | Sets an array element or a dictionary entry. An owned allocation replaced by the write is freed. |
-| `add(collection : array, value, adopt : bool, index = i) -> void` | Appends by default. The optional index must be named and allows insertion from zero through the current length. Adoption defaults to true. |
-| `add(collection : dict, key, value) -> void` | Sets the entry using the same rules as `set` and indexed or dot assignment. |
+| `set(collection, index, value) -> void` | Sets an array element or a dictionary entry. Transfers an available owning reference; borrowed values stay borrowed. An owned allocation replaced by the write is freed. |
+| `add(collection : array, value, adopt : bool, index = i) -> void` | Appends by default. The optional index must be named and allows insertion from zero through the current length. Adoption defaults to true and requires an owning reference. |
+| `add(collection : dict, key, value) -> void` | Sets the entry using the same ownership rules as `set` and indexed or dot assignment. |
 | `remove(collection : array, index)` | Removes at an index or removes a managed object by identity. Ownership of a removed owned entry transfers to the caller. |
 | `remove(collection : array, value = target)` | Removes a matching value. Returns nil when no match exists. |
 | `remove(dictionary, key)` | Removes a dictionary entry by key. Returns nil if the key is absent. |
@@ -3016,6 +3028,12 @@ An ellipsis marks a shortened preview.
 When removing by value or identity, Blit first checks the current element of active iterators on that array, starting with the most recently opened iterator. If none matches, it removes the first matching entry in array order.
 
 A shallow copy creates an independent outer collection and borrows nested collections. A deep copy creates a copy of every owned descendant. Borrowed references inside the copied ownership tree are redirected to the corresponding copies, preserving aliases and cycles. External borrows remain references to their original allocations. Copying a collection that contains a stale reference raises an error.
+
+An owning collection runs the `exit()` callbacks of its owned named dictionary
+instances before releasing their resources, including on replacement and
+`clear`. Removing an owned entry returns ownership without running `exit()`.
+Adding that owning value to another collection keeps the same instance alive.
+A new named dictionary made by `copy` has its own `enter()` and `exit()`.
 
 Dictionary `keys()` and `values()` return owned arrays in storage order.
 A direct `keys()` call releases an anonymous owning dictionary after copying

@@ -1,0 +1,39 @@
+fn backend_probe(n : int) -> int
+    return n * n
+end
+assert(backend_probe(7) == 49)
+import "./consumer.bl" as consumer
+import "./trace.bl" as trace
+import "./ordinary_names.bl" as ordinary
+import scene
+import runtime
+
+fn enter()
+    assert(ordinary.enter() == 7 and ordinary.exit() == 9)
+    sample := ordinary.ordinary()
+    assert(sample.enter() == 3 and sample.exit() == 4)
+    free(sample)
+    consumer.check()
+    assert(consumer.update(2, 5) == 7 and consumer.draw("manual") == "manual")
+    trace.verify("provider-init,provider-enter,consumer-init,consumer-enter")
+    trace.note("host-enter")
+    a := scene.add("room.bl")
+    scene.flush()
+    b := scene.add("room.bl")
+    scene.flush()
+    assert(scene.remove(a) and scene.alive(b))
+    scene.flush()
+    c := scene.add("room.bl")
+    scene.flush()
+    assert(scene.alive(b) and scene.alive(c))
+    scene.update(0.016)
+    scene.clear()
+    scene.flush()
+    stats := runtime.stats()
+    assert(stats.active_resources == 2)
+    free(stats)
+end
+fn exit()
+    consumer.check()
+    trace.note("host-exit")
+end

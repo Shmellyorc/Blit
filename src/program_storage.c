@@ -93,6 +93,64 @@ void program_destroy(Program *program)
     *program = (Program){0};
 }
 
+static bool lifecycle_void_function(const Function *fn)
+{
+    if (!fn->implicit_result) return fn->result == TYPE_VOID;
+    for (size_t i = 0; i < fn->instructions.count; ++i) {
+        Instruction ins = fn->instructions.data[i];
+        if (ins.op == OP_RETURN && ins.a != NO_INDEX) return false;
+    }
+    return true;
+}
+
+bool program_prepare_lifecycles(Program *program, Diagnostic *diag)
+{
+    for (size_t i = program->borrowed_functions; i < program->functions.count; ++i) {
+        Function *fn = program->functions.data[i];
+        Type type = type_base(fn->result);
+        if (type != TYPE_DICT && type != TYPE_ARRAY && type != TYPE_ANY) continue;
+        for (size_t j = 0; j < fn->instructions.count; ++j) {
+            Instruction ins = fn->instructions.data[j];
+            if (ins.op == OP_RETURN && ins.a != NO_INDEX && ins.b != RETURN_NON_COLLECTION) {
+                fn->constructs_result = true;
+                break;
+            }
+        }
+    }
+    for (size_t i = program->borrowed_types; i < program->types.count; ++i) {
+        RecordShape *shape = program->types.data[i].shape;
+        if (!shape || !shape->method_count) continue;
+        const char *const names[] = {"enter", "exit"};
+        uint32_t *callbacks[] = {&shape->enter_callback, &shape->exit_callback};
+        for (size_t j = 0; j < 2; ++j) {
+            const RecordMethod *method = record_method(shape, text_from_cstr(names[j]));
+            if (!method) continue;
+            const Function *fn = program->functions.data[method->function];
+            if (fn->parameter_count != 1 || !lifecycle_void_function(fn)) continue;
+            if (fn->may_await) {
+                diagnostic_set(diag, &fn->module->source, fn->span, "BL2002",
+                               "receiver lifecycle callback %s must run without awaiting", names[j]);
+                return false;
+            }
+            *callbacks[j] = fn->index + 1;
+        }
+    }
+    for (size_t i = program->borrowed_order; i < program->order.count; ++i) {
+        Module *module = program->order.data[i];
+        const char *const names[] = {"enter", "exit"};
+        uint32_t *callbacks[] = {&module->shared_enter, &module->shared_exit};
+        for (size_t j = 0; j < 2; ++j) {
+            const Symbol *symbol = module_symbol(module, text_from_cstr(names[j]));
+            if (!symbol || symbol->function == NO_INDEX) continue;
+            Function *fn = program->functions.data[symbol->function];
+            if (fn->parameter_count || !lifecycle_void_function(fn)) continue;
+            *callbacks[j] = fn->index + 1;
+            fn->shared_lifecycle = j == 0 ? SHARED_ENTER : SHARED_EXIT;
+        }
+    }
+    return true;
+}
+
 bool program_callbacks(const Program *program, Module *module, const Symbol **callbacks,
                            bool scene, Diagnostic *diag)
 {

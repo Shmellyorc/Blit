@@ -792,6 +792,20 @@ if(BUILD_TESTING)
         add_test(NAME crash_report COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/crash_report.py" $<TARGET_FILE:blit> ${blit_package_test_option})
         set_tests_properties(debugger crash_report PROPERTIES TIMEOUT 25)
+        set(blit_lifecycle_backends)
+        if(BLIT_ENABLE_MIR AND NOT CMAKE_CROSSCOMPILING)
+            set(blit_lifecycle_backends --all-backends)
+        endif()
+        add_test(NAME lifecycle.ownership COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifecycle.py" $<TARGET_FILE:blit>
+            ${blit_package_test_option} ${blit_lifecycle_backends})
+        set_tests_properties(lifecycle.ownership PROPERTIES TIMEOUT 120)
+        if(BLIT_GPU_TESTS)
+            add_test(NAME lifecycle.callbacks COMMAND ${Python3_EXECUTABLE} -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifecycle.py" $<TARGET_FILE:blit>
+                --gpu ${blit_package_test_option} ${blit_lifecycle_backends})
+            set_tests_properties(lifecycle.callbacks PROPERTIES TIMEOUT 90 LABELS gpu)
+        endif()
         add_test(NAME profiler.cpu COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/profiler.py" $<TARGET_FILE:blitprof> cpu "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(profiler.cpu PROPERTIES TIMEOUT 30)

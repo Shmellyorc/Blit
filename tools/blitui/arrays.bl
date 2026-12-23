@@ -56,7 +56,7 @@ end
 fn icon_button(name : string, symbol : string, hint : string, action : fn) -> ui_node
     button := ui.button("", name = name)
     button.pressed.connect(action)
-    return icons.action(button, symbol, hint, "", vec2(32, 26))
+    return ui.panel([button, icons.decorate_action(button, symbol, hint, "")], size = vec2(32, 26))
 end
 
 fn item_field(caption : string, value : string, name : string, on_change : fn) -> ui_node

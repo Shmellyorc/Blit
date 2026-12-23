@@ -278,6 +278,16 @@ typedef struct {
     int64_t controller;
 } SteamInputMap;
 
+typedef enum {
+    MODULE_WAITING, MODULE_INITIALIZING, MODULE_READY, MODULE_FAILED,
+    MODULE_ENTERING, MODULE_EXITING, MODULE_EXITED,
+} ModuleState;
+
+typedef struct {
+    const Module **data;
+    size_t count, capacity;
+} InitializedModules;
+
 struct Vm {
     const Program *program;
     Program scene_program;
@@ -291,6 +301,7 @@ struct Vm {
     size_t globals_capacity;
     uint8_t *module_states;
     size_t module_capacity;
+    InitializedModules initialized_modules;
     Scene **scenes;
     size_t scene_count;
     size_t scene_capacity;
@@ -341,6 +352,9 @@ struct Vm {
     ActiveTimers timers;
     unsigned startup_depth;
     unsigned cleanup_depth;
+    unsigned lifecycle_depth;
+    Fiber lifecycle_fiber;
+    Scene *retiring_scene;
     unsigned collection_callback_depth;
     unsigned rpc_callback_depth;
     unsigned rpc_waiting;
@@ -522,12 +536,11 @@ static bool check_heap(Vm *vm, const Frame *frame, Span span, HeapStatus status)
     if (status == HEAP_OK) {
         return true;
     }
+    if (vm->fiber->diag.code) return false;
     vm_error(vm, frame, span, status == HEAP_NO_MEMORY ? "BL0001" : "BL5001", "%s",
              heap_status_message(status));
-    if (status == HEAP_STALE) {
-        heap_note_stale(&vm->heap, &vm->fiber->diag);
-        vm->fiber->diag.help = "Keep the owner alive until access through its borrows has finished.";
-    }
+    if (status == HEAP_STALE) heap_note_stale(&vm->heap, &vm->fiber->diag);
+    if (status == HEAP_BORROWED) heap_note_borrowed_release(&vm->heap, &vm->fiber->diag);
     return false;
 }
 
@@ -669,6 +682,9 @@ static bool initialize_slot(Vm *vm, const Frame *frame, Span span, Slot *slot, T
     const Scope *scope = vm->fiber->scopes.count ? active_scope(vm) : NULL;
     *slot = (Slot){.value = cast, .type = type, .bound = true,
                    .scope = location ? location->scope : scope ? scope->id : 0};
+    if (location && location->frame != frame->id) {
+        return check_heap(vm, frame, span, heap_lifecycle_complete(&vm->heap, cast));
+    }
     return true;
 }
 
@@ -868,7 +884,7 @@ static void pop_frame(Vm *vm, bool unwinding)
     }
 }
 
-typedef enum { ARGUMENT_SHARE, ARGUMENT_BORROW, ARGUMENT_INSPECT } ArgumentAccess;
+typedef enum { ARGUMENT_SHARE, ARGUMENT_BORROW, ARGUMENT_INSPECT, ARGUMENT_RELEASE } ArgumentAccess;
 
 static bool bind_arguments(Vm *vm, const Frame *caller, CallSite site, const ParameterInfo *params,
                            uint32_t minimum, uint32_t maximum, Slot *destination, ArgumentAccess access,
@@ -899,9 +915,14 @@ static bool bind_arguments(Vm *vm, const Frame *caller, CallSite site, const Par
                             (int)params[index].name.length, params[index].name.data);
         }
         Value argument = captured ? captured[i] : read_value(vm, caller, arg.reg);
-        if (access == ARGUMENT_INSPECT && value_is_managed(argument)) {
-            destination[index] = (Slot){.value = heap_borrow(argument), .type = TYPE_ANY, .bound = true};
+        if ((access == ARGUMENT_INSPECT || access == ARGUMENT_RELEASE) && value_is_managed(argument)) {
+            Value ref = access == ARGUMENT_INSPECT ? heap_borrow(argument) : argument;
+            destination[index] = (Slot){.value = ref, .type = TYPE_ANY, .bound = true};
             continue;
+        }
+        if (access == ARGUMENT_BORROW && value_is_managed(argument) && argument.as.object.claim) {
+            heap_note_temporary_borrow(&vm->heap, argument, caller->id,
+                                       (AllocationSite){&caller->fn->module->source, arg.span});
         }
         if (!initialize_slot(vm, caller, arg.span, &destination[index], params[index].type,
                              access == ARGUMENT_BORROW ? heap_borrow(argument) : argument, NULL)) {
@@ -984,6 +1005,19 @@ static Value bind_enum_method(EnumValue enumeration, NativeId method)
     return (Value){VALUE_ENUM_METHOD, {.enum_method = {enumeration, method}}};
 }
 
+static bool bind_record_method(Vm *vm, const Frame *frame, Value value, const RecordMethod *method, Value *result)
+{
+    const Function *fn = vm->program->functions.data[method->function];
+    if (!method->exported && fn->module != frame->fn->module) {
+        Text name = method->name;
+        return vm_error(vm, frame, active_span(frame), "BL5001", "receiver method '%.*s' is private",
+                        (int)name.length, name.data);
+    }
+    uint64_t scene = frame->scene && frame->scene->module == fn->module ? frame->scene->id : 0;
+    *result = (Value){VALUE_RECORD_METHOD, {.record_method = {value.as.object.handle, fn->index, scene}}};
+    return true;
+}
+
 static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, const Value *fallback, Value *result)
 {
     Span span = active_span(frame);
@@ -1005,6 +1039,11 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
         HeapStatus status = heap_dict_get_or(&vm->heap, value, index, fallback, result);
         if (status == HEAP_UNKNOWN_FIELD && value_type(index) == TYPE_STRING) {
             Text name = value_string_text(index);
+            Type nominal;
+            if (!check_heap(vm, frame, span, heap_record_type(&vm->heap, value, &nominal))) return false;
+            const RecordShape *shape = types_shape(&vm->heap.types, nominal);
+            const RecordMethod *method = shape ? record_method(shape, name) : NULL;
+            if (method) return bind_record_method(vm, frame, value, method, result);
             return vm_error(vm, frame, span, "BL5001", "unknown named dictionary field '%.*s'",
                             (int)(name.length > 160 ? 160 : name.length), name.data);
         }
@@ -1199,16 +1238,7 @@ static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, V
         if (!check_heap(vm, frame, span, heap_record_type(&vm->heap, value, &nominal))) return false;
         const RecordShape *shape = types_shape(&vm->heap.types, nominal);
         const RecordMethod *receiver_method = shape ? record_method(shape, name) : NULL;
-        if (receiver_method) {
-            const Function *fn = vm->program->functions.data[receiver_method->function];
-            if (!receiver_method->exported && fn->module != frame->fn->module) {
-                return vm_error(vm, frame, span, "BL5001", "receiver method '%.*s' is private",
-                                (int)name.length, name.data);
-            }
-            uint64_t scene = frame->scene && frame->scene->module == fn->module ? frame->scene->id : 0;
-            *result = (Value){VALUE_RECORD_METHOD, {.record_method = {value.as.object.handle, fn->index, scene}}};
-            return true;
-        }
+        if (receiver_method) return bind_record_method(vm, frame, value, receiver_method, result);
         NativeId method = native_method(type, name);
         if (method != NATIVE_COUNT) {
             Value fallback = bind_object_method(value, method);
@@ -14075,8 +14105,8 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             return vm_error(vm, caller, active_span(caller), "BL0001", "cannot allocate native arguments");
         }
         bool instantiate = native_id == NATIVE_TILEMAP_INSTANTIATE;
-        ArgumentAccess access = native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ?
-            ARGUMENT_INSPECT : ARGUMENT_SHARE;
+        ArgumentAccess access = native_id == NATIVE_FREE ? ARGUMENT_RELEASE :
+            native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ? ARGUMENT_INSPECT : ARGUMENT_SHARE;
         uint32_t prefix = receiver && receiver->kind == VALUE_UI_NODE ? 1 : 0;
         Value extra = native_id == NATIVE_TILEMAP_REGISTER_ENTITY ? registered_arguments(vm, caller, site, captured) :
                                                                   (Value){.kind = VALUE_NIL};
@@ -14117,11 +14147,11 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         return true;
     }
     heap_root_scope(&vm->heap, result, active_scope(vm)->id);
-    if (destination != NO_INDEX) {
-        write_value(vm, caller, destination, result);
-    }
+    bool completed = caller->fn->constructs_result ||
+                     check_heap(vm, caller, active_span(caller), heap_lifecycle_complete(&vm->heap, result));
+    if (completed && destination != NO_INDEX) write_value(vm, caller, destination, result);
     value_release(result);
-    return true;
+    return completed;
 }
 
 static bool execute_native(Vm *vm, const Frame *caller, uint32_t native_id,
@@ -14184,12 +14214,119 @@ static bool invoke_function(Vm *vm, Frame caller, Value value, const Function *f
     return true;
 }
 
+static bool run_lifecycle_callback(Vm *vm, Frame caller, Value callable)
+{
+    Fiber *origin = vm->fiber;
+    const Function *fn = vm->program->functions.data[value_script_function(callable)];
+    if (fn->may_await) return runtime_error(vm, &caller, "lifecycle callbacks cannot await");
+    if (vm->lifecycle_depth >= 256) return runtime_error(vm, &caller, "lifecycle callback depth exceeds 256");
+    Fiber nested = {0};
+    Fiber *fiber = vm->lifecycle_depth ? &nested : &vm->lifecycle_fiber;
+    Failure first = take_failure(vm);
+    record_fiber_origin(fiber, origin);
+    AllocationSite site = vm->heap.current_site;
+    vm->fiber = fiber;
+    ++vm->lifecycle_depth;
+    ++vm->cleanup_depth;
+    bool ok = invoke_function(vm, caller, callable, fn, (CallSite){0}, NO_INDEX, NULL) &&
+              execute_guarded(vm, 0, 0, false);
+    if (ok && fiber->result.kind != VALUE_VOID) {
+        if (fiber->result_frame) heap_unwind(&vm->heap, fiber->result_frame);
+        ok = runtime_error(vm, &caller, "lifecycle callback must return void");
+    }
+    Failure failure = {0};
+    if (!ok || fiber == &nested) {
+        if (!ok) save_trace(vm);
+        failure = dispose_fiber(vm, fiber);
+    } else {
+        value_release(fiber->result);
+        fiber->result = (Value){0};
+        fiber->result_frame = 0;
+    }
+    --vm->cleanup_depth;
+    --vm->lifecycle_depth;
+    vm->fiber = origin;
+    vm->heap.current_site = site;
+    if (first.diag.code) {
+        discard_failure(failure);
+        restore_failure(vm, first);
+    } else {
+        discard_failure(first);
+        restore_failure(vm, failure);
+    }
+    return ok;
+}
+
+static bool run_record_callback(void *context, Value receiver, uint32_t function, bool entering, uint64_t *scene_id)
+{
+    Vm *vm = context;
+    Fiber *origin = vm->fiber;
+    const Function *fn = vm->program->functions.data[function];
+    Frame caller = origin->frames.count ? origin->frames.data[origin->frames.count - 1] : (Frame){.fn = fn};
+    if (entering) {
+        *scene_id = caller.scene ? caller.scene->id : 0;
+    } else {
+        caller.scene = find_scene(vm, *scene_id);
+        if (!caller.scene && vm->retiring_scene && vm->retiring_scene->id == *scene_id) caller.scene = vm->retiring_scene;
+    }
+    uint64_t bound_scene = caller.scene && caller.scene->module == fn->module ? caller.scene->id : 0;
+    Value callable = {VALUE_RECORD_METHOD, {.record_method = {receiver.as.object.handle, function, bound_scene}}};
+    return run_lifecycle_callback(vm, caller, callable);
+}
+
+static bool exit_shared_module(Vm *vm, Frame caller, const Module *module)
+{
+    size_t index = module->order_index;
+    vm->module_states[index] = MODULE_EXITING;
+    caller.scene = NULL;
+    bool ok = !module->shared_exit || run_lifecycle_callback(vm, caller, value_function(module->shared_exit - 1));
+    vm->module_states[index] = MODULE_EXITED;
+    return ok;
+}
+
+static bool complete_shared_module(Vm *vm, Frame caller, const Module *module)
+{
+    size_t index = module->order_index;
+    if (!VECTOR_PUSH(&vm->initialized_modules, module)) {
+        vm->module_states[index] = MODULE_FAILED;
+        return vm_error(vm, &caller, active_span(&caller), "BL0001", "cannot record module initialization order");
+    }
+    vm->module_states[index] = MODULE_ENTERING;
+    caller.scene = NULL;
+    bool ok = !module->shared_enter || run_lifecycle_callback(vm, caller, value_function(module->shared_enter - 1));
+    if (!ok) {
+        exit_shared_module(vm, caller, module);
+        --vm->initialized_modules.count;
+        vm->module_states[index] = MODULE_FAILED;
+        return false;
+    }
+    vm->module_states[index] = MODULE_READY;
+    return true;
+}
+
+static bool explicit_shared_lifecycle(Vm *vm, Frame caller, const Function *fn, bool *handled)
+{
+    const Module *module = fn->module;
+    ModuleState state = (ModuleState)vm->module_states[module->order_index];
+    *handled = state != MODULE_WAITING;
+    if (!*handled) return true;
+    if (fn->shared_lifecycle == SHARED_ENTER) {
+        // An old explicit call during initialization is covered by automatic entry at completion.
+        if (state == MODULE_INITIALIZING || state == MODULE_READY) return true;
+    } else {
+        if (state == MODULE_EXITED) return true;
+        if (state == MODULE_READY) return exit_shared_module(vm, caller, module);
+    }
+    return runtime_error(vm, &caller, "invalid module lifecycle reentry");
+}
+
 static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t destination,
                    const Value *captured, bool awaited)
 {
     if (vm->heap.debug) {
         vm->heap.current_site = (AllocationSite){&caller.fn->module->source, active_span(&caller)};
     }
+    if (awaited && vm->lifecycle_depth) return runtime_error(vm, &caller, "lifecycle callbacks cannot await");
     if (awaited && vm->cleanup_depth) {
         return runtime_error(vm, &caller, "deferred code cannot await");
     }
@@ -14280,6 +14417,25 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     }
     uint32_t function = value_script_function(value);
     const Function *fn = vm->program->functions.data[function];
+    if (value.kind == VALUE_RECORD_METHOD && !site.count) {
+        Value receiver = {VALUE_DICT, {.object = {.handle = value.as.record_method.handle}}};
+        bool handled;
+        HeapStatus status = heap_lifecycle_explicit(&vm->heap, receiver, function, &handled);
+        if (!check_heap(vm, &caller, active_span(&caller), status)) return false;
+        if (handled) {
+            if (destination != NO_INDEX) write_value(vm, &caller, destination, (Value){.kind = VALUE_VOID});
+            return true;
+        }
+    }
+    if (fn->shared_lifecycle && fn->module != vm->program->entry && !value_script_scene(value) && !site.count) {
+        bool handled;
+        if (!explicit_shared_lifecycle(vm, caller, fn, &handled)) return false;
+        if (handled) {
+            if (destination != NO_INDEX) write_value(vm, &caller, destination, (Value){.kind = VALUE_VOID});
+            return true;
+        }
+    }
+    if (fn->may_await && vm->lifecycle_depth) return runtime_error(vm, &caller, "lifecycle callbacks cannot launch coroutines");
     if (fn->may_await && vm->ui_drag_callback) return runtime_error(vm, &caller, "drag callbacks cannot launch coroutines");
     if (fn->may_await && vm->collection_callback_depth) {
         return runtime_error(vm, &caller, "collection callbacks cannot launch coroutines");
@@ -14459,9 +14615,9 @@ static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSi
                           uint32_t destination, const Value *captured)
 {
     Value receiver = {VALUE_SIGNAL, {.object = {.handle = method.handle}}};
-    if (heap_mutation_blocked(&vm->heap, receiver)) {
-        return check_heap(vm, &caller, active_span(&caller), HEAP_MUTATION_GUARDED);
-    }
+    bool blocked = method.method == SIGNAL_DISCONNECT ? heap_signal_disconnect_blocked(&vm->heap, receiver) :
+                   heap_mutation_blocked(&vm->heap, receiver);
+    if (blocked) return check_heap(vm, &caller, active_span(&caller), HEAP_MUTATION_GUARDED);
     SignalState *state = heap_signal(&vm->heap, method.handle);
     if (!state) {
         return runtime_error(vm, &caller, "signal was destroyed");
@@ -14595,10 +14751,19 @@ static bool execute_return(Vm *vm, Frame frame, Value value)
             return false;
         }
         heap_root_scope(&vm->heap, result, active_scope(vm)->id);
+        if (!caller->fn->constructs_result &&
+            !check_heap(vm, &frame, active_span(&frame), heap_lifecycle_complete(&vm->heap, result))) {
+            value_release(result);
+            return false;
+        }
         if (frame.destination != NO_INDEX) {
             write_value(vm, caller, frame.destination, result);
         }
     } else {
+        if (!check_heap(vm, &frame, active_span(&frame), heap_lifecycle_complete(&vm->heap, result))) {
+            value_release(result);
+            return false;
+        }
         value_retain(result);
         value_release(vm->fiber->result);
         vm->fiber->result = result;
@@ -14844,7 +15009,7 @@ static bool execute_dictionary(Vm *vm, const Frame *frame, Instruction ins)
         }
         heap_root_scope(&vm->heap, result, active_scope(vm)->id);
         write_value(vm, frame, ins.a, result);
-        return true;
+        return frame->fn->constructs_result || check_heap(vm, frame, span, heap_lifecycle_complete(&vm->heap, result));
     }
     if (ins.op == OP_DICT_KEYS) {
         // Validate every evaluated key before the dictionary can adopt an entry's value.
@@ -15322,6 +15487,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             break;
         case OP_AWAIT: {
             Value value = read_value(vm, frame, ins.a);
+            if (vm->lifecycle_depth) return runtime_error(vm, frame, "lifecycle callbacks cannot await");
             if (vm->cleanup_depth) {
                 return runtime_error(vm, frame, "deferred code cannot await");
             }
@@ -15383,6 +15549,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
         default:
             return runtime_error(vm, frame, "invalid opcode");
         }
+        if (vm->fiber->diag.code) return false;
     }
     return true;
 }
@@ -15520,9 +15687,6 @@ static void discard_failure(Failure failure)
     free(failure.trace.data);
 }
 
-typedef enum {
-    MODULE_WAITING, MODULE_INITIALIZING, MODULE_READY, MODULE_FAILED,
-} ModuleState;
 
 enum { SCENE_LIMIT = 4096, SCENE_BOUNDARY_LIMIT = SCENE_LIMIT * 2 };
 
@@ -15576,6 +15740,7 @@ static bool install_scene_code(Vm *vm, Program *stage, const Frame *caller)
 
 static bool scene_available(Vm *vm, const Frame *frame)
 {
+    if (vm->lifecycle_depth) return runtime_error(vm, frame, "scene creation cannot reenter a lifecycle callback");
     if (vm->scene_shutdown) {
         return runtime_error(vm, frame, "scene.add: scene shutdown has started");
     }
@@ -16337,7 +16502,7 @@ static bool initialize_shared_module(Vm *vm, Frame caller, const Module *module)
 {
     size_t index = module->order_index;
     ModuleState state = (ModuleState)vm->module_states[index];
-    if (state == MODULE_READY) {
+    if (state == MODULE_READY || state == MODULE_EXITED) {
         return true;
     }
     if (state != MODULE_WAITING) {
@@ -16354,7 +16519,8 @@ static bool initialize_shared_module(Vm *vm, Frame caller, const Module *module)
     if (ok) {
         size_t pending = vm->pending.count;
         ok = run_scene_code(vm, caller, NULL, module->initializer, false, 0);
-        if (!ok || vm->exit_requested) {
+        if (ok && !vm->exit_requested) ok = complete_shared_module(vm, caller, module);
+        if (!ok || (vm->exit_requested && vm->module_states[index] != MODULE_READY)) {
             Fiber *origin = vm->fiber;
             Failure first = take_failure(vm);
             while (vm->pending.count > pending) {
@@ -16376,7 +16542,7 @@ static bool initialize_shared_module(Vm *vm, Frame caller, const Module *module)
             }
         }
     }
-    vm->module_states[index] = ok && !vm->exit_requested ? MODULE_READY : MODULE_FAILED;
+    if (vm->module_states[index] != MODULE_READY) vm->module_states[index] = MODULE_FAILED;
     return ok;
 }
 
@@ -16452,6 +16618,8 @@ static void cancel_scene_tasks(Vm *vm, const Scene *scene)
 
 static void retire_scene(Vm *vm, Frame caller, Scene *scene, bool run_exit)
 {
+    Scene *previous_scene = vm->retiring_scene;
+    vm->retiring_scene = scene;
     Failure first = take_failure(vm);
     if (scene->entered && run_exit) {
         ++vm->cleanup_depth;
@@ -16472,6 +16640,7 @@ static void retire_scene(Vm *vm, Frame caller, Scene *scene, bool run_exit)
     free(scene->globals);
     free(scene->connections);
     free(scene);
+    vm->retiring_scene = previous_scene;
     restore_failure(vm, first);
 }
 
@@ -17471,6 +17640,8 @@ static bool vm_prepare(Vm *vm, Fiber *foreground, const Program *program, FILE *
         options->profile->jit_enabled = vm->jit_enabled;
         options->profile->aot_enabled = vm->aot != NULL;
     }
+    vm->heap.lifecycle_context = vm;
+    vm->heap.lifecycle_callback = run_record_callback;
     if (!types_clone(&vm->heap.types, &program->types)) {
         report_startup_error(vm, "BL0001", "out of memory");
         return false;
@@ -17539,7 +17710,12 @@ static bool vm_enter(Vm *vm, bool *started_entry)
             ok = false;
             break;
         }
-        vm->module_states[i] = MODULE_READY;
+        if (vm->exit_requested) break;
+        if (module == program->entry) vm->module_states[i] = MODULE_READY;
+        else if (!complete_shared_module(vm, (Frame){.fn = start}, module)) {
+            ok = false;
+            break;
+        }
     }
     if (ok && !vm->exit_requested && !vm->options->test) {
         ok = call_lifecycle(vm, LIFECYCLE_ENTER, 0) && flush_scenes(vm, entry_frame(vm));
@@ -17613,6 +17789,19 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
         }
         failure = dispose_fiber(vm, foreground);
     }
+    release_ui_drag(vm);
+    keep_scene_failure(&failure, take_failure(vm));
+    // Shared imports outlive scenes and the entry, and retire in actual completion order.
+    for (size_t i = vm->initialized_modules.count; i; --i) {
+        const Module *module = vm->initialized_modules.data[i - 1];
+        if (!vm->debugger_stopped && vm->module_states[module->order_index] == MODULE_READY) {
+            exit_shared_module(vm, caller, module);
+            keep_scene_failure(&failure, take_failure(vm));
+        }
+    }
+    free(vm->initialized_modules.data);
+    keep_scene_failure(&failure, dispose_fiber(vm, &vm->lifecycle_fiber));
+    vm->fiber = foreground;
     free(vm->timers.data);
     platform_close_processes(&vm->host_processes);
     instance_stop(&vm->instance);
@@ -17627,7 +17816,6 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
     free(vm->globals);
     free(vm->module_states);
     value_release(vm->test_callback);
-    release_ui_drag(vm);
     Fiber *previous_fiber = vm->fiber;
     discard_failure(dispose_fiber(vm, &vm->ui_drag_fiber));
     vm->fiber = previous_fiber;

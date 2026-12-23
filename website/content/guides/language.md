@@ -285,6 +285,27 @@ free(leaders)
 
 ### Create and fill arrays
 
+### Keep ownership at the call site
+
+The helper borrows its argument. Freeing the wrapper leaves the original
+array live. Move the owner into a collection when that collection should
+be responsible for releasing it.
+
+```blit
+fn inspect(items : array) -> dict
+    return {items := items}
+end
+
+items := [1, 2, 3]
+view := inspect(items)
+free(view)
+assert(items[0] == 1)
+bag := [items]
+detached := remove(bag, 0)
+free(bag)
+free(detached)
+```
+
 ## Types and numbers / Dictionaries
 
 ### Supply a missing score
@@ -431,6 +452,33 @@ free(b)
 ```
 
 ### Override selected fields
+
+### Free an entity and its owned children
+
+The factory fills the fields before `enter()` runs. Freeing the collection
+calls `exit()` before releasing each entity and its owned inventory.
+
+```blit
+actor := dict { health : int, inventory : array[string] }
+
+(self : actor) fn enter()
+    assert(self.health == 100)
+end
+
+(self : actor) fn exit()
+    print(count(self.inventory))
+end
+
+fn spawn() -> actor
+    item := actor()
+    item.health = 100
+    add(item.inventory, "key")
+    return item
+end
+
+actors := [spawn(), spawn()]
+free(actors)
+```
 
 ## Types and numbers / Enums
 

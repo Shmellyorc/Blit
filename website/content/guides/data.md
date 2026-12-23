@@ -42,6 +42,27 @@ The same resource cache can share decoded sounds and fonts internally.
 It manages unused data itself. Keep the handles needed by your game and
 release them when the owning state is finished.
 
+A single owning image binding can also serve every actor that borrows it.
+Keep that binding in a shared module and free it in the module's `exit()`.
+Entities can store a borrowed reference, and freeing an entity leaves the
+shared image available to the others.
+
+```blit
+import image
+
+atlas := image.create(8, 8, #1488ff)
+fn make_food(sprite : image) -> dict
+    return {sprite := sprite}
+end
+
+foods := [make_food(atlas), make_food(atlas)]
+first := remove(foods, 0)
+free(first)
+assert(image.size(foods[0].sprite) == vec2(8, 8))
+free(foods)
+free(atlas)
+```
+
 ### Handle a missing file
 
 A missing path returns nil. Only a successful query produces a dictionary to release.

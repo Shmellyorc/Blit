@@ -2,7 +2,7 @@ import fs
 import path
 import text
 import ui
-import "./main" as designer
+import "./editor" as designer
 import "./recovery" as recovery
 
 fn named(name : string) -> ui_node

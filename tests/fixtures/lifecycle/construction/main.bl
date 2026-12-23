@@ -1,0 +1,53 @@
+entered := 0
+exited := 0
+actor := dict { id : int = 0, label : string = "" }
+
+(self : actor) fn enter()
+    assert(self.id > 0 and self.label == "ready")
+    entered += 1
+end
+(self : actor) fn exit()
+    assert(self.label == "ready")
+    exited += 1
+end
+
+fn partial() -> actor
+    return actor()
+end
+fn factory()
+    item := partial()
+    item.id = 1
+    defer then item.label = "ready" end
+    return item
+end
+fn publish(destination : array) -> any
+    item := partial()
+    item.id = 2
+    item.label = "ready"
+    add(destination, item)
+    assert(entered == 2)
+    return item
+end
+fn bundle() -> dict
+    child := partial()
+    child.id = 3
+    child.label = "ready"
+    return {nested := [child]}
+end
+fn run()
+    first := factory()
+    assert(entered == 1)
+    entities := []
+    borrowed := publish(entities)
+    assert(entered == 2 and borrowed.id == 2)
+    third := bundle()
+    assert(entered == 3)
+    free(third)
+    free(entities)
+    free(first)
+    assert(exited == 3)
+end
+run()
+fn backend_probe(value : int) -> int return value * value end
+assert(backend_probe(7) == 49)
+print("factory construction boundaries verified")

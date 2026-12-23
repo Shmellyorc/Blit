@@ -298,7 +298,9 @@ static Node *function(Parser *parser, Token start, bool named, bool exported, bo
     if (!expect(parser, TOK_RPAREN)) {
         return NULL;
     }
-    if (receiver && parser->current.kind != TOK_ARROW) {
+    bool lifecycle = receiver && (text_equal(result->as.function.name, text_from_cstr("enter")) ||
+                                 text_equal(result->as.function.name, text_from_cstr("exit")));
+    if (receiver && !lifecycle && parser->current.kind != TOK_ARROW) {
         expect(parser, TOK_ARROW);
         return NULL;
     }

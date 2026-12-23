@@ -1,0 +1,53 @@
+fn backend_probe(n : int) -> int
+    return n * n
+end
+assert(backend_probe(7) == 49)
+import "./bus.bl" as bus
+import "./food.bl" as food
+import "./flags.bl" as flags
+import scene
+import runtime
+
+fn enter()
+    bus.verify(0, 0, 0, 2)
+    entities := {food := [food.create(10), food.create(11)], flag := flags.flag_data()}
+    bus.verify(3, 0, 0, 2)
+    detached := remove(entities.food, 0)
+    other := []
+    add(other, detached)
+    bus.player_moved.emit(26)
+    bus.verify(3, 0, 1, 2)
+    free(entities)
+    bus.verify(3, 2, 1, 2)
+    free(other)
+    bus.player_moved.emit(26)
+    bus.verify(3, 3, 1, 2)
+    food.verify()
+    first := scene.add("room.bl")
+    scene.flush()
+    bus.verify(6, 4, 2, 2)
+    second := scene.add("room.bl")
+    scene.flush()
+    bus.verify(9, 5, 3, 2)
+    scene.update(0.016)
+    assert(scene.remove(first) and scene.alive(second))
+    scene.flush()
+    bus.verify(9, 7, 3, 2)
+    bus.player_moved.emit(18)
+    bus.verify(9, 7, 4, 2)
+    scene.clear()
+    scene.flush()
+    bus.verify(9, 9, 4, 2)
+    again := scene.add("room.bl")
+    scene.flush()
+    assert(scene.remove(again))
+    scene.flush()
+    bus.verify(12, 12, 5, 2)
+    metrics := runtime.stats()
+    assert(metrics.active_resources == 2)
+    free(metrics)
+    print("collectible lifetimes verified")
+end
+fn exit()
+    bus.verify(12, 12, 5, 2)
+end

@@ -1,0 +1,17 @@
+export fn enter()
+    return 7
+end
+
+export fn exit() -> int
+    return 9
+end
+
+export ordinary := dict { value : int = 3 }
+
+export (self : ordinary) fn enter()
+    return self.value
+end
+
+export (self : ordinary) fn exit() -> int
+    return self.value + 1
+end

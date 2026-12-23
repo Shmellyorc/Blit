@@ -81,6 +81,8 @@ static void offset_pack(Program *stage, const Program *source, IndexOffset offse
         Module *module = source->order.data[i];
         module->pack = id;
         module->initializer += offset.functions;
+        if (module->shared_enter) module->shared_enter += offset.functions;
+        if (module->shared_exit) module->shared_exit += offset.functions;
         module->global_first += offset.globals;
         module->order_index += stage->borrowed_order;
     }
@@ -94,6 +96,10 @@ static void offset_pack(Program *stage, const Program *source, IndexOffset offse
         }
         for (size_t j = 0; type->shape && j < type->shape->method_count; ++j) {
             type->shape->methods[j].function += offset.functions;
+        }
+        if (type->shape) {
+            if (type->shape->enter_callback) type->shape->enter_callback += offset.functions;
+            if (type->shape->exit_callback) type->shape->exit_callback += offset.functions;
         }
     }
     for (size_t i = offset.constants; i < stage->constants.count; ++i) {

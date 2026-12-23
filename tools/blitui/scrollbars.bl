@@ -12,8 +12,6 @@ export fn attach(view : ui_node, name : string) -> dict
                 ui.set_scroll(view, vec2(ui.scroll_offset(view).x, value * ui.scroll_limit(view).y))
             end
         end)
-    strip := ui.hbox([view, bar], spacing = 4)
-    ui.style(strip, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
     synchronize := fn() -> bool
         limit := ui.scroll_limit(view).y
         visible := limit > 0
@@ -33,7 +31,7 @@ export fn attach(view : ui_node, name : string) -> dict
         end
         return changed
     end
-    return { strip := strip, synchronize := synchronize }
+    return { bar := bar, synchronize := synchronize }
 end
 
 export fn sync(binding : dict) -> bool

@@ -58,20 +58,17 @@ export fn set_row_symbol(node : ui_node, symbol : string)
     if symbol != "" then ui.skin(icon, normal = texture(symbol)) end
 end
 
-export fn action(button : ui_node, symbol : string, hint : string, caption : string,
-    size : vec2) -> ui_node
+export fn decorate_action(button : ui_node, symbol : string, hint : string, caption : string) -> ui_node
     ui.set_variation(button, "editor_tool")
     ui.style(button, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
     if hint != "" then ui.set_tooltip(button, ui.tooltip(ui.label(hint))) end
     icon := picture(symbol, 24)
-    decoration := icon
-    if caption != "" then
-        label := ui.label(caption, name = "tool_caption")
-        ui.style(label, vertical = ui.align.CENTER)
-        decoration = ui.hbox([icon, label], spacing = 5)
-        ui.style(decoration, horizontal = ui.align.CENTER, vertical = ui.align.CENTER)
-    end
-    return ui.panel([button, decoration], size = size)
+    if caption == "" then return icon end
+    label := ui.label(caption, name = "tool_caption")
+    ui.style(label, vertical = ui.align.CENTER)
+    decoration := ui.hbox([icon, label], spacing = 5)
+    ui.style(decoration, horizontal = ui.align.CENTER, vertical = ui.align.CENTER)
+    return decoration
 end
 
 export fn finish()

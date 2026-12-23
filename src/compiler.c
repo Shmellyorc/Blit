@@ -1093,7 +1093,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             result = fn->result;
         }
     }
-    uint32_t first_argument = target.bound_receiver ? 1 : 0;
+    uint32_t first_argument = target.bound_receiver && target.receiver != NO_INDEX ? 1 : 0;
     uint32_t count = 0;
     for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next) {
         if (count == UINT32_MAX - first_argument ||
@@ -1136,7 +1136,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             return expression_type(TYPE_INFER);
         }
     }
-    if (target.bound_receiver) {
+    if (first_argument) {
         site.arguments[0] = (CallArgument){.span = callee_node->as.member.object->span, .reg = target.receiver};
     }
     uint32_t positional = 0;
@@ -1197,8 +1197,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         uint32_t first = next_ip(c);
         Expr value = compile_expected(c, arg->value, slot, expected);
         // Direct resource queries can inspect the identity of a released binding.
-        if (target.native && (target.callable == NATIVE_RESOURCE_VALID || target.callable == NATIVE_RESOURCE_INFO) &&
-            next_ip(c) == first + 1) {
+        if (target.native && (target.callable == NATIVE_RESOURCE_VALID || target.callable == NATIVE_RESOURCE_INFO ||
+                              target.callable == NATIVE_FREE) && next_ip(c) == first + 1) {
             Instruction *load = c->fn->instructions.data + first;
             if (load->op == OP_GET_GLOBAL || load->op == OP_GET_CAPTURE) {
                 load->c = LOAD_FOR_INSPECTION;
@@ -1688,7 +1688,7 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
     if (shape) {
         Text name = node->as.member.name;
         const RecordMethod *receiver_method = record_method(shape, name);
-        if (receiver_method && called) {
+        if (receiver_method) {
             const Function *fn = c->program->functions.data[receiver_method->function];
             if (!receiver_method->exported && fn->module != c->fn->module) {
                 error(c, index_span, "BL2002", "receiver method '%.*s' is private", (int)name.length, name.data);
@@ -1702,13 +1702,21 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
                 .receiver_method = true, .exported = receiver_method->exported})) {
                 return expression_type(TYPE_INFER);
             }
-            uint32_t receiver = reg(c, source->span);
-            instruction(c, source->span, OP_MOVE, receiver, dst, 0);
-            instruction(c, index_span, OP_FUNCTION, dst, fn->index, 0);
             Expr result = expression_type(TYPE_FN);
             result.callable = fn->index;
-            result.receiver = receiver;
             result.bound_receiver = true;
+            bool lifecycle = text_equal(name, text_from_cstr("enter")) || text_equal(name, text_from_cstr("exit"));
+            if (!called || lifecycle) {
+                uint32_t key = reg(c, index_span);
+                emit_constant(c, index_span, key, value_string(name));
+                instruction(c, node->span, OP_METHOD, dst, dst, key);
+                result.receiver = NO_INDEX;
+            } else {
+                uint32_t receiver = reg(c, source->span);
+                instruction(c, source->span, OP_MOVE, receiver, dst, 0);
+                instruction(c, index_span, OP_FUNCTION, dst, fn->index, 0);
+                result.receiver = receiver;
+            }
             return result;
         }
         size_t offset = record_field(shape, name);
@@ -1729,8 +1737,7 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
             if (!member_reference(c, node, object, TYPE_INFER)) {
                 return expression_type(TYPE_INFER);
             }
-            const char *message = receiver_method ? "call receiver method '%.*s' with parentheses" :
-                called && shape->method_count ? "named dictionary has no method or field '%.*s'" :
+            const char *message = called && shape->method_count ? "named dictionary has no method or field '%.*s'" :
                                                "unknown named dictionary field '%.*s'";
             error(c, index_span, "BL2002", message, (int)name.length, name.data);
             return expression_type(TYPE_INFER);
@@ -2983,9 +2990,14 @@ static bool compile_return(Compiler *c, const Node *node)
     }
     uint32_t mark = c->next_reg;
     uint32_t value = NO_INDEX;
+    uint32_t construction = RETURN_NON_COLLECTION;
     if (node->as.expression) {
         value = reg(c, node->span);
         Expr result = compile_expected(c, node->as.expression, value, c->fn->result);
+        Type type = type_base(result.type);
+        if (type == TYPE_DICT || type == TYPE_ARRAY || type == TYPE_ANY) {
+            construction = RETURN_COLLECTION_POSSIBLE;
+        }
         if (!c->fn->implicit_result &&
             !require_type(c, node->as.expression->span, c->fn->result, result)) {
             return false;
@@ -2994,7 +3006,7 @@ static bool compile_return(Compiler *c, const Node *node)
         return error(c, node->span, "BL2001", "return requires a %s value",
                      types_name(&c->program->types, c->fn->result));
     }
-    instruction(c, node->span, OP_RETURN, value, 0, 0);
+    instruction(c, node->span, OP_RETURN, value, construction, 0);
     c->next_reg = mark;
     return !c->diag->code;
 }
@@ -3837,7 +3849,7 @@ bool program_compile_modules(Program *program, Diagnostic *diag)
             return false;
         }
     }
-    return true;
+    return program_prepare_lifecycles(program, diag);
 }
 
 bool program_compile(Program *program, Diagnostic *diag)

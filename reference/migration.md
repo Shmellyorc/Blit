@@ -27,16 +27,17 @@ new package. [Compiled programs](publishing.md#compiled-programs)
 Existing LDtk and Tiled map assets work with the imported layer names. The
 three-argument `tilemap.register_entity(registry, identifier, factory)` still
 calls factories with the entity. Use its optional fourth argument to pass an
-array of additional values. The registry snapshots the array, borrows
-resources that already have an owner and owns temporary arguments. Resource
-ownership and scene/module initialization rules remain the same. Images,
+array of additional values. The registry snapshots the array, preserves
+borrows and owns temporary argument arrays. Images,
 sounds and fonts may keep an unused backing in the bounded asset cache after
 the last owner is released. Keep calling `free` according to ownership.
 [Entity factories](library.md#entity-factories)
 
 ### Retained UI and authored assets
 
-Existing runtime UI code continues to work. The `.ui` loader accepts formats 1
+Existing runtime UI code can keep its authoring and attachment APIs. Review
+helpers that used to adopt through borrowed parameters as described below.
+The `.ui` loader accepts formats 1
 and 2. The Designer saves format 2 and supports shared `.blitdefs` resources,
 public properties, custom signals and reusable components. Keep definitions,
 blueprints, themes and their referenced images or fonts together when
@@ -90,10 +91,52 @@ targets used for scalar conversions are still supported. [Enums](language.md#enu
 
 ## Lifecycle and shutdown
 
-Imported modules can export functions named `enter`, `fixed_update`, `update`,
-`draw` and `exit` with arbitrary signatures. The language server checks these
-declarations as ordinary module functions. Use `blit --check` on the game
-entry to validate its callback signatures.
+Imported modules can export ordinary `fixed_update`, `update` and `draw`
+functions with arbitrary signatures. A zero-argument `enter()` or `exit()`
+returning `void` is now automatic for an imported module. Rename a function
+with that signature if it was intended as a manually scheduled operation.
+Remove explicit module initialization or shutdown calls, and release shared
+resources in `exit()`. Module cleanup follows reverse dependency order.
+
+Named dictionary instances now run zero-argument, void receiver `enter()` and
+`exit()` automatically. In existing factories, finish setting fields before
+the instance is returned or given to a longer-lived owner. Remove repeated
+manual `item.enter()` and `item.exit()` calls. Keep `free(item)` and
+`free(entities)` as usual. Removing an entity from a collection still transfers
+ownership of an owned entry; moving one keeps it alive.
+
+Only an owning reference can transfer an allocation to a dictionary or array.
+Before this change, a dictionary created inside a helper could adopt a
+borrowed parameter when it referenced a resource without a collection owner.
+That resource now stays with the caller. For a helper such as `wrap(value)`
+that returns `{child := value}`, keep `value` alive while using the wrapper
+and free both owning allocations. For an owning wrapper, build it at the
+call site or let the factory create the child itself.
+
+```blit
+fn describe(value : array) -> dict
+    return {size := count(value), child := value}
+end
+
+values := [1, 2, 3]
+description := describe(values)
+free(description)
+assert(values[0] == 1)
+
+owner := {child := values}
+detached := remove(owner, "child")
+free(owner)
+free(detached)
+```
+
+Avoid calling `describe([1, 2, 3])` directly. The function borrows the
+anonymous allocation, and a BL5002 warning identifies the lost owner. To
+return an owning child, create it within the function and return its owning
+dictionary. For UI helpers, return newly created controls to the caller that
+owns the parent. To transfer through a helper using existing collection
+operations, pass an owned carrier collection by borrow and use `remove` on
+that carrier to detach the owner inside the helper. The caller frees the
+empty carrier. The Designer and Tidelight examples use these patterns.
 
 Leak warnings are emitted on normal shutdown. If a game aborts or the debugger
 terminates it, defers still unwind and a fatal error retains its location and

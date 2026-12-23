@@ -1,0 +1,44 @@
+fn backend_probe(n : int) -> int
+    return n * n
+end
+assert(backend_probe(7) == 49)
+import "./ordinary.bl" as ordinary
+import scene
+import window
+import draw
+
+item := ordinary.actor()
+updates := 0
+draws := 0
+fn enter()
+    assert(ordinary.update(item, 2) == 2)
+    assert(ordinary.draw(item, 1, 3) == 4)
+    assert(item.update(3) == 5)
+    assert(item.draw("manual") == "manual")
+    first := scene.add("room.bl")
+    second := scene.add("room.bl")
+    scene.flush()
+    assert(scene.alive(first) and scene.alive(second))
+    ordinary.verify(2, 0, 0, 0)
+    window.create(120, 80, "Callback compatibility", vsync = true, hidden = true)
+end
+fn update(dt : number)
+    updates += 1
+    assert(item.updates == 5 and item.draws == 5)
+    if updates == 2 then
+        ordinary.verify(2, 2, 2, 0)
+        scene.clear()
+        scene.flush()
+        window.close()
+    end
+end
+fn draw()
+    draws += 1
+    draw.clear(#203040)
+end
+fn exit()
+    assert(updates == 2 and draws == 1)
+    ordinary.verify(2, 2, 2, 2)
+    free(item)
+    print("callback compatibility verified")
+end

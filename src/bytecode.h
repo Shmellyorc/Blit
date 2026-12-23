@@ -19,6 +19,7 @@ typedef enum {
 
 enum { SWITCH_TABLE_LIMIT = 4096 };
 enum { LOAD_FOR_INSPECTION = 1 };
+enum { RETURN_COLLECTION_POSSIBLE = 1, RETURN_NON_COLLECTION = 2 };
 
 typedef struct {
     uint32_t a;
@@ -200,6 +201,8 @@ typedef struct Function {
     bool compiled;
     bool local_name;
     bool may_await;
+    bool constructs_result;
+    uint8_t shared_lifecycle; // Module callback role, or zero.
     Instructions instructions;
     SourceMap spans;
     CallSites calls;

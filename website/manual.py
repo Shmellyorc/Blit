@@ -152,12 +152,12 @@ DIAGS = {
         "blit build --target linux-x64   (with the matching bundle)",
     ),
     "BL5001": (
-        "A runtime operation such as a bounds check failed.",
+        "A runtime operation, such as a bounds check, borrowed release, repeated release or stale access, failed.",
         "a := [7]\nprint(a[1])",
         "a := [7]\nprint(a[0])\nfree(a)",
     ),
     "BL5002": (
-        "A collection or handle survived normal shutdown.",
+        "An owning allocation survived normal shutdown. Keep the owning reference accessible when passing a fresh allocation to a borrowed parameter.",
         "a := [1]",
         "a := [1]\nfree(a)",
     ),

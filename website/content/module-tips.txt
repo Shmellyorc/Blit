@@ -9,7 +9,7 @@ canvas Reset the drawing target to `nil` when you finish drawing into a canvas, 
 checked_binary Use a checked buffer for structured binary data when you want reads to catch a wrong field offset, type or byte order
 color Blend toward a warning color with `lerp()` when an actor takes damage, keeping the normal color available for recovery
 compress Set a decoded size limit before unpacking a save or asset, since a small compressed file can expand into a much larger array
-core When you remove an item that its collection owns, you take responsibility for freeing it or giving it to another owner
+core Removing an owned item gives you ownership. Adding a borrowed item keeps it borrowed
 date Use calendar dates for save timestamps and game time for cooldowns so changes to the system clock cannot affect gameplay
 debug Draw the performance overlay after your game graphics so the background and sprites cannot cover the live counters
 dict Use `contains(key)` to check whether a key exists, even when its stored value is `nil`
@@ -21,7 +21,7 @@ fs Use a stream when you only need part of a large file, and free the open file 
 geometry Convert the pointer position to the same coordinate space as an object before testing whether the player clicked it
 grid Decide whether your game allows diagonal moves before choosing which neighbors a cell can reach
 http Check the response status before decoding its body, because a server can return an ordinary response with an HTTP error status
-image Free each loaded image handle separately, even when repeated loads share pixel data
+image Free each independently loaded handle separately. Actors borrowing one shared module image can use it until the module frees it in exit
 input Use named actions for movement and rebind those actions when the player changes a key or gamepad control
 json When loading a settings dictionary, use `get()` with a fallback for missing settings and free the decoded collection after applying them
 locale Test translated counts of zero, one and several items, since different languages choose different plural forms
@@ -41,8 +41,8 @@ rect Use `grow()` to create a larger pickup or button hit area while keeping the
 resource Free the information snapshot after inspecting an asset, leaving the original asset available for use
 rpc Send a notification when a message needs no reply, and keep processing network events while waiting for a request result
 runtime Free the statistics dictionary after reading the counters you need, especially when sampling performance every frame
-scene Keep the instance returned when you add a scene so you can close the right one if several copies are open
-signal Connect a listener when it needs an event and disconnect it when it should stop reacting to later emissions
+scene Keep the instance returned when you add a scene so you can close the right one. Imported shared modules stay alive across scene changes
+signal Connect a receiver method in its enter callback and disconnect it in exit when the signal outlives the instance
 socket Let a local server choose an available port by binding port zero, then read the assigned port with `local_address()` before connecting
 spatial Update an actor's indexed bounds as it moves and remove its entry when it leaves the level so nearby searches stay accurate
 steam Test game startup without an active Steam client so local play remains available if initialization fails

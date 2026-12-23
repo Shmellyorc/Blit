@@ -83,6 +83,8 @@ struct Module {
     Symbol *symbols;
     Module *next;
     uint32_t initializer;
+    uint32_t shared_enter; // Function index plus one.
+    uint32_t shared_exit;
     size_t order_index;
     uint32_t global_first;
     uint32_t global_count;
@@ -173,6 +175,8 @@ typedef enum {
     SCENE_PAUSE = LIFECYCLE_COUNT, SCENE_RESUME, SCENE_CALLBACK_COUNT
 } SceneCallback;
 
+enum { SHARED_ENTER = 1, SHARED_EXIT = 2 };
+
 typedef struct {
     Arena arena;
     Types types;
@@ -206,6 +210,7 @@ typedef struct {
 bool program_load(Program *program, const char *entry, const char *root, Diagnostic *diag);
 bool program_compile(Program *program, Diagnostic *diag);
 bool program_compile_modules(Program *program, Diagnostic *diag);
+bool program_prepare_lifecycles(Program *program, Diagnostic *diag);
 bool program_scene_callbacks(const Program *program, Module *module,
                              const Symbol *callbacks[SCENE_CALLBACK_COUNT], Diagnostic *diag);
 bool program_callbacks(const Program *program, Module *module, const Symbol **callbacks,

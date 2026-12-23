@@ -1,0 +1,21 @@
+import runtime
+export signal player_moved(x : int)
+entered := 0
+exited := 0
+hits := 0
+modules := 0
+export fn entity_entered() entered += 1 end
+export fn entity_exited() exited += 1 end
+export fn collected() hits += 1 end
+export fn module_entered() modules += 1 end
+export fn module_exited() modules -= 1 end
+export fn verify(created : int, removed : int, collected : int, alive_modules : int)
+    assert(entered == created and exited == removed and hits == collected and modules == alive_modules)
+end
+fn exit()
+    assert(entered == exited and modules == 0)
+    metrics := runtime.stats()
+    assert(metrics.active_resources == 0)
+    free(metrics)
+    print("bus shutdown verified")
+end

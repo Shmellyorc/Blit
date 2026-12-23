@@ -4,7 +4,7 @@ import system
 import text
 import ui
 import window
-import "./main" as designer
+import "./editor" as designer
 import "./viewport" as viewport
 
 fn named(name : string) -> ui_node

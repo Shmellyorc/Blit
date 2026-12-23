@@ -1,0 +1,17 @@
+import runtime
+
+history := ""
+export fn note(event : string)
+    if history == "" then history = event
+    else history = "{history},{event}" end
+end
+export fn verify(expected : string)
+    assert(history == expected, history)
+end
+fn exit()
+    verify("provider-init,provider-enter,consumer-init,consumer-enter,host-enter,late-init,late-enter,scene-init,scene-enter,scene-init,scene-enter,scene-exit,scene-init,scene-enter,scene-exit,scene-exit,host-exit,late-exit,consumer-exit,provider-exit")
+    stats := runtime.stats()
+    assert(stats.active_resources == 0)
+    free(stats)
+    print("module dependency and shutdown order verified")
+end

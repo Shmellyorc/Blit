@@ -71,6 +71,8 @@ typedef struct {
     size_t stride;
     RecordMethod *methods;
     size_t method_count;
+    uint32_t enter_callback; // Function index plus one, or zero.
+    uint32_t exit_callback;
 } RecordShape;
 
 typedef struct {

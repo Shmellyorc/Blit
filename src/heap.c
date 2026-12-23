@@ -53,6 +53,10 @@ struct ArrayIterator {
     bool has_current;
 };
 
+typedef enum {
+    RECORD_NO_LIFECYCLE, RECORD_PENDING, RECORD_ENTERING, RECORD_ENTERED, RECORD_EXITING, RECORD_EXITED,
+} RecordLifecycle;
+
 struct ManagedObject {
     Array array;
     DictionaryKey *keys;
@@ -97,10 +101,14 @@ struct ManagedObject {
         NetworkHost *network;
         InternetSocket *socket;
         WebTransfer *web;
+        uint64_t lifecycle_scene; // Used by lifecycle-bearing named dictionaries.
     };
     ValueKind kind;
     bool typed;
     bool live;
+    uint8_t lifecycle;
+    bool pending_children : 1;
+    bool lifecycle_children : 1;
     AllocationSite allocated;
     RootLocation root;
     ObjectHandle owner;
@@ -114,6 +122,49 @@ struct ManagedObject {
 struct AllocationHistory {
     HeapAllocation allocation;
 };
+
+struct OwnershipTrace {
+    AllocationSite transfer;
+    AllocationSite collection;
+    AllocationSite temporary_borrow;
+};
+
+static const char *allocation_kind(ValueKind kind)
+{
+    if (kind == VALUE_RANDOM_GENERATOR) return "random generator";
+    if (kind == VALUE_DICT) return "dictionary";
+    return type_name(value_type((Value){.kind = kind}));
+}
+
+static const OwnershipTrace *ownership_trace(const Heap *heap, uint32_t index)
+{
+    return index < heap->ownership_trace_capacity ? &heap->ownership_traces[index] : NULL;
+}
+
+static OwnershipTrace *ensure_ownership_trace(Heap *heap, uint32_t index)
+{
+    size_t previous = heap->ownership_trace_capacity;
+    if (!reserve(&heap->ownership_traces, &heap->ownership_trace_capacity, (size_t)index + 1,
+                 sizeof *heap->ownership_traces)) {
+        if (heap->debug) heap->history_incomplete = true;
+        return NULL;
+    }
+    if (heap->ownership_trace_capacity > previous) {
+        memset(heap->ownership_traces + previous, 0,
+               (heap->ownership_trace_capacity - previous) * sizeof *heap->ownership_traces);
+    }
+    return &heap->ownership_traces[index];
+}
+
+static void note_ownership_transfer(Heap *heap, ManagedObject *child, const ManagedObject *collection)
+{
+    if (!heap->debug) return;
+    OwnershipTrace *trace = ensure_ownership_trace(heap, (uint32_t)(child - heap->objects));
+    if (trace) {
+        trace->transfer = heap->current_site;
+        if (collection) trace->collection = collection->allocated;
+    }
+}
 
 const char *heap_status_message(HeapStatus status)
 {
@@ -136,6 +187,8 @@ const char *heap_status_message(HeapStatus status)
     case HEAP_UNKNOWN_FIELD: return "unknown named dictionary field";
     case HEAP_NO_DEFAULT: return "resizing this array requires explicit initializers for new elements";
     case HEAP_MUTATION_GUARDED: return "cannot mutate a collection or its owned values during a collection callback";
+    case HEAP_LIFECYCLE_FAILED: return "receiver lifecycle callback failed";
+    case HEAP_LIFECYCLE_REENTRY: return "cannot reenter or destroy an instance during its lifecycle callback";
     case HEAP_UNCOPYABLE_RESOURCE: return "cannot deep copy a collection that owns this native resource";
     case HEAP_UNCOPYABLE_FILE: return "cannot deep copy a collection that owns an open file";
     case HEAP_UNCOPYABLE_TWEEN: return "cannot deep copy a collection that owns a tween";
@@ -187,6 +240,8 @@ static const ManagedObject *checked_object(Heap *heap, ObjectHandle handle, Valu
     const ManagedObject *object = value_object(heap, handle, kind);
     if (!object) {
         heap->last_stale = handle;
+        heap->last_stale_kind = kind;
+        heap->repeated_release = false;
     }
     return object;
 }
@@ -199,15 +254,23 @@ HeapStatus heap_check(Heap *heap, Value value)
 
 void heap_note_stale(const Heap *heap, Diagnostic *diag)
 {
-    if (!heap->debug) {
-        return;
-    }
+    diag->resource_kind = allocation_kind(heap->last_stale_kind);
+    diag->memory_operation = heap->repeated_release ? "repeated release" : "stale access";
+    diag->help = heap->repeated_release ? "Release each owned allocation only once." :
+                 "Keep the owner alive until access through its borrows has finished.";
+    if (!heap->debug) return;
     for (size_t i = heap->history_count; i; --i) {
         const AllocationHistory *history = &heap->history[i - 1];
         const HeapAllocation *allocation = &history->allocation;
         if (object_handle_equal(allocation->handle, heap->last_stale)) {
             diagnostic_note(diag, allocation->allocated.source, allocation->allocated.span, "allocation created here");
             diagnostic_note(diag, allocation->released.source, allocation->released.span, "allocation freed here");
+            diagnostic_note(diag, allocation->transfer.source, allocation->transfer.span, "ownership transferred here");
+            diagnostic_note(diag, allocation->collection.source, allocation->collection.span,
+                            allocation->owner.generation ? "owning collection allocated here" : "previous owning collection allocated here");
+            if (allocation->owner.generation) diag->lifetime = "owned by collection";
+            else if (allocation->root.frame == 0 && allocation->root.slot != UNBOUND_ROOT) diag->lifetime = "module-level";
+            else diag->lifetime = "local instance";
             return;
         }
     }
@@ -227,6 +290,33 @@ static bool has_claim(const ManagedObject *object, Value value)
         object->claim == value.as.object.claim;
 }
 
+void heap_note_temporary_borrow(Heap *heap, Value value, uint64_t frame, AllocationSite site)
+{
+    if (!value_is_managed(value) || !value.as.object.claim) return;
+    const ManagedObject *object = get_object(heap, value.as.object.handle);
+    if (has_claim(object, value) && object->root.frame == frame && object->root.slot == UNBOUND_ROOT) {
+        OwnershipTrace *trace = ensure_ownership_trace(heap, value.as.object.handle.index);
+        if (trace) trace->temporary_borrow = site;
+    }
+}
+
+void heap_note_borrowed_release(const Heap *heap, Diagnostic *diag)
+{
+    const ManagedObject *object = get_object(heap, heap->last_borrowed);
+    if (!object) return;
+    diag->resource_kind = allocation_kind(object->kind);
+    diag->memory_operation = "borrowed release";
+    diag->help = "Free the owning reference, or remove an owned entry from its collection before freeing it.";
+    if (object->owner.generation) diag->lifetime = "owned by collection";
+    else if (object->root.frame == 0 && object->root.slot != UNBOUND_ROOT) diag->lifetime = "module-level";
+    else diag->lifetime = "local instance";
+    diagnostic_note(diag, object->allocated.source, object->allocated.span, "allocation created here");
+    const ManagedObject *owner = get_object(heap, object->owner);
+    if (owner) diagnostic_note(diag, owner->allocated.source, owner->allocated.span, "owning collection allocated here");
+    const OwnershipTrace *trace = ownership_trace(heap, heap->last_borrowed.index);
+    if (trace) diagnostic_note(diag, trace->transfer.source, trace->transfer.span, "ownership transferred here");
+}
+
 static ObjectHandle handle_of(const Heap *heap, const ManagedObject *object)
 {
     return (ObjectHandle){(uint32_t)(object - heap->objects), object->generation};
@@ -244,19 +334,37 @@ static bool owned_by(const Heap *heap, ObjectHandle candidate, ObjectHandle ance
     return false;
 }
 
-bool heap_mutation_blocked(const Heap *heap, Value value)
+static bool lifecycle_release_blocked(const Heap *heap, ObjectHandle handle)
+{
+    for (const HeapLifecycleGuard *guard = heap->lifecycle_guards; guard; guard = guard->previous) {
+        if (owned_by(heap, guard->object, handle)) return true;
+    }
+    return false;
+}
+
+static bool mutation_blocked(const Heap *heap, Value value, bool allow_lifecycle_cleanup)
 {
     if (!heap->mutation_guards || (!value_is_managed(value) && value.kind != VALUE_NET_PEER)) {
         return false;
     }
     ObjectHandle handle = value.kind == VALUE_NET_PEER ? value.as.peer.host : value.as.object.handle;
     for (const HeapMutationGuard *guard = heap->mutation_guards; guard; guard = guard->previous) {
-        if (owned_by(heap, handle, guard->object) &&
+        if (!(allow_lifecycle_cleanup && guard->lifecycle_release) && owned_by(heap, handle, guard->object) &&
             (!guard->exempt_subtree.generation || !owned_by(heap, handle, guard->exempt_subtree))) {
             return true;
         }
     }
     return false;
+}
+
+bool heap_mutation_blocked(const Heap *heap, Value value)
+{
+    return mutation_blocked(heap, value, false);
+}
+
+bool heap_signal_disconnect_blocked(const Heap *heap, Value value)
+{
+    return mutation_blocked(heap, value, true);
 }
 
 bool heap_canvas_mutation_blocked(const Heap *heap, const Canvas *canvas)
@@ -493,6 +601,11 @@ static void retire_object(Heap *heap, uint32_t index)
             heap->history_incomplete = true;
         } else {
             HeapAllocation allocation = allocation_info(object, index);
+            const OwnershipTrace *trace = ownership_trace(heap, index);
+            if (trace) {
+                allocation.transfer = trace->transfer;
+                allocation.collection = trace->collection;
+            }
             allocation.released = heap->current_site;
             heap->history[heap->history_count++].allocation = allocation;
         }
@@ -596,7 +709,169 @@ static uint32_t entry_child(Entry entry)
     return entry.owned ? entry.value.as.object.handle.index + 1 : entry.factory_arguments;
 }
 
-static void destroy_tree(Heap *heap, uint32_t root)
+static bool pending_lifecycle(const ManagedObject *object)
+{
+    return object->lifecycle == RECORD_PENDING || object->pending_children;
+}
+
+static bool has_lifecycle(const ManagedObject *object)
+{
+    return object->lifecycle != RECORD_NO_LIFECYCLE || object->lifecycle_children;
+}
+
+static void mark_lifecycle_children(Heap *heap, ManagedObject *owner, bool pending)
+{
+    while (!owner->lifecycle_children || (pending && !owner->pending_children)) {
+        owner->lifecycle_children = true;
+        if (pending) owner->pending_children = true;
+        if (!owner->owner.generation) break;
+        owner = &heap->objects[owner->owner.index];
+    }
+}
+
+static HeapStatus run_record_lifecycle(Heap *heap, ObjectHandle handle, bool entering)
+{
+    ManagedObject *object = &heap->objects[handle.index];
+    uint32_t callback = entering ? object->shape->enter_callback : object->shape->exit_callback;
+    if (!entering) --heap->entered_records;
+    if (!callback || !heap->lifecycle_callback) {
+        object->lifecycle = entering ? RECORD_ENTERED : RECORD_EXITED;
+        if (entering) ++heap->entered_records;
+        return HEAP_OK;
+    }
+    object->lifecycle = entering ? RECORD_ENTERING : RECORD_EXITING;
+    uint64_t scene = entering ? 0 : object->lifecycle_scene;
+    HeapLifecycleGuard guard = {.object = handle, .previous = heap->lifecycle_guards};
+    heap->lifecycle_guards = &guard;
+    Value receiver = {.kind = VALUE_DICT, .as.object.handle = handle};
+    bool ok = heap->lifecycle_callback(heap->lifecycle_context, receiver, callback - 1, entering, &scene);
+    heap->lifecycle_guards = guard.previous;
+    object = &heap->objects[handle.index]; // Callbacks can grow the heap.
+    object->lifecycle_scene = scene;
+    object->lifecycle = entering ? RECORD_ENTERED : RECORD_EXITED;
+    if (entering) ++heap->entered_records;
+    if (!ok && entering) {
+        // Allow exit to undo a partially completed enter; preserve the original failure.
+        run_record_lifecycle(heap, handle, false);
+    }
+    return ok ? HEAP_OK : HEAP_LIFECYCLE_FAILED;
+}
+
+typedef struct { ObjectHandle *data; size_t count, capacity; } LifecycleTree;
+
+static bool lifecycle_tree(Heap *heap, ObjectHandle root, LifecycleTree *tree, bool pending)
+{
+    if (!VECTOR_PUSH(tree, root)) return false;
+    for (size_t i = 0; i < tree->count; ++i) {
+        const ManagedObject *object = get_object(heap, tree->data[i]);
+        bool descendants = pending ? object->pending_children : object->lifecycle_children;
+        if (!descendants || object->packed_parent.generation ||
+            (object->kind != VALUE_DICT && is_packed(object->array.element))) continue;
+        const Entry *entries = object->array.data;
+        for (size_t j = 0; j < object->array.count; ++j) {
+            uint32_t child = entry_child(entries[j]);
+            if (!child) continue;
+            const ManagedObject *owned = &heap->objects[child - 1];
+            if ((pending ? pending_lifecycle(owned) : has_lifecycle(owned)) &&
+                !VECTOR_PUSH(tree, handle_of(heap, owned))) return false;
+        }
+    }
+    return true;
+}
+
+static HeapStatus complete_lifecycle(Heap *heap, ObjectHandle root)
+{
+    const ManagedObject *object = get_object(heap, root);
+    if (!object || !pending_lifecycle(object)) return HEAP_OK;
+    if (!object->pending_children) return run_record_lifecycle(heap, root, true);
+    LifecycleTree tree = {0};
+    HeapStatus status = lifecycle_tree(heap, root, &tree, true) ? HEAP_OK : HEAP_NO_MEMORY;
+    // Descendants finish before their containing record; use handles across callbacks.
+    for (size_t i = tree.count; i && status == HEAP_OK; --i) {
+        ObjectHandle handle = tree.data[i - 1];
+        if (get_object(heap, handle)) {
+            ManagedObject *current = &heap->objects[handle.index];
+            current->pending_children = false;
+            if (current->lifecycle == RECORD_PENDING) status = run_record_lifecycle(heap, handle, true);
+        }
+    }
+    free(tree.data);
+    return status;
+}
+
+HeapStatus heap_lifecycle_complete(Heap *heap, Value owned)
+{
+    if (owned.kind != VALUE_DICT && owned.kind != VALUE_ARRAY) return HEAP_OK;
+    const ManagedObject *object = get_object(heap, owned.as.object.handle);
+    return has_claim(object, owned) ? complete_lifecycle(heap, owned.as.object.handle) : HEAP_OK;
+}
+
+HeapStatus heap_lifecycle_explicit(Heap *heap, Value receiver, uint32_t function, bool *handled)
+{
+    *handled = false;
+    ManagedObject *object;
+    HeapStatus status = resolve_dict(heap, receiver, &object);
+    if (status != HEAP_OK) return status;
+    const RecordShape *shape = object->shape;
+    if (!shape || (shape->enter_callback != function + 1 && shape->exit_callback != function + 1)) return HEAP_OK;
+    *handled = true;
+    bool entering = shape->enter_callback == function + 1;
+    if (object->lifecycle == RECORD_ENTERING || object->lifecycle == RECORD_EXITING ||
+        (entering && object->lifecycle == RECORD_EXITED) || (!entering && object->lifecycle == RECORD_PENDING)) {
+        return HEAP_LIFECYCLE_REENTRY;
+    }
+    if (entering && object->lifecycle == RECORD_PENDING) return complete_lifecycle(heap, receiver.as.object.handle);
+    if (!entering && object->lifecycle == RECORD_ENTERED) return run_record_lifecycle(heap, receiver.as.object.handle, false);
+    return HEAP_OK;
+}
+
+static HeapStatus publish_lifecycle(Heap *heap, ManagedObject *parent, Entry entry)
+{
+    if (!entry.owned) return HEAP_OK;
+    ObjectHandle handle = entry.value.as.object.handle;
+    const ManagedObject *child = get_object(heap, handle);
+    if (!pending_lifecycle(child)) return HEAP_OK;
+    // An owned value inserted into an external lifetime is complete at publication.
+    while (parent->owner.generation) parent = &heap->objects[parent->owner.index];
+    return child->root.frame != parent->root.frame ? complete_lifecycle(heap, handle) : HEAP_OK;
+}
+
+static void exit_tree(Heap *heap, uint32_t root)
+{
+    if (!heap->entered_records || !heap->lifecycle_callback) return;
+    const ManagedObject *object = &heap->objects[root];
+    if (object->lifecycle != RECORD_ENTERED && !object->lifecycle_children) return;
+    ObjectHandle handle = handle_of(heap, object);
+    ObjectHandle owner = handle;
+    while (heap->objects[owner.index].owner.generation) owner = heap->objects[owner.index].owner;
+    HeapMutationGuard guard = {.object = owner, .previous = heap->mutation_guards, .lifecycle_release = true};
+    heap->mutation_guards = &guard;
+    if (!object->lifecycle_children) {
+        if (object->lifecycle == RECORD_ENTERED) (void)run_record_lifecycle(heap, handle, false);
+    } else {
+        LifecycleTree tree = {0};
+        if (lifecycle_tree(heap, handle, &tree, false)) {
+            // Every receiver exits while the complete ownership tree is still live.
+            for (size_t i = 0; i < tree.count; ++i) {
+                const ManagedObject *child = get_object(heap, tree.data[i]);
+                if (child && child->lifecycle == RECORD_ENTERED) (void)run_record_lifecycle(heap, tree.data[i], false);
+            }
+        } else {
+            // Release still has to finish if the traversal buffer cannot grow.
+            size_t count = heap->count;
+            for (size_t i = 0; i < count; ++i) {
+                const ManagedObject *child = &heap->objects[i];
+                if (child->live && child->lifecycle == RECORD_ENTERED && owned_by(heap, handle_of(heap, child), handle)) {
+                    (void)run_record_lifecycle(heap, handle_of(heap, child), false);
+                }
+            }
+        }
+        free(tree.data);
+    }
+    heap->mutation_guards = guard.previous;
+}
+
+static void destroy_tree_raw(Heap *heap, uint32_t root)
 {
     uint32_t index = root;
     for (;;) {
@@ -625,6 +900,12 @@ static void destroy_tree(Heap *heap, uint32_t root)
         }
         index = parent;
     }
+}
+
+static void destroy_tree(Heap *heap, uint32_t root)
+{
+    exit_tree(heap, root);
+    destroy_tree_raw(heap, root);
 }
 
 static uint64_t new_claim(Heap *heap)
@@ -683,6 +964,7 @@ static HeapStatus create_object(Heap *heap, ManagedObject object, uint64_t frame
         index = (uint32_t)heap->count++;
         generation = 1;
     }
+    if (index < heap->ownership_trace_capacity) heap->ownership_traces[index] = (OwnershipTrace){0};
     object.allocated = site;
     object.root = (RootLocation){.frame = frame, .slot = UNBOUND_ROOT};
     object.claim = claim;
@@ -1538,10 +1820,12 @@ HeapStatus heap_bind(Heap *heap, RootLocation location, Value prior, Value incom
                     return HEAP_DEPENDENT;
                 }
             }
-            if (old->active_iterators) {
-                return HEAP_ITERATING;
+            if (old->active_iterators) return HEAP_ITERATING;
+            if (heap_mutation_blocked(heap, prior) || lifecycle_release_blocked(heap, prior.as.object.handle)) {
+                return HEAP_MUTATION_GUARDED;
             }
             destroy_tree(heap, prior.as.object.handle.index);
+            if (heap_check(heap, incoming) != HEAP_OK) return HEAP_STALE;
         }
     }
     if (value_is_managed(incoming)) {
@@ -1566,6 +1850,7 @@ HeapStatus heap_return(Heap *heap, uint64_t from, uint64_t caller, Value value, 
         ManagedObject *object = &heap->objects[value.as.object.handle.index];
         if (has_claim(object, value) && object->root.frame == from) {
             object->root = (RootLocation){.frame = caller, .slot = UNBOUND_ROOT};
+            note_ownership_transfer(heap, object, NULL);
             note_root_location(heap, object);
         } else {
             value = heap_borrow(value);
@@ -1594,14 +1879,15 @@ HeapStatus heap_free(Heap *heap, Value value)
     ManagedObject *object;
     HeapStatus status = resolve_managed(heap, value, &object);
     if (status != HEAP_OK) {
+        if (status == HEAP_STALE) heap->repeated_release = true;
         return status;
     }
     if (!has_claim(object, value)) {
+        heap->last_borrowed = value.as.object.handle;
         return HEAP_BORROWED;
     }
-    if (object->active_iterators) {
-        return HEAP_ITERATING;
-    }
+    if (object->active_iterators) return HEAP_ITERATING;
+    if (lifecycle_release_blocked(heap, value.as.object.handle)) return HEAP_LIFECYCLE_REENTRY;
     destroy_tree(heap, value.as.object.handle.index);
     return HEAP_OK;
 }
@@ -1636,13 +1922,27 @@ static void unwind_roots(Heap *heap, uint64_t owner, bool scope)
         if (journal->incomplete || owner <= (scope ? journal->after_scope : journal->after_frame)) continue;
         ObjectHandle *handles = journal->overflow ? journal->overflow : journal->local;
         if (journal->count > 1) qsort(handles, journal->count, sizeof *handles, compare_root_handles);
-        for (size_t i = 0; i < journal->count; ++i) {
+        size_t count = journal->count;
+        if (heap->entered_records) {
+            for (size_t i = 0; i < count; ++i) {
+                handles = journal->overflow ? journal->overflow : journal->local;
+                ObjectHandle handle = handles[i];
+                const ManagedObject *object = get_object(heap, handle);
+                if (object && should_unwind_root(object, owner, scope)) exit_tree(heap, handle.index);
+            }
+        }
+        for (size_t i = 0; i < count; ++i) {
+            handles = journal->overflow ? journal->overflow : journal->local;
             ObjectHandle handle = handles[i];
-            ManagedObject *object = &heap->objects[handle.index];
-            if (object->generation == handle.generation && should_unwind_root(object, owner, scope))
-                destroy_tree(heap, handle.index);
+            const ManagedObject *object = get_object(heap, handle);
+            if (object && should_unwind_root(object, owner, scope)) destroy_tree(heap, handle.index);
         }
         return;
+    }
+    if (heap->entered_records) {
+        for (size_t i = 0; i < heap->count; ++i) {
+            if (should_unwind_root(&heap->objects[i], owner, scope)) exit_tree(heap, (uint32_t)i);
+        }
     }
     for (size_t i = 0; i < heap->count; ++i) {
         if (should_unwind_root(&heap->objects[i], owner, scope)) destroy_tree(heap, (uint32_t)i);
@@ -1665,12 +1965,21 @@ bool heap_root_iterating(const Heap *heap, uint64_t frame)
     return false;
 }
 
+static bool should_unwind_global(const ManagedObject *object, uint32_t first, uint32_t count)
+{
+    return object->live && !object->owner.generation && !object->active_iterators && object->root.frame == 0 &&
+           object->root.slot >= first && object->root.slot - first < count;
+}
+
 void heap_unwind_globals(Heap *heap, uint32_t first, uint32_t count)
 {
+    if (heap->entered_records) {
+        for (size_t i = 0; i < heap->count; ++i) {
+            if (should_unwind_global(&heap->objects[i], first, count)) exit_tree(heap, (uint32_t)i);
+        }
+    }
     for (size_t i = 0; i < heap->count; ++i) {
-        const ManagedObject *object = &heap->objects[i];
-        if (object->live && !object->owner.generation && !object->active_iterators && object->root.frame == 0 &&
-            object->root.slot >= first && object->root.slot - first < count) {
+        if (should_unwind_global(&heap->objects[i], first, count)) {
             destroy_tree(heap, (uint32_t)i);
         }
     }
@@ -1688,9 +1997,24 @@ size_t heap_report_leaks(const Heap *heap, FILE *out, DiagnosticStyle style)
         const ManagedObject *object = &heap->objects[i];
         if (object->live && !object->owner.generation &&
             (object->kind != VALUE_SIGNAL || object->root.frame != 0)) {
-            const char *kind = object->kind == VALUE_RANDOM_GENERATOR ? "random generator" :
-                object->kind == VALUE_DICT ? "dictionary" : type_name(value_type((Value){.kind = object->kind}));
-            Diagnostic diag = {.warning = true, .help = "Free the owning value when it is no longer needed."};
+            const char *kind = allocation_kind(object->kind);
+            Diagnostic diag = {.warning = true, .resource_kind = kind, .memory_operation = "unreleased allocation",
+                .help = "Free the owning value when it is no longer needed."};
+            if (object->root.frame == 0 && object->root.slot != UNBOUND_ROOT) {
+                diag.lifetime = "module-level";
+                diag.help = "Release the module's owning binding during shutdown.";
+            } else {
+                diag.lifetime = "local instance";
+            }
+            const OwnershipTrace *trace = ownership_trace(heap, (uint32_t)i);
+            if (trace) {
+                diagnostic_note(&diag, trace->transfer.source, trace->transfer.span, "ownership transferred here");
+                if (object->root.slot == UNBOUND_ROOT && trace->temporary_borrow.source) {
+                    diagnostic_note(&diag, trace->temporary_borrow.source, trace->temporary_borrow.span,
+                                    "temporary owning value passed to a borrowed parameter here");
+                    diag.help = "Bind the allocation to an owning variable and free it, or create the owned resource inside the factory.";
+                }
+            }
             diagnostic_set(&diag, object->allocated.source, object->allocated.span, "BL5002",
                            "%s allocation #%" PRIu64 " was not freed", kind, object->claim);
             diagnostic_write(out, style, &diag, NULL, 0);
@@ -1707,8 +2031,11 @@ size_t heap_report_leaks(const Heap *heap, FILE *out, DiagnosticStyle style)
 
 void heap_destroy(Heap *heap)
 {
+    // Leaked roots have already been reported. Final reclamation does not execute script.
+    heap->lifecycle_callback = NULL;
     heap->debug = false;
     free(heap->history);
+    free(heap->ownership_traces);
     free(heap->iterators);
     for (size_t i = 0; i < heap->count; ++i) {
         if (heap->objects[i].live && !heap->objects[i].owner.generation) {
@@ -2003,9 +2330,11 @@ static Entry make_entry(Heap *heap, ManagedObject *owner, Value value, bool adop
     if (adopt && value_is_managed(value)) {
         ManagedObject *child = &heap->objects[value.as.object.handle.index];
         ObjectHandle parent = handle_of(heap, owner);
-        if (!child->owner.generation && !owned_by(heap, parent, value.as.object.handle)) {
+        if (has_claim(child, value) && !owned_by(heap, parent, value.as.object.handle)) {
+            note_ownership_transfer(heap, child, owner);
             child->owner = parent;
             child->claim = 0;
+            if (has_lifecycle(child)) mark_lifecycle_children(heap, owner, pending_lifecycle(child));
             if (child->active_iterators) {
                 adjust_iterator_counts(heap, parent, child->active_iterators, true);
             }
@@ -2018,8 +2347,9 @@ static Entry make_entry(Heap *heap, ManagedObject *owner, Value value, bool adop
 
 static bool guarded_adoption(const Heap *heap, Value value, bool adopt)
 {
-    return adopt && value_is_managed(value) && heap_mutation_blocked(heap, value) &&
-           !heap->objects[value.as.object.handle.index].owner.generation;
+    return adopt && value_is_managed(value) &&
+           has_claim(&heap->objects[value.as.object.handle.index], value) &&
+           (heap_mutation_blocked(heap, value) || lifecycle_release_blocked(heap, value.as.object.handle));
 }
 
 static HeapStatus check_element(Heap *heap, const Array *array, Value value, Value *cast)
@@ -2117,15 +2447,16 @@ static HeapStatus array_insert(Heap *heap, Value value, const size_t *position, 
             token = iterator->next_token;
         }
     }
+    Entry entry = {0};
     if (is_packed(array->element)) {
         write_packed(array, index, cast);
     } else {
-        Entry entry = make_entry(heap, object, cast, adopt);
+        entry = make_entry(heap, object, cast, adopt);
         ((Entry *)array->data)[index] = entry;
         pack_record(heap, object, index, entry);
     }
     ++array->count;
-    return HEAP_OK;
+    return publish_lifecycle(heap, object, entry);
 }
 
 HeapStatus heap_array_add(Heap *heap, Value value, Value element, bool adopt)
@@ -2143,6 +2474,7 @@ static void detach_child(Heap *heap, ManagedObject *child, RootLocation root, ui
     if (child->active_iterators) {
         adjust_iterator_counts(heap, child->owner, child->active_iterators, false);
     }
+    note_ownership_transfer(heap, child, get_object(heap, child->owner));
     child->owner = (ObjectHandle){0};
     child->root = root;
     child->claim = claim;
@@ -2207,18 +2539,22 @@ static HeapStatus replace_entry(Heap *heap, ManagedObject *object, size_t index,
             return HEAP_DEPENDENT;
         }
     }
-    if (child && heap->objects[child - 1].active_iterators) {
-        return HEAP_ITERATING;
+    if (child && heap->objects[child - 1].active_iterators) return HEAP_ITERATING;
+    if (child && lifecycle_release_blocked(heap, handle_of(heap, &heap->objects[child - 1]))) {
+        return HEAP_LIFECYCLE_REENTRY;
     }
+    uint32_t parent = handle_of(heap, object).index;
     entries[index] = make_entry(heap, object, cast, adopt);
     if (!previous.owned) {
         value_release(previous.value);
     }
     if (child) {
         destroy_tree(heap, child - 1);
+        object = &heap->objects[parent];
+        entries = object->array.data;
     }
     pack_record(heap, object, index, entries[index]);
-    return HEAP_OK;
+    return publish_lifecycle(heap, object, entries[index]);
 }
 
 HeapStatus heap_array_set(Heap *heap, Value value, size_t index, Value element)
@@ -2504,13 +2840,15 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
         Entry entry = entries[index];
         if (entry.factory_arguments) {
             ManagedObject *arguments = &heap->objects[entry.factory_arguments - 1];
-            if (arguments->active_iterators) {
-                return HEAP_ITERATING;
-            }
+            if (arguments->active_iterators) return HEAP_ITERATING;
+            if (lifecycle_release_blocked(heap, handle_of(heap, arguments))) return HEAP_LIFECYCLE_REENTRY;
+            uint32_t parent = handle_of(heap, object).index;
             destroy_tree(heap, entry.factory_arguments - 1);
+            object = &heap->objects[parent];
+            array = &object->array;
         }
         if (entry.owned) {
-            if (heap_mutation_blocked(heap, entry.value)) {
+            if (heap_mutation_blocked(heap, entry.value) || lifecycle_release_blocked(heap, entry.value.as.object.handle)) {
                 return HEAP_MUTATION_GUARDED;
             }
             uint64_t claim = new_claim(heap);
@@ -2583,8 +2921,10 @@ static bool reserve_ui_children(ManagedObject *parent, size_t count)
 static void own_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
 {
     Array *owned = &parent->array;
+    note_ownership_transfer(heap, child, parent);
     child->owner = handle_of(heap, parent);
     child->claim = 0;
+    if (has_lifecycle(child)) mark_lifecycle_children(heap, parent, pending_lifecycle(child));
     ((Entry *)owned->data)[owned->count++] = (Entry){.value = heap_ui_ref(child->ui), .owned = true};
 }
 
@@ -2638,6 +2978,7 @@ HeapStatus heap_ui_set_tooltip(Heap *heap, Value owner_value, Value tooltip_valu
         if (slot == SIZE_MAX) return HEAP_UI_TREE;
         if (heap_mutation_blocked(heap, heap_ui_ref(old))) return HEAP_MUTATION_GUARDED;
         if (heap->objects[old_handle.index].active_iterators) return HEAP_ITERATING;
+        if (lifecycle_release_blocked(heap, old_handle)) return HEAP_LIFECYCLE_REENTRY;
     } else if (!reserve(&array->data, &array->capacity, array->count + 1, sizeof(Entry))) {
         return HEAP_NO_MEMORY;
     }
@@ -2840,12 +3181,23 @@ static HeapStatus truncate_collection(Heap *heap, ManagedObject *object, size_t 
     Array *array = &object->array;
     if (object->kind == VALUE_DICT || !is_packed(array->element)) {
         Entry *entries = array->data;
-        if (object->active_iterators) {
+        if (object->active_iterators || heap->lifecycle_guards) {
             for (size_t i = count; i < array->count; ++i) {
                 uint32_t child = entry_child(entries[i]);
-                if (child && heap->objects[child - 1].active_iterators) {
-                    return HEAP_ITERATING;
+                if (child && heap->objects[child - 1].active_iterators) return HEAP_ITERATING;
+                if (child && lifecycle_release_blocked(heap, handle_of(heap, &heap->objects[child - 1]))) {
+                    return HEAP_LIFECYCLE_REENTRY;
                 }
+            }
+        }
+        uint32_t parent = handle_of(heap, object).index;
+        if (heap->entered_records && object->lifecycle_children) {
+            for (size_t i = count; i < array->count; ++i) {
+                uint32_t child = entry_child(entries[i]);
+                if (child) exit_tree(heap, child - 1);
+                object = &heap->objects[parent];
+                array = &object->array;
+                entries = array->data;
             }
         }
         while (array->count > count) {
@@ -2857,9 +3209,7 @@ static HeapStatus truncate_collection(Heap *heap, ManagedObject *object, size_t 
                 value_release(entry.value);
             }
             uint32_t child = entry_child(entry);
-            if (child) {
-                destroy_tree(heap, child - 1);
-            }
+            if (child) destroy_tree_raw(heap, child - 1);
         }
     }
     array->count = count;
@@ -3065,9 +3415,6 @@ HeapStatus heap_dict_reserve(Heap *heap, Value dictionary, size_t capacity)
 static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Value value,
                                   Type field_type, bool unique, bool adopt)
 {
-    if (heap_mutation_blocked(heap, dictionary)) {
-        return HEAP_MUTATION_GUARDED;
-    }
     ManagedObject *object;
     HeapStatus status = resolve_dict(heap, dictionary, &object);
     if (status != HEAP_OK) {
@@ -3083,6 +3430,7 @@ static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Valu
     if (object->nominal) {
         return index == SIZE_MAX ? HEAP_FIXED_FIELDS : heap_record_set(heap, dictionary, index, value);
     }
+    if (heap_mutation_blocked(heap, dictionary)) return HEAP_MUTATION_GUARDED;
     Array *array = &object->array;
     Value cast;
     status = check_element(heap, array, value, &cast);
@@ -3122,8 +3470,9 @@ static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Valu
     }
     value_retain(key);
     object->keys[array->count] = (DictionaryKey){key, field_type};
-    ((Entry *)array->data)[array->count++] = make_entry(heap, object, cast, adopt);
-    return HEAP_OK;
+    Entry entry = make_entry(heap, object, cast, adopt);
+    ((Entry *)array->data)[array->count++] = entry;
+    return publish_lifecycle(heap, object, entry);
 }
 
 HeapStatus heap_dict_set(Heap *heap, Value dictionary, Value key, Value value, Type field_type)
@@ -3182,12 +3531,14 @@ HeapStatus heap_dict_set_factory(Heap *heap, Value dictionary, Value key, Value 
     Entry *entry = &((Entry *)registry->array.data)[index == SIZE_MAX ? registry->array.count - 1 : index];
     entry->factory_arguments = arguments.as.object.handle.index + 1;
     array = &heap->objects[arguments.as.object.handle.index];
+    note_ownership_transfer(heap, array, registry);
     array->owner = dictionary.as.object.handle;
     array->claim = 0;
+    if (has_lifecycle(array)) mark_lifecycle_children(heap, registry, pending_lifecycle(array));
     if (array->active_iterators) {
         adjust_iterator_counts(heap, array->owner, array->active_iterators, true);
     }
-    return HEAP_OK;
+    return publish_lifecycle(heap, registry, (Entry){.value = arguments, .owned = true});
 }
 
 HeapStatus heap_dict_insert(Heap *heap, Value dictionary, Value key, Value value, Type field_type, bool adopt)
@@ -3238,6 +3589,7 @@ static HeapStatus allocate_record(Heap *heap, Type type, size_t count, uint64_t 
     ManagedObject *object = &heap->objects[result->as.object.handle.index];
     object->nominal = type;
     object->shape = shape;
+    if (shape->enter_callback || shape->exit_callback) object->lifecycle = RECORD_PENDING;
     return HEAP_OK;
 }
 
@@ -3306,9 +3658,6 @@ HeapStatus heap_record_get(Heap *heap, Value record, size_t offset, Value *resul
 
 HeapStatus heap_record_restore(Heap *heap, Value record, size_t offset, Value value, bool adopt)
 {
-    if (heap_mutation_blocked(heap, record)) {
-        return HEAP_MUTATION_GUARDED;
-    }
     ManagedObject *object;
     HeapStatus status = resolve_dict(heap, record, &object);
     if (status != HEAP_OK) {
@@ -3324,6 +3673,18 @@ HeapStatus heap_record_restore(Heap *heap, Value record, size_t offset, Value va
     Value cast;
     if (coerce_live(heap, value, object->shape->fields[offset].type, &cast)) {
         return HEAP_ELEMENT_TYPE;
+    }
+    if (heap_mutation_blocked(heap, record)) {
+        // An exiting receiver may clear borrows and scalar state, but must leave
+        // the ownership tree intact until all of its callbacks have finished.
+        if (object->lifecycle != RECORD_EXITING || mutation_blocked(heap, record, true)) {
+            return HEAP_MUTATION_GUARDED;
+        }
+        if (!object->packed_parent.generation) {
+            const Entry *entries = object->array.data;
+            if (entry_child(entries[offset]) || (adopt && value_is_managed(cast) &&
+                has_claim(get_object(heap, cast.as.object.handle), cast))) return HEAP_MUTATION_GUARDED;
+        }
     }
     if (object->packed_parent.generation) {
         encode_field(&object->shape->fields[offset], packed_record_row(heap, object), cast);
@@ -3505,6 +3866,7 @@ static HeapStatus clone_storage(Heap *heap, ObjectHandle handle, uint64_t frame,
     ManagedObject duplicate = {
         .kind = source->kind, .key_type = source->key_type, .nominal = source->nominal,
         .typed = source->typed, .shape = source->shape,
+        .lifecycle = source->lifecycle == RECORD_NO_LIFECYCLE ? RECORD_NO_LIFECYCLE : RECORD_PENDING,
         .array = {.count = packed ? length : 0, .capacity = length, .element = original.element},
         .key_capacity = dict ? length : 0,
     };
@@ -3644,6 +4006,9 @@ HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,
         }
         for (size_t i = 0; i < copies.count; ++i) {
             ManagedObject *object = &heap->objects[copies.data[i].duplicate.as.object.handle.index];
+            if (object->lifecycle == RECORD_PENDING && object->owner.generation) {
+                mark_lifecycle_children(heap, &heap->objects[object->owner.index], true);
+            }
             if (object->kind == VALUE_ARRAY && object->shape) {
                 const Entry *entries = object->array.data;
                 for (size_t j = 0; j < object->array.count; ++j) {
