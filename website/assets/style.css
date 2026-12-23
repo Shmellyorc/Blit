@@ -2096,6 +2096,10 @@ body:not([data-version="next"]) .reference .banner p {
   white-space: nowrap;
   overflow-wrap: normal;
 }
+.library .entry th:nth-child(2) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .library .module-info {
   padding-bottom: 0.8em;
 }
