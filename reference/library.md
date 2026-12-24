@@ -336,6 +336,10 @@ loads a sheet with all 95 cells. A sheet with only a space, a lowercase i, and
 a period can use `font.from_image(sheet, " i.", spacing = 0)`.
 
 BlitUI can create a reusable texture font resource with its Texture Font Editor.
+Texture-font glyphs are drawn at whole-pixel positions to keep nearest-filtered
+glyphs crisp when alignment places text between pixels. This affects drawing
+only. Font size, text measurement and control layout retain their precision.
+
 A `.texturefont` resource is a UTF-8 JSON object containing a PNG source path relative
 to the definition, the complete `characters` string, `spacing` and `line_spacing`.
 Blueprint font properties and theme font rules accept this path wherever they

@@ -18,6 +18,11 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
         .scale = {glyph.scale, glyph.scale}, .tint = color,
         .linear = distance_field || (placement->face->face && glyph.scale != 1), .distance_field = distance_field,
     };
+    if (!placement->face->face) {
+        // At half-pixel origins, nearest sampling can pick either side of a texel boundary.
+        drawing.position.x = floor(drawing.position.x + 0.5);
+        drawing.position.y = floor(drawing.position.y + 0.5);
+    }
     if (clip) {
         ImageView image = image_view(glyph.image);
         Vec2 at = drawing.position;
