@@ -647,6 +647,7 @@ if(BUILD_TESTING)
         "SDL_VIDEO_DRIVER=dummy;SDL_VIDEODRIVER=dummy;SDL_GPU_DRIVER=blit_unavailable_gpu_driver")
     if(BLIT_GPU_TESTS)
         add_test(NAME graphics.window COMMAND blit_graphics_tests --visible)
+        add_test(NAME graphics.fractional_window COMMAND blit_graphics_tests --fractional-window)
         add_test(NAME graphics.touch_input COMMAND blit_graphics_tests --touch-input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_touch.bl")
         add_test(NAME graphics.touch_drag COMMAND blit_graphics_tests --touch-drag
@@ -672,7 +673,7 @@ if(BUILD_TESTING)
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
-        set_tests_properties(graphics.window graphics.touch_input graphics.touch_drag graphics.fixed_input graphics.window_events PROPERTIES LABELS gpu)
+        set_tests_properties(graphics.window graphics.fractional_window graphics.touch_input graphics.touch_drag graphics.fixed_input graphics.window_events PROPERTIES LABELS gpu)
     endif()
 
     if(BLIT_ENABLE_LOCALE)

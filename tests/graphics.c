@@ -150,6 +150,87 @@ done:
     return passed;
 }
 
+static bool fractional_window(void)
+{
+    Graphics *graphics = NULL;
+    Canvas *canvas = NULL;
+    Image *sheet = NULL, *slice = NULL, *result = NULL;
+    bool passed = false;
+    char error[256];
+    WindowConfig window = {
+        .title = "Blit fractional window test", .width = 1280, .height = 720,
+        .logical_width = 320, .logical_height = 180, .mode = VIEWPORT_STRETCH,
+        .filter = VIEWPORT_FILTER_NEAREST, .has_filter = true, .hidden = true, .vsync = true,
+    };
+    const uint32_t colors[] = {0xff0000ff, 0x00ff00ff, 0x0000ffff, 0xff8800ff};
+    CHECK(graphics_open(&graphics, &window, error, sizeof error));
+    uint8_t *pixels = malloc(6 * 6 * 4);
+    CHECK(pixels);
+    for (size_t y = 0; y < 6; ++y) {
+        for (size_t x = 0; x < 6; ++x) {
+            uint32_t color = x == 0 || y == 0 || x == 5 || y == 5 ? 0xff00ffff : colors[x - 1];
+            uint8_t *pixel = pixels + (y * 6 + x) * 4;
+            pixel[0] = (uint8_t)(color >> 24);
+            pixel[1] = (uint8_t)(color >> 16);
+            pixel[2] = (uint8_t)(color >> 8);
+            pixel[3] = (uint8_t)color;
+        }
+    }
+    OK(image_take_pixels(6, 6, pixels, &sheet));
+    OK(image_slice(sheet, 1, 1, 4, 4, &slice));
+    SpriteDraw sprite = {.scale = {1, 1}, .position = {-8, -8}, .tint = UINT32_MAX};
+    OK(graphics_blit_image(graphics, sheet, &sprite));
+    CHECK(graphics_atlas_pages(graphics) == 1);
+    TextureSource source = {.image = slice};
+    const double offsets[] = {0, 0.25, 0.49, 0.51, 0.75, 1, -0.25, -0.75, -4.25};
+    const int shifts[] = {0, 1, 2, 2, 3, 4, -1, -3, -1};
+    for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+        OK(graphics_clear(graphics, 0));
+        TextureDraw repeat = {
+            .mode = TEXTURE_REPEAT, .bounds = {0, 0, 160, 4}, .tint = UINT32_MAX,
+            .parameters = {{1, 1, (float)offsets[i], 0}},
+        };
+        OK(graphics_draw_texture(graphics, source, (TextureSource){0}, &repeat));
+        for (int tile = 0; tile < 6; ++tile) {
+            sprite.position = (Vec2){160 + tile * 4 - offsets[i], 0};
+            OK(graphics_blit_image(graphics, slice, &sprite));
+        }
+        OK(graphics_capture_raster(graphics, &result));
+        ImageView view = image_view(result);
+        CHECK(view.width == 1280 && view.height == 720);
+        for (int x = 32; x < 48; ++x) {
+            uint32_t expected = colors[((x + shifts[i]) / 4) % 4];
+            CHECK(patch_pixel(result, x, 6, expected));
+            CHECK(patch_pixel(result, 640 + x, 6, expected));
+        }
+        image_destroy(result);
+        result = NULL;
+    }
+
+    CHECK(canvas_create(&graphics, 320, 180, false, &canvas, error, sizeof error));
+    OK(graphics_set_target(graphics, canvas));
+    OK(graphics_clear(graphics, 0));
+    TextureDraw repeat = {
+        .mode = TEXTURE_REPEAT, .bounds = {0, 0, 160, 4}, .tint = UINT32_MAX,
+        .parameters = {{1, 1, 0.25f, 0}},
+    };
+    OK(graphics_draw_texture(graphics, source, (TextureSource){0}, &repeat));
+    OK(canvas_to_image(canvas, &result));
+    ImageView view = image_view(result);
+    CHECK(view.width == 320 && view.height == 180);
+    for (int x = 0; x < 16; ++x) {
+        CHECK(patch_pixel(result, x, 1, colors[x % 4]));
+    }
+    passed = true;
+done:
+    image_destroy(result);
+    image_destroy(slice);
+    image_destroy(sheet);
+    canvas_destroy(canvas);
+    graphics_destroy(graphics);
+    return passed;
+}
+
 enum TooltipNode { TIP_ROOT, TIP_CLIP, TIP_OWNER, TIP_BOX, TIP_CONTENT, TIP_NODES };
 
 static UiNode *tooltip_lookup(void *context, ObjectHandle handle)
@@ -434,6 +515,10 @@ static int run_window_events(const char *entry)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--fractional-window")) {
+        return fractional_window() ? 0 : 1;
+    }
+
     if (argc == 2 && strcmp(argv[1], "--probe-device") == 0) {
         return probe_device();
     }
@@ -500,7 +585,8 @@ int main(int argc, char **argv)
     CHECK(solid(first, sizeof first, UINT32_C(0x2b7ce5a9), 1));
 
     unsigned char pixels[64 * 64 * 4];
-    OK(graphics_set_viewport(graphics, 64, 64, VIEWPORT_FIT));
+    // Exact source sampling assertions below use one destination pixel per logical pixel.
+    OK(graphics_set_viewport(graphics, 64, 64, VIEWPORT_NONE));
     OK(draw_rect(graphics, (Rect){2, 2, 13, 10}, true, 1, UINT32_C(0xff0000ff)));
     OK(draw_rect(graphics, (Rect){20, 2, 12, 12}, false, 2, UINT32_C(0x00ff00ff)));
     OK(draw_triangle(graphics, (Vec2){36, 3}, (Vec2){52, 3}, (Vec2){36, 14}, true, 1, UINT32_MAX));

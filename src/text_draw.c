@@ -16,12 +16,12 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
     SpriteDraw drawing = {
         .position = {origin.x + placement->x + glyph.left, origin.y + placement->y - glyph.top},
         .scale = {glyph.scale, glyph.scale}, .tint = color,
-        .linear = distance_field || (placement->face->face && glyph.scale != 1), .distance_field = distance_field,
+        .linear = distance_field || (placement->face->face && glyph.scale != 1),
+        .has_filter = placement->face->face != NULL, .distance_field = distance_field,
     };
-    if (!placement->face->face) {
-        // At half-pixel origins, nearest sampling can pick either side of a texel boundary.
-        drawing.position.x = floor(drawing.position.x + 0.5);
-        drawing.position.y = floor(drawing.position.y + 0.5);
+    if (!placement->face->face && !graphics_source_linear(graphics, (TextureSource){.image = glyph.image})) {
+        // Align bitmap glyphs to the destination grid at nearest-sampling boundaries.
+        drawing.position = graphics_align_to_raster(graphics, drawing.position);
     }
     if (clip) {
         ImageView image = image_view(glyph.image);

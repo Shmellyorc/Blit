@@ -206,7 +206,8 @@ static void fill_outside(uint8_t *mask, const uint8_t *prior, size_t start, size
     }
 }
 
-const char *clip_rasterize(const ClipSpec *spec, int width, int height, const uint8_t *prior, uint8_t **rgba)
+const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 origin, Vec2 scale,
+                           const uint8_t *prior, uint8_t **rgba)
 {
     ClipGeometry shape = {0};
     if (!image_dimensions(width, height) || !(spec->feather >= 0 && spec->feather <= 1024) ||
@@ -220,10 +221,10 @@ const char *clip_rasterize(const ClipSpec *spec, int width, int height, const ui
         return "out of memory composing clip mask";
     }
     Rect extent = shape.extent;
-    int left = pixel_boundary(extent.x, width);
-    int right = pixel_boundary(extent.x + extent.width, width);
-    int top = pixel_boundary(extent.y, height);
-    int bottom = pixel_boundary(extent.y + extent.height, height);
+    int left = pixel_boundary(origin.x + extent.x * scale.x, width);
+    int right = pixel_boundary(origin.x + (extent.x + extent.width) * scale.x, width);
+    int top = pixel_boundary(origin.y + extent.y * scale.y, height);
+    int bottom = pixel_boundary(origin.y + (extent.y + extent.height) * scale.y, height);
     double outside = spec->kind == CLIP_IMAGE && spec->mode == MASK_INVERSE ? spec->opacity : 0;
     if (spec->subtract) {
         outside = 1 - outside;
@@ -234,7 +235,8 @@ const char *clip_rasterize(const ClipSpec *spec, int width, int height, const ui
         size_t offset = row + (size_t)left * 4;
         fill_outside(mask, prior, row, offset, outside);
         for (int x = left; x < right; ++x, offset += 4) {
-            double amount = coverage(spec, shape, (Vec2){x + 0.5, y + 0.5});
+            Vec2 point = {(x + 0.5 - origin.x) / scale.x, (y + 0.5 - origin.y) / scale.y};
+            double amount = coverage(spec, shape, point);
             unsigned alpha = prior ? prior[offset + 3] : 255;
             if (spec->subtract) {
                 amount = 1 - amount;

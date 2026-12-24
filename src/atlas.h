@@ -28,6 +28,7 @@ typedef struct {
     bool rotated;
 } AtlasLocation;
 
+bool atlas_find(Atlas *atlas, GpuImage *image, PixelRect rectangle, bool allow_rotation, AtlasLocation *location);
 bool atlas_place(Atlas *atlas, SDL_GPUCommandBuffer *commands, GpuImage *image, ImageView backing,
                  PixelRect rectangle, AtlasLocation *location);
 void atlas_forget(GpuImage *image);

@@ -195,6 +195,8 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
 const char *graphics_draw_ninepatch(Graphics *graphics, TextureSource source, Ninepatch patch, const PatchDraw *options);
 const char *graphics_draw_legacy_ninepatch(Graphics *graphics, TextureSource source, Rect borders, const PatchDraw *options);
 Vec2 graphics_source_size(TextureSource source);
+bool graphics_source_linear(const Graphics *graphics, TextureSource source);
+Vec2 graphics_align_to_raster(const Graphics *graphics, Vec2 position);
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, int radius, Vec2 offset,
                                   bool shadow, uint32_t tint);
 const char *graphics_trail(Graphics *graphics, double retention);
@@ -205,6 +207,7 @@ void graphics_render_metrics(Graphics *graphics, RenderMetrics *metrics);
 AtlasUsage graphics_atlas_usage(const Graphics *graphics);
 const char *graphics_capture(Graphics *graphics, unsigned char *rgba, size_t capacity);
 const char *graphics_screenshot(Graphics *graphics, Image **result);
+const char *graphics_capture_raster(Graphics *graphics, Image **result);
 const char *graphics_icon(Graphics *graphics, const Image *image);
 const char *graphics_notify(Graphics *graphics, bool until_focused);
 const char *graphics_window_size(Graphics *graphics, bool pixels, Vec2 *size);

@@ -49,7 +49,7 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `window.create(width : int, height : int, title = "Blit", logical_width = width, logical_height = height, scale = window.scale.FIT, hidden = false, resizable = true, high_dpi = true, vsync = true, filter) -> void` | Opens the window and creates its logical surface. Logical dimensions are positive and limited to 16,384 per axis, subject to the GPU's limits. |
 | `window.is_open() -> bool`, `window.close() -> void` | Query or close the window. Closing an absent window is allowed. |
 | `window.poll() -> bool` | Processes native events in a manual loop and returns whether the window is open. During automatic frames it returns the current window state. |
-| `window.present() -> void` | Submits and displays the logical surface in a manual loop. The automatic loop presents after `draw()`. |
+| `window.present() -> void` | Submits and displays the window frame in a manual loop. The automatic loop presents after `draw()`. |
 | `window.size() -> vec2`, `window.pixel_size() -> vec2`, `window.logical_size() -> vec2` | Report OS window units, physical drawable pixels and logical surface pixels, respectively. |
 | `window.viewport() -> rect` | Returns the logical surface rectangle in drawable pixels, including any area clipped by the OS window. |
 | `window.get_scale()`, `window.viewport_scale()` | Return the selected `window.scale` mode and the effective pixels per logical unit on each axis. Both return nil while the window is closed. |
@@ -82,7 +82,10 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `draw.blit(source, position : vec2, region : rect, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0), tint = #ffffffff, linear : bool) -> void` | Draws an image or canvas, with optional scaling, clockwise rotation in degrees, tint and filtering. Omit the region to draw the entire source. The origin is a pivot in region-local pixels and maps to position. A negative scale mirrors that axis. The default filter is nearest on images and the canvas filter on canvases. |
 | `draw.target(target) -> void` | Selects a canvas as the drawing target. Pass nil to draw to the logical window surface. |
 
-Coordinates, widths, radii and thicknesses use logical pixels. Width and
+Coordinates, widths, radii and thicknesses use logical pixels. Window drawing
+rasterizes at the drawable's pixel density. A 320×180 logical viewport in a
+1280×720 drawable can move one physical pixel with a 0.25 logical-pixel
+translation. Offscreen canvases keep their declared raster sizes. Width and
 outline thickness must be positive. Primitives draw in call order with
 source-over compositing. Colors accept straight RGBA and the GPU composes
 premultiplied RGBA. Low-alpha colors may round when read back as straight bytes.
@@ -99,9 +102,11 @@ the full surface visible), `window.scale.STRETCH` (independent axis scales),
 
 Choose `window.filter.NEAREST` or `window.filter.LINEAR` with any scale.
 When creating a window, omitting the filter selects nearest for any scale.
-The filter stays selected when the viewport or window size changes until a call explicitly
-sets another filter. The filter affects how the logical surface is presented.
-Pointer conversion, viewport bounds and sprite filters use their own settings.
+The filter persists across viewport and window size changes until a call
+explicitly sets another filter. Images drawn to the window use that filter
+unless the drawing call supplies one. A canvas uses its own selected filter
+when sampled. Images drawn into an offscreen canvas default to nearest.
+Pointer conversion and viewport bounds depend on geometry.
 
 See [the window example](../examples/window.bl) for the automatic loop.
 
@@ -215,7 +220,10 @@ provides an SDL GPU device. Canvases survive window closure.
 
 `canvas.to_image(canvas) -> image` synchronizes queued drawing and returns an
 owned straight RGBA snapshot. `system.screenshot() -> image` captures the
-logical window surface at the point of the call. Pass the result to
+window at the point of the call and returns an image at the logical viewport
+dimensions. The capture samples the rendered pixels at logical pixel centers.
+In extreme cropped viewports, any region beyond the retained raster is
+transparent. Pass the result to
 `image.save(snapshot, "screenshot.png")` to save a PNG, then free the snapshot.
 `system.notify(until_focused =
 false) -> void` requests attention for the native window and reports any
@@ -359,7 +367,7 @@ stack. Resizing a target resets its stack.
 | `blit.push_rect(bounds, feather = 0, subtract = false)` | Intersects the active clip with a rectangle. |
 | `blit.push_circle(center, radius, feather = 0, subtract = false)` | Intersects with a circle. |
 | `blit.push_polygon(points, feather = 0, subtract = false)` | Intersects with a polygon of 3 through 512 points. The even-odd fill rule supports concave polygons. |
-| `blit.push_mask(source, position, scale = vec2(1, 1), rotation = 0, mode = blit.mask_mode.ALPHA, opacity = 1, key = #ffffffff, subtract = false, linear = true)` | Intersects with a snapshot of an image or canvas. Position anchors the source's top-left corner and rotation turns clockwise in degrees around that anchor. Scale can reflect either axis. |
+| `blit.push_mask(source, position, scale = vec2(1, 1), rotation = 0, mode = blit.mask_mode.ALPHA, opacity = 1, key = #ffffffff, subtract = false, linear)` | Intersects with a snapshot of an image or canvas. Position anchors the source's top-left corner and rotation turns clockwise in degrees around that anchor. Scale can reflect either axis. |
 | `blit.pop_clip()` | Removes the top layer and restores the previous coverage. An empty stack raises an error. |
 | `blit.clear_clips()` | Removes all layers from the active target. |
 
@@ -433,16 +441,16 @@ reclaims space in small batches.
 | Function | Behavior |
 | --- | --- |
 | `blit.gradient(bounds, first, second, start = vec2(0, 0), finish = vec2(1, 0))` | Draws a linear gradient between two RGBA colors. Endpoints use normalized positions in the rectangle. |
-| `blit.repeat(source, bounds, scale = vec2(1, 1), offset = vec2(0, 0), linear = false)` | Tiles the source at its original size multiplied by scale. Offset shifts sampling in source pixels. Linear filtering wraps at tile seams. |
-| `blit.ninepatch(source, bounds, left, top, right, bottom, linear = false)` | Stretches the center and edges around fixed borders measured in source pixels. Borders shrink proportionally when the destination is too small. |
-| `blit.patch(source, patch, bounds, tint = #ffffffff, origin = vec2(0, 0), rotation = 0, linear = false)` | Draws a `ninepatch` from an image or canvas. Origin is in destination pixels and rotation is in clockwise degrees. Eligible images use the sprite atlas. |
-| `blit.wave(source, bounds, amplitude, wavelength, phase = 0, linear = true)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
-| `blit.distort(source, bounds, strength, linear = true)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
-| `blit.displace(source, map, bounds, strength, linear = true, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
-| `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0, linear = false)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
-| `blit.quad(source, corners, linear = true, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
-| `blit.perspective(source, corners, linear = true, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
-| `blit.mesh(source, positions, uv, linear = true, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
+| `blit.repeat(source, bounds, scale = vec2(1, 1), offset = vec2(0, 0), linear)` | Tiles the source at its original size multiplied by scale. Offset shifts sampling in source pixels. Linear filtering wraps at tile seams. |
+| `blit.ninepatch(source, bounds, left, top, right, bottom, linear)` | Stretches the center and edges around fixed borders measured in source pixels. Borders shrink proportionally when the destination is too small. |
+| `blit.patch(source, patch, bounds, tint = #ffffffff, origin = vec2(0, 0), rotation = 0, linear)` | Draws a `ninepatch` from an image or canvas. Origin is in destination pixels and rotation is in clockwise degrees. Eligible images use the sprite atlas. |
+| `blit.wave(source, bounds, amplitude, wavelength, phase = 0, linear)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
+| `blit.distort(source, bounds, strength, linear)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
+| `blit.displace(source, map, bounds, strength, linear, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
+| `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0, linear)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
+| `blit.quad(source, corners, linear, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
+| `blit.perspective(source, corners, linear, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
+| `blit.mesh(source, positions, uv, linear, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
 
 Samples outside a deformation's source are transparent. The floor projection
 is transparent at and above its horizon. Texture mapping draws consume the
@@ -460,7 +468,7 @@ source.
 
 | Function | Behavior |
 | --- | --- |
-| `blit.pixelate(source, bounds, block = vec2(2, 2), linear = false)` | Samples the center of each source-pixel block. |
+| `blit.pixelate(source, bounds, block = vec2(2, 2), linear)` | Samples the center of each source-pixel block. |
 | `blit.dissolve(source, bounds, amount, seed = 0, edge = 0, edge_color = #ffcc66)` | Uses stable seeded thresholds per source pixel. Amount zero draws every pixel and one dissolves every pixel. Edge width and color optionally tint the remaining border. |
 | `blit.dither(source, bounds, levels = 2, strength = 1)` | Quantizes each RGB channel to 2 through 256 levels with 4×4 ordered dithering. Strength ranges from zero through one. |
 | `blit.brightness(source, bounds, amount)`, `blit.contrast(source, bounds, amount)`, `blit.saturation(source, bounds, amount)` | Multiply brightness, contrast about midpoint gray, or saturation relative to luminance. One preserves the original setting. Allowed multipliers range from zero through 64. |
@@ -2751,7 +2759,7 @@ development run. Compilation caches previously loaded files for that run.
 
 ### Canvas transitions
 
-`scene.transition(from, to, progress, style = scene.transition_type.CROSSFADE, bounds, direction = scene.direction.LEFT, fade_color = #000000ff, block_size = 24, seed = 0, linear = true, effect)`
+`scene.transition(from, to, progress, style = scene.transition_type.CROSSFADE, bounds, direction = scene.direction.LEFT, fade_color = #000000ff, block_size = 24, seed = 0, linear, effect)`
 composes two canvases onto the current drawing surface. Progress ranges from
 zero to one. Omit bounds to cover the target. Use `scene.transition_type`
 members `CROSSFADE`, `FADE`, `CIRCLE`, `WIPE`, `SLIDE`, `PIXELATE` or
