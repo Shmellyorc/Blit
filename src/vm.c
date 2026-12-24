@@ -1,3 +1,4 @@
+#include "texture_font_asset.h"
 #include "ui_asset.h"
 #include "vm.h"
 #include "jit.h"
@@ -4433,10 +4434,10 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
         } else {
             char *path;
             failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
-            if (!failure && operation == NATIVE_FONT_LOAD && ui_texture_font_path(text_from_cstr(path))) {
+            if (!failure && operation == NATIVE_FONT_LOAD && texture_font_asset_path(text_from_cstr(path))) {
                 int64_t index = args[1].bound ? args[1].value.as.integer : 0;
                 failure = index ? "texture font has only one face" :
-                    ui_texture_font_load((UiAssets){&vm->vfs, &vm->images, &vm->fonts}, path, NULL, &produced);
+                    texture_font_asset_load(&vm->vfs, &vm->images, &vm->fonts, path, NULL, &produced);
                 free(path);
             } else if (!failure) {
                 FileBytes bytes = {0};

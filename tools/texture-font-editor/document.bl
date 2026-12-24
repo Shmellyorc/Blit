@@ -1,0 +1,90 @@
+import font
+import fs
+import image
+import json
+import path
+import random
+import system
+import text
+
+export fn revision(file : string) -> any
+    if file == "" or not fs.exists(file) then return nil end
+    return fs.read_text(file)
+end
+
+export fn read(file : string) -> dict
+    definition := json.parse(fs.read_text(file))
+    defer free(definition)
+    if definition.version != nil and definition.version != 1 then
+        throw "Unsupported texture font version"
+    end
+    if definition.source == nil or definition.characters == nil or path.is_absolute(definition.source) then
+        throw "A texture font needs a relative PNG path and a character order"
+    end
+    source := path.normalize(path.join(path.dirname(file), definition.source))
+    if text.lower(path.extension(source)) != "png" then throw "Choose a PNG texture" end
+    spacing := definition.spacing
+    line_spacing := definition.line_spacing
+    if spacing == nil then spacing = 1 end
+    if line_spacing == nil then line_spacing = 2 end
+    return {source := source, characters := definition.characters, spacing := spacing, line_spacing := line_spacing}
+end
+
+fn relative_source(output : string, source : string) -> string
+    target := text.split(path.dirname(output), "/")
+    png := text.split(source, "/")
+    defer free(target)
+    defer free(png)
+    insensitive := system.platform() == system.platform.WINDOWS
+    same_volume := target[0] == png[0]
+    if insensitive then
+        same_volume = text.lower(target[0]) == text.lower(png[0])
+        if text.starts_with(output, "//") or text.starts_with(source, "//") then
+            same_volume = count(target) >= 4 and count(png) >= 4 and
+                text.lower(target[2]) == text.lower(png[2]) and text.lower(target[3]) == text.lower(png[3])
+        end
+    end
+    if not same_volume then throw "Save the texture font on the same volume as its PNG" end
+    common := 0
+    for common < count(target) and common < count(png) then
+        a := target[common]
+        b := png[common]
+        if insensitive then a = text.lower(a) b = text.lower(b) end
+        if a != b then break end
+        common += 1
+    end
+    result := ""
+    for i in common..count(target) then
+        if target[i] != "" then result = "{result}../" end
+    end
+    for i in common..count(png) then
+        if i != common then result = "{result}/" end
+        result = "{result}{png[i]}"
+    end
+    return result
+end
+
+export fn save(file : string, source : string, characters : string, spacing : float, line_spacing : float,
+               previous : any)
+    file = path.normalize(file)
+    source = path.normalize(source)
+    if text.lower(path.extension(file)) != "texturefont" then throw "Choose a .texturefont destination" end
+    if text.lower(path.extension(source)) != "png" then throw "Choose a PNG texture" end
+    if revision(file) != previous then throw "The font changed on disk. Reopen it before saving." end
+    sheet := image.load(source)
+    defer free(sheet)
+    face := font.from_image(sheet, characters, spacing = spacing, line_spacing = line_spacing)
+    defer free(face)
+    definition := {
+        version := 1, source := relative_source(file, source), characters := characters,
+        spacing := spacing, line_spacing := line_spacing
+    }
+    defer free(definition)
+    temporary := "{file}.{random.int(0, 9223372036854775807)}.tmp"
+    defer then
+        if fs.exists(temporary) then fs.remove(temporary) end
+    end
+    fs.write_text(temporary, json.encode(definition))
+    if revision(file) != previous then throw "The font changed on disk. Reopen it before saving." end
+    fs.move(temporary, file)
+end

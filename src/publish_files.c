@@ -1,3 +1,4 @@
+#include "texture_font_asset.h"
 #include "publish_files.h"
 #include "archive.h"
 #include "blit_defs.h"
@@ -371,10 +372,10 @@ static const char *include_texture_fonts(const char *root, const PublishSettings
     size_t selected = assets->count;
     for (size_t i = 0; i < selected; ++i) {
         Text path = text_from_cstr(assets->data[i]);
-        if (!ui_texture_font_path(path)) continue;
+        if (!texture_font_asset_path(path)) continue;
         char *file = file_project_asset_path(root, path);
-        UiTextureFont definition = {0};
-        const char *failure = file ? ui_texture_font_read(NULL, file, &definition) : "cannot resolve texture font";
+        TextureFontAsset definition = {0};
+        const char *failure = file ? texture_font_asset_read(NULL, file, &definition) : "cannot resolve texture font";
         if (!failure && !path_contains(root, definition.image))
             failure = "texture font source must stay inside its project";
         if (!failure) {
@@ -385,7 +386,7 @@ static const char *include_texture_fonts(const char *root, const PublishSettings
             failure = image ? add_dependency(assets, source) : "required texture font source is missing or excluded";
             free(image);
         }
-        ui_texture_font_destroy(&definition);
+        texture_font_asset_destroy(&definition);
         free(file);
         if (failure) {
             string_builder_append(detail, path);
