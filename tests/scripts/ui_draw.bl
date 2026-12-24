@@ -82,24 +82,39 @@ assert(image.get_pixel(pixels, 103, 87) == #fffffe or image.get_pixel(pixels, 10
 free(pixels)
 free(view)
 
-// Descendants of ordinary controls participate in paint order, clipping and visual picking.
-image_host := ui.label("")
+// A negative child paints behind its parent's artwork, with exposed areas still visible.
+parent_image := image.create(20, 12, #4d895d)
+child_image := image.create(12, 8, #e24d6a)
+image_host := ui.image(parent_image)
+host_child := ui.image(child_image, "decoration")
+free(parent_image)
+free(child_image)
 ui.style(image_host, size = vec2(20, 12), offset = vec2(8, 8))
-host_child := ui.panel(name = "decoration", size = vec2(12, 8))
-ui.style(host_child, offset = vec2(15, 4))
-ui.paint(host_child, background = #e24d6a)
+ui.style(host_child, size = vec2(12, 8), offset = vec2(15, 4))
 ui.add(image_host, host_child)
 parenting_root := ui.panel(image_host, size = vec2(100, 87))
-draw.clear(#202030)
-ui.draw(parenting_root)
-painted := canvas.to_image(surface)
-assert(image.get_pixel(painted, 30, 13) == #e24d6a)
-free(painted)
-assert(ui.pick(parenting_root, vec2(30, 13)) == host_child)
+layers := [-1, 0, 1, -2147483648]
+for layer in layers then
+    ui.style(host_child, layer = layer)
+    draw.clear(#202030)
+    ui.draw(parenting_root)
+    painted := canvas.to_image(surface)
+    if layer < 0 then
+        assert(image.get_pixel(painted, 24, 13) == #4d895d)
+        assert(ui.pick(parenting_root, vec2(24, 13)) == image_host)
+    else
+        assert(image.get_pixel(painted, 24, 13) == #e24d6a)
+        assert(ui.pick(parenting_root, vec2(24, 13)) == host_child)
+    end
+    assert(image.get_pixel(painted, 30, 13) == #e24d6a)
+    assert(ui.pick(parenting_root, vec2(30, 13)) == host_child)
+    free(painted)
+end
+free(layers)
 ui.style(image_host, clip = true)
 draw.clear(#202030)
 ui.draw(parenting_root)
-painted = canvas.to_image(surface)
+painted := canvas.to_image(surface)
 assert(image.get_pixel(painted, 30, 13) == #202030)
 free(painted)
 assert(ui.pick(parenting_root, vec2(30, 13)) == parenting_root)

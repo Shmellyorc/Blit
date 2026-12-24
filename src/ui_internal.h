@@ -432,6 +432,12 @@ static inline size_t ui_paint_child_count(const UiNode *node)
     return ui_collection(node) ? node->child_count - node->private_children : node->child_count;
 }
 
+static inline bool ui_paints_over_negative_children(const UiNode *node)
+{
+    // Layout containers and collections paint their backdrop below their child stack.
+    return ui_control_specs[node->kind].children == UI_CHILD_FREE && !ui_collection(node);
+}
+
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);
 Rect ui_overlay_body(const UiNode *node);

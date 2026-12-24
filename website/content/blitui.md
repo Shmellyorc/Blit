@@ -120,9 +120,10 @@ their direct children according to their layout rules.
 
 Set a control's **Layer** in Layout to a signed integer. Negative layers
 appear behind layer zero, positive layers appear in front, and equal layers
-follow sibling order. Enter the value or click away to commit it. Reset
-restores zero. Layer changes affect painting and hit testing without changing
-layout.
+follow sibling order. A child with a negative layer also appears behind an
+ordinary parent control, such as its parent Image. A container's backdrop stays
+below its children. Enter the value or click away to commit it. Reset restores
+zero. Layer changes affect painting and hit testing without changing layout.
 
 Select a Label and expand **Text Shadow** in Properties. Choose Shadow Color
 with the existing RGBA picker and enter the signed X and Y Shadow Offset.

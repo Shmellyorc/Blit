@@ -1105,7 +1105,25 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
             background = part_rule(node, UI_PART_BACKGROUND, state == UI_NORMAL ? fallback : (UiPartState)state, fallback);
     }
     const char *failure = NULL;
-    if (own_visible) {
+    Rect content_clip = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
+    size_t children = ui_paint_child_count(node);
+    size_t first_front = 0;
+    if (own_visible && children && drawable(content_clip) && ui_paints_over_negative_children(node)) {
+        if (!ui_paint_order(node)) return "out of memory ordering UI layers";
+        if (node->paint[0].node->style.layer < 0) {
+            if (node->style.clip) failure = set_draw_scissor(draw, &content_clip);
+            for (; first_front < children && !failure; ++first_front) {
+                UiNode *child = node->paint[first_front].node;
+                if (child->style.layer >= 0) break;
+                if (ui_in_flow(child)) failure = draw_node(draw, child, overrides, tint, content_clip, enabled);
+            }
+            if (node->style.clip) {
+                const char *restored = set_draw_scissor(draw, &clip);
+                if (!failure) failure = restored;
+            }
+        }
+    }
+    if (!failure && own_visible) {
         if (!background && !image && !node->has_background && !(theme->defined & (1u << UI_BACKGROUND_COLOR)) &&
             ui_overlay_kind(node->kind)) {
             failure = fill(draw->graphics, node->bounds, color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
@@ -1124,7 +1142,6 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     if (!failure && own_visible && node->kind == UI_SPINBOX) {
         failure = draw_spin_buttons(draw, node, theme, tint, (UiPartState)state, clip);
     }
-    Rect content_clip = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
     if (!failure && node->style.clip) {
         failure = set_draw_scissor(draw, &content_clip);
     }
@@ -1151,8 +1168,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         content_clip = ui_intersection(content_clip, ui_overlay_body(node));
         failure = set_draw_scissor(draw, &content_clip);
     }
-    size_t children = ui_paint_child_count(node);
-    if (!failure && children && drawable(content_clip)) {
+    if (!failure && first_front < children && drawable(content_clip)) {
         if (node->kind == UI_TABPANEL) {
             UiNode *active = ui_pages(node)->active;
             if (active) failure = draw_node(draw, active, overrides, tint, content_clip, enabled);
@@ -1160,7 +1176,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
             if (!ui_paint_order(node)) {
                 failure = "out of memory ordering UI layers";
             }
-            for (size_t i = 0; i < children && !failure; ++i) {
+            for (size_t i = first_front; i < children && !failure; ++i) {
                 UiNode *child = node->paint[i].node;
                 if (ui_in_flow(child)) failure = draw_node(draw, child, overrides, tint, content_clip, enabled);
             }

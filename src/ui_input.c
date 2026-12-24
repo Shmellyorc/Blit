@@ -1266,11 +1266,13 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
         return NULL;
     }
     const char *failure = NULL;
-    size_t children = ui_paint_child_count(node);
-    if (children && ui_contains_point(content, point)) {
+    size_t remaining = ui_contains_point(content, point) ? ui_paint_child_count(node) : 0;
+    if (remaining) {
         if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
-        for (size_t i = children; i > 0 && !hit->node && !failure; --i) {
-            UiNode *child = node->paint[i - 1].node;
+        bool layers_around_parent = ui_paints_over_negative_children(node);
+        for (; remaining && !hit->node && !failure; --remaining) {
+            UiNode *child = node->paint[remaining - 1].node;
+            if (layers_around_parent && child->style.layer < 0) break;
             if (ui_in_flow(child)) failure = hit_node(child, content, point, hit);
         }
     }
@@ -1281,6 +1283,10 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
     if (!failure && !hit->node && inside &&
         (hit->visual || (!split && !page_panel && ui_can_focus(node)) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {
         hit->node = node;
+    }
+    for (; remaining && !hit->node && !failure; --remaining) {
+        UiNode *child = node->paint[remaining - 1].node;
+        if (ui_in_flow(child)) failure = hit_node(child, content, point, hit);
     }
     hit_attachments(node, inside, hit);
     return failure;

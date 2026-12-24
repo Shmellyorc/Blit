@@ -1983,7 +1983,7 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
     else if property.name == "font_size" then
         hint = "Font height in logical pixels. Zero inherits a size or uses the selected font's default height."
     else if property.name == "layer" then
-        hint = "Signed sibling paint order. Negative layers are below zero; higher layers are in front. Equal layers follow tree order."
+        hint = "Higher layers are in front. Equal layers follow sibling order. Negative layers sit behind ordinary parent controls."
     else if property.name == "text_align" then
         hint = "Horizontal placement of text within the control."
     else if property.name == "text_valign" then
