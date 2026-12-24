@@ -623,7 +623,7 @@ ui.horizontal Horizontal alignment in the parent.
 ui.hover Appearance when the pointer is over the control.
 ui.item Entry to use in the collection.
 ui.items Entries to display in order.
-ui.layer Signed sibling paint order, default zero. Higher layers paint in front.
+ui.layer Signed paint order, default zero. Higher layers paint in front. A negative layer puts a child behind an ordinary parent control.
 ui.colorpicker_mode.mode Editing representation: rgba255, rgba1, hsv or hsl.
 ui.margin Space outside the control.
 ui.minimum Minimum size or value allowed by the control.

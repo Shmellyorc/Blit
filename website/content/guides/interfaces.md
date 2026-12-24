@@ -100,9 +100,10 @@ free(parent)
 
 ### Layer overlapping controls
 
-Layers are signed and default to zero. Higher layers appear above lower layers.
-Equal layers follow sibling order, and picking and pointer input follow the
-visual order. Containers keep their existing layout rules.
+Layers are signed and default to zero. Higher layers appear above lower layers,
+and equal layers follow sibling order. A child with a negative layer appears
+behind an ordinary parent control. Picking and pointer input follow the visual
+order. Container backdrops sit below their children.
 
 ```blit
 import ui
@@ -116,6 +117,17 @@ assert(ui.pick(root, vec2(5, 5)) == front)
 ui.style(back, layer = 1)
 assert(ui.pick(root, vec2(5, 5)) == back)
 free(root)
+
+parent := ui.label("Parent")
+ui.style(parent, size = vec2(50, 30))
+child := ui.label("Child")
+ui.style(child, size = vec2(50, 30), layer = -1)
+ui.add(parent, child)
+ui.layout(parent)
+assert(ui.pick(parent, vec2(5, 5)) == parent)
+ui.style(child, layer = 0)
+assert(ui.pick(parent, vec2(5, 5)) == child)
+free(parent)
 ```
 
 ### Give a Label a text shadow
