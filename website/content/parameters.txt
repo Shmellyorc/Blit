@@ -623,7 +623,8 @@ ui.horizontal Horizontal alignment in the parent.
 ui.hover Appearance when the pointer is over the control.
 ui.item Entry to use in the collection.
 ui.items Entries to display in order.
-ui.layer Drawing order for the control.
+ui.layer Signed sibling paint order, default zero. Higher layers paint in front.
+ui.colorpicker_mode.mode Editing representation: rgba255, rgba1, hsv or hsl.
 ui.margin Space outside the control.
 ui.minimum Minimum size or value allowed by the control.
 ui.modal Keep input inside this dialog while it is open.
@@ -696,4 +697,4 @@ ui.animatedimage.definition Animation definition to share with the new control.
 ui.animatedimage.animation Initial named animation to select.
 ui.animatedimage.autoplay Begin automatic playback on creation.
 ui.animatedimage.speed Playback speed multiplier for this control.
-shadow_offset Signed horizontal and vertical displacement of a text shadow in logical pixels.
+shadow_offset Signed horizontal and vertical displacement of a Label text shadow in logical pixels, default vec2(1, 1).

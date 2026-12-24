@@ -1,5 +1,6 @@
 import text
 import ui
+import "./color_picker" as color_picker
 
 export fn descriptor(value : any) -> bool
     kind := type(value)
@@ -113,8 +114,8 @@ export fn editor(property : dict, authored : any) -> ui_node
         return picker
     end
     if kind == "bool" then return ui.checkbox("Enabled", checked = value == true) end
-    if kind == "color" and value != nil then return ui.colorpickerbutton(value = value) end
-    if kind == "color" then return ui.colorpickerbutton(value = #ffffffff) end
+    if kind == "color" and value != nil then return color_picker.button(value, "", "") end
+    if kind == "color" then return color_picker.button(#ffffffff, "", "") end
     if (kind == "int" or kind == "float") and property.minimum != nil and property.maximum != nil and
     property.special == nil and value != nil then
         increment := 0

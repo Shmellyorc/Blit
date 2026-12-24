@@ -1378,13 +1378,9 @@ static int range_button_direction(UiPart part)
 
 static const char *picker_value(UiNode *node, unsigned channel, double value, UiNotices *notices)
 {
-    unsigned shift = 8 * (UI_COLOR_CHANNELS - 1 - channel);
     uint32_t color = ui_color(node);
-    uint32_t channel_value = (uint32_t)round(fmax(0, fmin(255, value)));
-    uint32_t updated = (color & ~(UINT32_C(255) << shift)) | (channel_value << shift);
-    if (color == updated) return NULL;
-    const char *failure = ui_set_color(node, updated);
-    return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
+    const char *failure = ui_picker_set_component(node, channel, value);
+    return failure || color == ui_color(node) ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
 }
 
 bool ui_picker_editing(const UiNode *node)
@@ -1406,8 +1402,8 @@ Rect ui_picker_editing_area(UiNode *node, Rect viewport, double *caret)
 {
     UiColorPicker *picker = node->node_overrides->color_picker;
     Rect bounds = node->kind == UI_COLORPICKERBUTTON ? ui_picker_popup_bounds(node, viewport) : node->bounds;
-    Rect area = ui_picker_field_area(ui_picker_content(node, bounds), picker->entry_field);
-    double prefix = picker->entry_field == UI_PICKER_HEX ? 3 : 18;
+    Rect area = ui_picker_geometry(node, bounds).fields[picker->entry_field - 1];
+    double prefix = picker->entry_field == UI_PICKER_HEX || picker->shared_mode ? 3 : 18;
     *caret = prefix;
     if (!ui_picker_entry_layout(picker)) *caret += ui_picker_entry_position(picker, picker->entry_caret);
     return area;
@@ -1420,7 +1416,7 @@ static void picker_begin_entry(UiNode *node, unsigned field)
     picker->entry_field = field;
     if (field != UI_PICKER_HEX) picker->active = field - 1;
     int length = field == UI_PICKER_HEX ? snprintf(picker->entry, sizeof picker->entry, "#%08X", picker->color) :
-        snprintf(picker->entry, sizeof picker->entry, "%u", ui_picker_channel(picker->color, field - 1));
+        ui_picker_format(node, field - 1, picker->entry, sizeof picker->entry);
     picker->entry_length = picker->entry_caret = (size_t)length;
     picker->entry_anchor = 0;
 }
@@ -1433,20 +1429,41 @@ static int picker_digit(char digit, bool hex)
     return -1;
 }
 
-static bool picker_parse_entry(const UiColorPicker *picker, uint32_t *value)
+static bool picker_parse_entry(const UiNode *node, const UiColorPicker *picker, double *value)
 {
     bool hex = picker->entry_field == UI_PICKER_HEX;
     size_t first = hex && picker->entry_length && picker->entry[0] == '#' ? 1 : 0;
     size_t length = picker->entry_length - first;
     if (!length || (hex && length != 6 && length != 8)) return false;
+    if (!hex) {
+        double result = 0, fraction = 0;
+        bool decimal = false, digits = false;
+        for (size_t i = 0; i < picker->entry_length; ++i) {
+            char c = picker->entry[i];
+            if (c == '.' && !decimal && ui_picker_mode(node) != UI_PICKER_RGBA255) {
+                decimal = true;
+                fraction = 1;
+                continue;
+            }
+            int digit = picker_digit(c, false);
+            if (digit < 0) return false;
+            digits = true;
+            if (decimal) {
+                fraction *= 0.1;
+                result += digit * fraction;
+            } else result = result * 10 + digit;
+        }
+        if (!digits || result > ui_picker_maximum(node, picker->entry_field - 1)) return false;
+        *value = result;
+        return true;
+    }
     uint32_t result = 0;
     for (size_t i = first; i < picker->entry_length; ++i) {
         int digit = picker_digit(picker->entry[i], hex);
         if (digit < 0) return false;
-        result = result * (hex ? 16u : 10u) + (unsigned)digit;
+        result = result * 16u + (unsigned)digit;
     }
-    if (!hex && result > 255) return false;
-    *value = hex && length == 6 ? (result << 8) | 255u : result;
+    *value = length == 6 ? (result << 8) | 255u : result;
     return true;
 }
 
@@ -1455,30 +1472,40 @@ static const char *picker_finish_entry(UiNode *node, bool keep_invalid, UiNotice
     if (!ui_picker_editing(node)) return NULL;
     UiColorPicker *picker = node->node_overrides->color_picker;
     unsigned field = picker->entry_field;
-    uint32_t value;
-    if (!picker_parse_entry(picker, &value)) {
+    double value;
+    if (!picker_parse_entry(node, picker, &value)) {
         if (keep_invalid) picker->entry_invalid = true;
         else ui_picker_clear_entry(node);
         return NULL;
     }
+    if (field != UI_PICKER_HEX) {
+        char original[16];
+        int length = ui_picker_format(node, field - 1, original, sizeof original);
+        if (text_equal((Text){picker->entry, picker->entry_length}, (Text){original, (size_t)length})) {
+            ui_picker_clear_entry(node);
+            return NULL;
+        }
+    }
     ui_picker_clear_entry(node);
     if (field != UI_PICKER_HEX) return picker_value(node, field - 1, value, notices);
-    if (picker->color == value) return NULL;
-    const char *failure = ui_set_color(node, value);
+    if (picker->color == (uint32_t)value) return NULL;
+    const char *failure = ui_set_color(node, (uint32_t)value);
     return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
 }
 
 static void picker_replace_entry(UiColorPicker *picker, size_t first, size_t last, Text text)
 {
     bool hex = picker->entry_field == UI_PICKER_HEX;
+    bool decimal = !hex && picker->shared_mode && *picker->shared_mode != UI_PICKER_RGBA255;
     size_t retained = picker->entry_length - (last - first);
-    if (text.length > (hex ? 9u : 3u) - retained) {
+    if (text.length > (hex ? 9u : decimal ? sizeof picker->entry - 1 : 3u) - retained) {
         picker->entry_invalid = true;
         return;
     }
     size_t length = retained + text.length;
     for (size_t i = 0; i < text.length; ++i) {
-        if (picker_digit(text.data[i], hex) < 0 && !(hex && text.data[i] == '#' && first + i == 0)) {
+        if (picker_digit(text.data[i], hex) < 0 && !(hex && text.data[i] == '#' && first + i == 0) &&
+            !(decimal && text.data[i] == '.')) {
             picker->entry_invalid = true;
             return;
         }
@@ -1534,13 +1561,23 @@ static bool pointer_in_bounds(const UiInputFrame *input, Rect bounds)
 static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect bounds, const UiInputFrame *input,
                                   UiNotices *notices)
 {
-    Rect content = ui_picker_content(node, bounds);
+    ui_picker_sync_mode(node);
+    UiPickerGeometry layout = ui_picker_geometry(node, bounds);
     if (input->pointer_canceled) ui_picker_clear_entry(node);
     if (input->pointer_pressed) {
         interaction->color_capture = 0;
+        if (ui_picker_has_modes(node)) {
+            for (unsigned i = 0; i < UI_PICKER_MODE_COUNT; ++i) {
+                if (pointer_in_bounds(input, layout.modes[i])) {
+                    ui_picker_clear_entry(node);
+                    ui_picker_select_mode(node, (UiPickerMode)i);
+                    return NULL;
+                }
+            }
+        }
         unsigned field = 0;
         for (unsigned i = 1; i <= UI_PICKER_HEX; ++i) {
-            if (pointer_in_bounds(input, ui_picker_field_area(content, i))) {
+            if (pointer_in_bounds(input, layout.fields[i - 1])) {
                 field = i;
                 break;
             }
@@ -1549,8 +1586,8 @@ static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect
         if (field && field == picker->entry_field) {
             const char *failure = ui_picker_entry_layout(picker);
             if (failure) return failure;
-            Rect box = ui_picker_field_area(content, field);
-            double x = input->pointer.x - box.x - (field == UI_PICKER_HEX ? 4 : 18);
+            Rect box = layout.fields[field - 1];
+            double x = input->pointer.x - box.x - (field == UI_PICKER_HEX || picker->shared_mode ? 4 : 18);
             double distance = INFINITY;
             for (size_t i = 0; i < picker->entry_carets.count; ++i) {
                 const TextCaretStop *stop = &picker->entry_carets.stops[i];
@@ -1568,10 +1605,10 @@ static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect
             return NULL;
         }
         for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
-            Rect row = ui_picker_row(content, i + 1);
+            Rect row = layout.rows[i];
             if (!pointer_in_bounds(input, row)) continue;
             node->node_overrides->color_picker->active = i;
-            if (ui_contains_point(ui_picker_track_area(row), input->pointer)) interaction->color_capture = i + 1;
+            if (ui_contains_point(layout.tracks[i], input->pointer)) interaction->color_capture = i + 1;
             break;
         }
     }
@@ -1580,8 +1617,8 @@ static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect
     if (!capture || !input->pointer_present || input->pointer_canceled ||
         !(input->pointer_pressed || input->pointer_down || input->pointer_released)) return NULL;
     unsigned channel = capture - 1;
-    Rect area = ui_picker_track_area(ui_picker_row(content, capture));
-    UiRange range = {.maximum = 255, .value = ui_picker_channel(ui_color(node), channel)};
+    Rect area = layout.tracks[channel];
+    UiRange range = {.maximum = ui_picker_maximum(node, channel), .value = ui_picker_component(node, channel)};
     UiRangeGeometry geometry = ui_range_box(area, range, (UiRangeStyle){0}, UI_SLIDER);
     if (input->pointer_pressed) interaction->range_capture = ui_range_part_at(&geometry, input->pointer);
     return picker_value(node, channel, range_pointer_value(geometry, range, input->pointer, 0), notices);
@@ -1589,17 +1626,20 @@ static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect
 
 static const char *picker_keys(UiNode *node, const UiInputFrame *input, UiNotices *notices)
 {
+    ui_picker_sync_mode(node);
     UiColorPicker *picker = node->node_overrides->color_picker;
     if (input->up || input->down) {
         unsigned direction = input->up ? UI_COLOR_CHANNELS - 1 : 1;
         picker->active = (picker->active + direction) % UI_COLOR_CHANNELS;
     }
     unsigned channel = picker->active;
-    double value = ui_picker_channel(picker->color, channel);
-    if (input->left) value -= 1;
-    if (input->right) value += 1;
+    if (!(input->left || input->right || input->home || input->end)) return NULL;
+    double value = ui_picker_component(node, channel);
+    double step = ui_picker_mode(node) == UI_PICKER_RGBA1 ? 1.0 / 255 : 1;
+    if (input->left) value -= step;
+    if (input->right) value += step;
     if (input->home) value = 0;
-    if (input->end) value = 255;
+    if (input->end) value = ui_picker_maximum(node, channel);
     return picker_value(node, channel, value, notices);
 }
 

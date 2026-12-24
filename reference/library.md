@@ -2193,6 +2193,8 @@ results after use.
 | `ui.set_choices(node, choices, selected = 0)` | Replace the 1 to 256 captions of an OptionButton or MenuButton in place. OptionButton uses the supplied initial index, or zero when omitted. Omit `selected` for MenuButton. Existing signal connections and dropdown mode are retained. Replacing choices closes an open choice popup and does not emit a selection event. |
 | `ui.colorpicker(value = #ffffff, name = "")` | Edit the red, green, blue and alpha channels using sliders, exact numeric entry, or a six- or eight-digit hexadecimal color. |
 | `ui.colorpickerbutton(text = "", value = #ffffff, name = "")` | Display a swatch and open the same color editor in a popup. |
+| `ui.colorpicker_modes(node)` | Enable the shared four-mode editor on a ColorPicker or ColorPickerButton. |
+| `ui.colorpicker_mode(mode?) -> string` | Get or select the preferred editing representation for enabled pickers in the current application (`rgba255`, `rgba1`, `hsv`, `hsl`). Changing the mode never emits a color change. |
 | `ui.custom(children, ...)` | Creates an overlay container for custom controls. Container layout options apply. |
 | `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a toggle, numeric range, color, text input, option, tab or fold value. |
 | `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
@@ -2204,6 +2206,11 @@ results after use.
 | `ui.set_viewport(width : int, height : int, scale = window.scale.FIT, filter) -> void` | Gives window UI its own logical surface. The window must be open. Dimensions use the same limits as the gameplay viewport. The first configuration defaults to `window.filter.NEAREST`. Subsequent calls keep the current UI filter when omitted. |
 | `ui.reset_viewport() -> void` | Returns window UI to the gameplay surface and releases the separate surface. Also happens when the window closes. |
 | `ui.draw(node, position = vec2(0, 0), size, preview_overlay)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
+
+The Layer property is a signed 32-bit integer with default zero. Negative
+layers paint behind layer zero and positive layers paint in front. Equal layers
+follow sibling insertion order. Pointer hit testing follows the resulting visual
+order, without altering container layout or ancestor clipping.
 
 Dropdown choices in OptionButton and MenuButton track the pointer against
 the current popup layout. Pointer activation requires releasing over the
@@ -2234,11 +2241,12 @@ The [independent viewport example](../examples/ui_viewport.bl) draws a 640×360
 HUD over a 160×90 world in a 1280×720 window and switches resolution at runtime.
 
 Labels accept `shadow_color` (RGBA, default `#00000000`) and `shadow_offset`
-(`vec2(0, 0)`) through `ui.style` or `ui.theme_style`. A transparent shadow
+(`vec2(1, 1)`) through `ui.style` or `ui.theme_style`. A transparent shadow
 skips painting. Offset components are signed logical pixels. The shadow
 uses the same glyph shaping, wrapping and clipping as the text, with both
 texture and scalable fonts. Its offset and color leave layout measurements
 unchanged.
+An explicit zero offset is preserved in authored documents and theme rules.
 
 AnimatedImage uses the same shared layout and image modes as Image. Its
 natural dimensions are the maximum frame width and height across the entire

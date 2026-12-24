@@ -97,6 +97,8 @@ typedef struct {
     double bottom;
 } UiInsets;
 
+typedef enum { UI_PICKER_RGBA255, UI_PICKER_RGBA1, UI_PICKER_HSV, UI_PICKER_HSL, UI_PICKER_MODE_COUNT } UiPickerMode;
+
 typedef struct {
     Vec2 size;
     Vec2 minimum;
@@ -386,6 +388,7 @@ const char *ui_set_drag_callbacks(UiNode *node, UiDragCallbacks callbacks);
 bool ui_has_choice_popup(const UiNode *node);
 const char *ui_set_color(UiNode *node, uint32_t color);
 uint32_t ui_color(const UiNode *node);
+const char *ui_enable_color_picker_modes(UiNode *node, UiPickerMode *mode);
 const char *ui_enable_dropdown(UiNode *node);
 const char *ui_set_options(UiNode *node, const Text *options, size_t count, int64_t selected);
 const char *ui_select(UiNode *node, int64_t selected);

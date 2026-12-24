@@ -15,6 +15,7 @@ import text as txt
 import ui
 import window
 import "./arrays" as arrays
+import "./color_picker" as color_picker
 import "./atlas" as atlas
 import "./animations" as animation_editor
 import "./bindings" as bindings
@@ -1981,6 +1982,8 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
         hint = "Placement in the parent. Inherit uses the container or theme default. Offset is applied afterwards."
     else if property.name == "font_size" then
         hint = "Font height in logical pixels. Zero inherits a size or uses the selected font's default height."
+    else if property.name == "layer" then
+        hint = "Signed sibling paint order. Negative layers are below zero; higher layers are in front. Equal layers follow tree order."
     else if property.name == "text_align" then
         hint = "Horizontal placement of text within the control."
     else if property.name == "text_valign" then
@@ -2137,6 +2140,12 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
         else
             current.submitted.connect(fn(value : string) commit_widget(index, current) end)
             current.focused.connect(fn() remember_edit(current) end)
+            if kind == "int" or kind == "float" then
+                // Numeric fields whose full range exceeds a SpinBox use a TextBox.
+                current.blurred.connect(fn()
+                    if edit_focus == current and ui.text(current) != edit_original then commit_widget(index, current) end
+                end)
+            end
         end
     end
     ui.add(group, row)
@@ -5706,6 +5715,7 @@ export fn start(location : string, hidden : bool)
     texture_fonts.start()
     themes.start(reload_assets, theme_resources_changed, show_missing_resources, import_resource_file)
     themes.constrain(layout_size)
+    color_picker.start(not hidden)
     if not hidden then load_preferences() end
     refresh_recents()
     ui.set_items(blueprints, [], item_size = vec2(180, 26))
@@ -5912,6 +5922,7 @@ export fn launch()
 end
 
 export fn update(delta : float)
+    color_picker.poll()
     if child_preview then
         preview_stop_input()
         return
@@ -6311,6 +6322,7 @@ export fn draw()
 end
 
 export fn exit()
+    color_picker.poll()
     if preview_running or preview_record != "" then stop_preview() end
     free(blueprint_scrollbar)
     free(resource_scrollbar)

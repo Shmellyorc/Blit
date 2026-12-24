@@ -603,37 +603,45 @@ UiPart ui_range_part_at(const UiRangeGeometry *geometry, Vec2 point)
 
 Rect ui_picker_popup_bounds(const UiNode *node, Rect viewport)
 {
-    Vec2 size = {fmax(node->bounds.width, 184), 144};
+    bool modes = ui_picker_has_modes(node);
+    Vec2 size = {fmax(node->bounds.width, modes ? 360 : 184), modes ? 220 : 144};
     return ui_popup_placement(node->bounds, viewport, size, size.y).bounds;
 }
 
-Rect ui_picker_content(const UiNode *node, Rect bounds)
+UiPickerGeometry ui_picker_geometry(const UiNode *node, Rect bounds)
 {
-    return inset_rect(bounds, node->kind == UI_COLORPICKER ? node->style.padding : (UiInsets){6, 6, 6, 6});
-}
-
-Rect ui_picker_row(Rect content, unsigned row)
-{
-    double height = content.height / (UI_COLOR_CHANNELS + 1);
-    return (Rect){content.x, content.y + row * height, content.width, height};
-}
-
-Rect ui_picker_track_area(Rect row)
-{
-    double prefix = fmin(row.width * 0.45, 58);
-    return (Rect){row.x + prefix, row.y, row.width - prefix, row.height};
-}
-
-Rect ui_picker_field_area(Rect content, unsigned field)
-{
-    if (field == UI_PICKER_HEX) {
-        Rect row = ui_picker_row(content, 0);
-        double width = fmin(row.width * 0.62, 110);
-        return (Rect){row.x + row.width - width, row.y, width, row.height};
+    Rect content = inset_rect(bounds, node->kind == UI_COLORPICKER ? node->style.padding : (UiInsets){6, 6, 6, 6});
+    UiPickerGeometry geometry = {0};
+    bool modes = ui_picker_has_modes(node);
+    double height = content.height / (modes ? UI_COLOR_CHANNELS + 3 : UI_COLOR_CHANNELS + 1);
+    if (modes) {
+        double width = content.width / UI_PICKER_MODE_COUNT;
+        for (unsigned i = 0; i < UI_PICKER_MODE_COUNT; ++i)
+            geometry.modes[i] = (Rect){content.x + i * width, content.y, width, height};
+        geometry.swatch = (Rect){content.x, content.y + height, content.width, height * 0.85};
+        double field_width = fmin(content.width * 0.40, 88);
+        double caption_width = fmin(content.width * 0.12, 20);
+        for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
+            Rect row = {content.x, content.y + (i + 2) * height, content.width, height};
+            geometry.rows[i] = row;
+            geometry.captions[i] = (Rect){row.x, row.y, caption_width, height};
+            geometry.tracks[i] = (Rect){row.x + caption_width, row.y, fmax(0, row.width - caption_width - field_width), height};
+            geometry.fields[i] = (Rect){row.x + row.width - field_width, row.y, field_width, height};
+        }
+        geometry.fields[UI_COLOR_CHANNELS] = (Rect){content.x, content.y + 6 * height, content.width, height};
+        return geometry;
     }
-    Rect row = ui_picker_row(content, field);
-    Rect track = ui_picker_track_area(row);
-    return (Rect){row.x, row.y, track.x - row.x, row.height};
+    double hex_width = fmin(content.width * 0.62, 110);
+    geometry.fields[UI_COLOR_CHANNELS] = (Rect){content.x + content.width - hex_width, content.y, hex_width, height};
+    geometry.swatch = (Rect){content.x, content.y, fmax(0, content.width - hex_width - 4), height * 0.75};
+    double prefix = fmin(content.width * 0.45, 58);
+    for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
+        Rect row = {content.x, content.y + (i + 1) * height, content.width, height};
+        geometry.rows[i] = row;
+        geometry.fields[i] = (Rect){row.x, row.y, prefix, height};
+        geometry.tracks[i] = (Rect){row.x + prefix, row.y, row.width - prefix, height};
+    }
+    return geometry;
 }
 
 Rect ui_spin_button(const UiNode *node, bool increment)

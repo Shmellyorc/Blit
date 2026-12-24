@@ -1,10 +1,12 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <limits.h>
 
 #include "input.h"
 #include "input_trace.h"
 #include "ui_input.h"
+#include "ui_internal.h"
 
 #define CHECK(expression) do { \
     if (!(expression)) { \
@@ -95,6 +97,49 @@ static UiNode *page_lookup(void *context, ObjectHandle handle)
         if (object_handle_equal(ui_handle(nodes[i]), handle)) return nodes[i];
     }
     return NULL;
+}
+
+static int signed_layer_input(void)
+{
+    UiNode *nodes[3] = {0};
+    CHECK(!ui_create(UI_PANEL, (Text){0}, (Text){0}, ui_default_style(UI_PANEL), 0, &nodes[0]));
+    for (size_t i = 1; i < 3; ++i) {
+        UiStyle style = ui_default_style(UI_BUTTON);
+        style.size = (Vec2){40, 30};
+        CHECK(!ui_create(UI_BUTTON, (Text){0}, (Text){0}, style, UI_STYLE_SIZE, &nodes[i]));
+        ui_set_signal(nodes[i], UI_EVENT_PRESSED, (ObjectHandle){(uint32_t)i + 100, 1});
+    }
+    for (size_t i = 0; i < 3; ++i) ui_set_handle(nodes[i], (ObjectHandle){(uint32_t)i + 1, 1});
+    CHECK(ui_reserve_children(nodes[0], 2));
+    ui_attach(nodes[0], nodes[1]);
+    ui_attach(nodes[0], nodes[2]);
+    CHECK(!ui_layout(nodes[0], NULL, (Vec2){0, 0}, (Vec2){50, 40}));
+
+    const int cases[][3] = {{-1, 0, 2}, {1, 0, 1}, {-1, -1, 2}, {0, 0, 2},
+                            {INT_MIN, INT_MAX, 2}, {INT_MAX, INT_MIN, 1}};
+    UiInteraction interaction = {0};
+    UiNotices notices = {0};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        for (size_t j = 1; j < 3; ++j) {
+            UiStyle style = ui_authored_style(nodes[j]);
+            style.layer = cases[i][j - 1];
+            CHECK(!ui_set_style(nodes[j], style, 0));
+        }
+        uint32_t expected = (uint32_t)cases[i][2];
+        UiInputFrame frame = {.pointer = {10, 10}, .viewport = {0, 0, 50, 40}, .pointer_present = true,
+                              .pointer_pressed = true, .pointer_down = true};
+        bool consumed;
+        CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+        CHECK(object_handle_equal(interaction.pressed, ui_handle(nodes[expected])));
+        frame.pointer_pressed = frame.pointer_down = false;
+        frame.pointer_released = true;
+        CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+        CHECK(notices.count == 1 && object_handle_equal(ui_notice_items(&notices)[0].signal,
+                                                        (ObjectHandle){expected + 100, 1}));
+        ui_discard_notices(&notices);
+    }
+    for (size_t i = 3; i-- > 0;) ui_destroy(nodes[i]);
+    return 0;
 }
 
 static int tab_input(void)
@@ -377,6 +422,108 @@ static int color_picker_input(void)
     ui_discard_notices(&notices);
     ui_dispose_interaction(&interaction);
     ui_destroy(button);
+    font_destroy(font);
+    font_store_destroy(&fonts);
+    return 0;
+}
+
+static int picker_click(UiNode *node, UiInteraction *interaction, UiNotices *notices, Vec2 point)
+{
+    UiInputFrame frame = {.viewport = {0, 0, 300, 206}, .pointer = point, .pointer_present = true,
+                          .pointer_pressed = true, .pointer_down = true};
+    bool consumed;
+    CHECK(!ui_update(interaction, node, frame, split_lookup, node, notices, &consumed) && consumed);
+    frame.pointer_pressed = frame.pointer_down = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(interaction, node, frame, split_lookup, node, notices, &consumed) && consumed);
+    return 0;
+}
+
+static int picker_enter(UiNode *node, UiInteraction *interaction, UiNotices *notices, unsigned channel, const char *entry)
+{
+    double y = channel == 4 ? 186 : 75 + channel * 27.7;
+    CHECK(!picker_click(node, interaction, notices, (Vec2){250, y}));
+    bool consumed = false;
+    CHECK(!ui_apply_picker_edit(node, &(UiEditInput){.text = text_from_cstr(entry)}, notices, &consumed) && consumed);
+    CHECK(!ui_apply_picker_edit(node, &(UiEditInput){.submit = true}, notices, &consumed) && consumed);
+    return 0;
+}
+
+static int color_picker_modes_input(void)
+{
+    FontStore fonts = {0};
+    Font *font;
+    CHECK(!font_default(&fonts, &font));
+    UiNode *picker = NULL;
+    CHECK(!ui_create(UI_COLORPICKER, (Text){0}, (Text){0}, ui_default_style(UI_COLORPICKER), 0, &picker));
+    ui_set_handle(picker, (ObjectHandle){1, 1});
+    ui_set_signal(picker, UI_EVENT_CHANGED, (ObjectHandle){3, 1});
+    UiPickerMode mode = UI_PICKER_RGBA255;
+    CHECK(!ui_enable_color_picker_modes(picker, &mode));
+    CHECK(!ui_set_color(picker, 0x12345680u));
+    CHECK(!ui_layout(picker, font, (Vec2){0, 0}, (Vec2){300, 206}));
+    UiInteraction interaction = {0};
+    UiNotices notices = {0};
+    for (unsigned repeat = 0; repeat < 10; ++repeat) {
+        for (unsigned i = 0; i < UI_PICKER_MODE_COUNT; ++i) {
+            CHECK(!picker_click(picker, &interaction, &notices, (Vec2){42 + 72 * i, 20}));
+            CHECK(mode == (UiPickerMode)i && ui_color(picker) == 0x12345680u && notices.count == 0);
+        }
+    }
+    CHECK(!ui_set_color(picker, 0x80808080u));
+    CHECK(!picker_click(picker, &interaction, &notices, (Vec2){186, 20}));
+    CHECK(!picker_enter(picker, &interaction, &notices, 0, "240"));
+    CHECK(ui_color(picker) == 0x80808080u && notices.count == 0);
+    CHECK(!picker_enter(picker, &interaction, &notices, 1, "100"));
+    CHECK(ui_color(picker) == 0x00008080u && notices.count == 1);
+    CHECK(!picker_enter(picker, &interaction, &notices, 2, "100"));
+    CHECK(ui_color(picker) == 0x0000ff80u && notices.count == 2);
+    CHECK(!picker_click(picker, &interaction, &notices, (Vec2){258, 20}));
+    CHECK(mode == UI_PICKER_HSL && notices.count == 2);
+    CHECK(!picker_enter(picker, &interaction, &notices, 1, "0"));
+    CHECK(ui_color(picker) == 0x80808080u && notices.count == 3);
+    CHECK(!picker_enter(picker, &interaction, &notices, 0, "120"));
+    CHECK(ui_color(picker) == 0x80808080u && notices.count == 3);
+    CHECK(!picker_enter(picker, &interaction, &notices, 1, "100"));
+    CHECK(ui_color(picker) == 0x01ff0180u && notices.count == 4);
+    CHECK(!picker_enter(picker, &interaction, &notices, 2, "50"));
+    CHECK(ui_color(picker) == 0x00ff0080u && notices.count == 5);
+    CHECK(!picker_enter(picker, &interaction, &notices, 3, "0"));
+    CHECK(ui_color(picker) == 0x00ff0000u && notices.count == 6);
+    CHECK(!picker_click(picker, &interaction, &notices, (Vec2){114, 20}));
+    CHECK(!picker_enter(picker, &interaction, &notices, 0, "1.0"));
+    CHECK(ui_color(picker) == 0xffff0000u);
+    CHECK(!picker_enter(picker, &interaction, &notices, 3, "0.502"));
+    CHECK(ui_color(picker) == 0xffff0080u);
+    CHECK(!picker_enter(picker, &interaction, &notices, 3, "1.001"));
+    CHECK(ui_color(picker) == 0xffff0080u);
+    CHECK(!picker_click(picker, &interaction, &notices, (Vec2){42, 20}));
+    CHECK(!picker_enter(picker, &interaction, &notices, 1, "0"));
+    CHECK(ui_color(picker) == 0xff000080u);
+    CHECK(!picker_enter(picker, &interaction, &notices, 4, "#11223344"));
+    CHECK(ui_color(picker) == 0x11223344u);
+    CHECK(!picker_enter(picker, &interaction, &notices, 4, "AABBCC"));
+    CHECK(ui_color(picker) == 0xaabbccffu);
+    // Reapplying exact converted components must round-trip RGBA bytes.
+    const unsigned channels[] = {0, 1, 17, 63, 127, 128, 191, 254, 255};
+    for (size_t r = 0; r < sizeof channels / sizeof *channels; ++r) {
+        for (size_t g = 0; g < sizeof channels / sizeof *channels; ++g) {
+            for (size_t b = 0; b < sizeof channels / sizeof *channels; ++b) {
+                uint32_t color = channels[r] << 24 | channels[g] << 16 | channels[b] << 8 | 128u;
+                CHECK(!ui_set_color(picker, color));
+                for (unsigned representation = UI_PICKER_RGBA1; representation <= UI_PICKER_HSL; ++representation) {
+                    mode = (UiPickerMode)representation;
+                    for (unsigned channel = 0; channel < UI_COLOR_CHANNELS; ++channel) {
+                        CHECK(!ui_picker_set_component(picker, channel, ui_picker_component(picker, channel)));
+                        CHECK(ui_color(picker) == color);
+                    }
+                }
+            }
+        }
+    }
+    ui_discard_notices(&notices);
+    ui_dispose_interaction(&interaction);
+    ui_destroy(picker);
     font_destroy(font);
     font_store_destroy(&fonts);
     return 0;
@@ -1263,10 +1410,12 @@ int main(void)
     CHECK(!portable_modifier_keys());
     CHECK(!trace_roundtrip());
     CHECK(!split_drag());
+    CHECK(!signed_layer_input());
     CHECK(!tab_input());
     CHECK(!range_input());
     CHECK(!choice_popup_input());
     CHECK(!color_picker_input());
+    CHECK(!color_picker_modes_input());
     CHECK(!collection_input());
     CHECK(!tree_input());
     CHECK(!overlay_input());

@@ -571,6 +571,40 @@ def replay_animation_editor(app, root, packaged=None):
     assert execute("animation_editor_replay", trace) == EXPECTED
 
 
+def replay_color_picker(app, root, packaged=None):
+    prepare(root, "color_picker")
+
+    def execute(mode, trace=None):
+        if packaged is None:
+            prefix = ("--replay-input", trace) if trace is not None else ()
+            return run(BLIT, app, *prefix, "driver.bl", "--", root, mode)
+        prefix = ("--blit-replay-input", trace) if trace is not None else ()
+        return run(packaged, root, *prefix, root, mode)
+
+    bx, by, x, y, width = map(float, execute("color_picker_measure").split())
+    inner_width, row = width - 12, (220 - 12) / 7
+
+    def click(px, py):
+        return mouse_frame(px, py, b"\x03\x01") + mouse_frame(px, py, b"\x04\x01")
+
+    def tab(index):
+        return click(x + 6 + (index + 0.5) * inner_width / 4, y + 6 + row / 2)
+
+    def field(index, value):
+        px, py = x + width - 36, y + 6 + (index + 2.5) * row
+        encoded = value.encode("utf-8")
+        return (click(px, py) + mouse_frame(px, py, struct.pack("<BH", 5, len(encoded)) + encoded)
+                + mouse_frame(px, py, struct.pack("<BHHB", 1, 40, 0, 0))
+                + mouse_frame(px, py, struct.pack("<BHHB", 2, 40, 0, 0)))
+
+    trace = root / "color-picker.inp"
+    trace.write_bytes(INPUT_MAGIC + click(bx, by) + tab(1) + tab(2) + tab(3) + tab(0)
+                      + tab(1) + field(3, "0.25") + tab(2) + tab(3) + field(4, "#ABCDEF33")
+                      + tab(0) + tab(3))
+    assert execute("color_picker_replay", trace) == EXPECTED
+    assert execute("color_picker_reopen") == EXPECTED
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blitui test ") as directory:
         stage = Path(directory)
@@ -592,6 +626,7 @@ def main():
         replay_hierarchy_selection(app, stage / "hierarchy-selection")
         replay_array_drag(app, stage / "array-drag")
         replay_animation_editor(app, stage / "animation-editor")
+        replay_color_picker(app, stage / "color-picker")
         replay_label(app, stage / "texture_font")
         verify_texture_game(stage / "texture_font", stage)
         print("Replaying atlas, viewport, resources and recovery from source", flush=True)
@@ -613,6 +648,7 @@ def main():
             replay_hierarchy_selection(app, stage / "standalone-hierarchy-selection", packaged=player)
             replay_array_drag(app, stage / "standalone-array-drag", packaged=player)
             replay_animation_editor(app, stage / "standalone-animation-editor", packaged=player)
+            replay_color_picker(app, stage / "standalone-color-picker", packaged=player)
             replay_label(app, stage / "standalone-texture_font", packaged=player)
             replay_recovery(player, app, stage / "standalone-recovery")
             replay_viewport(app, stage / "standalone-viewport", packaged=player)

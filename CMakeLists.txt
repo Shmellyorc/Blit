@@ -838,16 +838,15 @@ if(BUILD_TESTING)
             add_test(NAME ui.designer COMMAND ${Python3_EXECUTABLE} -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/blitui.py" $<TARGET_FILE:blit>
                 "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
-            set(blit_designer_timeout 90)
+            # The source and source-free picker and animation replays can exceed
+            # 90 seconds on a software GPU, especially during a parallel run.
+            set(blit_designer_timeout 180)
             if(WIN32 AND BLIT_PROCESSOR MATCHES "^(arm64|aarch64)$")
                 # The hosted ARM64 D3D12 software device needs more time for the full replay.
                 set(blit_designer_timeout 900)
             elseif(WIN32)
                 # Source and source-free animation authoring add more repeated software GPU draws.
                 set(blit_designer_timeout 600)
-            elseif(BLIT_SANITIZERS)
-                # The full replay runs dozens of instrumented source and packaged processes.
-                set(blit_designer_timeout 180)
             endif()
             set_tests_properties(ui.designer PROPERTIES TIMEOUT ${blit_designer_timeout} LABELS gpu)
             add_test(NAME ui.theme_asset_draw COMMAND ${Python3_EXECUTABLE} -B

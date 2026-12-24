@@ -377,6 +377,7 @@ struct Vm {
     TweenSystem tweens;
     ParticleSystem particles;
     UiInteraction ui;
+    UiPickerMode color_picker_mode;
     Fiber ui_drag_fiber;
     bool ui_drag_callback;
     bool ui_row_building;
@@ -13765,6 +13766,24 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
     if (id == NATIVE_UI_ANIMATEDIMAGE) return native_ui_animatedimage(vm, frame, args, result);
     if (id == NATIVE_UI_ANIMATOR) return native_ui_get_animator(vm, frame, args, result);
+    if (id == NATIVE_UI_COLORPICKER_MODES) {
+        UiNode *node;
+        if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+        const char *failure = ui_enable_color_picker_modes(node, &vm->color_picker_mode);
+        return !failure || ui_failure(vm, frame, id, failure);
+    }
+    if (id == NATIVE_UI_COLORPICKER_MODE) {
+        static const char *const names[] = {"rgba255", "rgba1", "hsv", "hsl"};
+        if (args[0].bound) {
+            unsigned mode = 0;
+            Text name = value_string_text(args[0].value);
+            while (mode < UI_PICKER_MODE_COUNT && !text_equal(name, text_from_cstr(names[mode]))) ++mode;
+            if (mode == UI_PICKER_MODE_COUNT) return ui_failure(vm, frame, id, "expected rgba255, rgba1, hsv or hsl");
+            vm->color_picker_mode = (UiPickerMode)mode;
+        }
+        *result = value_string(text_from_cstr(names[vm->color_picker_mode]));
+        return true;
+    }
     if (natives[id].result == TYPE_UI_NODE) {
         UiKind control = ui_control_from_constructor(id);
         if (control == UI_FILEDIALOG) return native_ui_filedialog(vm, frame, args, result);
@@ -14239,6 +14258,7 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_UI_LAYOUT: case NATIVE_UI_SET_SCROLL: case NATIVE_UI_THEME: case NATIVE_UI_PAINT:
     case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE: case NATIVE_UI_DRAW:
     case NATIVE_UI_UPDATE: case NATIVE_UI_FOCUS: case NATIVE_UI_SELECT_ON_FOCUS: case NATIVE_UI_ACTIVATE: case NATIVE_UI_THEME_STYLE:
+    case NATIVE_UI_COLORPICKER_MODES:
     case NATIVE_UI_THEME_COLORS: case NATIVE_UI_THEME_SKIN: case NATIVE_UI_SET_THEME:
     case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SET_CHOICES: case NATIVE_UI_SET_PROPERTY: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM: case NATIVE_UI_SET_ITEM_EXPANDED:
     case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:

@@ -98,17 +98,38 @@ assert(ui.parent(child) == parent)
 free(parent)
 ```
 
+### Layer overlapping controls
+
+Layers are signed and default to zero. Higher layers appear above lower layers.
+Equal layers follow sibling order, and picking and pointer input follow the
+visual order. Containers keep their existing layout rules.
+
+```blit
+import ui
+
+back := ui.panel(size = vec2(50, 30))
+front := ui.panel(size = vec2(50, 30))
+ui.style(back, layer = -1)
+root := ui.panel([front, back], size = vec2(50, 30))
+ui.layout(root)
+assert(ui.pick(root, vec2(5, 5)) == front)
+ui.style(back, layer = 1)
+assert(ui.pick(root, vec2(5, 5)) == back)
+free(root)
+```
+
 ### Give a Label a text shadow
 
 A shadow uses the existing font and does not change the Label's natural size.
-Signed offsets are in logical pixels. Alpha zero disables its paint pass.
+Signed offsets are in logical pixels and default to `vec2(1, 1)`.
+The default transparent color disables its paint pass.
 
 ```blit
 import ui
 
 caption := ui.label("Moonrise", size = 24)
 before := ui.layout(caption)
-ui.style(caption, shadow_color = #000000a0, shadow_offset = vec2(2, 2))
+ui.style(caption, shadow_color = #000000a0)
 assert(ui.layout(caption) == before)
 free(caption)
 ```
@@ -520,8 +541,17 @@ paint_sample(ui.value(brush))
 brush.changed.connect(paint_sample)
 ui.set_value(brush, #ffc366)
 assert(ui.value(brush) == #ffc366)
+ui.colorpicker_modes(brush)
+ui.colorpicker_mode("hsv")
+assert(ui.value(brush) == #ffc366)
 free(controls)
 ```
+
+Enable editing modes to choose RGBA 255, RGBA 1.0, HSV and HSL. Enabled
+pickers share the application's selected mode. The unmodified color value and
+`changed` signal continue to use RGBA bytes. A mode change emits no color
+signal; an enhanced standalone picker has room for its tabs and fields at
+`vec2(360, 220)`.
 
 ### Color parts of a Label
 

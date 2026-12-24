@@ -107,6 +107,36 @@ assert(ui.parent(ordinary_live.refs.image) == ordinary_live)
 free(ordinary_live)
 free(nested_structure)
 
+// Signed layers and explicit zero shadow offsets survive encoding and linked bindings.
+layer_path := "assets/ui/layered.ui"
+layer_tree := {control := ui.control.PANEL, contract := {properties := [
+    {id := "depth", name := "depth", type := "number", default := -1}
+]}, children := [
+    {control := ui.control.LABEL, properties := {name := "lower", text := "Low", size := vec2(40, 30),
+        layer := -2147483648, shadow_color := #12345678, shadow_offset := vec2(0, 0)}},
+    {control := ui.control.BUTTON, properties := {name := "upper", text := "High", size := vec2(40, 30)},
+        bindings := [{property := "layer", path := ["depth"]}]}
+]}
+ui.save_blueprint(layer_path, layer_tree, root = project, validate = true)
+free(layer_tree)
+layer_tree = ui.read_blueprint(layer_path, root = project)
+assert(layer_tree.children[0].properties.layer == -2147483648)
+assert(layer_tree.children[0].properties.shadow_offset == vec2(0, 0))
+ui.save_blueprint(layer_path, layer_tree, root = project, validate = true)
+free(layer_tree)
+layer_host := {control := ui.control.PANEL, children := [{component := layer_path,
+    properties := {name := "layered"}, overrides := {depth := -2147483648}}]}
+layer_live := ui.preview_blueprint("assets/ui/layer-host.ui", layer_host, root = project)
+free(layer_host)
+layered := layer_live.nodes.layered
+ui.layout(layer_live, size = vec2(50, 40))
+assert(ui.pick(layer_live, vec2(4, 4)) == layered.nodes.upper)
+layered.nodes.lower.style(layer = 0)
+assert(ui.pick(layer_live, vec2(4, 4)) == layered.nodes.lower)
+layered.properties.depth = 2147483647
+assert(ui.pick(layer_live, vec2(4, 4)) == layered.nodes.upper)
+free(layer_live)
+
 // Animated definitions deduplicate image resources and survive a linked blueprint round trip.
 animated_path := "assets/ui/animated.ui"
 animation_sheet := image.create(8, 8, #60b080)

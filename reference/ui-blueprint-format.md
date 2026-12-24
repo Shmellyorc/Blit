@@ -39,7 +39,10 @@ path/region record), optional `slice` (authoring label), and optional positive
 the initial clip; `autoplay` defaults to true and `speed` to 1. The image
 resource table deduplicates frame references and includes them in publishing.
 Label `shadow_color` and `shadow_offset` use their normal color and vector
-encodings, with transparent and zero defaults.
+encodings, with transparent and `vec2(1, 1)` defaults. Explicit offsets,
+including `vec2(0, 0)`, are stored and preserved. The `layer` property is a
+signed 32-bit integer with default zero; negative and positive values use
+the existing signed scalar encoding.
 
 The `theme` property names a binary `.uitheme` asset. The prepared blueprint
 retains the loaded theme and its media. Set `variation` on a node to use its

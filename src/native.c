@@ -1583,6 +1583,7 @@ static const ParameterInfo ui_color_picker_parameters[] = {
 static const ParameterInfo ui_color_picker_button_parameters[] = {
     GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("value", TYPE_COLOR), GAME_PARAMETER("name", TYPE_STRING),
 };
+static const ParameterInfo ui_color_picker_mode_parameters[] = {GAME_PARAMETER("mode", TYPE_STRING)};
 static const ParameterInfo ui_menu_parameters[] = {
     GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("options", TYPE_ARRAY), GAME_PARAMETER("name", TYPE_STRING),
 };
@@ -2675,6 +2676,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_SELECT_ITEM] = {TEXT("select_item"), ui_select_item_parameters, 2, 3, TYPE_VOID},
     [NATIVE_UI_COLORPICKER] = {TEXT("colorpicker"), ui_color_picker_parameters, 0, 2, TYPE_UI_NODE},
     [NATIVE_UI_COLORPICKERBUTTON] = {TEXT("colorpickerbutton"), ui_color_picker_button_parameters, 0, 3, TYPE_UI_NODE},
+    [NATIVE_UI_COLORPICKER_MODES] = {TEXT("colorpicker_modes"), ui_node_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_UI_COLORPICKER_MODE] = {TEXT("colorpicker_mode"), ui_color_picker_mode_parameters, 0, 1, TYPE_STRING},
     [NATIVE_UI_MENUBUTTON] = {TEXT("menubutton"), ui_menu_parameters, 2, 3, TYPE_UI_NODE},
     [NATIVE_UI_OPTIONBUTTON] = {TEXT("optionbutton"), ui_option_parameters, 1, 4, TYPE_UI_NODE},
     [NATIVE_UI_NINEPATCH] = {TEXT("ninepatch"), ui_ninepatch_parameters, 2, 3, TYPE_UI_NODE},
@@ -2982,6 +2985,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_UI_PANEL, NATIVE_UI_SET_CHOICES, NATIVE_UI_SAVE_DEFINITIONS},
         {NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_SEQUENCE, NATIVE_ANIMATION_SPEED},
         {NATIVE_UI_PANEL, NATIVE_UI_ANIMATEDIMAGE, NATIVE_UI_ANIMATOR},
+        {NATIVE_UI_PANEL, NATIVE_UI_COLORPICKER_MODES, NATIVE_UI_COLORPICKER_MODE},
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_TEXTURE_CELLS, NATIVE_FONT_TEXTURE_CELLS},

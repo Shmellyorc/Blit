@@ -1,6 +1,7 @@
 import math
 import text
 import ui
+import "./color_picker" as color_picker
 
 fn summary(caption : string) -> string
     excerpt := text.substring(caption, 0, math.min(40, count(caption)))
@@ -24,7 +25,7 @@ export fn open(authored : any, limit : int) -> dict
     list := ui.listview(name = "text_run_list")
     caption := ui.textarea("", name = "text_run_caption")
     inherit := ui.checkbox("Theme color", name = "text_run_inherit")
-    paint := ui.colorpickerbutton(value = #ffffffff, name = "text_run_color")
+    paint := color_picker.button(#ffffffff, "", "text_run_color")
     append := ui.button("Add", name = "text_run_add")
     discard := ui.button("Remove", name = "text_run_remove")
     earlier := ui.button("Up", name = "text_run_up")

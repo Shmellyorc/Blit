@@ -62,16 +62,21 @@ enum { UI_COLOR_CHANNELS = 4, UI_PICKER_HEX = UI_COLOR_CHANNELS + 1 };
 
 typedef struct {
     TextLayout labels[UI_PICKER_HEX];
+    TextLayout captions[UI_COLOR_CHANNELS];
+    TextLayout mode_labels[UI_PICKER_MODE_COUNT];
     TextLayout entry_layout;
     TextCaretMap entry_carets;
     TextLayoutOptions typography;
     const Font *font;
     uint64_t font_revision;
     uint32_t color;
+    UiPickerMode *shared_mode;
+    UiPickerMode label_mode;
+    double hue;
     unsigned active;
     unsigned entry_field;
     size_t entry_length, entry_caret, entry_anchor;
-    char entry[10];
+    char entry[16];
     bool entry_invalid;
 } UiColorPicker;
 
@@ -484,13 +489,28 @@ UiRangeGeometry ui_range_box(Rect area, UiRange range, UiRangeStyle style, UiKin
 Rect ui_scrollbar_button(const UiRangeGeometry *geometry, bool increment);
 UiPart ui_range_part_at(const UiRangeGeometry *geometry, Vec2 point);
 Rect ui_picker_popup_bounds(const UiNode *node, Rect viewport);
-Rect ui_picker_content(const UiNode *node, Rect bounds);
-Rect ui_picker_row(Rect content, unsigned row);
-Rect ui_picker_track_area(Rect row);
-Rect ui_picker_field_area(Rect content, unsigned field);
+typedef struct {
+    Rect modes[UI_PICKER_MODE_COUNT];
+    Rect swatch;
+    Rect rows[UI_COLOR_CHANNELS];
+    Rect tracks[UI_COLOR_CHANNELS];
+    Rect fields[UI_PICKER_HEX];
+    Rect captions[UI_COLOR_CHANNELS];
+} UiPickerGeometry;
+UiPickerGeometry ui_picker_geometry(const UiNode *node, Rect bounds);
 unsigned ui_picker_channel(uint32_t color, unsigned channel);
+bool ui_picker_has_modes(const UiNode *node);
+UiPickerMode ui_picker_mode(const UiNode *node);
+void ui_picker_sync_mode(UiNode *node);
+void ui_picker_select_mode(UiNode *node, UiPickerMode mode);
+double ui_picker_component(const UiNode *node, unsigned channel);
+double ui_picker_maximum(const UiNode *node, unsigned channel);
+const char *ui_picker_set_component(UiNode *node, unsigned channel, double value);
+int ui_picker_format(const UiNode *node, unsigned channel, char *buffer, size_t size);
 void ui_picker_typography(UiNode *node, const Font *font, TextLayoutOptions options);
 const char *ui_picker_label(const UiNode *node, unsigned channel, const TextLayout **result);
+const char *ui_picker_caption(const UiNode *node, unsigned channel, const TextLayout **result);
+const char *ui_picker_mode_label(const UiNode *node, UiPickerMode mode, const TextLayout **result);
 void ui_picker_invalidate_entry(UiColorPicker *picker);
 const char *ui_picker_entry_layout(UiColorPicker *picker);
 double ui_picker_entry_position(const UiColorPicker *picker, size_t offset);

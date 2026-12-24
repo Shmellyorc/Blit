@@ -15,6 +15,7 @@ import text
 import ui
 import window
 import "./editor" as designer
+import "./color_picker" as color_picker
 import "./pickers" as pickers
 import "./properties" as props
 import "./recovery-driver" as recovery_driver
@@ -840,6 +841,79 @@ fn verify_inspector_metadata(root : string)
     assert(saved.children[0].properties.name == "linked_caption")
 end
 
+fn verify_signed_layers_and_shadow_defaults(root : string)
+    file := "signed-layers.ui"
+    tree := {control := ui.control.PANEL, properties := {size := vec2(320, 180)}, children := [
+        {control := ui.control.LABEL, properties := {name := "caption", text := "Caption", size := vec2(80, 28)}},
+        {control := ui.control.LABEL, properties := {name := "overlay", text := "Overlay", size := vec2(80, 28),
+            shadow_offset := vec2(0, 0)}}
+    ]}
+    ui.save_blueprint(file, tree, root = root)
+    free(tree)
+    designer.open_workspace(path.join(root, file))
+    ui.select_item(named("hierarchy"), 1)
+    field := ui.child(select_property("layer"), 1)
+    assert(ui.text(field) == "0")
+    ui.focus(field)
+    ui.set_text(field, "-2147483648")
+    ui.focus()
+    designer.draw()
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.layer == -2147483648)
+    assert(saved.children[1].properties.shadow_offset == vec2(0, 0))
+    free(saved)
+    command("file_menu", "close_blueprint")
+    designer.open_workspace(path.join(root, file))
+    ui.select_item(named("hierarchy"), 1)
+    field = ui.child(select_property("layer"), 1)
+    assert(ui.text(field) == "-2147483648")
+    set_text_property("layer", "2147483647")
+    designer.draw()
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.layer == 2147483647)
+    live := ui.preview_blueprint(file, saved, root = root)
+    ui.layout(live)
+    assert(ui.pick(live, vec2(4, 4)) == live.nodes.caption)
+    free(live)
+    free(saved)
+    ui.activate(named("reset_layer"))
+    designer.draw()
+    assert(ui.text(field) == "0")
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.layer == nil)
+    free(saved)
+
+    assert(ui.value(ui.child(select_property("shadow_color"), 1)) == #00000000)
+    select_property("shadow_offset")
+    x := named("inline_shadow_offset_X")
+    y := named("inline_shadow_offset_Y")
+    assert(ui.text(x) == "1" and ui.text(y) == "1")
+    ui.set_text(x, "0")
+    ui.set_text(y, "0")
+    x.submitted.emit("0")
+    designer.draw()
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.shadow_offset == vec2(0, 0))
+    free(saved)
+    command("file_menu", "close_blueprint")
+    designer.open_workspace(path.join(root, file))
+    ui.select_item(named("hierarchy"), 1)
+    select_property("shadow_offset")
+    assert(ui.text(named("inline_shadow_offset_X")) == "0" and ui.text(named("inline_shadow_offset_Y")) == "0")
+    ui.activate(named("reset_shadow_offset"))
+    designer.draw()
+    assert(ui.text(named("inline_shadow_offset_X")) == "1" and ui.text(named("inline_shadow_offset_Y")) == "1")
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.shadow_offset == nil and saved.children[1].properties.shadow_offset == vec2(0, 0))
+    free(saved)
+    command("file_menu", "close_blueprint")
+end
+
 fn verify_action_caption_alignment()
     names := ["run_preview", "stop_preview", "add_control", "remove_control"]
     defer free(names)
@@ -1430,6 +1504,65 @@ fn animation_editor_tick(poll : bool)
     if poll then input.poll() end
     designer.update(0)
     designer.draw()
+end
+
+fn replay_color_picker(root : string, mode : string)
+    file := "color-picker.ui"
+    preference := path.join(root, "picker-mode.txt")
+    if mode == "color_picker_measure" then
+        tree := {control := ui.control.LABEL, properties := {text := "Shadow", shadow_color := #12345680}}
+        ui.save_blueprint(file, tree, root = root)
+        free(tree)
+    end
+    designer.start(path.join(root, file), true)
+    color_picker.start_at(preference)
+    if mode == "color_picker_reopen" then
+        assert(ui.colorpicker_mode() == "hsl")
+        assert(ui.value(ui.child(select_property("shadow_color"), 1)) == #abcdef33)
+        return
+    end
+    field := ui.child(select_property("shadow_color"), 1)
+    box := ui.bounds(field)
+    viewport := ui.bounds(designer.desktop)
+    width := math.min(viewport.width, math.max(box.width, 360))
+    x := math.max(0, math.min(box.x, viewport.width - width))
+    below := viewport.height - box.y - box.height
+    above := box.y
+    y := box.y + box.height
+    if below < 220 and above > below then y = box.y - 220 end
+    if y < 0 or y + 220 > viewport.height then y = 0 end
+    if mode == "color_picker_measure" then
+        print(box.x + box.width / 2, box.y + box.height / 2, x, y, width)
+        return
+    end
+    // Actual pointer clicks on each mode tab, numeric text entry and hex input.
+    for i in 2 then animation_editor_tick(true) end
+    for i in 8 then animation_editor_tick(true) end
+    assert(ui.colorpicker_mode() == "rgba255" and ui.value(field) == #12345680)
+    for i in 7 then animation_editor_tick(true) end
+    assert(ui.colorpicker_mode() == "rgba1" and ui.value(field) == #12345640)
+    for i in 4 then animation_editor_tick(true) end
+    assert(ui.colorpicker_mode() == "hsl" and ui.value(field) == #12345640)
+    for i in 5 then animation_editor_tick(true) end
+    assert(ui.value(field) == #abcdef33)
+    for i in 4 then animation_editor_tick(true) end
+    assert(ui.colorpicker_mode() == "hsl" and ui.value(field) == #abcdef33)
+    ui.activate(field)
+    command("edit_menu", "undo")
+    designer.draw()
+    assert(ui.value(ui.child(select_property("shadow_color"), 1)) == #12345640)
+    command("edit_menu", "undo")
+    designer.draw()
+    assert(ui.value(ui.child(select_property("shadow_color"), 1)) == #12345680)
+    command("edit_menu", "redo")
+    command("edit_menu", "redo")
+    designer.draw()
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint(file, root = root)
+    assert(saved.properties.shadow_color == #abcdef33)
+    free(saved)
+    color_picker.poll()
+    assert(fs.read_text(preference) == "hsl")
 end
 
 fn replay_animation_editor(root : string, measure : bool)
@@ -3162,6 +3295,12 @@ export fn enter()
             window.close()
             return
         end
+    else if mode == "color_picker_measure" or mode == "color_picker_replay" or mode == "color_picker_reopen" then
+        replay_color_picker(root, mode)
+        if mode == "color_picker_measure" then
+            window.close()
+            return
+        end
     else if mode == "array_drag_measure" or mode == "array_drag_replay" then
         replay_array_drag(root, mode == "array_drag_measure")
         if mode == "array_drag_measure" then
@@ -3177,6 +3316,7 @@ export fn enter()
         verify_inspector_metadata(root)
         verify_child_alignment(root)
         verify_text_alignment(root)
+        verify_signed_layers_and_shadow_defaults(root)
     else if mode == "workspace" then
         designer.start(root, true)
         verify_project_asset_identity(root)

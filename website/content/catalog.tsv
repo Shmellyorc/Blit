@@ -884,6 +884,8 @@ ui	read_definitions	function	dict	path : string	?root : string
 ui	save_definitions	function	string	path : string	document : dict	?root : string	?expected_revision : string
 ui	animatedimage	function	ui_node	?definition : animation	?animation : string	?autoplay : bool	?speed : float	?name : string	?mode : ui_image_mode
 ui	animator	function	animator	node : ui_node
+ui	colorpicker_modes	function	void	node : ui_node
+ui	colorpicker_mode	function	string	?mode : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

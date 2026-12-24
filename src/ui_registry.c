@@ -236,6 +236,9 @@ UiStyle ui_default_style(UiKind kind)
                      .clip = ui_control_has(kind, UI_CONTROL_CLIP),
                      .child_horizontal = UI_ALIGN_UNSET, .child_vertical = UI_ALIGN_UNSET, .text_valign = UI_ALIGN_UNSET};
     switch (kind) {
+    case UI_LABEL:
+        style.shadow_offset = (Vec2){1, 1};
+        break;
     case UI_SPLITPANEL: case UI_HSPLIT: case UI_VSPLIT:
         style.spacing = 6;
         break;

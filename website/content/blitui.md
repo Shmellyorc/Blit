@@ -118,11 +118,18 @@ reorder siblings. Undo and redo restore hierarchy changes. Ordinary controls
 place their children freely using offsets and alignment. Containers arrange
 their direct children according to their layout rules.
 
+Set a control's **Layer** in Layout to a signed integer. Negative layers
+appear behind layer zero, positive layers appear in front, and equal layers
+follow sibling order. Enter the value or click away to commit it. Reset
+restores zero. Layer changes affect painting and hit testing without changing
+layout.
+
 Select a Label and expand **Text Shadow** in Properties. Choose Shadow Color
 with the existing RGBA picker and enter the signed X and Y Shadow Offset.
-Alpha zero disables the shadow and both offset components default to zero.
+Alpha zero disables the shadow and both offset components default to one.
 Shadows use the same texture or scalable font as the foreground text and
-leave its layout size unchanged. Reset removes the authored override.
+leave its layout size unchanged. Reset removes the authored override, while
+explicit offsets such as `vec2(0, 0)` remain preserved in saved documents.
 
 ```blit
 import ui
@@ -134,6 +141,17 @@ ui.style(child, offset = vec2(0, 28))
 ui.add(label, child)
 free(label)
 ```
+
+### Edit colors
+
+Open any color swatch in Properties, the Theme Editor or rich text editor.
+Choose RGBA 255, RGBA 1.0, HSV or HSL. Each channel has a slider and an editable
+numeric field; the hex field accepts six- or eight-digit colors. HSV and HSL
+use degrees for hue and percentages for the remaining channels. The selected
+mode is remembered across Designer sessions without changing the document.
+Switching modes preserves the exact RGBA bytes, while actual color changes
+update the canvas and participate in undo and redo. Hue is retained while
+adjusting gray or transparent colors.
 
 ## AnimatedImage
 

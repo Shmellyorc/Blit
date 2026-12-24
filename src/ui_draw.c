@@ -361,9 +361,18 @@ static const char *draw_swatch(const UiDraw *draw, const UiNode *node, Rect boun
     if (!rule && (color & 255u) < 255) {
         failure = fill(draw->graphics, bounds, color_multiply(tint, 0x999999ff));
         double width = bounds.width * 0.5, height = bounds.height * 0.5;
-        for (unsigned i = 0; i < 2 && !failure; ++i) {
-            Rect cell = {bounds.x + i * width, bounds.y + i * height, width, height};
-            failure = fill(draw->graphics, cell, color_multiply(tint, 0xddddddff));
+        if (ui_picker_has_modes(node) && bounds.width > bounds.height * 2) {
+            width = fmax(6, height);
+            for (double x = 0; x < bounds.width && !failure; x += width) {
+                unsigned i = (unsigned)(x / width);
+                Rect cell = {bounds.x + x, bounds.y + (i % 2) * height, fmin(width, bounds.width - x), height};
+                failure = fill(draw->graphics, cell, color_multiply(tint, 0xddddddff));
+            }
+        } else {
+            for (unsigned i = 0; i < 2 && !failure; ++i) {
+                Rect cell = {bounds.x + i * width, bounds.y + i * height, width, height};
+                failure = fill(draw->graphics, cell, color_multiply(tint, 0xddddddff));
+            }
         }
     }
     if (failure) return failure;
@@ -378,6 +387,7 @@ static const char *draw_picker_field(const UiDraw *draw, const UiNode *node, Rec
     UiColorPicker *picker = node->node_overrides->color_picker;
     bool editing = picker->entry_field == field;
     bool hex = field == UI_PICKER_HEX;
+    bool prefixed = !hex && !picker->shared_mode;
     uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
     uint32_t surface = color_multiply(tint, theme->colors[UI_SURFACE_COLOR]);
     uint32_t border = color_multiply(tint, editing ? (picker->entry_invalid ? 0xdb6464ffu : theme->colors[UI_FOCUS_COLOR]) :
@@ -392,7 +402,7 @@ static const char *draw_picker_field(const UiDraw *draw, const UiNode *node, Rec
     if (!failure) failure = draw_rect(draw->graphics, frame, false, 1, border);
     const TextLayout *label = NULL;
     if (!failure) failure = ui_picker_label(node, field - 1, &label);
-    if (!failure && label && label->size && (!editing || !hex)) {
+    if (!failure && label && label->size && (!editing || prefixed)) {
         Rect label_clip = clip;
         if (editing) label_clip.width = fmax(0, fmin(label_clip.x + label_clip.width, box.x + 17) - label_clip.x);
         if (drawable(label_clip)) failure = text_draw_layout_clipped(draw->graphics, label,
@@ -401,7 +411,7 @@ static const char *draw_picker_field(const UiDraw *draw, const UiNode *node, Rec
     if (!failure && editing) failure = ui_picker_entry_layout(picker);
     if (!failure && editing && picker->entry_layout.size) {
         const TextLayout *layout = &picker->entry_layout;
-        Vec2 origin = {box.x + (hex ? 4 : 18), box.y + (box.height - layout->height) * 0.5};
+        Vec2 origin = {box.x + (prefixed ? 18 : 4), box.y + (box.height - layout->height) * 0.5};
         clip.x = fmax(clip.x, origin.x);
         clip.width = fmax(0, fmin(box.x + box.width, has_clip ? prior.x + prior.width : box.x + box.width) - clip.x);
         if (drawable(clip)) {
@@ -423,24 +433,37 @@ static const char *draw_picker_field(const UiDraw *draw, const UiNode *node, Rec
 static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect bounds, Rect clip, const UiTheme *theme,
                                uint32_t tint, UiPartState state)
 {
-    Rect content = ui_picker_content(node, bounds);
-    if (!drawable(content)) return NULL;
-    Rect swatch = ui_picker_row(content, 0);
-    Rect hex = ui_picker_field_area(content, UI_PICKER_HEX);
-    swatch.width = fmax(0, hex.x - swatch.x - 4);
-    swatch.height *= 0.75;
-    const char *failure = draw_swatch(draw, node, swatch, state, tint);
-    if (!failure) failure = draw_picker_field(draw, node, hex, UI_PICKER_HEX, theme, tint, state);
+    ui_picker_sync_mode((UiNode *)node);
+    UiPickerGeometry layout = ui_picker_geometry(node, bounds);
+    const char *failure = draw_swatch(draw, node, layout.swatch, state, tint);
+    if (!failure) failure = draw_picker_field(draw, node, layout.fields[UI_COLOR_CHANNELS], UI_PICKER_HEX, theme, tint, state);
     const UiColorPicker *picker = node->node_overrides->color_picker;
     bool focused = object_handle_equal(node->handle, draw->focused);
     const UiInteraction *interaction = draw->interaction;
     bool pointer = interaction && interaction->pointer_present &&
                    (node->kind == UI_COLORPICKERBUTTON || object_handle_equal(node->handle, draw->hovered)) &&
                    pointer_in_draw_bounds(draw, bounds, clip);
+    bool modes = ui_picker_has_modes(node);
+    if (modes) {
+        uint32_t ink = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
+        for (unsigned i = 0; i < UI_PICKER_MODE_COUNT && !failure; ++i) {
+            Rect tab = layout.modes[i];
+            bool selected = i == (unsigned)ui_picker_mode(node);
+            bool hovered = pointer && ui_contains_point(tab, interaction->pointer);
+            UiPartState tab_state = state == UI_PART_DISABLED ? state : selected ? UI_PART_FOCUSED :
+                                    hovered ? UI_PART_HOVERED : UI_PART_NORMAL;
+            failure = part_box(draw, node, tab, UI_PART_ITEM, tab_state, tint,
+                               selected ? color_multiply(tint, theme->colors[UI_HOVER_COLOR]) : 0);
+            const TextLayout *label;
+            if (!failure) failure = ui_picker_mode_label(node, (UiPickerMode)i, &label);
+            if (!failure && label && label->size) failure = text_draw_layout_clipped(draw->graphics, label,
+                (Vec2){tab.x + (tab.width - label->width) * 0.5, tab.y + (tab.height - label->height) * 0.5}, ink, &tab);
+        }
+    }
     const uint32_t channels[] = {0xff6b68ff, 0x63d994ff, 0x78aaffff, 0xe8ebf4ff};
     for (unsigned i = 0; i < UI_COLOR_CHANNELS && !failure; ++i) {
-        Rect row = ui_picker_row(content, i + 1);
-        Rect area = ui_picker_track_area(row);
+        Rect row = layout.rows[i];
+        Rect area = layout.tracks[i];
         bool active = focused && i == picker->active && state != UI_PART_DISABLED;
         bool captured = interaction && interaction->color_capture == i + 1 && state == UI_PART_PRESSED;
         bool hovered = pointer && ui_contains_point(row, interaction->pointer);
@@ -448,19 +471,28 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
                                hovered ? UI_PART_HOVERED : active ? UI_PART_FOCUSED : UI_PART_NORMAL;
         failure = part_box(draw, node, row, UI_PART_ITEM, row_state, tint,
                            active ? color_multiply(tint, theme->colors[UI_HOVER_COLOR]) : 0);
-        UiRange range = {.maximum = 255, .value = ui_picker_channel(picker->color, i)};
+        UiRange range = {.maximum = ui_picker_maximum(node, i), .value = ui_picker_component(node, i)};
+        if (!failure && modes) {
+            const TextLayout *label;
+            Rect caption = layout.captions[i];
+            failure = ui_picker_caption(node, i, &label);
+            if (!failure && label && label->size) failure = text_draw_layout_clipped(draw->graphics, label,
+                (Vec2){caption.x + 2, caption.y + (caption.height - label->height) * 0.5},
+                color_multiply(tint, theme->colors[UI_TEXT_COLOR]), &caption);
+        }
         if (!failure && drawable(area)) {
             UiRangeGeometry geometry = ui_range_box(area, range, (UiRangeStyle){0}, UI_SLIDER);
             UiPart hovered_part = hovered && ui_contains_point(area, interaction->pointer) ?
                                   ui_range_part_at(&geometry, interaction->pointer) : UI_PART_COUNT;
             UiPart captured_part = captured ? interaction->range_capture : UI_PART_COUNT;
             UiPartState resting = state == UI_PART_DISABLED ? state : active ? UI_PART_FOCUSED : UI_PART_NORMAL;
-            uint32_t accent = row_state == UI_PART_DISABLED ? theme->colors[UI_DISABLED_COLOR] : channels[i];
+            uint32_t accent = row_state == UI_PART_DISABLED ? theme->colors[UI_DISABLED_COLOR] :
+                              ui_picker_mode(node) >= UI_PICKER_HSV ? theme->colors[UI_ACCENT_COLOR] : channels[i];
             failure = draw_range_parts(draw, node, geometry, range_part_states(hovered_part, captured_part, resting), tint,
                                        color_multiply(tint, theme->colors[UI_PRESSED_COLOR]),
                                        color_multiply(tint, accent), true, false);
         }
-        if (!failure) failure = draw_picker_field(draw, node, ui_picker_field_area(content, i + 1), i + 1,
+        if (!failure) failure = draw_picker_field(draw, node, layout.fields[i], i + 1,
                                                    theme, tint, row_state);
     }
     return failure;

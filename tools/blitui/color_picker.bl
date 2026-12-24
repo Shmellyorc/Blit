@@ -1,0 +1,55 @@
+import fs
+import path
+import text
+import ui
+
+preference_file := ""
+last_mode := "rgba255"
+
+export fn button(value : color, caption : string, name : string) -> ui_node
+    picker := ui.colorpickerbutton(text = caption, value = value, name = name)
+    ui.colorpicker_modes(picker)
+    return picker
+end
+
+export fn start_at(file : string)
+    preference_file = file
+    if file != "" then
+        try
+            info := fs.info(preference_file)
+            if info != nil then
+                defer free(info)
+                if info.kind == fs.kind.FILE and info.size <= 16 then
+                    mode := text.trim(fs.read_text(preference_file))
+                    ui.colorpicker_mode(mode)
+                end
+            end
+        catch problem
+            print("Could not read color picker preference: {problem}")
+        end
+    end
+    last_mode = ui.colorpicker_mode()
+end
+
+export fn start(persistent : bool)
+    if persistent then
+        try
+            start_at(path.join(fs.userdata("blitui"), "color-picker-mode.txt"))
+        catch problem
+            print("Could not locate color picker preference: {problem}")
+            start_at("")
+        end
+    else start_at("") end
+end
+
+export fn poll()
+    if preference_file == "" then return end
+    mode := ui.colorpicker_mode()
+    if mode == last_mode then return end
+    last_mode = mode
+    try
+        fs.write_text(preference_file, mode)
+    catch problem
+        print("Could not save color picker preference: {problem}")
+    end
+end

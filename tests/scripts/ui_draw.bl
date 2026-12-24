@@ -116,15 +116,30 @@ draw.clear(#000000)
 ui.draw(root, position = vec2(2, 2))
 
 // Changing layers switches between sorted and insertion order without rebuilding the tree.
+ui.style(front, layer = 0)
+ui.draw(root, position = vec2(2, 2))
+pixels = canvas.to_image(surface)
+assert(image.get_pixel(pixels, 13, 33) == #e35b5b)
+assert(ui.pick(root, vec2(13, 33)) == front)
+free(pixels)
 ui.style(front, layer = -1)
 ui.draw(root, position = vec2(2, 2))
 pixels = canvas.to_image(surface)
 assert(image.get_pixel(pixels, 13, 33) == #5476de)
+assert(ui.pick(root, vec2(13, 33)) == back)
+free(pixels)
+ui.style(front, layer = -2)
+ui.style(back, layer = 0)
+ui.draw(root, position = vec2(2, 2))
+pixels = canvas.to_image(surface)
+assert(image.get_pixel(pixels, 13, 33) == #5476de)
+assert(ui.pick(root, vec2(13, 33)) == back)
 free(pixels)
 ui.style(front, layer = 2)
 ui.draw(root, position = vec2(2, 2))
 pixels = canvas.to_image(surface)
 assert(image.get_pixel(pixels, 13, 33) == #e35b5b)
+assert(ui.pick(root, vec2(13, 33)) == front)
 free(pixels)
 free(root)
 
@@ -1074,10 +1089,14 @@ fn compare_shadow(target : canvas, face : font)
     defer free(shadow_theme)
     ui.set_theme(shadow_label, shadow_theme)
     ink := #e6a13280
-    offsets := [vec2(8, 7), vec2(-7, -3), vec2(0, 0)]
+    offsets := [vec2(1, 1), vec2(8, 7), vec2(-7, -3), vec2(0, 0)]
     defer free(offsets)
-    for offset in offsets then
-        ui.theme_style(shadow_theme, ui.control.LABEL, shadow_color = ink, shadow_offset = offset)
+    for index, offset in offsets then
+        if index == 0 then
+            ui.theme_style(shadow_theme, ui.control.LABEL, shadow_color = ink)
+        else
+            ui.theme_style(shadow_theme, ui.control.LABEL, shadow_color = ink, shadow_offset = offset)
+        end
         assert(ui.layout(shadow_label) == extent)
         draw.clear(#22252a)
         ui.draw(shadow_label, position = vec2(20, 20))

@@ -7,6 +7,7 @@ import text
 import ui
 import window
 import "./atlas" as atlas
+import "./color_picker" as color_picker
 import "./documents" as docs
 import "./resource_health" as health
 import "./pickers" as pickers
@@ -51,7 +52,7 @@ parts := ui.listview(name = "theme_parts")
 states := ui.listview(name = "theme_states")
 part_page := ui.vbox([ui.label("Component"), parts], spacing = 5)
 state_page := ui.vbox([ui.label("Interaction state"), states], spacing = 5)
-color := ui.colorpickerbutton(text = "Tint / fill", value = #ffffffff, name = "theme_paint_color")
+color := color_picker.button(#ffffffff, "Tint / fill", "theme_paint_color")
 image_field := ui.textbox(name = "theme_image")
 browse_image := ui.button("Browse image", name = "theme_browse_image")
 edit_region := ui.button("Region & patch…", name = "theme_atlas")

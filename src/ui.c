@@ -1,5 +1,6 @@
 #include "ui_internal.h"
 #include "animation.h"
+#include "game_value.h"
 #include "ui_blueprint_runtime.h"
 #include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
@@ -279,6 +280,8 @@ void ui_destroy(UiNode *node)
         UiColorPicker *picker = node->node_overrides->color_picker;
         if (picker) {
             for (unsigned i = 0; i < UI_PICKER_HEX; ++i) text_layout_destroy(&picker->labels[i]);
+            for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) text_layout_destroy(&picker->captions[i]);
+            for (unsigned i = 0; i < UI_PICKER_MODE_COUNT; ++i) text_layout_destroy(&picker->mode_labels[i]);
             ui_picker_invalidate_entry(picker);
             free(picker);
         }
@@ -1269,6 +1272,51 @@ unsigned ui_picker_channel(uint32_t color, unsigned channel)
     return (color >> (8 * (UI_COLOR_CHANNELS - 1 - channel))) & 255u;
 }
 
+bool ui_picker_has_modes(const UiNode *node)
+{
+    return node->node_overrides && node->node_overrides->color_picker &&
+           node->node_overrides->color_picker->shared_mode;
+}
+
+UiPickerMode ui_picker_mode(const UiNode *node)
+{
+    return ui_picker_has_modes(node) ? *node->node_overrides->color_picker->shared_mode : UI_PICKER_RGBA255;
+}
+
+void ui_picker_sync_mode(UiNode *node)
+{
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    UiPickerMode mode = ui_picker_mode(node);
+    if (picker->label_mode == mode) return;
+    picker->label_mode = mode;
+    for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
+        text_layout_destroy(&picker->labels[i]);
+        text_layout_destroy(&picker->captions[i]);
+    }
+    ui_picker_clear_entry(node);
+}
+
+void ui_picker_select_mode(UiNode *node, UiPickerMode mode)
+{
+    if (!ui_picker_has_modes(node) || mode >= UI_PICKER_MODE_COUNT) return;
+    *node->node_overrides->color_picker->shared_mode = mode;
+    ui_picker_sync_mode(node);
+}
+
+const char *ui_enable_color_picker_modes(UiNode *node, UiPickerMode *mode)
+{
+    if (!ui_color_kind(node->kind)) return "editing modes require a color picker";
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    if (!picker->shared_mode) {
+        double brightness;
+        picker->hue = color_hue_saturation(picker->color, &brightness).x;
+        for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) text_layout_destroy(&picker->labels[i]);
+    }
+    picker->shared_mode = mode;
+    ui_picker_sync_mode(node);
+    return NULL;
+}
+
 const char *ui_set_color(UiNode *node, uint32_t color)
 {
     if (!ui_color_kind(node->kind)) return "color value requires a color picker";
@@ -1279,8 +1327,16 @@ const char *ui_set_color(UiNode *node, uint32_t color)
         if (!picker) return "out of memory allocating color picker";
         node->node_overrides->color_picker = picker;
     }
+    uint32_t changed = color ^ picker->color;
+    bool rgb_changed = (changed >> 8) != 0;
+    if (picker->shared_mode && rgb_changed) {
+        double brightness;
+        Vec2 hsv = color_hue_saturation(color, &brightness);
+        if (hsv.y > 0) picker->hue = hsv.x;
+    }
     for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
-        if (ui_picker_channel(color ^ picker->color, i)) text_layout_destroy(&picker->labels[i]);
+        if ((picker->shared_mode && rgb_changed && i < 3) || ui_picker_channel(changed, i))
+            text_layout_destroy(&picker->labels[i]);
     }
     if (picker->color != color) {
         text_layout_destroy(&picker->labels[UI_COLOR_CHANNELS]);
@@ -1296,6 +1352,78 @@ uint32_t ui_color(const UiNode *node)
     return picker ? picker->color : UINT32_MAX;
 }
 
+double ui_picker_maximum(const UiNode *node, unsigned channel)
+{
+    UiPickerMode mode = ui_picker_mode(node);
+    if (mode == UI_PICKER_RGBA255) return 255;
+    if (mode == UI_PICKER_RGBA1) return 1;
+    return channel == 0 ? 360 : 100;
+}
+
+static void picker_hsv(const UiColorPicker *picker, double *saturation, double *brightness)
+{
+    *saturation = color_hue_saturation(picker->color, brightness).y;
+}
+
+double ui_picker_component(const UiNode *node, unsigned channel)
+{
+    const UiColorPicker *picker = node->node_overrides->color_picker;
+    UiPickerMode mode = ui_picker_mode(node);
+    if (mode <= UI_PICKER_RGBA1 || channel == 3)
+        return ui_picker_channel(picker->color, channel) * ui_picker_maximum(node, channel) / 255;
+    if (channel == 0) return picker->hue;
+    double saturation, brightness;
+    picker_hsv(picker, &saturation, &brightness);
+    if (mode == UI_PICKER_HSL) {
+        double lightness = brightness * (1 - saturation * 0.5);
+        saturation = lightness > 0 && lightness < 1 ? (brightness - lightness) / fmin(lightness, 1 - lightness) : 0;
+        brightness = lightness;
+    }
+    return 100 * (channel == 1 ? saturation : brightness);
+}
+
+const char *ui_picker_set_component(UiNode *node, unsigned channel, double value)
+{
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    UiPickerMode mode = ui_picker_mode(node);
+    double maximum = ui_picker_maximum(node, channel);
+    value = fmax(0, fmin(maximum, value));
+    uint32_t color = picker->color;
+    if (mode <= UI_PICKER_RGBA1 || channel == 3) {
+        unsigned shift = 8 * (UI_COLOR_CHANNELS - 1 - channel);
+        uint32_t byte = (uint32_t)lround(value * 255 / maximum);
+        return ui_set_color(node, (color & ~(UINT32_C(255) << shift)) | (byte << shift));
+    }
+    double hue = picker->hue;
+    double saturation = ui_picker_component(node, 1) / 100;
+    double third = ui_picker_component(node, 2) / 100;
+    if (channel == 0) hue = value;
+    else if (channel == 1) saturation = value / 100;
+    else third = value / 100;
+    if (mode == UI_PICKER_HSL) {
+        double brightness = third + saturation * fmin(third, 1 - third);
+        saturation = brightness > 0 ? 2 * (1 - third / brightness) : 0;
+        third = brightness;
+    }
+    const char *failure = ui_set_color(node, color_from_hsv(hue, saturation, third, (uint8_t)color));
+    if (!failure && channel == 0) {
+        // Hue remains editable even when a gray color has no intrinsic hue.
+        picker->hue = hue;
+        text_layout_destroy(&picker->labels[0]);
+    }
+    return failure;
+}
+
+int ui_picker_format(const UiNode *node, unsigned channel, char *buffer, size_t size)
+{
+    double value = ui_picker_component(node, channel);
+    switch (ui_picker_mode(node)) {
+    case UI_PICKER_RGBA255: return snprintf(buffer, size, "%.0f", value);
+    case UI_PICKER_RGBA1: return snprintf(buffer, size, "%.3f", value);
+    default: return snprintf(buffer, size, "%.2f", value);
+    }
+}
+
 void ui_picker_typography(UiNode *node, const Font *font, TextLayoutOptions options)
 {
     if (!node->node_overrides || !node->node_overrides->color_picker) return;
@@ -1304,6 +1432,8 @@ void ui_picker_typography(UiNode *node, const Font *font, TextLayoutOptions opti
     if (picker->font_revision == revision && picker->typography.size == options.size &&
         picker->typography.spacing == options.spacing) return;
     for (unsigned i = 0; i < UI_PICKER_HEX; ++i) text_layout_destroy(&picker->labels[i]);
+    for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) text_layout_destroy(&picker->captions[i]);
+    for (unsigned i = 0; i < UI_PICKER_MODE_COUNT; ++i) text_layout_destroy(&picker->mode_labels[i]);
     ui_picker_invalidate_entry(picker);
     picker->font = font;
     picker->font_revision = revision;
@@ -1317,9 +1447,11 @@ const char *ui_picker_label(const UiNode *node, unsigned channel, const TextLayo
     if (!picker || !picker->font) return NULL;
     TextLayout *label = &picker->labels[channel];
     if (!label->size) {
-        char caption[10];
-        int length = channel == UI_COLOR_CHANNELS ? snprintf(caption, sizeof caption, "#%08X", picker->color) :
-            snprintf(caption, sizeof caption, "%c %u", "RGBA"[channel], ui_picker_channel(picker->color, channel));
+        char caption[16];
+        int length;
+        if (channel == UI_COLOR_CHANNELS) length = snprintf(caption, sizeof caption, "#%08X", picker->color);
+        else if (picker->shared_mode) length = ui_picker_format(node, channel, caption, sizeof caption);
+        else length = snprintf(caption, sizeof caption, "%c %u", "RGBA"[channel], ui_picker_channel(picker->color, channel));
         const char *failure = text_layout(picker->font, (Text){caption, (size_t)length}, &picker->typography, label);
         if (failure) {
             text_layout_destroy(label);
@@ -1328,6 +1460,30 @@ const char *ui_picker_label(const UiNode *node, unsigned channel, const TextLayo
     }
     *result = label;
     return NULL;
+}
+
+static const char *picker_cached_caption(UiColorPicker *picker, Text caption, TextLayout *layout, const TextLayout **result)
+{
+    *result = NULL;
+    if (!picker->font) return NULL;
+    const char *failure = layout->size ? NULL : text_layout(picker->font, caption, &picker->typography, layout);
+    if (failure) text_layout_destroy(layout);
+    else *result = layout;
+    return failure;
+}
+
+const char *ui_picker_caption(const UiNode *node, unsigned channel, const TextLayout **result)
+{
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    const char *names = ui_picker_mode(node) == UI_PICKER_HSV ? "HSVA" : ui_picker_mode(node) == UI_PICKER_HSL ? "HSLA" : "RGBA";
+    return picker_cached_caption(picker, (Text){names + channel, 1}, &picker->captions[channel], result);
+}
+
+const char *ui_picker_mode_label(const UiNode *node, UiPickerMode mode, const TextLayout **result)
+{
+    static const char *const names[] = {"RGBA 255", "RGBA 1.0", "HSV", "HSL"};
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    return picker_cached_caption(picker, text_from_cstr(names[mode]), &picker->mode_labels[mode], result);
 }
 
 void ui_picker_invalidate_entry(UiColorPicker *picker)

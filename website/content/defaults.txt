@@ -204,3 +204,4 @@ ui.set_canvas.stretch Omit to use the authored CanvasView stretch setting, or fa
 animation.set_clip.source Omit when each frame supplies an image or image slice.
 ui.animatedimage.definition Omit to create an empty editable default sequence.
 ui.animatedimage.animation Omit to select default, or the first available clip.
+ui.colorpicker_mode.mode Omit to query the current editing mode, initially rgba255.
