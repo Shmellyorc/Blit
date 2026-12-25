@@ -914,16 +914,13 @@ static const char *reserve_batch(Graphics *graphics, size_t count, GpuTexture *t
     return NULL;
 }
 
-static bool quad_outside(const Vec2 points[4], SDL_Rect clip)
+static unsigned clip_edges(SDL_Rect clip, Vec2 point)
 {
     // Keep edge pixels even when conversion to GPU float positions rounds outwards.
     double left = clip.x - 1.0, top = clip.y - 1.0;
     double right = clip.x + clip.w + 1.0, bottom = clip.y + clip.h + 1.0;
-    return !clip.w || !clip.h ||
-           (points[0].x < left && points[1].x < left && points[2].x < left && points[3].x < left) ||
-           (points[0].x > right && points[1].x > right && points[2].x > right && points[3].x > right) ||
-           (points[0].y < top && points[1].y < top && points[2].y < top && points[3].y < top) ||
-           (points[0].y > bottom && points[1].y > bottom && points[2].y > bottom && points[3].y > bottom);
+    return (point.x < left ? 1u : 0u) | (point.x > right ? 2u : 0u) |
+           (point.y < top ? 4u : 0u) | (point.y > bottom ? 8u : 0u);
 }
 
 static const char *sprite_points(const Graphics *graphics, const RenderSurface *surface, Vec2 dimensions,
@@ -972,7 +969,12 @@ static const char *sprite_points(const Graphics *graphics, const RenderSurface *
             points[i] = raster_point(graphics, surface, point);
         }
     }
-    *visible = !quad_outside(points, drawing_clip(graphics, surface));
+    SDL_Rect clip = drawing_clip(graphics, surface);
+    unsigned outside = clip_edges(clip, points[0]);
+    for (size_t i = 1; i < 4 && outside; ++i) {
+        outside &= clip_edges(clip, points[i]);
+    }
+    *visible = !outside && clip.w && clip.h;
     return NULL;
 }
 
@@ -1402,9 +1404,7 @@ static bool effect_outside(const Graphics *graphics, const RenderSurface *surfac
                            const TexturePoint *points, size_t count)
 {
     SDL_Rect clip = drawing_clip(graphics, surface);
-    double left = clip.x - 1.0, top = clip.y - 1.0;
-    double right = clip.x + clip.w + 1.0, bottom = clip.y + clip.h + 1.0;
-    unsigned outside = 15;
+    unsigned outside = 15u;
     for (size_t i = 0; i < count; ++i) {
         Vec2 point = points[i].position, uv = points[i].uv;
         if (graphics->transform.zoom != 0) {
@@ -1415,9 +1415,7 @@ static bool effect_outside(const Graphics *graphics, const RenderSurface *surfac
               points[i].weight > 0 && isfinite(points[i].weight))) {
             return false;
         }
-        point = raster_point(graphics, surface, point);
-        outside &= (point.x < left ? 1u : 0u) | (point.x > right ? 2u : 0u) |
-                   (point.y < top ? 4u : 0u) | (point.y > bottom ? 8u : 0u);
+        outside &= clip_edges(clip, raster_point(graphics, surface, point));
         if (!outside && clip.w && clip.h) {
             return false;
         }
@@ -1865,6 +1863,22 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
     if (count % 3 || count > VERTEX_BATCH_LIMIT) {
         return "invalid number of triangle vertices";
     }
+    SDL_Rect clip = drawing_clip(graphics, surface);
+    unsigned outside = 15u;
+    for (size_t i = 0; i < count; ++i) {
+        Vec2 point = graphics->transform.zoom != 0 ?
+            camera_world_to_screen(&graphics->transform, points[i]) : points[i];
+        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
+            return "drawing coordinate exceeds the supported range";
+        }
+        outside &= clip_edges(clip, raster_point(graphics, surface, point));
+        if (!outside && clip.w && clip.h) {
+            break;
+        }
+    }
+    if (outside || !clip.w || !clip.h) {
+        return NULL;
+    }
     const char *failure = ensure_surface(graphics, surface);
     uint32_t slot;
     if (!failure) {
@@ -1873,6 +1887,8 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
     if (failure) {
         return failure;
     }
+    GpuVertex vertex = gpu_vertex((Vec2){0}, 0.5f, 0.5f, 1, 1, color);
+    vertex.source = slot;
     for (size_t i = 0; i < count; ++i) {
         Vec2 point = graphics->transform.zoom != 0 ?
             camera_world_to_screen(&graphics->transform, points[i]) : points[i];
@@ -1880,8 +1896,8 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
             return "drawing coordinate exceeds the supported range";
         }
         point = raster_point(graphics, surface, point);
-        GpuVertex vertex = gpu_vertex(point, 0.5f, 0.5f, surface->width, surface->height, color);
-        vertex.source = slot;
+        vertex.x = (float)(point.x * 2.0 / surface->width - 1.0);
+        vertex.y = (float)(1.0 - point.y * 2.0 / surface->height);
         graphics->vertices[graphics->vertex_count + i] = vertex;
     }
     graphics->vertex_count += count;

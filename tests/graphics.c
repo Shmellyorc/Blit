@@ -126,6 +126,19 @@ static bool sprite_visibility(Graphics **graphics)
     CHECK(patch_pixel(raster, 16, 2, 0));
     CHECK(patch_pixel(raster, 13, 9, 0x80007fff));
     CHECK(submitted.sprites == 4 && rendered.batches == batches + 1);
+    image_destroy(raster);
+    raster = NULL;
+
+    batches = rendered.batches;
+    OK(draw_circle(*graphics, (Vec2){60, 13}, 10, false, 2, UINT32_MAX));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(rendered.batches == batches);
+    image_destroy(raster);
+    raster = NULL;
+    OK(draw_rect(*graphics, (Rect){-8, 13, 48, 2}, true, 1, 0xffff00ff));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 0, 14, 0xffff00ff));
+    CHECK(patch_pixel(raster, 23, 14, 0xffff00ff));
     passed = true;
 done:
     graphics_metrics(*graphics, NULL);
