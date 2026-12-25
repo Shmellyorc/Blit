@@ -207,7 +207,7 @@ static void fill_outside(uint8_t *mask, const uint8_t *prior, size_t start, size
 }
 
 const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 origin, Vec2 scale,
-                           const uint8_t *prior, uint8_t **rgba)
+                           const uint8_t *prior, uint8_t **rgba, Rect *coverage_bounds)
 {
     ClipGeometry shape = {0};
     if (!image_dimensions(width, height) || !(spec->feather >= 0 && spec->feather <= 1024) ||
@@ -229,6 +229,8 @@ const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 ori
     if (spec->subtract) {
         outside = 1 - outside;
     }
+    *coverage_bounds = outside == 0 ? (Rect){left, top, right - left, bottom - top} :
+                       (Rect){0, 0, width, height};
     fill_outside(mask, prior, 0, (size_t)top * stride, outside);
     for (int y = top; y < bottom; ++y) {
         size_t row = (size_t)y * stride;

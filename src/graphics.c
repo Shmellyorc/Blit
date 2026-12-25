@@ -39,6 +39,7 @@ EM_JS(int, browser_webgpu_support, (int no_api, int no_adapter, int has_adapter)
 typedef struct ClipLayer {
     GpuTexture *texture;
     uint8_t *pixels;
+    SDL_Rect coverage;
     ClipSpec spec;
     void *geometry;
     struct ClipLayer *next;
@@ -726,7 +727,7 @@ static const char *ensure_surface(Graphics *graphics, RenderSurface *surface)
     return surface->generation == graphics->generation ? record(graphics) : clear_surface(graphics, surface, 0);
 }
 
-static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, bool *visible)
+static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, SDL_Rect clip, bool *visible)
 {
     const GpuVertex *vertices = graphics->vertices;
     float left = vertices[0].x, right = left, top = vertices[0].y, bottom = top;
@@ -737,10 +738,10 @@ static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, bool *visi
         bottom = fminf(bottom, vertices[i].y);
     }
     double xscale = surface->width * 0.5, yscale = surface->height * 0.5;
-    Uint32 x = (Uint32)floor(fmax(0, fmin(surface->width, (1.0 + left) * xscale)));
-    Uint32 y = (Uint32)floor(fmax(0, fmin(surface->height, (1.0 - top) * yscale)));
-    Uint32 end_x = (Uint32)ceil(fmax(0, fmin(surface->width, (1.0 + right) * xscale)));
-    Uint32 end_y = (Uint32)ceil(fmax(0, fmin(surface->height, (1.0 - bottom) * yscale)));
+    Uint32 x = (Uint32)floor(fmax(clip.x, fmin(clip.x + clip.w, (1.0 + left) * xscale)));
+    Uint32 y = (Uint32)floor(fmax(clip.y, fmin(clip.y + clip.h, (1.0 - top) * yscale)));
+    Uint32 end_x = (Uint32)ceil(fmax(clip.x, fmin(clip.x + clip.w, (1.0 + right) * xscale)));
+    Uint32 end_y = (Uint32)ceil(fmax(clip.y, fmin(clip.y + clip.h, (1.0 - bottom) * yscale)));
     *visible = x < end_x && y < end_y;
     if (!*visible) {
         return true;
@@ -809,10 +810,16 @@ static SDL_Rect surface_scissor(const Graphics *graphics, const RenderSurface *s
     return (SDL_Rect){x, y, scissor_edge(last.x, surface->width) - x, scissor_edge(last.y, surface->height) - y};
 }
 
+static SDL_Rect intersect_clip(SDL_Rect first, SDL_Rect second)
+{
+    SDL_Rect intersection;
+    return SDL_GetRectIntersection(&first, &second, &intersection) ? intersection : (SDL_Rect){0};
+}
+
 static SDL_Rect drawing_clip(const Graphics *graphics, const RenderSurface *surface)
 {
-    return surface->scissor_enabled ? surface_scissor(graphics, surface) :
-           (SDL_Rect){0, 0, surface->width, surface->height};
+    SDL_Rect bounds = surface->clips ? surface->clips->coverage : (SDL_Rect){0, 0, surface->width, surface->height};
+    return surface->scissor_enabled ? intersect_clip(bounds, surface_scissor(graphics, surface)) : bounds;
 }
 
 static const char *flush_effect(Graphics *graphics, const float *effect)
@@ -822,13 +829,10 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
         return NULL;
     }
     RenderSurface *surface = drawing_surface(graphics);
-    SDL_Rect scissor;
-    if (surface->scissor_enabled) {
-        scissor = surface_scissor(graphics, surface);
-        if (!scissor.w || !scissor.h) {
-            discard_batch(graphics);
-            return NULL;
-        }
+    SDL_Rect scissor = drawing_clip(graphics, surface);
+    if (!scissor.w || !scissor.h) {
+        discard_batch(graphics);
+        return NULL;
     }
     const char *failure = reserve_command_draws(graphics, 1);
     if (!failure) {
@@ -839,7 +843,7 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
     }
     GpuTarget target = {.texture = surface->texture, .width = surface->width, .height = surface->height};
     bool visible = true;
-    if (surface->blend >= BLEND_REPLACE && !copy_backdrop(graphics, surface, &visible)) {
+    if (surface->blend >= BLEND_REPLACE && !copy_backdrop(graphics, surface, scissor, &visible)) {
         return gpu_error(graphics);
     }
     if (!visible) {
@@ -850,7 +854,7 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
         .clip = surface->clips ? surface->clips->texture : NULL,
         .backdrop = surface->blend >= BLEND_REPLACE ? surface->backdrop : NULL,
         .width = surface->width, .height = surface->height, .blend = surface->blend, .effect = effect,
-        .scissor = surface->scissor_enabled ? &scissor : NULL,
+        .scissor = surface->scissor_enabled || surface->clips ? &scissor : NULL,
     };
     if (!gpu_draw_triangles(&graphics->drawing, graphics->commands, target, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
                             graphics->sources, graphics->source_count, false, &composition,
@@ -1679,12 +1683,17 @@ static const char *make_clip_layer(Graphics *graphics, RenderSurface *surface, c
     if (!layer) {
         return "out of memory allocating clip layer";
     }
+    Rect coverage;
     const char *failure = clip_rasterize(spec, surface->width, surface->height, origin, scale,
-                                        surface->clips ? surface->clips->pixels : NULL, &layer->pixels);
+                                        surface->clips ? surface->clips->pixels : NULL, &layer->pixels, &coverage);
     if (!failure && retain_geometry && !save_clip_geometry(layer, spec)) {
         failure = "out of memory storing clip geometry";
     }
     if (!failure) {
+        layer->coverage = (SDL_Rect){(int)coverage.x, (int)coverage.y, (int)coverage.width, (int)coverage.height};
+        if (surface->clips) {
+            layer->coverage = intersect_clip(layer->coverage, surface->clips->coverage);
+        }
         SDL_GPUTextureCreateInfo info = {
             .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)surface->width, .height = (Uint32)surface->height,

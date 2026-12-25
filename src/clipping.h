@@ -31,6 +31,6 @@ typedef struct {
 } ClipSpec;
 
 const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 origin, Vec2 scale,
-                           const uint8_t *prior, uint8_t **rgba);
+                           const uint8_t *prior, uint8_t **rgba, Rect *coverage_bounds);
 
 #endif
