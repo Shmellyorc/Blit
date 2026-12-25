@@ -79,6 +79,7 @@ struct Graphics {
     SDL_Rect screen_area; // Drawable pixel coordinates of the window raster.
     Canvas *canvas;
     Canvas filter;
+    Canvas filter_spare;
     CameraTransform transform;
     SDL_GPUCommandBuffer *commands;
     uint64_t first_command_draw;
@@ -100,7 +101,7 @@ struct Graphics {
 
 static const char *no_window = "no window is open";
 
-enum { VERTEX_BATCH_LIMIT = 32766, D3D12_SAMPLER_HEAP_SIZE = 2048 };
+enum { VERTEX_BATCH_LIMIT = 32766, D3D12_SAMPLER_HEAP_SIZE = 2048, BLUR_SPARE_PIXEL_LIMIT = 256 * 256 };
 static const char *flush_batch(Graphics *graphics);
 static void drop_window(Graphics *graphics);
 static const char *configure_screen(Graphics *graphics, int width, int height, ViewportMode mode);
@@ -494,6 +495,7 @@ void graphics_destroy(Graphics *graphics)
         discard_batch(graphics);
         drop_window(graphics);
         release_surface(&graphics->filter.surface);
+        release_surface(&graphics->filter_spare.surface);
         atlas_destroy(&graphics->atlas);
         gpu_draw_destroy(&graphics->drawing);
         if (graphics->device) {
@@ -1569,6 +1571,14 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
     Canvas *previous = graphics->canvas;
     CameraTransform transform = graphics->transform;
     Canvas *scratch = &graphics->filter;
+    if ((width != scratch->logical_width || height != scratch->logical_height) &&
+        (size_t)width * (size_t)height <= BLUR_SPARE_PIXEL_LIMIT &&
+        (size_t)scratch->logical_width * (size_t)scratch->logical_height <= BLUR_SPARE_PIXEL_LIMIT) {
+        // Reuse the other small size without retaining a second large render target.
+        Canvas prior = *scratch;
+        *scratch = graphics->filter_spare;
+        graphics->filter_spare = prior;
+    }
     scratch->graphics = graphics;
     scratch->resolution = CANVAS_FIXED;
     failure = canvas_resize(scratch, width, height);
