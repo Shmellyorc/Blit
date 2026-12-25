@@ -286,6 +286,7 @@ elseif(CASE STREQUAL "image")
     file(MAKE_DIRECTORY "${WORK}")
     set(entry "${WORK}/image.bl")
     file(COPY_FILE "${ROOT}/tests/scripts/image.bl" "${entry}")
+    file(COPY "${ROOT}/tests/fixtures/images/badge.svg" DESTINATION "${WORK}")
     set(expected "images verified\n")
 elseif(CASE STREQUAL "image_stale")
     set(src [=[import image

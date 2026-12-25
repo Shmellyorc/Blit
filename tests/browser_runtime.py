@@ -16,6 +16,8 @@ from playwright.sync_api import expect, sync_playwright
 
 PROGRAM = """
 import animation
+import blit
+import camera
 import canvas
 import draw
 import fs
@@ -23,6 +25,7 @@ import image
 import input
 import math
 import system
+import tilemap
 import window
 
 target := canvas.create(57, 37, canvas.resolution.FIXED)
@@ -31,6 +34,7 @@ frames := 0
 density : any = nil
 first_badge : any = nil
 second_badge : any = nil
+badge_svg : any = nil
 
 fn enter()
     assert(system.platform() == system.platform.WEB)
@@ -55,9 +59,34 @@ fn enter()
     second_badge = animation.instance(sequence, automatic = false)
     animation.play(first_badge, "default")
     animation.play(second_badge, "default")
+    assert(animation.duration(sequence, "default") == 0.25)
     free(sequence)
     animation.set_frame(first_badge, 1)
-    assert(animation.frame(second_badge) == 0)
+    assert(animation.frame(second_badge) == 0 and animation.size(first_badge) == vec2(6, 6))
+    badge_svg = image.load("badge.svg")
+    assert(image.alpha_bounds(badge_svg) == rect(1, 1, 6, 4))
+    cut := image.crop(badge_svg, rect(1, 1, 2, 2))
+    assert(image.get_pixel(cut, 0, 0) == #ff0000)
+    free(cut)
+
+    map := tilemap.create(5, 5, 2, 2)
+    tilemap.add_tileset(map, badge_svg)
+    tilemap.set(map, vec2(2, 3), 1)
+    tilemap.set_layer(map, "Ground", tint = #aaffee)
+    assert(tilemap.in_bounds(map, vec2(2, 3)) and tilemap.get(map, vec2(2, 3)) == 1)
+    layer := tilemap.layer_info(map, "Ground")
+    assert(layer.tint == #aaffee)
+    free(layer)
+    free(map)
+
+    draw.target(target)
+    view := camera.create(vec2(50, 44), smoothing = 0.6931471805599453)
+    camera.set_bounds(view, rect(0, 0, 200, 100))
+    camera.follow(view, vec2(1000, 44))
+    camera.update(view, 1)
+    assert(camera.visible_bounds(view) == rect(82.25, 25.5, 57, 37))
+    free(view)
+    draw.target(nil)
 end
 
 fn check_scaling()
@@ -105,6 +134,8 @@ fn draw()
     draw.blit(texture, vec2(33, 18))
     draw.blit(first_badge, vec2(40, 5))
     draw.blit(second_badge, vec2(46, 5))
+    draw.blit(badge_svg, rect(1, 26, 16, 12))
+    blit.repeat(first_badge, rect(43, 14, 6, 6))
     draw.target(nil)
     pixels := canvas.to_image(target)
     assert(image.get_pixel(pixels, 1, 1) == #3a2554)
@@ -114,6 +145,8 @@ fn draw()
     assert(image.get_pixel(pixels, 56, 36) == #3a2554)
     assert(image.get_pixel(pixels, 41, 6) == #58c699)
     assert(image.get_pixel(pixels, 47, 6) == #d56877)
+    assert(image.get_pixel(pixels, 3, 28) == #ff0000)
+    assert(image.get_pixel(pixels, 44, 15) == #58c699)
     free(pixels)
     draw.target(density)
     draw.clear(#261e3c)
@@ -126,6 +159,7 @@ fn exit()
     assert(frames > 1)
     free(first_badge)
     free(second_badge)
+    free(badge_svg)
     free(texture)
     free(density)
     free(target)
@@ -378,6 +412,7 @@ def main():
             PROGRAM.replace("system.architecture.WASM32", f"system.architecture.{architecture.upper()}"),
             encoding="utf-8",
         )
+        shutil.copyfile(Path(__file__).with_name("fixtures") / "images/badge.svg", project / "badge.svg")
         metadata = {"name": "Browser runtime", "id": "org.blit.browser-runtime", "version": "1.0.0"}
         manifest = project / "blit.project"
         manifest.write_text(json.dumps(metadata), encoding="utf-8")

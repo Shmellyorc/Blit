@@ -131,6 +131,21 @@ static Signature resolved_signature(const Program *program, const SemanticRefere
     return (Signature){.result = TYPE_INFER};
 }
 
+static NativeId signature_native_id(Signature sig)
+{
+    return sig.native && sig.native != &native_dict_add ? (NativeId)(sig.native - natives) : NATIVE_COUNT;
+}
+
+static Signature coordinate_signature(Signature sig)
+{
+    const Native *form = native_coordinate_signature(signature_native_id(sig));
+    if (!form) return (Signature){0};
+    sig.parameters = form->parameters;
+    sig.count = form->parameter_count;
+    sig.required = form->minimum_arguments;
+    return sig;
+}
+
 static void signature_label(WireOutput *label, const Program *program, Text name, Signature sig)
 {
     wire_raw(label, "fn ");
@@ -147,6 +162,7 @@ static void signature_label(WireOutput *label, const Program *program, Text name
             wire_append(label, param->name);
             wire_raw(label, " : ");
             const char *type = types_name(&program->types, param->type);
+            if (native_draw_source_argument(signature_native_id(sig), i)) type = "image or canvas or animator";
             if (sig.enum_conversion) {
                 type = i == 0 ? "string or number" : sig.enum_conversion == TYPE_ENUM ? "enum type" :
                     types_name(&program->types, sig.enum_conversion);
@@ -335,6 +351,11 @@ static void hover(WireOutput *out, const Program *program, const SemanticReferen
             wire_raw(&label, ") ");
         }
         signature_label(&label, program, ref->name, sig);
+        Signature coordinate = coordinate_signature(sig);
+        if (coordinate.count) {
+            wire_raw(&label, "\n");
+            signature_label(&label, program, ref->name, coordinate);
+        }
         if (argument_constants(sig, 1)) {
             wire_raw(&label, "\n");
             wire_raw(&label, charset_parameter_doc);
@@ -474,6 +495,11 @@ static void complete_callable(Completion *list, const Program *program, Text nam
     if (!completion_prefix(list, name)) return;
     WireOutput label = {0};
     signature_label(&label, program, name, sig);
+    Signature coordinate = coordinate_signature(sig);
+    if (coordinate.count) {
+        wire_raw(&label, "\n");
+        signature_label(&label, program, name, coordinate);
+    }
     if (label.failed) list->out->failed = true;
     else complete_item(list, name, name, name, kind, string_text(label.builder.string), NULL, (Text){0});
     string_builder_destroy(&label.builder);
@@ -935,6 +961,7 @@ typedef struct {
     Token open;
     size_t positional;
     size_t argument_start;
+    size_t coordinate_start;
     Token array;
     size_t item_start;
     size_t argument_tokens;
@@ -972,7 +999,7 @@ static CallContext enclosing_call(const Source *source, size_t offset)
             --depth;
         } else if (token.kind == TOK_COMMA && depth) {
             CallContext *frame = stack + depth - 1;
-            if (!frame->named) ++frame->positional;
+            if (!frame->named && ++frame->positional == 1) frame->coordinate_start = token.span.end;
             frame->argument_start = token.span.end;
             frame->argument_tokens = 0;
             frame->named = false;
@@ -1326,6 +1353,23 @@ static void write_signature(WireOutput *out, const Program *program, Text name, 
     wire_raw(out, "]}");
 }
 
+static bool uses_coordinate_form(const Program *program, const Source *source, CallContext call, Signature coordinate)
+{
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
+    Token name = lexer_next(&lexer);
+    if (name.kind == TOK_NAME && text_equal(token_text(source, name), coordinate.parameters[1].name) &&
+        lexer_next(&lexer).kind == TOK_ASSIGN) return true;
+    if (!call.coordinate_start) return false;
+    lexer = (Lexer){.source = source, .diag = &diag, .cursor = call.coordinate_start};
+    name = lexer_next(&lexer);
+    if (name.kind != TOK_NAME) return false;
+    Type type = coordinate.parameters[1].type;
+    const SemanticReference *ref = symbol_at(program, source, name.span.start);
+    return (ref && ref->type == type) ||
+           (equals(token_text(source, name), type_name(type)) && lexer_next(&lexer).kind == TOK_LPAREN);
+}
+
 static void signature_help(const Program *program, const Source *source, size_t offset, WireOutput *out)
 {
     CallContext call = enclosing_call(source, offset);
@@ -1340,6 +1384,7 @@ static void signature_help(const Program *program, const Source *source, size_t 
         return;
     }
     Text name = slice(source, word);
+    bool alternate_active = false;
     wire_raw(out, "{\"signatures\":[");
     write_signature(out, program, name, sig);
     if (sig.native == &natives[NATIVE_ADD]) {
@@ -1353,8 +1398,17 @@ static void signature_help(const Program *program, const Source *source, size_t 
         alternate.enum_conversion = sig.enum_conversion ? TYPE_INFER : TYPE_ENUM;
         wire_raw(out, ",");
         write_signature(out, program, name, alternate);
+    } else {
+        Signature coordinate = coordinate_signature(sig);
+        if (coordinate.count) {
+            wire_raw(out, ",");
+            write_signature(out, program, name, coordinate);
+            alternate_active = uses_coordinate_form(program, source, call, coordinate);
+            if (alternate_active) sig = coordinate;
+        }
     }
-    wire_raw(out, "],\"activeSignature\":0");
+    wire_raw(out, "],\"activeSignature\":");
+    wire_int(out, alternate_active ? 1 : 0);
     if (sig.count && sig.count != NO_INDEX) {
         wire_raw(out, ",\"activeParameter\":");
         wire_int(out, (int64_t)active_parameter(source, call, sig, offset));

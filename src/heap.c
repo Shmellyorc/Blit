@@ -1198,10 +1198,10 @@ HeapStatus heap_get_camera(Heap *heap, Value value, Camera **result)
     return status;
 }
 
-void heap_update_cameras(Heap *heap, double seconds)
+void heap_update_cameras(Heap *heap, double seconds, Vec2 size)
 {
     for (Camera *camera = heap->cameras; camera; camera = camera->next) {
-        camera_update(camera, seconds);
+        camera_update(camera, seconds, size);
     }
 }
 

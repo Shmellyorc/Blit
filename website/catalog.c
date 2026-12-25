@@ -5,12 +5,13 @@
 
 static bool exported[NATIVE_COUNT];
 
-static void parameters(const ParameterInfo *values, uint32_t count, uint32_t required)
+static void parameters(const ParameterInfo *values, uint32_t count, uint32_t required, NativeId id)
 {
     if (count == NO_INDEX) printf("\t...");
     else for (size_t i = 0; i < count; i++) {
         const ParameterInfo *p = values + i;
-        printf("\t%s%s : %s", i >= required ? "?" : "", p->name.data, type_name(p->type));
+        const char *type = native_draw_source_argument(id, (uint32_t)i) ? "image or canvas or animator" : type_name(p->type);
+        printf("\t%s%s : %s", i >= required ? "?" : "", p->name.data, type);
         if (p->element) printf("[%s]", type_name(p->element));
         if (p->alternate) printf(" or %s", type_name(p->alternate));
     }
@@ -19,9 +20,15 @@ static void parameters(const ParameterInfo *values, uint32_t count, uint32_t req
 
 static void signature(const char *module, const char *name, const Native *fn, const char *kind)
 {
-    if (fn != &native_dict_add) exported[fn - natives] = true;
+    NativeId id = fn == &native_dict_add ? NATIVE_COUNT : (NativeId)(fn - natives);
+    if (id != NATIVE_COUNT) exported[id] = true;
     printf("%s\t%s\t%s\t%s", module, name, kind, type_name(fn->result));
-    parameters(fn->parameters, fn->parameter_count, fn->minimum_arguments);
+    parameters(fn->parameters, fn->parameter_count, fn->minimum_arguments, id);
+    const Native *coordinate = native_coordinate_signature(id);
+    if (coordinate) {
+        printf("%s\t%s\t%s\t%s", module, name, kind, type_name(coordinate->result));
+        parameters(coordinate->parameters, coordinate->parameter_count, coordinate->minimum_arguments, id);
+    }
 }
 
 int main(void)
@@ -88,7 +95,7 @@ int main(void)
             if (id != NATIVE_COUNT) signature(type_name(t), natives[id].name.data, &natives[id], "method");
             else if (m.type == TYPE_FN) {
                 printf("%s\t%s\tmethod\t%s", type_name(t), m.name.data, type_name(m.call_result));
-                parameters(m.parameters, m.parameter_count, m.minimum_arguments);
+                parameters(m.parameters, m.parameter_count, m.minimum_arguments, NATIVE_COUNT);
             } else printf("%s\t%s\tfield\t%s\n", type_name(t), m.name.data, type_name(m.type));
         }
     }

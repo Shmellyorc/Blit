@@ -534,6 +534,12 @@ void tilemap_set_layer_tint(Tilemap *map, int64_t layer, uint32_t tint)
     }
 }
 
+uint32_t tilemap_layer_tint(const Tilemap *map, int64_t layer)
+{
+    const TileLayer *item = get_layer(map, layer);
+    return item ? item->tint : UINT32_MAX;
+}
+
 const char *tilemap_set_layer_image(Tilemap *map, int64_t layer, const Image *image, bool repeat_x, bool repeat_y)
 {
     TileLayer *item = get_layer(map, layer);

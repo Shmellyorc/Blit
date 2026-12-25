@@ -112,26 +112,46 @@ bool camera_shake(Camera *camera, double strength, double duration, double frequ
     return true;
 }
 
-bool camera_update(Camera *camera, double seconds)
-{
-    if (!(seconds >= 0 && isfinite(seconds))) {
-        return false;
-    }
-    if (camera->smoothing > 0) {
-        double amount = -expm1(-camera->smoothing * seconds);
-        camera->position.x += (camera->target.x - camera->position.x) * amount;
-        camera->position.y += (camera->target.y - camera->position.y) * amount;
-    }
-    camera->shake_elapsed = fmin(camera->shake_elapsed + seconds, camera->shake_duration);
-    return true;
-}
-
 static double bound_axis(double center, double start, double length, double half_size)
 {
     if (length < 2 * half_size) {
         return start + length * 0.5;
     }
     return fmin(fmax(center, start + half_size), start + length - half_size);
+}
+
+static Vec2 bounded_focus(const Camera *camera, Vec2 size, Vec2 focus)
+{
+    if (!camera->bounded || !(size.x > 0 && size.y > 0)) {
+        return focus;
+    }
+    double cosine = fabs(camera->cosine), sine = fabs(camera->sine);
+    double half_width = (cosine * size.x + sine * size.y) / (2 * camera->zoom);
+    double half_height = (sine * size.x + cosine * size.y) / (2 * camera->zoom);
+    return (Vec2){bound_axis(focus.x, camera->bounds.x, camera->bounds.width, half_width),
+                  bound_axis(focus.y, camera->bounds.y, camera->bounds.height, half_height)};
+}
+
+void camera_constrain(Camera *camera, Vec2 size)
+{
+    Vec2 focus = camera->smoothing > 0 ? camera->position : camera->target;
+    camera->position = bounded_focus(camera, size, focus);
+}
+
+bool camera_update(Camera *camera, double seconds, Vec2 size)
+{
+    if (!(seconds >= 0 && isfinite(seconds))) {
+        return false;
+    }
+    camera_constrain(camera, size);
+    if (camera->smoothing > 0) {
+        Vec2 target = bounded_focus(camera, size, camera->target);
+        double amount = -expm1(-camera->smoothing * seconds);
+        camera->position.x += (target.x - camera->position.x) * amount;
+        camera->position.y += (target.y - camera->position.y) * amount;
+    }
+    camera->shake_elapsed = fmin(camera->shake_elapsed + seconds, camera->shake_duration);
+    return true;
 }
 
 bool camera_transform(const Camera *camera, Vec2 size, CameraTransform *transform)
@@ -143,14 +163,8 @@ bool camera_transform(const Camera *camera, Vec2 size, CameraTransform *transfor
         *transform = (CameraTransform){.cosine = 1, .zoom = 1};
         return true;
     }
-    Vec2 focus = camera->position;
+    Vec2 focus = bounded_focus(camera, size, camera->position);
     double cosine = camera->cosine, sine = camera->sine, zoom = camera->zoom;
-    if (camera->bounded) {
-        double half_width = (fabs(cosine) * size.x + fabs(sine) * size.y) / (2 * zoom);
-        double half_height = (fabs(sine) * size.x + fabs(cosine) * size.y) / (2 * zoom);
-        focus.x = bound_axis(focus.x, camera->bounds.x, camera->bounds.width, half_width);
-        focus.y = bound_axis(focus.y, camera->bounds.y, camera->bounds.height, half_height);
-    }
     Vec2 translation = {
         size.x / 2 + camera->offset.x - zoom * (cosine * focus.x + sine * focus.y),
         size.y / 2 + camera->offset.y - zoom * (cosine * focus.y - sine * focus.x),

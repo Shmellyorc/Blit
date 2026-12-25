@@ -187,17 +187,24 @@ tile_room.data Per-room dictionary tied to the loaded room.
 tile_room.index Level index of the room.
 core.ninepatch Define reusable source geometry, border widths and fill modes for a texture patch. The mode defaults to NINE and both fills default to STRETCH.
 patch.ninepatch Construct the same inline texture patch value as the global ninepatch function.
-blit.patch Draw a native ninepatch using a source image or canvas and destination bounds. Tint, origin and clockwise rotation are optional. Sampling follows the destination.
+blit.patch Draw a native ninepatch using an image, canvas or current animation frame. Tint, origin and clockwise rotation are optional. Sampling follows the destination.
+blit.wave Warp an image, canvas or current animation frame with a sine wave. Amplitude defaults to `vec2(0, 2)` source pixels and the wavelength defaults to 32 destination pixels.
 ninepatch.source Read or replace the source rectangle in whole texture pixels.
 ninepatch.borders Read or replace the left, top, right and bottom border widths stored in a rectangle.
 ninepatch.mode Read or replace the patch layout.
 ninepatch.edges Read or replace the fill used by the four nine-patch edge strips.
 ninepatch.center Read or replace the fill used by the middle region.
 tilemap.layer_count Count the layers in the map.
-tilemap.layer_info Read a layer’s name, type, index, visibility, opacity, offset and available editor metadata. The name comes from the editor, so two entity layers can have different names.
+tilemap.layer_info Read a layer’s name, type, index, visibility, opacity, tint, offset and available editor metadata. The name comes from the editor, so two entity layers can have different names.
+tilemap.set_layer Change the supplied layer settings. Tint multiplies the layer artwork's RGBA color and is applied together with opacity.
 draw.clear Fill the current window or canvas with one color. Call it before drawing the next frame to erase the last one.
 draw.rect Draw a filled rectangle. Pass `filled = false` for an outline inside its edges.
 draw.circle Draw a filled circle. Pass `filled = false` for an outline inside its edge. A radius of zero draws nothing.
+draw.blit Draw an image, canvas or current animation frame. A destination rectangle sizes the source region before explicit scaling, rotation and tint.
+camera.bounds Read the configured map boundaries, or nil if none are set.
+camera.visible_bounds Read the world rectangle enclosing the viewport's corners, including rotation, zoom and the screen-space effects. Defaults to the current target's logical size.
+image.load Load PNG, JPEG, BMP, WebP or SVG through the project filesystem. SVGs are rasterized to regular images at their intrinsic size.
+image.alpha_bounds Find the smallest image-local rectangle containing pixels with nonzero alpha. A transparent image returns `rect(0, 0, 0, 0)`.
 audio.load Load a WAV, FLAC, MP3 or Ogg Vorbis file from your project or a mounted archive. Use up to 128 MiB of input and ten minutes of decoded sound. Freeing the sound leaves current playback alone.
 audio.decode Decode WAV, FLAC, MP3 or Ogg Vorbis bytes in memory. The input limit is 128 MiB and the decoded sound can last up to ten minutes.
 
@@ -208,6 +215,8 @@ animation.duplicate_clip Copy a clip's frame references and durations.
 animation.delete_clip Remove a clip and select a stopped fallback in affected instances.
 animation.clip_info Read an owned snapshot of frame images, FPS, looping and timing.
 animation.frame_count Read the number of frames in a named clip.
+animation.duration Sum the durations of a named clip's stored frames in seconds.
+animation.size Read the dimensions of the current frame. Returns `vec2.ZERO` when no frame is selected.
 animation.grid_regions Generate complete row-major pixel regions using integral dimensions, offset and spacing.
 animation.select Select a named clip and stop at its first frame.
 animation.definition Get an owned handle sharing a player's animation data.

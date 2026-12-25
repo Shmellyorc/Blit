@@ -506,6 +506,14 @@ bool animation_clip_info(const AnimationDef *definition, size_t index, size_t *c
     return true;
 }
 
+bool animation_clip_duration(const AnimationDef *definition, Text name, double *seconds)
+{
+    size_t index;
+    if (!animation_clip_index(definition, name, &index)) return false;
+    *seconds = (double)definition->clips[index].forward_duration / 1.0e9;
+    return true;
+}
+
 bool animation_clip_frame(const AnimationDef *definition, size_t clip, size_t index, AnimationImageSpec *result)
 {
     if (clip >= definition->count || index >= definition->clips[clip].count) return false;

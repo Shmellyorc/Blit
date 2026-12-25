@@ -496,7 +496,8 @@ static const ParameterInfo draw_circle_parameters[] = {
     GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
 };
 static const ParameterInfo draw_blit_parameters[] = {
-    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("region", TYPE_RECT),
+    GAME_PARAMETER("source", TYPE_ANY), {.name = TEXT("position"), .type = TYPE_VEC2, .alternate = TYPE_RECT},
+    GAME_PARAMETER("region", TYPE_RECT),
     GAME_PARAMETER("scale", TYPE_VEC2), GAME_PARAMETER("rotation", TYPE_FLOAT), GAME_PARAMETER("origin", TYPE_VEC2),
     GAME_PARAMETER("tint", TYPE_COLOR),
 };
@@ -531,6 +532,9 @@ static const ParameterInfo image_replace_parameters[] = {
 static const ParameterInfo image_rectangle_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("x", TYPE_INT), GAME_PARAMETER("y", TYPE_INT),
     GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
+};
+static const ParameterInfo image_bounds_parameters[] = {
+    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("bounds", TYPE_RECT),
 };
 static const ParameterInfo image_resize_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
@@ -592,6 +596,9 @@ static const ParameterInfo camera_update_parameters[] = {
 };
 static const ParameterInfo camera_map_parameters[] = {
     GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
+};
+static const ParameterInfo camera_visible_parameters[] = {
+    GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("size", TYPE_VEC2),
 };
 static const ParameterInfo font_load_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("index", TYPE_INT),
@@ -1046,6 +1053,9 @@ static const ParameterInfo animation_update_parameters[] = {
 static const ParameterInfo animation_clip_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("clip", TYPE_STRING),
 };
+static const ParameterInfo animation_duration_parameters[] = {
+    {.name = TEXT("source"), .type = TYPE_ANIMATION, .alternate = TYPE_ANIMATOR}, GAME_PARAMETER("clip", TYPE_STRING),
+};
 static const ParameterInfo animation_progress_parameters[] = {
     GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("progress", TYPE_FLOAT),
 };
@@ -1103,6 +1113,7 @@ static const ParameterInfo tilemap_add_layer_parameters[] = {
 static const ParameterInfo tilemap_layer_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_ANY),
     GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("opacity", TYPE_FLOAT), GAME_PARAMETER("offset", TYPE_VEC2),
+    GAME_PARAMETER("tint", TYPE_COLOR),
 };
 static const ParameterInfo tilemap_layer_index_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("name", TYPE_STRING),
@@ -1145,6 +1156,14 @@ static const ParameterInfo tilemap_set_parameters[] = {
 static const ParameterInfo tilemap_get_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("x", TYPE_INT), GAME_PARAMETER("y", TYPE_INT),
     GAME_PARAMETER("layer", TYPE_ANY),
+};
+static const ParameterInfo tilemap_set_cell_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("cell", TYPE_VEC2),
+    GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("flip_x", TYPE_BOOL),
+    GAME_PARAMETER("flip_y", TYPE_BOOL), GAME_PARAMETER("rotation", TYPE_INT),
+};
+static const ParameterInfo tilemap_get_cell_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
 };
 static const ParameterInfo tilemap_fill_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("region", TYPE_RECT), GAME_PARAMETER("tile", TYPE_INT),
@@ -1882,6 +1901,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_IMAGE_ROTATE] = {TEXT("rotate"), image_rotate_parameters, 2, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_FLIP] = {TEXT("flip"), image_flip_parameters, 1, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_PALETTE] = {TEXT("palette"), image_palette_parameters, 1, 2, TYPE_ARRAY},
+    [NATIVE_IMAGE_ALPHA_BOUNDS] = {TEXT("alpha_bounds"), image_object_parameters, 1, 1, TYPE_RECT},
     [NATIVE_CANVAS_CREATE] = {TEXT("create"), canvas_create_parameters, 2, 4, TYPE_CANVAS},
     [NATIVE_CANVAS_PIXEL_SIZE] = {TEXT("pixel_size"), canvas_object_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_CANVAS_SIZE] = {TEXT("size"), canvas_object_parameters, 1, 1, TYPE_VEC2},
@@ -1906,6 +1926,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_CAMERA_WORLD_TO_SCREEN] = {TEXT("world_to_screen"), camera_map_parameters, 2, 3, TYPE_VEC2},
     [NATIVE_CAMERA_SCREEN_TO_WORLD] = {TEXT("screen_to_world"), camera_map_parameters, 2, 3, TYPE_VEC2},
     [NATIVE_CAMERA_MOUSE] = {TEXT("mouse"), camera_object_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_CAMERA_BOUNDS] = {TEXT("bounds"), camera_object_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_CAMERA_VISIBLE_BOUNDS] = {TEXT("visible_bounds"), camera_visible_parameters, 1, 2, TYPE_RECT},
     [NATIVE_FONT_DEFAULT] = {TEXT("default"), NULL, 0, 0, TYPE_FONT},
     [NATIVE_FONT_LOAD] = {TEXT("load"), font_load_parameters, 1, 2, TYPE_FONT},
     [NATIVE_LEGACY_FONT_CREATE] = {TEXT("create"), font_create_parameters, 2, 5, TYPE_FONT},
@@ -1935,7 +1957,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_GRADIENT] = {TEXT("gradient"), gradient_parameters, 3, 5, TYPE_VOID},
     [NATIVE_BLIT_REPEAT] = {TEXT("repeat"), repeat_texture_parameters, 2, 4, TYPE_VOID},
     [NATIVE_BLIT_NINEPATCH] = {TEXT("ninepatch"), ninepatch_parameters, 6, 6, TYPE_VOID},
-    [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 4, 5, TYPE_VOID},
+    [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 2, 5, TYPE_VOID},
     [NATIVE_BLIT_DISTORT] = {TEXT("distort"), distort_parameters, 3, 3, TYPE_VOID},
     [NATIVE_BLIT_DISPLACE] = {TEXT("displace"), displace_parameters, 4, 5, TYPE_VOID},
     [NATIVE_BLIT_MODE7] = {TEXT("mode7"), mode7_parameters, 4, 7, TYPE_VOID},
@@ -2129,6 +2151,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_ANIMATION_SPEED] = {TEXT("speed"), animator_parameters, 1, 1, TYPE_FLOAT},
     [NATIVE_ANIMATION_PROGRESS] = {TEXT("progress"), animator_parameters, 1, 1, TYPE_ANY},
     [NATIVE_ANIMATION_SET_PROGRESS] = {TEXT("set_progress"), animation_progress_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_ANIMATION_SIZE] = {TEXT("size"), animator_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_ANIMATION_DURATION] = {TEXT("duration"), animation_duration_parameters, 2, 2, TYPE_FLOAT},
     [NATIVE_TWEEN_PROPERTY] = {TEXT("property"), tween_property_parameters, 4, 7, TYPE_TWEEN},
     [NATIVE_TWEEN_CALLBACK] = {TEXT("callback"), tween_callback_parameters, 4, 7, TYPE_TWEEN},
     [NATIVE_TWEEN_WAIT] = {TEXT("wait"), tween_wait_parameters, 1, 3, TYPE_TWEEN},
@@ -2149,7 +2173,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_ADD_LAYER] = {TEXT("add_layer"), tilemap_add_layer_parameters, 2, 5, TYPE_INT},
     [NATIVE_TILEMAP_LAYER_COUNT] = {TEXT("layer_count"), tilemap_parameters, 1, 1, TYPE_INT},
     [NATIVE_TILEMAP_LAYER_INFO] = {TEXT("layer_info"), tilemap_layer_parameters, 2, 2, TYPE_DICT},
-    [NATIVE_TILEMAP_SET_LAYER] = {TEXT("set_layer"), tilemap_layer_parameters, 2, 5, TYPE_VOID},
+    [NATIVE_TILEMAP_SET_LAYER] = {TEXT("set_layer"), tilemap_layer_parameters, 2, 6, TYPE_VOID},
     [NATIVE_TILEMAP_ADD_TILESET] = {TEXT("add_tileset"), tilemap_tileset_parameters, 2, 7, TYPE_INT},
     [NATIVE_TILEMAP_SET] = {TEXT("set"), tilemap_set_parameters, 4, 8, TYPE_VOID},
     [NATIVE_TILEMAP_GET] = {TEXT("get"), tilemap_get_parameters, 3, 4, TYPE_INT},
@@ -2401,12 +2425,31 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_DEBUG_DRAW_PERFORMANCE] = {TEXT("draw_performance"), debug_performance_parameters, 0, 1, TYPE_VOID},
 };
 
+const Native *const native_coordinate_signatures[NATIVE_COUNT] = {
+    [NATIVE_IMAGE_SLICE] = &(const Native){TEXT("slice"), image_bounds_parameters, 2, 2, TYPE_IMAGE},
+    [NATIVE_IMAGE_CROP] = &(const Native){TEXT("crop"), image_bounds_parameters, 2, 2, TYPE_IMAGE},
+    [NATIVE_TILEMAP_IN_BOUNDS] = &(const Native){TEXT("in_bounds"), tilemap_get_cell_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_TILEMAP_GET] = &(const Native){TEXT("get"), tilemap_get_cell_parameters, 2, 3, TYPE_INT},
+    [NATIVE_TILEMAP_CELL] = &(const Native){TEXT("cell"), tilemap_get_cell_parameters, 2, 3, TYPE_DICT},
+    [NATIVE_TILEMAP_SET] = &(const Native){TEXT("set"), tilemap_set_cell_parameters, 3, 7, TYPE_VOID},
+    [NATIVE_TILEMAP_SOLID] = &(const Native){TEXT("solid"), tilemap_get_cell_parameters, 2, 3, TYPE_BOOL},
+};
+
 NativeId native_builtin_at(size_t index)
 {
     if (index < NATIVE_MATH_DIV) {
         return (NativeId)index;
     }
     return index == NATIVE_MATH_DIV ? NATIVE_NINEPATCH : NATIVE_COUNT;
+}
+
+bool native_draw_source_argument(NativeId id, uint32_t parameter)
+{
+    if (parameter == 0) {
+        return id == NATIVE_DRAW_BLIT || id == NATIVE_BLIT_PUSH_MASK || id == NATIVE_BLIT_PATCH ||
+               (id >= NATIVE_BLIT_REPEAT && id <= NATIVE_BLIT_SHADOW);
+    }
+    return parameter == 1 && id == NATIVE_BLIT_DISPLACE;
 }
 
 static const NativeLibrary libraries[] = {
@@ -2485,7 +2528,9 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
         {NATIVE_DRAW_CLEAR, NATIVE_DRAW_POLYGON, NATIVE_DRAW_ROUNDED_RECT},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
+        {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},
         {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
+        {NATIVE_CAMERA_CREATE, NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_DROPPED_FILES, NATIVE_INPUT_DROPPED_FILES},
         {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
@@ -2495,6 +2540,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_START_INSTANCE, NATIVE_SYSTEM_STOP_INSTANCE},
         {NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_SEQUENCE, NATIVE_ANIMATION_SPEED},
+        {NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_SIZE, NATIVE_ANIMATION_DURATION},
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_TEXTURE_CELLS, NATIVE_FONT_TEXTURE_CELLS},

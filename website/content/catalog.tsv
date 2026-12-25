@@ -361,7 +361,7 @@ draw	line	function	void	start : vec2	finish : vec2	color : color	?width : float
 draw	rect	function	void	bounds : rect	color : color	?filled : bool	?thickness : float
 draw	triangle	function	void	a : vec2	b : vec2	c : vec2	color : color	?filled : bool	?thickness : float
 draw	circle	function	void	center : vec2	radius : float	color : color	?filled : bool	?thickness : float
-draw	blit	function	void	source : any	position : vec2	?region : rect	?scale : vec2	?rotation : float	?origin : vec2	?tint : color
+draw	blit	function	void	source : image or canvas or animator	position : vec2 or rect	?region : rect	?scale : vec2	?rotation : float	?origin : vec2	?tint : color
 draw	target	function	void	target : any
 draw	camera	function	void	camera : any
 draw	text	function	void	text : any	bounds : vec2 or rect	?color : color	?font : any	?size : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction	?outline : float	?outline_color : color	?shadow : vec2	?shadow_color : color	?visible : int	?sdf : bool
@@ -382,11 +382,14 @@ image	fill	function	void	image : image	color : color
 image	flood_fill	function	int	image : image	x : int	y : int	color : color
 image	replace_color	function	int	image : image	from : color	to : color
 image	slice	function	image	image : image	x : int	y : int	width : int	height : int
+image	slice	function	image	image : image	bounds : rect
 image	crop	function	image	image : image	x : int	y : int	width : int	height : int
+image	crop	function	image	image : image	bounds : rect
 image	resize	function	image	image : image	width : int	height : int	?linear : bool
 image	rotate	function	image	image : image	degrees : float	?linear : bool
 image	flip	function	image	image : image	?horizontal : bool	?vertical : bool
 image	palette	function	array	image : image	?limit : int
+image	alpha_bounds	function	rect	image : image
 canvas	create	function	canvas	width : int	height : int	?resolution : canvas_resolution	?filter : window_filter
 canvas	size	function	vec2	canvas : canvas
 canvas	resize	function	void	canvas : canvas	width : int	height : int
@@ -411,6 +414,8 @@ camera	update	function	void	camera : camera	seconds : float
 camera	world_to_screen	function	vec2	camera : camera	position : vec2	?size : vec2
 camera	screen_to_world	function	vec2	camera : camera	position : vec2	?size : vec2
 camera	mouse	function	vec2	camera : camera
+camera	bounds	function	any	camera : camera
+camera	visible_bounds	function	rect	camera : camera	?size : vec2
 font	default	function	font
 font	load	function	font	path : string	?index : int
 font	create	function	font	path : string	chars : string	?spacing : float	?line_spacing : float
@@ -430,7 +435,7 @@ font	charset.RAYLIB	constant	string
 blit	push_rect	function	void	bounds : rect	?feather : float	?subtract : bool
 blit	push_circle	function	void	center : vec2	radius : float	?feather : float	?subtract : bool
 blit	push_polygon	function	void	points : array	?feather : float	?subtract : bool
-blit	push_mask	function	void	source : any	position : vec2	?scale : vec2	?rotation : float	?mode : mask_mode	?opacity : float	?key : color	?subtract : bool
+blit	push_mask	function	void	source : image or canvas or animator	position : vec2	?scale : vec2	?rotation : float	?mode : mask_mode	?opacity : float	?key : color	?subtract : bool
 blit	pop_clip	function	void
 blit	clear_clips	function	void
 blit	palette	function	array	image : image	?limit : int
@@ -441,28 +446,28 @@ blit	palette_lerp	function	array	first : array	second : array	amount : float
 blit	quantize	function	image	image : image	palette : any	?dither : bool
 blit	blend	function	void	mode : blend_mode
 blit	gradient	function	void	bounds : rect	first : color	second : color	?start : vec2	?finish : vec2
-blit	repeat	function	void	source : any	bounds : rect	?scale : vec2	?offset : vec2
-blit	ninepatch	function	void	source : any	bounds : rect	left : int	top : int	right : int	bottom : int
-blit	wave	function	void	source : any	bounds : rect	amplitude : vec2	wavelength : float	?phase : float
-blit	distort	function	void	source : any	bounds : rect	strength : vec2
-blit	displace	function	void	source : any	map : any	bounds : rect	strength : vec2	?map_linear : bool
-blit	mode7	function	void	source : any	bounds : rect	origin : vec2	height : float	?angle : float	?horizon : float	?focal : float
-blit	quad	function	void	source : any	corners : array	?tint : color
-blit	perspective	function	void	source : any	corners : array	?tint : color
-blit	mesh	function	void	source : any	positions : array	uv : array	?tint : color
-blit	pixelate	function	void	source : any	bounds : rect	?block : vec2
-blit	dissolve	function	void	source : any	bounds : rect	amount : float	?seed : int	?edge : float	?edge_color : color
-blit	dither	function	void	source : any	bounds : rect	?levels : int	?strength : float
-blit	brightness	function	void	source : any	bounds : rect	amount : float
-blit	contrast	function	void	source : any	bounds : rect	amount : float
-blit	saturation	function	void	source : any	bounds : rect	amount : float
-blit	hue	function	void	source : any	bounds : rect	degrees : float
-blit	channel_mask	function	void	source : any	bounds : rect	mask : color
-blit	outline	function	void	source : any	bounds : rect	color : color	?radius : int	?inner : bool
-blit	blur	function	void	source : any	bounds : rect	?radius : int
-blit	shadow	function	void	source : any	bounds : rect	?offset : vec2	?radius : int	?color : color
+blit	repeat	function	void	source : image or canvas or animator	bounds : rect	?scale : vec2	?offset : vec2
+blit	ninepatch	function	void	source : image or canvas or animator	bounds : rect	left : int	top : int	right : int	bottom : int
+blit	wave	function	void	source : image or canvas or animator	bounds : rect	?amplitude : vec2	?wavelength : float	?phase : float
+blit	distort	function	void	source : image or canvas or animator	bounds : rect	strength : vec2
+blit	displace	function	void	source : image or canvas or animator	map : image or canvas or animator	bounds : rect	strength : vec2	?map_linear : bool
+blit	mode7	function	void	source : image or canvas or animator	bounds : rect	origin : vec2	height : float	?angle : float	?horizon : float	?focal : float
+blit	quad	function	void	source : image or canvas or animator	corners : array	?tint : color
+blit	perspective	function	void	source : image or canvas or animator	corners : array	?tint : color
+blit	mesh	function	void	source : image or canvas or animator	positions : array	uv : array	?tint : color
+blit	pixelate	function	void	source : image or canvas or animator	bounds : rect	?block : vec2
+blit	dissolve	function	void	source : image or canvas or animator	bounds : rect	amount : float	?seed : int	?edge : float	?edge_color : color
+blit	dither	function	void	source : image or canvas or animator	bounds : rect	?levels : int	?strength : float
+blit	brightness	function	void	source : image or canvas or animator	bounds : rect	amount : float
+blit	contrast	function	void	source : image or canvas or animator	bounds : rect	amount : float
+blit	saturation	function	void	source : image or canvas or animator	bounds : rect	amount : float
+blit	hue	function	void	source : image or canvas or animator	bounds : rect	degrees : float
+blit	channel_mask	function	void	source : image or canvas or animator	bounds : rect	mask : color
+blit	outline	function	void	source : image or canvas or animator	bounds : rect	color : color	?radius : int	?inner : bool
+blit	blur	function	void	source : image or canvas or animator	bounds : rect	?radius : int
+blit	shadow	function	void	source : image or canvas or animator	bounds : rect	?offset : vec2	?radius : int	?color : color
 blit	trail	function	void	?retention : float
-blit	patch	function	void	source : any	patch : ninepatch	bounds : rect	?tint : color	?origin : vec2	?rotation : float
+blit	patch	function	void	source : image or canvas or animator	patch : ninepatch	bounds : rect	?tint : color	?origin : vec2	?rotation : float
 physics	world	function	physics_world	?gravity : vec2	?pixels_per_meter : float	?automatic : bool
 physics	update	function	void	?seconds : float	?world : any
 physics	gravity	function	vec2	?world : any
@@ -639,6 +644,8 @@ animation	select	function	void	instance : animator	clip : string
 animation	definition	function	animation	instance : animator
 animation	set_definition	function	void	instance : animator	definition : animation
 animation	speed	function	float	instance : animator
+animation	size	function	vec2	instance : animator
+animation	duration	function	float	source : animation or animator	clip : string
 tween	property	function	tween	target : any	key : any	to : any	seconds : float	?ease : easing_curve	?automatic : bool	?unscaled : bool
 tween	callback	function	tween	from : any	to : any	seconds : float	callback : fn	?ease : easing_curve	?automatic : bool	?unscaled : bool
 tween	wait	function	tween	seconds : float	?automatic : bool	?unscaled : bool
@@ -656,14 +663,18 @@ tilemap	create	function	tilemap	width : int	height : int	tile_width : int	tile_h
 tilemap	size	function	vec2	map : tilemap
 tilemap	tile_size	function	vec2	map : tilemap
 tilemap	in_bounds	function	bool	map : tilemap	x : int	y : int
+tilemap	in_bounds	function	bool	map : tilemap	cell : vec2
 tilemap	add_layer	function	int	map : tilemap	name : string	?opacity : float	?offset : vec2	?visible : bool
 tilemap	layer_count	function	int	map : tilemap
 tilemap	layer_info	function	dict	map : tilemap	layer : any
-tilemap	set_layer	function	void	map : tilemap	layer : any	?visible : bool	?opacity : float	?offset : vec2
+tilemap	set_layer	function	void	map : tilemap	layer : any	?visible : bool	?opacity : float	?offset : vec2	?tint : color
 tilemap	add_tileset	function	int	map : tilemap	sheet : image	?tile_width : int	?tile_height : int	?margin : int	?spacing : int	?offset : vec2
 tilemap	set	function	void	map : tilemap	x : int	y : int	tile : int	?layer : any	?flip_x : bool	?flip_y : bool	?rotation : int
+tilemap	set	function	void	map : tilemap	cell : vec2	tile : int	?layer : any	?flip_x : bool	?flip_y : bool	?rotation : int
 tilemap	get	function	int	map : tilemap	x : int	y : int	?layer : any
+tilemap	get	function	int	map : tilemap	cell : vec2	?layer : any
 tilemap	cell	function	dict	map : tilemap	x : int	y : int	?layer : any
+tilemap	cell	function	dict	map : tilemap	cell : vec2	?layer : any
 tilemap	tile_to_world	function	vec2	map : tilemap	tile : vec2	?center : bool
 tilemap	world_to_tile	function	vec2	map : tilemap	world : vec2
 tilemap	pick	function	vec2	map : tilemap	screen : vec2	?position : vec2	?camera : any	?layer : any
@@ -673,6 +684,7 @@ tilemap	animate	function	void	map : tilemap	tile : int	frames : array	durations 
 tilemap	advance	function	void	map : tilemap	seconds : float
 tilemap	set_collision	function	void	map : tilemap	tile : int	?bounds : any
 tilemap	solid	function	bool	map : tilemap	x : int	y : int	?layer : any
+tilemap	solid	function	bool	map : tilemap	cell : vec2	?layer : any
 tilemap	hit	function	bool	map : tilemap	world : vec2	?layer : any
 tilemap	properties	function	dict	map : tilemap	?tile : int	?layer : any
 tilemap	set_properties	function	void	map : tilemap	properties : dict	?tile : int	?layer : any

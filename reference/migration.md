@@ -45,6 +45,13 @@ backing raster and `canvas.size` returns the logical dimensions. Use
 Recompile programs containing the earlier canvas or rendering signatures.
 [Canvas reference](library.md#canvases)
 
+`draw.blit` accepts a destination rectangle wherever a position was used.
+The rectangle sizes the selected region before any explicit scale. Keep
+using a position for the source's natural size. A camera with map bounds
+now smooths toward the nearest permitted focus, so the view slows as it
+approaches an edge. Use `camera.bounds` for the authored map limit and
+`camera.visible_bounds` for the visible world rectangle.
+
 ### Maps and ownership
 
 Existing LDtk and Tiled map assets work with the imported layer names. The

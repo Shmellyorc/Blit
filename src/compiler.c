@@ -1049,6 +1049,9 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     const ParameterInfo *parameters = NULL;
     uint32_t required = 0, maximum = NO_INDEX;
+    NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
+    const Native *coordinate_form = native_coordinate_signature(operation);
+    const Argument *positional_coordinate = NULL;
     Type result = target.call_result == TYPE_INFER ? TYPE_ANY : target.call_result;
     if (target.callable != NO_INDEX) {
         if (target.native) {
@@ -1076,7 +1079,23 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         ++count;
     }
-    if (count < required || count > maximum) {
+    if (coordinate_form) {
+        const Argument *first = node->as.call.arguments;
+        if (first && !first->name.length && first->next && !first->next->name.length) {
+            positional_coordinate = first->next;
+        } else {
+            for (const Argument *arg = first; arg; arg = arg->next) {
+                if (text_equal(arg->name, coordinate_form->parameters[1].name)) {
+                    parameters = coordinate_form->parameters;
+                    required = coordinate_form->minimum_arguments;
+                    maximum = coordinate_form->parameter_count;
+                    break;
+                }
+            }
+        }
+    }
+    uint32_t minimum = positional_coordinate ? coordinate_form->minimum_arguments : required;
+    if (count < minimum || count > maximum) {
         error(c, node->span, "BL2002", "wrong number of arguments");
         return expression_type(TYPE_INFER);
     }
@@ -1114,7 +1133,6 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     uint32_t positional = 0;
     uint32_t i = 0;
-    NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
     unsigned color_channels = 0;
     bool editor = c->program->analyze;
     bool analyze_paths = target.native && (editor || c->program->analyze_assets);
@@ -1165,7 +1183,29 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         uint32_t slot = reg(c, arg->value->span);
         uint32_t first = next_ip(c);
-        Expr value = compile_expected(c, arg->value, slot, expected);
+        Expr value = compile_expected(c, arg->value, slot, arg == positional_coordinate ? TYPE_ANY : expected);
+        if (arg == positional_coordinate && !c->diag->code) {
+            Type coordinate = coordinate_form->parameters[1].type;
+            if (value.type == coordinate) {
+                parameters = coordinate_form->parameters;
+                required = coordinate_form->minimum_arguments;
+                maximum = coordinate_form->parameter_count;
+                expected = coordinate;
+            } else if (value.type == TYPE_ANY) {
+                // The evaluated position determines which native parameter list is bound.
+                parameters = NULL;
+                required = minimum;
+                expected = TYPE_ANY;
+            } else if (!static_compatible(expected, value.type)) {
+                error(c, arg->value->span, "BL2001", "expected %s or %s, got %s", type_name(expected),
+                      type_name(coordinate), types_name(&c->program->types, value.type));
+                return expression_type(TYPE_INFER);
+            }
+            if (count < required || count > maximum) {
+                error(c, node->span, "BL2002", "wrong number of arguments");
+                return expression_type(TYPE_INFER);
+            }
+        }
         // Direct resource queries can inspect the identity of a released binding.
         if (target.native && (target.callable == NATIVE_RESOURCE_VALID || target.callable == NATIVE_RESOURCE_INFO ||
                               target.callable == NATIVE_FREE) && next_ip(c) == first + 1) {
@@ -1184,6 +1224,12 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             expected = alternate;
         }
         if (!require_type(c, arg->value->span, expected, value)) {
+            return expression_type(TYPE_INFER);
+        }
+        if (native_draw_source_argument(operation, parameter) && value.type != TYPE_ANY &&
+            value.type != TYPE_IMAGE && value.type != TYPE_CANVAS && value.type != TYPE_ANIMATOR) {
+            error(c, arg->value->span, "BL2001", "expected image, canvas or animator, got %s",
+                  types_name(&c->program->types, value.type));
             return expression_type(TYPE_INFER);
         }
         const NativeAssetPath *asset_path = analyze_paths ? native_asset_path(operation, parameter) : NULL;

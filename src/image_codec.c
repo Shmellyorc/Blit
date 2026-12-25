@@ -1,5 +1,6 @@
 #include "image_codec.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,10 +19,59 @@
 
 #include <webp/decode.h>
 #include <webp/encode.h>
+#include <plutosvg.h>
 
 static bool webp_signature(FileBytes encoded)
 {
     return encoded.count >= 12 && !memcmp(encoded.data, "RIFF", 4) && !memcmp(encoded.data + 8, "WEBP", 4);
+}
+
+static bool svg_signature(FileBytes encoded)
+{
+    size_t i = encoded.count >= 3 && !memcmp(encoded.data, "\xef\xbb\xbf", 3) ? 3 : 0;
+    while (i < encoded.count && (encoded.data[i] == ' ' || encoded.data[i] == '\t' ||
+                                  encoded.data[i] == '\r' || encoded.data[i] == '\n')) {
+        ++i;
+    }
+    return i < encoded.count && encoded.data[i] == '<';
+}
+
+static const char *decode_svg(FileBytes encoded, int *width, int *height, uint8_t **rgba)
+{
+    plutosvg_document_t *document = plutosvg_document_load_from_data((const char *)encoded.data,
+        (int)encoded.count, -1, -1, NULL, NULL);
+    if (!document) return "invalid SVG image";
+
+    float source_width = plutosvg_document_get_width(document), source_height = plutosvg_document_get_height(document);
+    float columns = ceilf(source_width), rows = ceilf(source_height);
+    const char *failure = "SVG image exceeds its dimension or pixel limit";
+    if (columns >= 1 && columns <= 16384 && rows >= 1 && rows <= 16384 &&
+        image_dimensions((int)columns, (int)rows) &&
+        isfinite(columns / source_width) && isfinite(rows / source_height)) {
+        int w = (int)columns, h = (int)rows;
+        uint8_t *pixels = calloc((size_t)w * (size_t)h, 4);
+        failure = "out of memory rasterizing SVG image";
+        if (pixels) {
+            plutovg_surface_t *surface = plutovg_surface_create_for_data(pixels, w, h, w * 4);
+            plutovg_canvas_t *canvas = plutovg_canvas_create(surface);
+            plutovg_canvas_scale(canvas, columns / source_width, rows / source_height);
+            bool rendered = plutosvg_document_render(document, NULL, canvas, NULL, NULL, NULL);
+            plutovg_canvas_destroy(canvas);
+            plutovg_surface_destroy(surface);
+            if (rendered) {
+                plutovg_convert_argb_to_rgba(pixels, pixels, w, h, w * 4);
+                *width = w;
+                *height = h;
+                *rgba = pixels;
+                failure = NULL;
+            } else {
+                free(pixels);
+                failure = "could not rasterize SVG image";
+            }
+        }
+    }
+    plutosvg_document_destroy(document);
+    return failure;
 }
 
 const char *image_decode_rgba(FileBytes encoded, int *width, int *height, uint8_t **rgba)
@@ -51,7 +101,8 @@ const char *image_decode_rgba(FileBytes encoded, int *width, int *height, uint8_
     }
     int components;
     if (!stbi_info_from_memory(encoded.data, (int)encoded.count, width, height, &components)) {
-        return "invalid or unsupported PNG, JPEG, BMP, or WebP image";
+        return svg_signature(encoded) ? decode_svg(encoded, width, height, rgba) :
+               "invalid or unsupported PNG, JPEG, BMP, WebP, or SVG image";
     }
     if (!image_dimensions(*width, *height)) {
         return "decoded image exceeds its dimension or pixel limit";

@@ -168,7 +168,7 @@ free(layer)
 
 ### Draw a badge once
 
-Restore the window target before sampling the badge. Each frame reuses the same offscreen drawing.
+Restore the window target before sampling the badge. A position draws it at its original size, and a destination rectangle scales it. Both draws reuse the same offscreen surface.
 
 ```blit
 import window
@@ -184,7 +184,7 @@ draw.target(nil)
 fn draw()
     draw.clear(#101113)
     draw.blit(badge, vec2(30, 20))
-    draw.blit(badge, vec2(90, 20))
+    draw.blit(badge, rect(90, 20, 64, 64))
 end
 
 fn exit()
@@ -260,6 +260,29 @@ size := vec2(320, 180)
 click := vec2(180, 90)
 print(camera.screen_to_world(view, click, size))
 free(view)
+```
+
+### Ease up to the map edge
+
+Set map boundaries in world coordinates. The camera eases toward the
+nearest allowed center. Query the configured bounds and the actual view
+separately. The automatic window loop advances the camera each frame.
+This offscreen example advances it explicitly.
+
+```blit
+import camera
+import canvas
+import draw
+
+surface := canvas.create(160, 90, canvas.resolution.FIXED)
+draw.target(surface)
+view := camera.create(vec2(160, 90), smoothing = 8)
+camera.set_bounds(view, rect(0, 0, 640, 480))
+camera.follow(view, vec2(800, 90))
+camera.update(view, 0.25)
+print(camera.bounds(view), camera.visible_bounds(view))
+free(view)
+free(surface)
 ```
 
 ### Keep the HUD still
@@ -584,6 +607,34 @@ free(sheet)
 
 ## Image effects
 
+### Outline the current animation frame
+
+Pass the animator directly to the effect. The outline and the normal
+draw use the same current frame and destination rectangle.
+
+```blit
+import animation
+import blit
+import canvas
+import draw
+import image
+
+tile := image.create(12, 12, #1488ff)
+clip := animation.sequence()
+animation.set_clip(clip, "idle", [tile])
+actor := animation.instance(clip)
+animation.play(actor, "idle")
+surface := canvas.create(64, 64, canvas.resolution.FIXED)
+draw.target(surface)
+bounds := rect(12, 12, 36, 36)
+blit.outline(actor, bounds, color.WHITE)
+draw.blit(actor, bounds)
+free(surface)
+free(actor)
+free(clip)
+free(tile)
+```
+
 ### Shift the hue
 
 Turn a red swatch green by rotating its hue by 120 degrees.
@@ -679,10 +730,25 @@ Extract a 16-pixel square from the right side of a 32-pixel sheet.
 import image
 
 sheet := image.create(32, 16, #1488ff)
-tile := image.crop(sheet, 16, 0, 16, 16)
+tile := image.crop(sheet, rect(16, 0, 16, 16))
 free(sheet)
 print(image.size(tile))
 free(tile)
+```
+
+### Find the opaque artwork in an SVG
+
+The SVG loads as an ordinary image. `image.alpha_bounds` encloses every
+pixel with nonzero alpha, so space around the mark stays outside the bounds.
+
+```blit
+import fs
+import image
+
+fs.write_text("badge.svg", "<svg viewBox='0 0 16 16'><rect x='3' y='4' width='10' height='8' fill='#1488ff'/></svg>")
+badge := image.load("badge.svg")
+print(image.size(badge), image.alpha_bounds(badge))
+free(badge)
 ```
 
 ### Save and reload
@@ -737,6 +803,7 @@ actor := animation.instance(hero, automatic = false)
 animation.event(actor).connect(on_frame)
 animation.play(actor, "walk")
 animation.update(actor, 0.25)
+print(animation.size(actor), animation.duration(hero, "walk"))
 free(actor)
 free(hero)
 ```

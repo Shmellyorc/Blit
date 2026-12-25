@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 6">
+  <defs><rect id="tile" width="2" height="2"/></defs>
+  <use href="#tile" x="1" y="1" fill="#ff0000"/>
+  <rect x="5" y="3" width="2" height="2" fill="#0000ff" opacity=".5"/>
+</svg>

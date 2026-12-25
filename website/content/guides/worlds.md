@@ -125,7 +125,7 @@ free(map)
 
 ### Paint a cell
 
-This map starts with a layer called Ground. Add a blue square as a tileset, paint it into column 2 of row 3, then read the tile ID back. Cell coordinates start at zero.
+This map starts with a layer called Ground. Add a tileset, paint a cell using a `vec2`, and read the tile ID back. Cell coordinates start at zero. Tint colors the whole layer when drawn.
 
 ```blit
 import tilemap
@@ -134,8 +134,10 @@ import image
 map := tilemap.create(8, 8, 16, 16)
 tile := image.create(16, 16, #1488ff)
 id := tilemap.add_tileset(map, tile)
-tilemap.set(map, 2, 3, id)
-print(tilemap.get(map, 2, 3))
+cell := vec2(2, 3)
+tilemap.set(map, cell, id, "Ground")
+tilemap.set_layer(map, "Ground", tint = #d0d0d0)
+print(tilemap.get(map, cell, "Ground"))
 free(map)
 free(tile)
 ```

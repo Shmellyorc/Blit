@@ -1298,6 +1298,40 @@ fn destination() -> vec2 return current.target end
     assert "`vec2.UP = vec2(0, -1)`" in client.query("blit/builtinReference", {"type": "vec2"})
     assert "`right : number` (read-only)" in client.query("blit/builtinReference", {"type": "rect"})
 
+    (root / "badge.svg").write_text('<svg viewBox="0 0 2 2"/>', encoding="utf-8")
+    graphics = """import animation
+import camera
+import draw
+import image
+import tilemap
+picture := image.load("badge.svg")
+part := image.slice(picture, rect(0, 0, 1, 1))
+draw.blit(part, rect(1, 2, 3, 4))
+map := tilemap.create(3, 3, 8, 8)
+cell := vec2(1, 1)
+tilemap.set(map, cell, 0, layer = "Ground")
+tilemap.set_layer(map, "Ground", tint = color.GRAY)
+"""
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 21},
+                                           "contentChanges": [{"text": graphics}]})
+    assert client.diagnostics(uri, 21) == []
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 6, "rect"))
+    assert [item["label"] for item in hint["signatures"][1]["parameters"]] == ["image", "bounds"], hint
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 10, "layer = ", True))
+    assert hint["activeSignature"] == 1 and hint["activeParameter"] == 3, hint
+    hover = client.query("textDocument/hover", choose(uri, graphics, 7, "blit("))
+    assert "image or canvas or animator" in hover["contents"]["value"] and "vec2 or rect" in hover["contents"]["value"], hover
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 11, "tint = ", True))
+    assert hint["activeParameter"] == 5, hint
+    assets = client.query("textDocument/completion", choose(uri, graphics, 5, '"bad', True))
+    assert any(item["label"] == "badge.svg" for item in assets), assets
+
+    unfinished = graphics + "camera."
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 22},
+                                           "contentChanges": [{"text": unfinished}]})
+    items = client.query("textDocument/completion", choose(uri, unfinished, 12, "camera.", True))
+    assert {"bounds", "visible_bounds"} <= {item["label"] for item in items}, items
+
     client.query("shutdown")
     client.send("exit")
     assert client.proc.wait(timeout=8) == 0

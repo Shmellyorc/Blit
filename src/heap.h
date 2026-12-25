@@ -220,7 +220,7 @@ HeapStatus heap_get_canvas(Heap *heap, Value value, Canvas **result);
 HeapStatus heap_make_camera(Heap *heap, const Camera *camera, uint64_t frame, AllocationSite site, Value *result);
 Camera *heap_camera(const Heap *heap, ObjectHandle handle);
 HeapStatus heap_get_camera(Heap *heap, Value value, Camera **result);
-void heap_update_cameras(Heap *heap, double seconds);
+void heap_update_cameras(Heap *heap, double seconds, Vec2 size);
 HeapStatus heap_make_font(Heap *heap, Font *font, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_font(Heap *heap, Value value, Font **result);
 HeapStatus heap_make_physics_world(Heap *heap, PhysicsWorld *world, uint64_t frame, AllocationSite site, Value *result);

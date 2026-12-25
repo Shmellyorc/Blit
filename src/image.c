@@ -188,6 +188,25 @@ ImageView image_view(const Image *image)
                        stride, image->width, image->height};
 }
 
+Rect image_alpha_bounds(const Image *image)
+{
+    ImageView view = image_view(image);
+    int left = view.width, top = view.height, right = -1, bottom = -1;
+    for (int y = 0; y < view.height; ++y) {
+        const uint8_t *alpha = view.pixels + (size_t)y * view.stride + 3;
+        int first = 0;
+        while (first < view.width && !alpha[(size_t)first * 4]) ++first;
+        if (first == view.width) continue;
+        int last = view.width - 1;
+        while (last > right && !alpha[(size_t)last * 4]) --last;
+        if (first < left) left = first;
+        if (last > right) right = last;
+        if (y < top) top = y;
+        bottom = y;
+    }
+    return right < 0 ? (Rect){0} : (Rect){left, top, right - left + 1, bottom - top + 1};
+}
+
 static int clamp_pixel(int coordinate, int size)
 {
     return coordinate < 0 ? 0 : coordinate < size ? coordinate : size - 1;

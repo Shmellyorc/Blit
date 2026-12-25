@@ -496,6 +496,9 @@ typedef enum {
 #define VALUE_METHOD(type, member, name, params, required, count, result) NATIVE_STATIC_##type##_##member,
 #include "value_methods.def"
 #undef VALUE_METHOD
+    NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS,
+    NATIVE_ANIMATION_SIZE, NATIVE_ANIMATION_DURATION,
+    NATIVE_IMAGE_ALPHA_BOUNDS,
     NATIVE_COUNT,
 } NativeId;
 
@@ -509,6 +512,12 @@ typedef struct {
 
 extern const Native natives[NATIVE_COUNT];
 extern const Native native_dict_add;
+extern const Native *const native_coordinate_signatures[NATIVE_COUNT];
+static inline const Native *native_coordinate_signature(NativeId id)
+{
+    return (unsigned)id < NATIVE_COUNT ? native_coordinate_signatures[id] : NULL;
+}
+bool native_draw_source_argument(NativeId id, uint32_t parameter);
 
 typedef struct {
     Text name;

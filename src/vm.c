@@ -400,6 +400,7 @@ static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSi
                           uint32_t destination, const Value *captured);
 static Cell *frame_capture(const Frame *frame, uint32_t index);
 static bool own_image(Vm *vm, const Frame *frame, Image *image, Value *result);
+static bool draw_source(Vm *vm, const Frame *frame, Value value, TextureSource *source, const char *type_error);
 static bool valid_utf8(Text text);
 static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
                                  Value *result, bool awaited, const Value *receiver);
@@ -3778,8 +3779,12 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
                               args[4].bound ? args[4].value.as.decimal : 1, args[2].value.as.color);
         break;
     case NATIVE_DRAW_BLIT: {
+        TextureSource source = {0};
+        if (!draw_source(vm, frame, args[0].value, &source, "draw.blit expects an image, canvas or animation instance")) {
+            return false;
+        }
+        if (!source.image && !source.canvas) return true;
         SpriteDraw options = {
-            .position = args[1].value.as.vec2,
             .has_region = args[2].bound,
             .region = args[2].bound ? args[2].value.as.rect : (Rect){0},
             .scale = args[3].bound ? args[3].value.as.vec2 : (Vec2){1, 1},
@@ -3787,29 +3792,23 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
             .origin = args[5].bound ? args[5].value.as.vec2 : (Vec2){0, 0},
             .tint = args[6].bound ? args[6].value.as.color : UINT32_MAX,
         };
-        if (args[0].value.kind == VALUE_CANVAS) {
-            Canvas *canvas;
-            if (!check_heap(vm, frame, active_span(frame), heap_get_canvas(&vm->heap, args[0].value, &canvas))) {
-                return false;
+        if (args[1].value.kind == VALUE_RECT) {
+            Rect destination = args[1].value.as.rect;
+            if (!(destination.width >= 0 && destination.height >= 0 &&
+                  isfinite(destination.width) && isfinite(destination.height))) {
+                return runtime_error(vm, frame, "draw.blit destination dimensions must be finite and nonnegative");
             }
-            failure = graphics_blit_canvas(graphics, canvas, &options);
-        } else if (args[0].value.kind == VALUE_IMAGE) {
-            Image *image;
-            if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &image))) {
-                return false;
+            options.position = (Vec2){destination.x, destination.y};
+            Vec2 size = options.has_region ? (Vec2){options.region.width, options.region.height} : graphics_source_size(source);
+            if (size.x > 0 && size.y > 0) {
+                options.scale.x *= destination.width / size.x;
+                options.scale.y *= destination.height / size.y;
             }
-            failure = graphics_blit_image(graphics, image, &options);
-        } else if (args[0].value.kind == VALUE_ANIMATOR) {
-            Animator *player;
-            if (!check_heap(vm, frame, active_span(frame), heap_get_animator(&vm->heap, args[0].value, &player))) {
-                return false;
-            }
-            Image *image = animation_image(player);
-            failure = image ? graphics_blit_image(graphics, image, &options) :
-                      animation_editable(animation_definition(player)) ? NULL : "animation instance has no selected clip";
         } else {
-            return runtime_error(vm, frame, "draw.blit expects an image, canvas or animation instance");
+            options.position = args[1].value.as.vec2;
         }
+        failure = source.canvas ? graphics_blit_canvas(graphics, source.canvas, &options) :
+                                  graphics_blit_image(graphics, source.image, &options);
         break;
     }
     case NATIVE_DRAW_TARGET: {
@@ -4004,6 +4003,9 @@ static bool native_image(Vm *vm, const Frame *frame, NativeId operation, const S
         *result = value_vec2(view.width, view.height);
         return true;
     }
+    case NATIVE_IMAGE_ALPHA_BOUNDS:
+        *result = (Value){VALUE_RECT, {.rect = image_alpha_bounds(image)}};
+        return true;
     case NATIVE_IMAGE_PIXELS: {
         FileBytes bytes;
         failure = image_copy_pixels(image, &bytes);
@@ -4036,20 +4038,33 @@ static bool native_image(Vm *vm, const Frame *frame, NativeId operation, const S
         *result = value_integer((int64_t)count);
         break;
     }
-    case NATIVE_IMAGE_SLICE: case NATIVE_IMAGE_CROP: case NATIVE_IMAGE_RESIZE: {
-        bool resize = operation == NATIVE_IMAGE_RESIZE;
-        int x, y, width, height;
-        if (!nonnegative_int_pair(args + (resize ? 1 : 3), &width, &height) ||
-            (!resize && !nonnegative_int_pair(args + 1, &x, &y))) {
+    case NATIVE_IMAGE_RESIZE: {
+        int width, height;
+        if (!nonnegative_int_pair(args + 1, &width, &height)) {
             return image_failure(vm, frame, operation, "image region exceeds the supported range");
         }
-        if (resize) {
-            failure = image_resize(image, width, height, args[3].bound && args[3].value.as.boolean, &transformed);
-        } else if (operation == NATIVE_IMAGE_SLICE) {
-            failure = image_slice(image, x, y, width, height, &transformed);
-        } else {
-            failure = image_crop(image, x, y, width, height, &transformed);
+        failure = image_resize(image, width, height, args[3].bound && args[3].value.as.boolean, &transformed);
+        break;
+    }
+    case NATIVE_IMAGE_SLICE: case NATIVE_IMAGE_CROP: {
+        int region[4];
+        if (args[1].value.kind == VALUE_RECT) {
+            Rect bounds = args[1].value.as.rect;
+            const double values[] = {bounds.x, bounds.y, bounds.width, bounds.height};
+            for (size_t i = 0; i < sizeof values / sizeof *values; ++i) {
+                double value = values[i];
+                if (!(value >= 0 && value <= INT_MAX && trunc(value) == value)) {
+                    return image_failure(vm, frame, operation, "image rectangle requires nonnegative integer pixel coordinates and dimensions");
+                }
+                region[i] = (int)value;
+            }
+        } else if (!nonnegative_int_pair(args + 1, region, region + 1) ||
+                   !nonnegative_int_pair(args + 3, region + 2, region + 3)) {
+            return image_failure(vm, frame, operation, "image region exceeds the supported range");
         }
+        failure = operation == NATIVE_IMAGE_SLICE ?
+            image_slice(image, region[0], region[1], region[2], region[3], &transformed) :
+            image_crop(image, region[0], region[1], region[2], region[3], &transformed);
         break;
     }
     case NATIVE_IMAGE_ROTATE:
@@ -4202,6 +4217,23 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
     case NATIVE_CAMERA_OFFSET: *result = value_vec2(camera->offset.x, camera->offset.y); return true;
     case NATIVE_CAMERA_ZOOM: *result = (Value){VALUE_FLOAT, {.decimal = camera->zoom}}; return true;
     case NATIVE_CAMERA_ROTATION: *result = (Value){VALUE_FLOAT, {.decimal = camera->rotation}}; return true;
+    case NATIVE_CAMERA_BOUNDS:
+        *result = camera->bounded ? (Value){VALUE_RECT, {.rect = camera->bounds}} : (Value){.kind = VALUE_NIL};
+        return true;
+    case NATIVE_CAMERA_VISIBLE_BOUNDS: {
+        Vec2 size;
+        if (args[1].bound) {
+            size = args[1].value.as.vec2;
+        } else if (!graphics_target_size(vm->graphics, &size)) {
+            return runtime_error(vm, frame, "camera.visible_bounds requires a target size or an active drawing surface");
+        }
+        CameraTransform transform;
+        if (!camera_transform(camera, size, &transform)) {
+            return runtime_error(vm, frame, "invalid camera target size");
+        }
+        *result = (Value){VALUE_RECT, {.rect = camera_world_bounds(&transform, size)}};
+        return true;
+    }
     case NATIVE_CAMERA_SET_POSITION: ok = camera_set_position(camera, args[1].value.as.vec2); break;
     case NATIVE_CAMERA_SET_OFFSET: ok = camera_set_offset(camera, args[1].value.as.vec2); break;
     case NATIVE_CAMERA_SET_ZOOM: ok = camera_set_zoom(camera, args[1].value.as.decimal); break;
@@ -4210,7 +4242,8 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
     case NATIVE_CAMERA_SET_PIXEL_SNAP: camera->pixel_snap = args[1].value.as.boolean; return true;
     case NATIVE_CAMERA_SET_BOUNDS:
         if (!args[1].bound || args[1].value.kind == VALUE_NIL) {
-            return camera_set_bounds(camera, NULL);
+            ok = camera_set_bounds(camera, NULL);
+            break;
         }
         if (args[1].value.kind != VALUE_RECT) {
             return runtime_error(vm, frame, "camera bounds require a rectangle or nil");
@@ -4222,10 +4255,21 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
         ok = camera_shake(camera, args[1].value.as.decimal, args[2].value.as.decimal,
                           args[3].bound ? args[3].value.as.decimal : 18);
         break;
-    case NATIVE_CAMERA_UPDATE: ok = camera_update(camera, args[1].value.as.decimal); break;
+    case NATIVE_CAMERA_UPDATE: {
+        Vec2 size = {0};
+        if (camera->bounded) graphics_target_size(vm->graphics, &size);
+        ok = camera_update(camera, args[1].value.as.decimal, size);
+        break;
+    }
     case NATIVE_CAMERA_WORLD_TO_SCREEN: case NATIVE_CAMERA_SCREEN_TO_WORLD: case NATIVE_CAMERA_MOUSE:
         return native_camera_map(vm, frame, operation, camera, args, result);
     default: return runtime_error(vm, frame, "invalid camera operation");
+    }
+    if (ok && ((operation >= NATIVE_CAMERA_SET_POSITION && operation <= NATIVE_CAMERA_SET_SMOOTHING &&
+                operation != NATIVE_CAMERA_SET_OFFSET) || operation == NATIVE_CAMERA_FOLLOW)) {
+        Vec2 size = {0};
+        if (camera->bounded) graphics_target_size(vm->graphics, &size);
+        camera_constrain(camera, size);
     }
     return ok || vm_error(vm, frame, span, "BL5001", "camera.%s received a value outside the supported range",
                           natives[operation].name.data);
@@ -4601,29 +4645,25 @@ static bool native_blit(Vm *vm, const Frame *frame, NativeId operation, const Sl
         spec.opacity = args[5].bound ? args[5].value.as.decimal : 1;
         spec.key = args[6].bound ? args[6].value.as.color : UINT32_MAX;
         spec.subtract = args[7].bound && args[7].value.as.boolean;
-        Image *source;
-        if (args[0].value.kind == VALUE_IMAGE) {
-            if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &source))) {
-                return false;
-            }
-        } else if (args[0].value.kind == VALUE_CANVAS) {
-            Canvas *canvas;
-            if (!check_heap(vm, frame, active_span(frame), heap_get_canvas(&vm->heap, args[0].value, &canvas))) {
-                return false;
-            }
-            failure = canvas_to_image(canvas, &snapshot);
+        TextureSource source = {0};
+        if (!draw_source(vm, frame, args[0].value, &source,
+                         "blit.push_mask expects an image, canvas or animation instance")) {
+            return false;
+        }
+        if (source.canvas) {
+            failure = canvas_to_image(source.canvas, &snapshot);
             if (!failure) {
-                Vec2 logical = canvas_size(canvas);
+                Vec2 logical = canvas_size(source.canvas);
                 ImageView pixels = image_view(snapshot);
                 spec.scale.x *= logical.x / pixels.width;
                 spec.scale.y *= logical.y / pixels.height;
             }
-            source = snapshot;
-        } else {
-            return runtime_error(vm, frame, "blit.push_mask expects an image or canvas");
+            source.image = snapshot;
         }
         if (!failure) {
-            spec.image = image_view(source);
+            static const uint8_t transparent[4] = {0};
+            spec.image = source.image ? image_view(source.image) : (ImageView){transparent, 4, 1, 1};
+            if (!source.image) spec.opacity = 0;
             spec.linear = graphics_target_linear(graphics);
         }
         break;
@@ -4733,7 +4773,7 @@ static bool native_palette(Vm *vm, const Frame *frame, NativeId operation, const
                      own_image(vm, frame, output, result);
 }
 
-static bool texture_source(Vm *vm, const Frame *frame, Value value, TextureSource *source)
+static bool texture_source(Vm *vm, const Frame *frame, Value value, TextureSource *source, const char *type_error)
 {
     Span span = active_span(frame);
     if (value.kind == VALUE_IMAGE) {
@@ -4742,8 +4782,24 @@ static bool texture_source(Vm *vm, const Frame *frame, Value value, TextureSourc
     if (value.kind == VALUE_CANVAS) {
         return check_heap(vm, frame, span, heap_get_canvas(&vm->heap, value, &source->canvas));
     }
-    return runtime_error(vm, frame, "effect source must be an image or canvas");
+    return runtime_error(vm, frame, type_error);
 }
+
+static bool draw_source(Vm *vm, const Frame *frame, Value value, TextureSource *source, const char *type_error)
+{
+    if (value.kind != VALUE_ANIMATOR) {
+        return texture_source(vm, frame, value, source, type_error);
+    }
+    Animator *player;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_animator(&vm->heap, value, &player))) {
+        return false;
+    }
+    source->image = animation_image(player);
+    return source->image || animation_editable(animation_definition(player)) ||
+           runtime_error(vm, frame, "animation instance has no selected clip");
+}
+
+static const char *texture_source_type = "effect source must be an image, canvas or animation instance";
 
 static bool texture_point(Vm *vm, const Frame *frame, Value array, size_t index, Vec2 *point)
 {
@@ -4844,8 +4900,9 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         return false;
     }
     TextureSource source = {0}, map = {0};
-    if (operation != NATIVE_BLIT_GRADIENT && !texture_source(vm, frame, args[0].value, &source)) {
-        return false;
+    if (operation != NATIVE_BLIT_GRADIENT) {
+        if (!draw_source(vm, frame, args[0].value, &source, texture_source_type)) return false;
+        if (!source.image && !source.canvas) return true;
     }
     if (operation >= NATIVE_BLIT_QUAD && operation <= NATIVE_BLIT_MESH) {
         return texture_geometry(vm, frame, operation, args, source);
@@ -4893,8 +4950,8 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         return texture_failure(vm, frame, operation, failure);
     }
     case NATIVE_BLIT_WAVE: {
-        Vec2 amplitude = args[2].value.as.vec2;
-        double wavelength = args[3].value.as.decimal;
+        Vec2 amplitude = args[2].bound ? args[2].value.as.vec2 : (Vec2){0, 2};
+        double wavelength = args[3].bound ? args[3].value.as.decimal : 32;
         double phase = args[4].bound ? args[4].value.as.decimal : 0;
         if (!texture_vector(amplitude) || !(wavelength >= 1e-5 && wavelength <= 1e6) || !isfinite(phase)) {
             return texture_failure(vm, frame, operation, "wave requires finite amplitude and phase and positive wavelength");
@@ -4907,8 +4964,9 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
     case NATIVE_BLIT_DISTORT:
     case NATIVE_BLIT_DISPLACE: {
         bool mapped = operation == NATIVE_BLIT_DISPLACE;
-        if (mapped && !texture_source(vm, frame, args[1].value, &map)) {
-            return false;
+        if (mapped) {
+            if (!draw_source(vm, frame, args[1].value, &map, texture_source_type)) return false;
+            if (!map.image && !map.canvas) return true;
         }
         Vec2 strength = args[mapped ? 3 : 2].value.as.vec2;
         if (!texture_vector(strength)) {
@@ -4979,9 +5037,10 @@ static bool native_texture_filter(Vm *vm, const Frame *frame, NativeId operation
         return false;
     }
     TextureSource source = {0};
-    if (!texture_source(vm, frame, args[0].value, &source)) {
+    if (!draw_source(vm, frame, args[0].value, &source, texture_source_type)) {
         return false;
     }
+    if (!source.image && !source.canvas) return true;
     Rect bounds = args[1].value.as.rect;
     TextureDraw options = {
         .bounds = bounds, .tint = UINT32_MAX, .linear = graphics_target_linear(vm->graphics),
@@ -6777,6 +6836,15 @@ static bool native_animation_edit(Vm *vm, const Frame *frame, NativeId operation
         return check_heap(vm, frame, span, status);
     }
     if (operation == NATIVE_ANIMATION_GRID_REGIONS) return native_animation_grid(vm, frame, args, result);
+    if (operation == NATIVE_ANIMATION_DURATION) {
+        if (!edit_animation_definition(vm, frame, args[0].value, &definition)) return false;
+        double seconds;
+        if (!animation_clip_duration(definition, value_string_text(args[1].value), &seconds)) {
+            return animation_failure(vm, frame, operation, "animation clip does not exist");
+        }
+        *result = (Value){VALUE_FLOAT, {.decimal = seconds}};
+        return true;
+    }
     if (operation == NATIVE_ANIMATION_CLIP_INFO || operation == NATIVE_ANIMATION_FRAME_COUNT) {
         return edit_animation_definition(vm, frame, args[0].value, &definition) &&
                native_sequence_clip_info(vm, frame, definition, operation, value_string_text(args[1].value), result);
@@ -6784,6 +6852,12 @@ static bool native_animation_edit(Vm *vm, const Frame *frame, NativeId operation
     if (operation >= NATIVE_ANIMATION_SELECT) {
         Animator *player;
         if (!check_heap(vm, frame, span, heap_get_animator(&vm->heap, args[0].value, &player))) return false;
+        if (operation == NATIVE_ANIMATION_SIZE) {
+            Image *image = animation_image(player);
+            ImageView view = image ? image_view(image) : (ImageView){0};
+            *result = value_vec2(view.width, view.height);
+            return true;
+        }
         if (operation == NATIVE_ANIMATION_DEFINITION) {
             definition = animation_definition(player);
             animation_retain(definition);
@@ -7343,6 +7417,7 @@ static bool tilemap_layer_record(Vm *vm, const Frame *frame, const Tilemap *map,
     const TilemapField fields[] = {
         {"name", tilemap_text(info.name)}, {"index", value_integer(index)},
         {"offset", value_vec2(info.offset.x, info.offset.y)}, {"opacity", {VALUE_FLOAT, {.decimal = info.opacity}}},
+        {"tint", {VALUE_COLOR, {.color = tilemap_layer_tint(map, index)}}},
         {"visible", value_bool(info.visible)}, {"type", type}, {"kind", type},
         {"id", source->id ? value_integer(source->id) : nil}, {"iid", tilemap_text(source->iid)},
         {"definition_uid", source->definition_uid >= 0 ? value_integer(source->definition_uid) : nil},
@@ -7385,7 +7460,9 @@ static bool native_tilemap_layer(Vm *vm, const Frame *frame, NativeId operation,
         if (args[4].bound) {
             info.offset = args[4].value.as.vec2;
         }
-        return tilemap_failure(vm, frame, operation, tilemap_set_layer(map, index, info));
+        failure = tilemap_set_layer(map, index, info);
+        if (!failure && args[5].bound) tilemap_set_layer_tint(map, index, args[5].value.as.color);
+        return tilemap_failure(vm, frame, operation, failure);
     }
     return tilemap_layer_record(vm, frame, map, index, info, result);
 }
@@ -7425,22 +7502,43 @@ static bool pack_tilemap_cell(Vm *vm, const Frame *frame, NativeId operation, in
         tilemap_failure(vm, frame, operation, "expected a tile ID and a rotation in multiples of 90 degrees");
 }
 
+static bool tilemap_cell_coordinates(Vm *vm, const Frame *frame, NativeId operation, const Slot *args,
+                                     int64_t *x, int64_t *y, const Slot **rest)
+{
+    if (args[0].value.kind == VALUE_VEC2) {
+        Vec2 cell = args[0].value.as.vec2;
+        if (!value_as_integer((Value){VALUE_FLOAT, {.decimal = cell.x}}, x) ||
+            !value_as_integer((Value){VALUE_FLOAT, {.decimal = cell.y}}, y)) {
+            tilemap_failure(vm, frame, operation, "cell coordinates must be integers in range");
+            return false;
+        }
+        *rest = args + 1;
+    } else {
+        *x = args[0].value.as.integer;
+        *y = args[1].value.as.integer;
+        *rest = args + 2;
+    }
+    return true;
+}
+
 static bool native_tilemap_cells(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map,
                                  const Slot *args, Value *result)
 {
-    int64_t x = args[1].value.as.integer, y = args[2].value.as.integer;
+    int64_t x, y;
+    const Slot *rest;
+    if (!tilemap_cell_coordinates(vm, frame, operation, args + 1, &x, &y, &rest)) return false;
     if (operation == NATIVE_TILEMAP_IN_BOUNDS) {
         *result = value_bool(tilemap_in_bounds(map, x, y));
         return true;
     }
     int64_t layer;
-    const Slot *selector = args + (operation == NATIVE_TILEMAP_SET ? 4 : 3);
+    const Slot *selector = rest + (operation == NATIVE_TILEMAP_SET ? 1 : 0);
     if (!tilemap_resolve_layer(vm, frame, operation, map, selector, 0, &layer)) {
         return false;
     }
     uint32_t cell;
     if (operation == NATIVE_TILEMAP_SET) {
-        return pack_tilemap_cell(vm, frame, operation, args[3].value.as.integer, args + 5, &cell) &&
+        return pack_tilemap_cell(vm, frame, operation, rest[0].value.as.integer, rest + 2, &cell) &&
             tilemap_failure(vm, frame, operation, tilemap_set_cell(map, layer, x, y, cell));
     }
     const char *failure = tilemap_get_cell(map, layer, x, y, &cell);
@@ -7633,12 +7731,15 @@ static bool native_tilemap_collision(Vm *vm, const Frame *frame, NativeId operat
     }
     bool hit;
     int64_t layer;
-    const Slot *selector = args + (operation == NATIVE_TILEMAP_SOLID ? 3 : 2);
+    int64_t x = 0, y = 0;
+    const Slot *selector = args + 2;
+    if (operation == NATIVE_TILEMAP_SOLID &&
+        !tilemap_cell_coordinates(vm, frame, operation, args + 1, &x, &y, &selector)) return false;
     if (!tilemap_resolve_layer(vm, frame, operation, map, selector, -1, &layer)) {
         return false;
     }
     if (operation == NATIVE_TILEMAP_SOLID) {
-        failure = tilemap_solid(map, layer, args[1].value.as.integer, args[2].value.as.integer, &hit);
+        failure = tilemap_solid(map, layer, x, y, &hit);
     } else {
         failure = tilemap_hit(map, layer, args[1].value.as.vec2, &hit);
     }
@@ -10936,13 +11037,14 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         id == NATIVE_DRAW_POLYGON || id == NATIVE_DRAW_ROUNDED_RECT) {
         return native_draw(vm, frame, id, args);
     }
-    if (id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) {
+    if ((id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) || id == NATIVE_IMAGE_ALPHA_BOUNDS) {
         return native_image(vm, frame, id, args, result);
     }
     if ((id >= NATIVE_CANVAS_CREATE && id <= NATIVE_CANVAS_TO_IMAGE) || id == NATIVE_CANVAS_PIXEL_SIZE) {
         return native_canvas(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_CAMERA_CREATE && id <= NATIVE_CAMERA_MOUSE) {
+    if ((id >= NATIVE_CAMERA_CREATE && id <= NATIVE_CAMERA_MOUSE) ||
+        id == NATIVE_CAMERA_BOUNDS || id == NATIVE_CAMERA_VISIBLE_BOUNDS) {
         return native_camera(vm, frame, id, args, result);
     }
     if ((id >= NATIVE_FONT_DEFAULT && id <= NATIVE_LEGACY_FONT_MEASURE) || id == NATIVE_FONT_MEASURE ||
@@ -11032,7 +11134,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_ANIMATION_CREATE && id <= NATIVE_ANIMATION_SET_PROGRESS) {
         return native_animation(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_ANIMATION_SEQUENCE && id <= NATIVE_ANIMATION_SPEED) {
+    if ((id >= NATIVE_ANIMATION_SEQUENCE && id <= NATIVE_ANIMATION_SPEED) ||
+        id == NATIVE_ANIMATION_SIZE || id == NATIVE_ANIMATION_DURATION) {
         return native_animation_edit(vm, frame, id, args, result);
     }
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
@@ -11222,9 +11325,10 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
     case NATIVE_BLIT_PATCH: {
         TextureSource source = {0};
-        if (!apply_draw_camera(vm, frame) || !texture_source(vm, frame, args[0].value, &source)) {
+        if (!apply_draw_camera(vm, frame) || !draw_source(vm, frame, args[0].value, &source, texture_source_type)) {
             return false;
         }
+        if (!source.image && !source.canvas) return true;
         PatchDraw draw = {
             .bounds = args[2].value.as.rect,
             .tint = args[3].bound ? args[3].value.as.color : UINT32_MAX,
@@ -11298,6 +11402,24 @@ static const Native *add_signature(Vm *vm, const Frame *caller, CallSite site, c
         return NULL;
     }
     return &natives[NATIVE_ADD];
+}
+
+static const Native *coordinate_call_signature(Vm *vm, const Frame *caller, NativeId id, CallSite site,
+                                                const Value *captured)
+{
+    const Native *alternative = native_coordinate_signature(id);
+    if (alternative && site.count > 1) {
+        CallArgument coordinate = site.arguments[1];
+        if (!coordinate.name.length) {
+            Value value = captured ? captured[1] : read_value(vm, caller, coordinate.reg);
+            if (value_type(value) == alternative->parameters[1].type) return alternative;
+        } else {
+            for (uint32_t i = 0; i < site.count; ++i) {
+                if (text_equal(site.arguments[i].name, alternative->parameters[1].name)) return alternative;
+            }
+        }
+    }
+    return &natives[id];
 }
 
 static unsigned native_mutation_arguments(NativeId id)
@@ -11446,7 +11568,8 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             return false;
         }
     } else {
-        const Native *native = native_id == NATIVE_ADD ? add_signature(vm, caller, site, captured) : &natives[native_id];
+        const Native *native = native_id == NATIVE_ADD ? add_signature(vm, caller, site, captured) :
+                               coordinate_call_signature(vm, caller, (NativeId)native_id, site, captured);
         if (!native) {
             return false;
         }
@@ -14107,7 +14230,9 @@ static bool scene_transition(Vm *vm, Frame frame, const Slot *args)
         [SCENE_LEFT] = {1, 0}, [SCENE_RIGHT] = {-1, 0}, [SCENE_UP] = {0, 1}, [SCENE_DOWN] = {0, -1},
     };
     TextureSource from = {0}, to = {0};
-    if (!texture_source(vm, &frame, args[0].value, &from) || !texture_source(vm, &frame, args[1].value, &to)) {
+    const char *type_error = "effect source must be an image or canvas";
+    if (!texture_source(vm, &frame, args[0].value, &from, type_error) ||
+        !texture_source(vm, &frame, args[1].value, &to, type_error)) {
         return false;
     }
     Vec2 size;
@@ -14848,7 +14973,11 @@ static bool run_frame(Vm *vm, long double *accumulator, bool *open)
     service_asset_watches(vm, now);
     uint64_t ignore_deadline = UINT64_MAX;
     bool ignore_scaled = false;
-    heap_update_cameras(&vm->heap, (double)(vm->game_clock.delta / 1e9L));
+    if (vm->heap.cameras) {
+        Vec2 size = {0};
+        graphics_target_size(vm->graphics, &size);
+        heap_update_cameras(&vm->heap, (double)(vm->game_clock.delta / 1e9L), size);
+    }
     timer_deadlines(vm, &ignore_deadline, &ignore_scaled);
     if (!scheduler_step(vm, vm->foreground, now, vm->foreground, caller)) {
         return false;

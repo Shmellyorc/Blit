@@ -193,6 +193,28 @@ FetchContent_Declare(blit_stb
     URL https://codeload.github.com/nothings/stb/tar.gz/21866938dc8288aec83f31bb02e655a0d3847cd7
     URL_HASH SHA256=53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c)
 FetchContent_MakeAvailable(blit_stb)
+FetchContent_Declare(blit_plutosvg
+    URL https://codeload.github.com/sammycage/plutosvg/tar.gz/refs/tags/v0.0.8
+    URL_HASH SHA256=49d5cfe772d3aa10cd4879f2f6e189f5083c08e4c8ea01bf3d5b87c97dfca7d2
+    SOURCE_SUBDIR source)
+FetchContent_Declare(blit_plutovg
+    URL https://codeload.github.com/sammycage/plutovg/tar.gz/refs/tags/v1.3.3
+    URL_HASH SHA256=2b0d17a6e016f47b86f9c00e2cb82600041b1ea1f7d2a00c2d46ae542cbfed3c
+    SOURCE_SUBDIR source)
+FetchContent_MakeAvailable(blit_plutosvg blit_plutovg)
+# Include the decoder in the runtime archive so all player and AOT targets use it.
+set(BLIT_SVG_INCLUDES "${blit_plutosvg_SOURCE_DIR}/source" "${blit_plutovg_SOURCE_DIR}/include")
+set(BLIT_SVG_DEFINITIONS PLUTOSVG_BUILD_STATIC PLUTOVG_BUILD_STATIC)
+add_library(blit_svg OBJECT "${blit_plutosvg_SOURCE_DIR}/source/plutosvg.c")
+foreach(source IN ITEMS blend canvas font matrix paint path rasterize surface ft-math ft-raster ft-stroker)
+    target_sources(blit_svg PRIVATE "${blit_plutovg_SOURCE_DIR}/source/plutovg-${source}.c")
+endforeach()
+target_include_directories(blit_svg SYSTEM PRIVATE ${BLIT_SVG_INCLUDES})
+target_compile_definitions(blit_svg PRIVATE ${BLIT_SVG_DEFINITIONS} PLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD)
+set_target_properties(blit_svg PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES POSITION_INDEPENDENT_CODE YES)
+if(BLIT_SANITIZERS AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(blit_svg PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+endif()
 FetchContent_Declare(blit_miniaudio
     URL https://codeload.github.com/mackron/miniaudio/tar.gz/refs/tags/0.11.26
     URL_HASH SHA256=838ba55a21c9142adf7b76bdc4351e5cd8b7ae128f46b25ec25f94ae9969c600
@@ -367,6 +389,9 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
 target_include_directories(blit_runtime PUBLIC src)
 target_include_directories(blit_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(blit_runtime SYSTEM PRIVATE "${blit_stb_SOURCE_DIR}")
+target_sources(blit_runtime PRIVATE $<TARGET_OBJECTS:blit_svg>)
+target_include_directories(blit_runtime SYSTEM PRIVATE ${BLIT_SVG_INCLUDES})
+target_compile_definitions(blit_runtime PRIVATE ${BLIT_SVG_DEFINITIONS})
 target_link_libraries(blit_runtime PRIVATE ZLIB::ZLIB ${BLIT_ZSTD_TARGET} libzip::zip blit_crypto ${BLIT_SDL3_TARGET}
     ${BLIT_WEBP_TARGET} ${BLIT_FREETYPE_TARGET} ${BLIT_HARFBUZZ_TARGET} SheenBidi::SheenBidi box2d::box2d blit_miniaudio)
 target_link_libraries(blit_runtime PRIVATE enet pcre2-8-static)

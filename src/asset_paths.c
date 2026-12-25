@@ -18,6 +18,7 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
     #define STRICT ASSET_PATH_CASE_SENSITIVE
     #define WRITE ASSET_PATH_OUTPUT
     #define IMAGE_EXTENSIONS "png,jpg,jpeg,bmp,webp"
+    #define IMAGE_INPUT_EXTENSIONS IMAGE_EXTENSIONS ",svg"
     #define SOUND_EXTENSIONS "wav,flac,mp3,ogg"
     #ifdef FT_CONFIG_OPTION_USE_BROTLI
     #define WOFF_EXTENSIONS "woff,woff2"
@@ -69,9 +70,9 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
         [NATIVE_SYSTEM_OPEN_FILE] = {[1] = PATH(CURRENT, NULL, FILES | DIRS)},
         [NATIVE_SYSTEM_SAVE_FILE] = {[1] = PATH(CURRENT, NULL, FILES | DIRS | WRITE)},
         [NATIVE_SYSTEM_OPEN_FOLDER_DIALOG] = {[1] = PATH(CURRENT, NULL, DIRS)},
-        [NATIVE_IMAGE_LOAD] = {PATH(PROJECT, IMAGE_EXTENSIONS, FILES)},
+        [NATIVE_IMAGE_LOAD] = {PATH(PROJECT, IMAGE_INPUT_EXTENSIONS, FILES)},
         [NATIVE_IMAGE_SAVE] = {[1] = PATH(PROJECT, IMAGE_EXTENSIONS, FILES | WRITE)},
-        [NATIVE_FONT_CREATE] = {PATH(PROJECT, IMAGE_EXTENSIONS, FILES)},
+        [NATIVE_FONT_CREATE] = {PATH(PROJECT, IMAGE_INPUT_EXTENSIONS, FILES)},
         [NATIVE_FONT_LOAD] = {PATH(PROJECT, "ttf,ttc,otf,otc," WOFF_EXTENSIONS ",bdf,pcf,pfa,pfb,cff,cid,fnt,fon,texturefont", FILES)},
         [NATIVE_AUDIO_LOAD] = {PATH(PROJECT, SOUND_EXTENSIONS, FILES)},
         [NATIVE_AUDIO_STREAM] = {PATH(PROJECT, SOUND_EXTENSIONS, FILES)},
@@ -82,15 +83,16 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
         [NATIVE_SCENE_ADD] = {PATH(SCENE, "bl", FILES | STRICT)},
         [NATIVE_SCENE_GET] = {PATH(SCENE, "bl", FILES | STRICT)},
         [NATIVE_SCENE_REPLACE] = {[1] = PATH(SCENE, "bl", FILES | STRICT)},
-        [NATIVE_RESOURCE_WATCH] = {[1] = PATH(PROJECT, IMAGE_EXTENSIONS "," SOUND_EXTENSIONS,
+        [NATIVE_RESOURCE_WATCH] = {[1] = PATH(PROJECT, IMAGE_INPUT_EXTENSIONS "," SOUND_EXTENSIONS,
                                              FILES | LOCAL | ASSET_PATH_CONFINED)},
-        [NATIVE_RESOURCE_PRELOAD] = {PATH(PROJECT, IMAGE_EXTENSIONS, FILES | ASSET_PATH_ARRAY),
+        [NATIVE_RESOURCE_PRELOAD] = {PATH(PROJECT, IMAGE_INPUT_EXTENSIONS, FILES | ASSET_PATH_ARRAY),
                                     PATH(PROJECT, SOUND_EXTENSIONS, FILES | ASSET_PATH_ARRAY)},
         [NATIVE_LOCALE_LOAD] = {PATH(PROJECT, "json", FILES)},
     };
     #undef PATH
     #undef WOFF_EXTENSIONS
     #undef SOUND_EXTENSIONS
+    #undef IMAGE_INPUT_EXTENSIONS
     #undef IMAGE_EXTENSIONS
     #undef WRITE
     #undef STRICT

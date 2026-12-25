@@ -80,13 +80,21 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `draw.triangle(a : vec2, b : vec2, c : vec2, color : color, filled = true, thickness = 1) -> void` | Draws a filled triangle or an inward outline. Collinear points have no area. |
 | `draw.polygon(points : array[vec2], color : color, filled = true, thickness = 1) -> void` | Draws a filled or outlined simple polygon. The closing edge is implicit. |
 | `draw.circle(center : vec2, radius : float, color : color, filled = true, thickness = 1) -> void` | Draws a filled circle or an inward outline. Zero radius has no area. |
-| `draw.blit(source, position : vec2, region : rect, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0), tint = #ffffffff) -> void` | Draws an image or canvas, with optional scaling, clockwise rotation in degrees and tint. Omit the region to draw the entire source. The origin is a pivot in region-local pixels and maps to position. A negative scale mirrors that axis. The active drawing target selects nearest or linear sampling for images, animation frames and completed canvases. |
+| `draw.blit(source, position : vec2 or rect, region : rect, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0), tint = #ffffffff) -> void` | Draws an image, canvas or the current frame of an animation instance. Pass a position for the source's natural size or a destination rectangle to size it directly. Omit `region` to sample the entire source. The active drawing target selects nearest or linear sampling. |
 | `draw.target(target) -> void` | Selects a canvas as the drawing target. Pass nil to draw to the logical window surface. |
 
 The radius for `draw.rounded_rect` is nonnegative and clamps to half
 the shorter side. A zero radius draws the same shape as `draw.rect`.
 An outline stays inside the bounds. It fills the rounded rectangle once
 its thickness reaches half the shorter side.
+
+For `draw.blit`, a destination rectangle maps the selected source region
+to the rectangle's width and height before applying explicit `scale`.
+Without an origin or rotation, its `x` and `y` are the top-left position
+and either zero dimension produces no draw. The `origin` is measured in
+source pixels relative to the region, or in logical units for a canvas.
+That pivot maps to the destination position and is also the center of
+clockwise `rotation`. Negative explicit scale mirrors around the pivot.
 
 Pass 3 to 128 vertices to `draw.polygon`, in either clockwise or
 counterclockwise order. The function reads the caller's array for the
@@ -279,6 +287,8 @@ drawing on the next draw call.
 | `camera.set_position(camera, position : vec2) -> void`, `camera.set_offset(camera, offset : vec2) -> void` | Set the camera focus immediately or move its center by logical screen pixels. |
 | `camera.set_zoom(camera, zoom : float) -> void`, `camera.set_rotation(camera, degrees : float) -> void` | Set world scale or camera rotation. Positive rotation rotates the view counterclockwise. |
 | `camera.set_bounds(camera, bounds) -> void` | Constrains the centered, rotated view to a world rectangle before applying screen offset and shake. A view larger than the bounds is centered on that axis. Pass nil to remove the constraint. |
+| `camera.bounds(camera)` | Returns the configured world rectangle or nil when the camera has no bounds. |
+| `camera.visible_bounds(camera, size : vec2) -> rect` | Returns the axis-aligned rectangle enclosing the four visible world corners. Omit `size` to use the current drawing target. Includes zoom, rotation, offset, shake and pixel snapping. |
 | `camera.set_pixel_snap(camera, enabled : bool) -> void` | Rounds the final screen translation to the nearest logical pixel. |
 | `camera.set_smoothing(camera, rate : float) -> void`, `camera.follow(camera, position : vec2) -> void` | Set the exponential follow rate in inverse seconds and update the desired world focus. A rate of zero moves immediately. |
 | `camera.shake(camera, strength : float, seconds : float, frequency = 18) -> void` | Starts a decaying shake in logical pixels with frequency in cycles per second. |
@@ -290,6 +300,13 @@ Positive zoom ranges from 0.000001 to 1,000,000. Smoothing and shake strength or
 duration allow zero through 1,000,000. Shake frequency is positive and at most
 1,000. All drawing uses the selected camera's transform for the destination
 size, so the same camera can be applied to differently sized targets.
+When the camera has bounds, each update clamps the desired focus before
+applying the same frame-rate-independent exponential follow as an unbounded
+camera. A view-size, zoom or bounds change projects the stored focus into
+the new allowed area. Updates use the current logical drawing target when
+one is active. With no target, conversions can still take an explicit size.
+Offset, shake and pixel snapping affect the rendered view after the base
+focus is constrained.
 
 ## Fonts and text
 
@@ -485,7 +502,9 @@ on the GPU to sample the destination in order. [Compositing and Blending](https:
 ## Texture mapping
 
 These `blit` functions draw on the active target with its camera, clip and
-blend mode. Sources can be images or canvases. The destination selects the texture filter. An active drawing target
+blend mode. Sources can be images, canvases or animation instances. An
+instance supplies its current frame, including when used as a displacement
+map. The destination selects the texture filter. An active drawing target
 cannot also be a source. Source slices keep their own sampling boundaries.
 Repeating regions can sample an existing unrotated atlas placement. Mapping operations that require a dedicated source texture use one automatically.
 
@@ -503,8 +522,8 @@ reclaims space in small batches.
 | `blit.gradient(bounds, first, second, start = vec2(0, 0), finish = vec2(1, 0))` | Draws a linear gradient between two RGBA colors. Endpoints use normalized positions in the rectangle. |
 | `blit.repeat(source, bounds, scale = vec2(1, 1), offset = vec2(0, 0))` | Tiles the source at its original size multiplied by scale. Offsets use image pixels or the canvas's logical units. Linear filtering wraps at tile seams. |
 | `blit.ninepatch(source, bounds, left, top, right, bottom)` | Stretches the center and edges around fixed borders measured in source pixels. Borders shrink proportionally when the destination is too small. |
-| `blit.patch(source, patch, bounds, tint = #ffffffff, origin = vec2(0, 0), rotation = 0)` | Draws a `ninepatch` from an image or canvas. Origin is in destination pixels and rotation is in clockwise degrees. Eligible images use the sprite atlas. |
-| `blit.wave(source, bounds, amplitude, wavelength, phase = 0)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
+| `blit.patch(source, patch, bounds, tint = #ffffffff, origin = vec2(0, 0), rotation = 0)` | Draws a `ninepatch`. Origin is in destination pixels and rotation is in clockwise degrees. Eligible images and animation frames use the sprite atlas. |
+| `blit.wave(source, bounds, amplitude = vec2(0, 2), wavelength = 32, phase = 0)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
 | `blit.distort(source, bounds, strength)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
 | `blit.displace(source, map, bounds, strength, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
 | `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
@@ -522,7 +541,7 @@ Import `patch` for `patch.mode.NINE`, `HORIZONTAL`, and `VERTICAL`, and for `pat
 ## Image effects
 
 Like texture mappings, these `blit` operations draw to the selected target and
-accept either images or canvases. Bounds define the source's displayed
+accept images, canvases and animation instances. Bounds define the source's displayed
 rectangle. Source-pixel effects use the backing texture's raster coordinates even when the destination scales it.
 
 | Function | Behavior |
@@ -560,14 +579,15 @@ decoded. Blit clears unused images over time or when it needs the space.
 | Function | Behavior |
 | --- | --- |
 | `image.create(width : int, height : int, color = #00000000) -> image` | Creates an image filled with a color. |
-| `image.load(path : string) -> image`, `image.decode(bytes : array[byte]) -> image` | Decode PNG, JPEG, BMP or WebP. Loading uses the project VFS and accepts files inside mounted archives. |
+| `image.load(path : string) -> image`, `image.decode(bytes : array[byte]) -> image` | Decode PNG, JPEG, BMP, WebP or SVG. Loading uses the project VFS and accepts files inside mounted archives. |
 | `image.save(image, path : string, quality = 90, lossless = true) -> void`, `image.encode(image, format : image.format, quality = 90, lossless = true) -> array[byte]` | Encode using `image.format.PNG`, `image.format.JPEG`, `image.format.BMP` or `image.format.WEBP`. Saving selects the codec from the extension and replaces the file after successful encoding. Quality is 1 through 100 and applies to JPEG and WebP. The lossless option selects the WebP mode. JPEG stores opaque RGB. |
 | `image.copy(image) -> image`, `image.size(image) -> vec2` | Create an independent editable handle or query its width and height. |
 | `image.from_pixels(width : int, height : int, pixels : array[byte]) -> image`, `image.pixels(image) -> array[byte]` | Copy packed straight RGBA in top-to-bottom row order. The resulting image or byte array owns its data. |
 | `image.get_pixel(image, x : int, y : int) -> color`, `image.set_pixel(image, x : int, y : int, color : color) -> void` | Read or write exactly one zero-based pixel. |
 | `image.fill(image, color : color) -> void`, `image.flood_fill(image, x : int, y : int, color : color) -> int` | Fill the entire image or the four-connected region of exactly matching pixels. Flood fill returns the number of changed pixels. |
 | `image.replace_color(image, from : color, to : color) -> int` | Replaces exact RGBA matches and returns the number changed. |
-| `image.slice(image, x : int, y : int, width : int, height : int) -> image`, `image.crop(image, x : int, y : int, width : int, height : int) -> image` | Choose a rectangle inside the image. A slice shares pixels until an edit. A crop copies them immediately. Free either result when you finish with it. |
+| `image.slice(image, bounds : rect) -> image`, `image.crop(image, bounds : rect) -> image` | Choose an integral pixel rectangle inside the image. Either method also accepts `image, x, y, width, height`. A slice shares pixels until an edit. A crop copies them immediately. Free either result when you finish with it. |
+| `image.alpha_bounds(image) -> rect` | Returns the smallest image-local rectangle covering every pixel with nonzero alpha. A fully transparent image returns `rect(0, 0, 0, 0)`. |
 | `image.resize(image, width : int, height : int, linear = false) -> image` | Returns a scaled image. The optional bilinear mode interpolates premultiplied colors before restoring straight RGBA. |
 | `image.rotate(image, degrees : float, linear = false) -> image` | Returns a new image rotated clockwise around its center, expanding the dimensions to contain the result. Whole quarter turns preserve exact pixels. |
 | `image.flip(image, horizontal = true, vertical = false) -> image` | Returns a horizontally or vertically reflected copy. |
@@ -577,6 +597,14 @@ The maximum width or height is 16,384 pixels, with a maximum of 16,777,216
 pixels per image and 128 MiB per encoded input or output. A VFS archive mount is
 read-only. The caller owns every new image, palette and byte array. Collection
 deep copies of owned images create independently editable image handles.
+
+SVG artwork is rasterized once per decoded asset into ordinary RGBA pixels.
+The raster uses the document's intrinsic dimensions, rounded up to whole
+pixels, with `viewBox` dimensions available when the size is omitted.
+Basic shapes, paths, gradients, transforms and local references are suitable
+for sprites. Convert text to paths before export and ship self-contained
+artwork. SVG pixels work with the normal cache, atlas, drawing and
+publishing paths. Use PNG, JPEG, BMP or WebP to save the raster.
 
 ## Rigid-body physics
 
@@ -976,6 +1004,7 @@ finished with it. Existing instances retain their data.
 | `animation.set_clip(definition, clip, frames, fps = 8, loop = true, source)` | Adds or replaces an editable named clip with up to 4,096 ordered frames. Pass image or slice handles, rectangles with a shared `source`, or records containing `image`, optional `region`, `duration` in seconds and `event`. An empty array clears the frames. |
 | `animation.rename_clip(definition, clip, name)`, `animation.duplicate_clip(definition, clip, name)`, `animation.delete_clip(definition, clip)` | Manage editable named clips. Duplicate retains image resources and frame timing. Names are nonempty and unique. |
 | `animation.clip_info(source, clip) -> dict`, `animation.frame_count(source, clip) -> int` | Read an owned snapshot with `fps`, `loop` and ordered `frames`, or read a count. Each snapshot frame holds an image handle, optional duration and event. |
+| `animation.duration(source, clip) -> float` | Returns the sum of the clip's frame durations in seconds. Accepts a definition or instance. An empty clip has duration zero. Playback speed, looping and playback direction leave this duration unchanged. |
 | `animation.grid_regions(image_size, cell_size, offset = vec2(0, 0), spacing = vec2(0, 0)) -> array[rect]` | Returns complete pixel regions in row-major order. Dimensions, offsets and spacing must be integral, and cells must be positive and in bounds. |
 | `animation.definition(instance) -> animation`, `animation.set_definition(instance, definition)` | Returns an owned handle sharing the player's definition, or replaces the definition and stops playback. |
 | `animation.select(instance, clip)`, `animation.speed(instance) -> float` | Selects a clip stopped at its first frame, or queries the current speed multiplier. |
@@ -987,6 +1016,7 @@ finished with it. Existing instances retain their data.
 | `animation.set_speed(instance, speed)`, `animation.set_frame(instance, frame)` | Set a 0.01 through 32 speed multiplier, or seek to a zero-based position within the clip. Frame seeks do not emit events. |
 | `animation.set_progress(instance, progress)` | Seek within the current playback sequence using a fraction from 0 to 1. The seek preserves playback state and does not emit frame or completion events. |
 | `animation.frame(instance)`, `animation.cell(instance)`, `animation.is_playing(instance)`, `animation.is_paused(instance)` | Read the clip frame index, sheet cell index, or playback state. The cell index is nil for a rectangular frame. |
+| `animation.size(instance) -> vec2` | Returns the selected frame's pixel dimensions, or `vec2.ZERO` when no frame is selected. |
 | `animation.update(instance, seconds)` | Advance a manual instance. |
 | `animation.event(instance)`, `animation.finished(instance)` | Return borrowed signals. An event listener receives `tag` and zero-based `frame`. A completion listener takes no arguments. Bind a signal to a variable to await its next emission. |
 
@@ -996,7 +1026,8 @@ Blit releases temporary arrays when the call finishes. You can reuse, edit or
 free named arrays after the call without changing the clip.
 
 An irregular frame rectangle uses sheet pixel coordinates and must fit
-inside the image. Draw the current frame with `draw.blit(instance, position)`.
+inside the image. Draw the current frame with `draw.blit(instance, position)`
+or pass it to `blit.outline`, `blit.repeat` and the other texture effects.
 Draw regions and origins use frame coordinates, and the renderer uses the
 same automatic atlas for all frame shapes.
 
@@ -1056,6 +1087,8 @@ tracks to play an independent instance.
 `import tilemap`
 
 Logical cell coordinates are integral and are shared by both projections.
+`in_bounds`, `get`, `set`, `cell` and `solid` accept either one integral
+`vec2` cell or separate `x` and `y` coordinates.
 Orthogonal cells are axis-aligned, and isometric cells are diamonds whose
 width and height are supplied at creation. `tile_to_world` gives an
 orthogonal cell's upper-left corner or an isometric cell's top vertex.
@@ -1071,9 +1104,9 @@ the earliest created layer until you change the order.
 | `tilemap.size(map)`, `tilemap.tile_size(map)`, `tilemap.in_bounds(map, x, y)` | Query map size in cells, cell size in pixels, and supported coordinates. |
 | `tilemap.pixel_size(map)`, `tilemap.world_position(map)` | Query the level's pixel size and its authored placement in the world. |
 | `tilemap.add_layer(map, name, opacity = 1, offset = vec2(0, 0), visible = true) -> int` | Returns a zero-based layer index. `offset` is in world pixels. |
-| `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned layer dictionary with its index, name, type, offset, opacity, visibility and available editor metadata. |
+| `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned layer dictionary with its index, name, type, offset, opacity, tint, visibility and available editor metadata. |
 | `tilemap.layer(map, name)` | Return the zero-based index for an exact, case-sensitive layer name, or nil for a missing name. If names repeat, the first layer in draw order matches. |
-| `tilemap.set_layer(map, layer, visible, opacity, offset)` | Changes only supplied options. |
+| `tilemap.set_layer(map, layer, visible, opacity, offset, tint)` | Changes only supplied options. Tint multiplies the layer artwork's RGBA channels and combines with opacity. |
 | `tilemap.add_tileset(map, sheet, tile_width, tile_height, margin = 0, spacing = 0, offset = vec2(0, 0)) -> int` | Returns the first new tile ID. Omitted tile dimensions take the map's cell size. Complete sheet cells are assigned consecutively in row-major order. The map keeps the original sheet pixels after edits to or release of the source image. |
 | `tilemap.set(map, x, y, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets a cell. Tile zero erases it. Rotation is clockwise in multiples of 90 degrees, applied after flips. |
 | `tilemap.get(map, x, y, layer = 0)`, `tilemap.cell(map, x, y, layer = 0)` | Return a tile ID or an owned dictionary with `tile`, `flip_x`, `flip_y`, and `diagonal`. For the packed transform, transpose first, then flip the indicated output axes. |
