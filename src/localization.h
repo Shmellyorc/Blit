@@ -25,12 +25,6 @@ typedef struct {
     size_t count;
 } LocaleParameters;
 
-typedef struct LocaleBinding {
-    Value key;
-    LocaleParameters parameters;
-    Value count;
-} LocaleBinding;
-
 typedef struct LocaleCatalog LocaleCatalog;
 typedef struct LocaleWarning LocaleWarning;
 
@@ -57,7 +51,6 @@ const Font *localization_font(const Localization *store, const LocaleTag *langua
 const char *localization_set_font(Localization *store, const LocaleTag *language, const Font *font);
 const char *localization_parameters(Heap *heap, Value dictionary, LocaleParameters *parameters);
 void localization_release_parameters(LocaleParameters *parameters);
-void localization_destroy_binding(LocaleBinding *binding);
 const char *localization_plural(const LocaleTag *language, Value count, LocalePluralForm *result);
 const char *localization_number(const LocaleTag *language, Value value, int digits, bool grouping, Value *result);
 const char *localization_text(const Localization *store, const LocaleTag *language, const LocaleTag *fallback,

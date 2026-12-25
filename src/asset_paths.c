@@ -25,7 +25,6 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
     #define WOFF_EXTENSIONS "woff"
     #endif
     #define PATH(base, extensions, flags) {ASSET_PATH_##base, extensions, flags, 0}
-    #define AUTHOR(extensions, flags, root) {ASSET_PATH_RELATIVE, extensions, FILES | STRICT | (flags), root}
     static const NativeAssetPath paths[NATIVE_COUNT][3] = {
         [NATIVE_PATH_JOIN] = {PATH(PROJECT, NULL, FILES | DIRS), {ASSET_PATH_PROJECT, NULL, FILES | DIRS, 1}},
         [NATIVE_PATH_NORMALIZE] = {PATH(PROJECT, NULL, FILES | DIRS)},
@@ -80,24 +79,6 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
         [NATIVE_INPUT_SAVE_BINDINGS] = {PATH(PROJECT, NULL, FILES | WRITE)},
         [NATIVE_TILEMAP_LOAD] = {PATH(PROJECT, "tmj,json,ldtk,ldtkl", FILES)},
         [NATIVE_TILEMAP_LOAD_WORLD] = {PATH(PROJECT, "ldtk,world,json", FILES)},
-        [NATIVE_UI_LOAD] = {PATH(PROJECT, "ui", FILES | STRICT)},
-        [NATIVE_UI_BLUEPRINT] = {PATH(PROJECT, "ui", FILES | STRICT)},
-        [NATIVE_UI_READ_BLUEPRINT] = {AUTHOR("ui", LOCAL, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_CHECK_BLUEPRINT] = {AUTHOR("ui", LOCAL, 2), PATH(CURRENT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_SAVE_BLUEPRINT] = {AUTHOR("ui", WRITE, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_PREVIEW_BLUEPRINT] = {AUTHOR("ui", 0, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_LOAD_THEME] = {PATH(PROJECT, "uitheme", FILES | STRICT)},
-        [NATIVE_UI_READ_THEME] = {AUTHOR("uitheme", LOCAL, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_SAVE_THEME] = {AUTHOR("uitheme", WRITE, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_PREVIEW_THEME] = {[1] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_READ_DEFINITIONS] = {AUTHOR("blitdefs", LOCAL, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_SAVE_DEFINITIONS] = {AUTHOR("blitdefs", WRITE, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_ASSET_REVISION] = {AUTHOR("ui,uitheme,blitdefs", 0, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_OPEN_PROJECT] = {PATH(CURRENT, "ui,uiproject", FILES | DIRS | STRICT)},
-        [NATIVE_UI_SAVE_PROJECT] = {PATH(CURRENT, "uiproject", FILES | STRICT | WRITE)},
-        [NATIVE_UI_REBUILD_PROJECT] = {[1] = PATH(VIRTUAL, "ui,blitdefs", FILES)},
-        [NATIVE_UI_FILEDIALOG] = {PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_SET_FILE_DIALOG_LOCATION] = {[1] = PATH(VIRTUAL, NULL, DIRS)},
         [NATIVE_SCENE_ADD] = {PATH(SCENE, "bl", FILES | STRICT)},
         [NATIVE_SCENE_GET] = {PATH(SCENE, "bl", FILES | STRICT)},
         [NATIVE_SCENE_REPLACE] = {[1] = PATH(SCENE, "bl", FILES | STRICT)},
@@ -107,7 +88,6 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
                                     PATH(PROJECT, SOUND_EXTENSIONS, FILES | ASSET_PATH_ARRAY)},
         [NATIVE_LOCALE_LOAD] = {PATH(PROJECT, "json", FILES)},
     };
-    #undef AUTHOR
     #undef PATH
     #undef WOFF_EXTENSIONS
     #undef SOUND_EXTENSIONS

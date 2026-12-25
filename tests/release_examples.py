@@ -20,9 +20,9 @@ GAMES = {
     "particle-stress": ("particle_stress", "100000 particles and trails verified"),
     "advanced-blit": ("blit_showcase", "animated blit showcase verified"),
     "scene-transitions": ("scene_transitions", "transition showcase exercised all eight effects"),
-    "observatory-console": ("observatory", "observatory scan complete"),
+    "observatory-console": ("observatory", "observatory language switch and scan verified"),
     "switchback-mine": ("mine", "mine digging and room streaming verified"),
-    "tidelight": ("tidelight", "Tidelight HUD, nested quests, repeated pickups, live minimap, and inventory drag verified"),
+    "tidelight": ("tidelight", "Tidelight pickups, relay, minimap and inventory verified"),
     "beacon-crossing": ("grid_entities", "Beacon Crossing registry, movement, rendering and removal verified"),
 }
 
@@ -66,7 +66,6 @@ def build_examples(blit, root, output):
             if source == "platformer":
                 files.append((root / "examples/assets/signal-ridge.ldtk", "assets/signal-ridge.ldtk"))
             if source == "observatory":
-                files.append((root / "examples/ui_showcase.bl", "ui_showcase.bl"))
                 files.extend((root / "examples" / asset, asset)
                              for asset in ("assets/observatory-en.json", "assets/observatory-fr.json"))
             publish(blit, work / name, name, files, output)

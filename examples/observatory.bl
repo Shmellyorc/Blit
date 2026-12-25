@@ -1,41 +1,66 @@
+import draw
 import input
 import locale
 import system
-import ui
-import "ui_showcase.bl" as console
+import window
+
+const scan_button := rect(26, 125, 206, 37)
+scans := 0
+smoke := false
+frames := 0
 
 export fn enter()
-    console.enter()
     locale.load("assets/observatory-en.json")
     locale.load("assets/observatory-fr.json")
     locale.use("en")
-    button := console.scan_button()
-    locale.bind(button, "scan")
     args := system.arguments()
-    if find(args, "--smoke") != nil then
-        languages := locale.languages()
-        assert(languages.contains("en") and languages.contains("fr"))
-        free(languages)
-        assert(locale.has_text("scan"))
-        locale.use("fr")
-        assert(ui.text(button) == "Lancer le balayage")
-        locale.use("en")
-        assert(ui.text(button) == "Begin scan")
-    end
+    smoke = find(args, "--smoke") != nil
     free(args)
+    window.create(720, 360, "Observatory Console", 360, 180, hidden = smoke)
+end
+
+fn scan()
+    scans += 1
 end
 
 export fn update(seconds : float)
+    if input.key_pressed("Escape") then window.close() end
     if input.key_pressed("F6") then
         if locale.language() == "en" then locale.use("fr") else locale.use("en") end
     end
-    console.update(seconds)
+    point := input.mouse_position()
+    inside := point.x >= scan_button.x and point.x < scan_button.x + scan_button.width and
+        point.y >= scan_button.y and point.y < scan_button.y + scan_button.height
+    if input.key_pressed("Return") or (inside and input.mouse_pressed("left")) then scan() end
+    if smoke then
+        frames += 1
+        if frames == 1 then
+            languages := locale.languages()
+            assert(languages.contains("en") and languages.contains("fr"))
+            free(languages)
+            assert(locale.has_text("scan") and locale.text("scan") == "Begin scan")
+            locale.use("fr")
+            assert(locale.text("scan") == "Lancer le balayage")
+            scan()
+            assert(scans == 1)
+        else if frames == 2 then
+            locale.use("en")
+            assert(locale.text("scan") == "Begin scan")
+            print("observatory language switch and scan verified")
+            window.close()
+        end
+    end
 end
 
 export fn draw()
-    console.draw()
-end
-
-export fn exit()
-    console.exit()
+    draw.clear(#122233)
+    draw.text("OBSERVATORY", vec2(26, 20), #c5eafa, size = 23)
+    draw.text("F6   EN / FR", vec2(26, 55), #89afc1, size = 12)
+    draw.text("{scans}", vec2(26, 79), #c5eafa, size = 25)
+    draw.rect(scan_button, #2c5d76)
+    draw.text(locale.text("scan"), vec2(39, 132), #e6f6fb, size = 16)
+    draw.circle(vec2(289, 91), 52, #517b8d, filled = false)
+    draw.circle(vec2(289, 91), 34, #517b8d, filled = false)
+    draw.circle(vec2(289, 91), 16, #517b8d, filled = false)
+    if scans > 0 then draw.circle(vec2(308, 69), 4, #bbe3af) end
 end

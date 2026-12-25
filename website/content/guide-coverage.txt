@@ -35,8 +35,6 @@ grid | Trace a row | Include diagonals | Reuse a selection
 spatial | Find nearby items | Move an item | Remove an item
 pathfinding | Walk around a wall | Make mud expensive
 physics | Drop a ball | Find the floor | Listen for a landing | Shorten a tether | Stop at a platform
-ui | Give the HUD its own resolution | Build a menu | Instantiate a blueprint | Preview and save a theme | Respond to a button | Open a confirmation dialog | Move a payload between controls | Transfer a collection item by ID | Customize a virtualized inventory tile
-ui_node | Change a named control | Instantiate a blueprint | Update a slider | Respond to a button | Keep inventory selection when the display order changes
 scene | Give a scene its own file | Keep gameplay on screen while a menu takes input | Open and close the overlay | Preview a wipe
 locale | Choose a plural form | Insert a player name | Count crates
 text | Clean a player name | Edit a menu list

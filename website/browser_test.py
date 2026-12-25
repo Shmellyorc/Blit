@@ -76,7 +76,7 @@ def check_menus(page, origin):
         "/": ("/examples/", "/showcase/"),
         "/why-blit/": ("/why-blit/", "/performance/"),
         "/docs/": ("/docs/", "/stdlib/", "/docs/types/", "/search/"),
-        "/tools/": ("/tools/", "/tools/blitui/", "/tools/debugger/", "/tools/profiler/",
+        "/tools/": ("/tools/", "/tools/texture-font-editor/", "/tools/debugger/", "/tools/profiler/",
                     "/tools/formatter/", "/tools/blitls/", "/tools/editors/", "/tools/publishing/"),
         "/community/": ("/community/", "/contributing/", "/partners/", "/changelog/", "/license/", GIT),
     }
@@ -218,8 +218,7 @@ cases = [
     "/performance/",
     "/contributing/",
     "/tools/",
-    "/tools/blitui/",
-    "/tools/blitui/docs/visual-data-binding/",
+    "/tools/texture-font-editor/",
     "/tools/debugger/",
     "/tools/profiler/",
     "/tools/formatter/",
@@ -301,9 +300,6 @@ with sync_playwright() as pw:
                 assert page.locator(".site-header").evaluate(
                     "el => getComputedStyle(el, '::before').backgroundImage === 'none'"
                 )
-            if route == "/tools/blitui/docs/visual-data-binding/":
-                assert page.locator(".contents nav > details").count() == 6
-                assert page.locator(".contents [aria-current=page]").text_content().strip() == "Visual data binding"
             if route == "/community/":
                 assert page.locator(".primary-nav").evaluate(
                     "nav => nav.scrollWidth === nav.clientWidth"
@@ -340,7 +336,7 @@ with sync_playwright() as pw:
                     });
             }"""), (width, route, "horizontal navigation")
             if width in [1440, 390]:
-                if route in cases[:6] or route in ("/tools/blitui/", "/docs/types/vec2/"):
+                if route in cases[:6] or route in ("/tools/texture-font-editor/", "/docs/types/vec2/"):
                     page.wait_for_timeout(110)
                     print(width, route, page.evaluate("metrics"), flush=True)
                     page.screenshot(path=out / f"{width}-{slug(route) or 'home'}.png", full_page=True)
@@ -383,12 +379,11 @@ with sync_playwright() as pw:
     page.locator(f'.edition-links a[href="{DOC}"]').click()
     page.wait_for_url(origin + DOC, wait_until="load")
     if VERSION == "next":
-        ui_chapter = "interfaces/retained-ui/"
-        page.goto(origin + DOC + ui_chapter + "#navigate-named-nodes")
+        page.goto(origin + DOC + "interfaces/fonts-and-text/")
         assert page.get_by_text("Development documentation for the unreleased SDK.", exact=False).is_visible()
-        assert page.get_by_role("heading", name="Navigate named nodes").is_visible()
-        page.goto(origin + f"/docs/{STABLE_VERSION}/" + ui_chapter)
-        assert page.get_by_role("heading", name="Navigate named nodes").count() == 0
+        assert page.get_by_role("heading", name="Fonts and text", exact=True).first.is_visible()
+        response = page.goto(origin + f"/docs/{STABLE_VERSION}/")
+        assert response.ok
         page.goto(origin + DOC)
     for term, want in [
         ("math.clamp", LIB + "math/#clamp"),
@@ -427,16 +422,11 @@ with sync_playwright() as pw:
     assert page.locator("dialog input:focus").count() == 1
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.goto(origin + "/tools/blitui/")
-    page.get_by_role("link", name="Learn BlitUI").click()
-    page.wait_for_url(origin + "/tools/blitui/docs/")
-    page.locator(".blitui-find").click()
-    page.locator("dialog input").fill("visual data binding")
-    page.locator(".results a").first.wait_for()
-    assert page.locator(".results a").evaluate_all(
-        "links => links.every(link => link.getAttribute('href').startsWith('/tools/blitui/docs/'))"
-    )
-    page.keyboard.press("Escape")
+    page.goto(origin + "/tools/texture-font-editor/")
+    assert page.get_by_role("heading", name="Texture Font Editor", exact=True).is_visible()
+    assert page.locator('img[src$="/texture-font-editor.webp"]').evaluate("img => img.complete && img.naturalWidth")
+    page.get_by_role("link", name="Download the SDK").click()
+    page.wait_for_url(origin + "/downloads/")
     basic = browser.new_page(java_script_enabled=False)
     basic.goto(origin + "/")
     basic.locator(".hero").get_by_role("link", name="Get Started", exact=True).click()

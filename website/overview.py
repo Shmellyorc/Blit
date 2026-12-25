@@ -10,14 +10,14 @@ def highlights(items):
 
 def home():
     hero = coastal_hero(
-        "The 2D Game Engine<br>with Its Own Language",
-        "Make 2D games in Blit, a small language with built-in tools for drawing sprites, building worlds and playing sound. Ship your game on Windows, Linux and macOS.",
+        "A Code-First 2D Framework<br>with Its Own Language",
+        "Make 2D games in Blit, a small language with built-in tools for drawing sprites, building worlds and playing sound. Ship your game on Windows, Linux, macOS and the web.",
         f"""<div class="actions">{link("/docs/", "Get Started" + icon("arrow-right"), "btn outline")}</div>
     <p class="facts">Open Source <b>·</b> Cross-Platform <b>·</b> No Shaders Required</p>""",
     )
     top = highlights([
         ("gamepad-2", "Build Games", "Move a character, follow it with a camera and test collisions.", "/examples/platformer/"),
-        ("layers", "Visual UI", f"Design menus and HUDs in BlitUI with the {SDK_NAME}.", "/tools/blitui/"),
+        ("layers", "Scenes & Transitions", "Layer game scenes and compose effects with offscreen canvases.", DOC + "interfaces/layered-scenes/"),
         ("package", "Pack & Publish", "Bundle a game with its assets. Ship extra levels as XPacks.", "/tools/publishing/"),
         ("code-xml", "Powerful Language", "Use signals for events and coroutines to wait for the next frame.", "#language"),
     ])
@@ -32,8 +32,8 @@ def home():
     <li>{link(DOC + "graphics/canvases/", "Offscreen canvases")}</li>
     </ul></div><a href="/examples/road/"><img alt="Open the source for the Mode 7 sunset road" width="320" height="144" src="/assets/road.webp"></a></section>"""
     cards = [
-        ("/tools/blitui/", "BlitUI Designer", f"Design reusable components, bind their public data and connect signals to your game in the {SDK_NAME}.",
-         "blitui/designer.webp", 1660, 924, "Lantern Reach inventory with a linked slot selected in BlitUI"),
+        ("/tools/texture-font-editor/", "Texture Font Editor", "Turn a PNG sheet into a reusable font. Preview glyphs and tune their spacing.",
+         "texture-font-editor.webp", 896, 692, "Texture Font Editor mapping the glyphs of a pixel-art alphabet"),
         ("/examples/grove/", "Maps & Worlds", "Load LDtk or Tiled maps. Use entity factories to spawn actors and stream rooms as the player moves.",
          "signal.webp", 256, 128, "A forest mill drawn from LDtk water and scenery layers"),
         (DOC + "graphics/texture-mapping/", "Automatic Atlas Packing", f"Blit packs sprites together and batches compatible draws. The {SDK_NAME} also caches assets and evicts unused data.",
@@ -64,7 +64,7 @@ def home():
     end = f"""<section class="outro"><img class="art" src="/assets/valley.webp" width="1997" height="788" alt="">
     {link("/downloads/", icon("download") + "Build Something with Blit", "btn")}
     <p class="facts">{link("/license/", "Open Source (MIT)")} <b>·</b> {link("/changelog/", "Active Development")} <b>·</b> {link("/showcase/", "Games, Tools, and More")}</p></section>"""
-    page("/", "Blit · 2D game engine and programming language",
+    page("/", "Blit · Code-first 2D game framework and programming language",
          "Build a 2D game in Blit. Try Mode 7, explore real projects and learn how to package a game for desktop or the web.",
          hero + top + effects + features + language + bottom + end, cls="home")
 
@@ -96,7 +96,7 @@ The GPU still runs shaders. Blit supplies its own for Vulkan, Direct3D 12 and Me
 
 Replace a sprite in your art folder and run the game again. Blit finds space for it in the atlas and can turn it sideways to fit. It still appears the right way up in your game. A slice can reuse the same space, and Blit can draw compatible sprites together.
 
-Large images, images you edit often and sources for texture mapping use separate textures. Blit waits for pending draws to finish before it reuses the space. [Read about sampling and placement]({DOC}graphics/texture-mapping/).
+Large images and images you edit often can use separate textures. Repeated regions can reuse atlas space when the mapping supports their placement. Blit waits for pending draws to finish before it reuses the space. [Read about sampling and placement]({DOC}graphics/texture-mapping/).
 
 ## Who owns a game object?
 
@@ -110,7 +110,7 @@ The register VM preserves debugging and runtime checks. MIR trades compilation t
 
 [Signal Ridge](/examples/platformer/) loads an LDtk course, moves a character with physics and follows it with a camera. The same program draws the HUD and handles gamepad input. For a smaller example, [open the forest mill](/examples/grove/). Its LDtk file describes the stream and tells Blit where to place each tree, fence and building.
 
-Write game logic in Blit and design interfaces with BlitUI in the {SDK_NAME}. Use your preferred art and code editors. Standalone packaging puts compiled scripts, a compatible player and selected assets together so players don’t have to install a development environment. [Build a game]({DOC}publishing/build-a-game/).""")
+Write gameplay, input and drawing in Blit. Use your preferred art and code editors. Standalone packaging puts compiled scripts, a compatible player and selected assets together so players don’t have to install a development environment. [Build a game]({DOC}publishing/build-a-game/).""")
     page(
         "/why-blit/",
         "Why Blit",

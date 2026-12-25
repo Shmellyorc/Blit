@@ -23,13 +23,13 @@ import image
 import input
 import math
 import system
-import ui
 import window
 
 target := canvas.create(57, 37)
 texture := image.create(3, 4, #b496d2)
 frames := 0
-badges : any = nil
+first_badge : any = nil
+second_badge : any = nil
 
 fn enter()
     assert(system.platform() == system.platform.WEB)
@@ -49,15 +49,13 @@ fn enter()
     green := image.create(6, 6, #58c699)
     sequence := animation.sequence()
     animation.set_clip(sequence, "default", [red, green], fps = 8, loop = false)
-    badges = ui.animatedimage(sequence, autoplay = false)
-    first := badges
-    second := ui.animatedimage(sequence, autoplay = false)
+    first_badge = animation.instance(sequence, automatic = false)
+    second_badge = animation.instance(sequence, automatic = false)
+    animation.play(first_badge, "default")
+    animation.play(second_badge, "default")
     free(sequence)
-    animation.set_frame(first.animator, 1)
-    assert(animation.frame(second.animator) == 0)
-    assert(ui.layout(first) == ui.layout(second))
-    ui.style(second, size = vec2(6, 6), offset = vec2(6, 0))
-    ui.add(first, second)
+    animation.set_frame(first_badge, 1)
+    assert(animation.frame(second_badge) == 0)
 end
 
 fn check_scaling()
@@ -99,7 +97,8 @@ fn draw()
     draw.clear(#3a2554)
     draw.rect(rect(12, 19, 10, 9), #50c8aa)
     draw.blit(texture, vec2(33, 18))
-    ui.draw(badges, position = vec2(40, 5), size = vec2(6, 6))
+    draw.blit(first_badge, vec2(40, 5))
+    draw.blit(second_badge, vec2(46, 5))
     draw.target(nil)
     pixels := canvas.to_image(target)
     assert(image.get_pixel(pixels, 1, 1) == #3a2554)
@@ -115,7 +114,8 @@ end
 
 fn exit()
     assert(frames > 1)
-    free(badges)
+    free(first_badge)
+    free(second_badge)
     free(texture)
     free(target)
     print("browser runtime verified")

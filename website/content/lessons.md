@@ -232,12 +232,6 @@ Inspect an image when the wrong sprite appears, or check the state of a load bef
 
 Free the snapshot separately. It is safe to keep using the original asset afterward.
 
-## Retained UI
-
-Create the menu once and keep its root while the menu is open. Each frame, update the tree with player input and draw it. Connect button signals to the functions that should run when a player clicks.
-
-After you attach a child, its parent handles cleanup. Free the root when you close the menu. A detached child needs a new parent or a separate call to free it.
-
 ## Layered scenes
 
 Keep gameplay in one file and a pause menu in another. Add the menu above the game, choose which layer receives input and close the menu to return to play.

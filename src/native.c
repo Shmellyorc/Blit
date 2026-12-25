@@ -19,7 +19,6 @@
 #include "tile_import.h"
 #include "tile_navigation.h"
 #include "tween.h"
-#include "ui_registry.h"
 #include "viewport.h"
 #include "web_transport.h"
 
@@ -1331,332 +1330,6 @@ static const ParameterInfo particles_trail_parameters[] = {
     GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("samples", TYPE_INT),
     GAME_PARAMETER("interval", TYPE_FLOAT), GAME_PARAMETER("width", TYPE_FLOAT),
 };
-static const ParameterInfo ui_container_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
-    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("columns", TYPE_INT),
-    GAME_PARAMETER("anchor", TYPE_VEC2),
-};
-static const ParameterInfo ui_directional_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
-    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("axis", TYPE_UI_AXIS),
-};
-static const ParameterInfo ui_aspect_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
-    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("ratio", TYPE_FLOAT),
-};
-static const ParameterInfo ui_split_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
-    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("position", TYPE_FLOAT),
-    GAME_PARAMETER("axis", TYPE_UI_AXIS),
-};
-static const ParameterInfo ui_split_position_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_FLOAT),
-};
-static const ParameterInfo ui_fold_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
-    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("title", TYPE_STRING),
-    GAME_PARAMETER("expanded", TYPE_BOOL),
-};
-static const ParameterInfo ui_canvasview_parameters[] = {
-    GAME_PARAMETER("canvas", TYPE_CANVAS), GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("size", TYPE_VEC2),
-    GAME_PARAMETER("padding", TYPE_ANY), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("stretch", TYPE_BOOL),
-};
-static const ParameterInfo ui_set_canvas_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("canvas", TYPE_ANY), GAME_PARAMETER("stretch", TYPE_BOOL),
-};
-static const ParameterInfo ui_canvas_transform_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("zoom", TYPE_FLOAT), GAME_PARAMETER("pan", TYPE_VEC2),
-};
-static const ParameterInfo ui_pick_parameters[] = {
-    GAME_PARAMETER("root", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2),
-    GAME_PARAMETER("preview_overlay", TYPE_ANY), GAME_PARAMETER("viewport", TYPE_RECT),
-};
-static const ParameterInfo ui_label_parameters[] = {
-    GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
-    GAME_PARAMETER("font", TYPE_FONT),
-};
-static const ParameterInfo ui_v3_label_parameters[] = {
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
-    GAME_PARAMETER("font", TYPE_FONT),
-};
-static const ParameterInfo ui_node_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
-static const ParameterInfo ui_add_parameters[] = {
-    GAME_PARAMETER("parent", TYPE_UI_NODE), GAME_PARAMETER("child", TYPE_UI_NODE),
-};
-static const ParameterInfo ui_find_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_child_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("index", TYPE_INT),
-};
-static const ParameterInfo ui_text_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("text", TYPE_ANY),
-};
-static const ParameterInfo ui_v3_text_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("text", TYPE_STRING),
-};
-static const ParameterInfo ui_font_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("font", TYPE_ANY),
-};
-static const ParameterInfo ui_style_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE),
-#define STYLE(id, name, field, type, parameter, group, kinds, domain, lo, hi, special, flag, storage) \
-    GAME_PARAMETER(#name, TYPE_##parameter),
-#include "ui_style_properties.def"
-#undef STYLE
-};
-static const ParameterInfo ui_layout_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
-};
-static const ParameterInfo ui_draw_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
-    GAME_PARAMETER("preview_overlay", TYPE_UI_NODE),
-};
-static const ParameterInfo ui_layout_info_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("preview_overlay", TYPE_ANY),
-};
-static const ParameterInfo ui_alignment_guides_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("tolerance", TYPE_VEC2), GAME_PARAMETER("preview_overlay", TYPE_ANY),
-};
-static const ParameterInfo ui_scroll_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("offset", TYPE_VEC2),
-};
-static const ParameterInfo ui_caption_parameters[] = {
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_checkbox_parameters[] = {
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("checked", TYPE_BOOL), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_range_parameters[] = {
-    GAME_PARAMETER("minimum", TYPE_FLOAT), GAME_PARAMETER("maximum", TYPE_FLOAT),
-    GAME_PARAMETER("value", TYPE_FLOAT), GAME_PARAMETER("increment", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
-    GAME_PARAMETER("axis", TYPE_UI_AXIS), GAME_PARAMETER("reversed", TYPE_BOOL), GAME_PARAMETER("page", TYPE_FLOAT),
-    GAME_PARAMETER("arrows", TYPE_BOOL),
-};
-static const ParameterInfo ui_separator_parameters[] = {
-    GAME_PARAMETER("axis", TYPE_UI_AXIS), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_named_separator_parameters[] = {GAME_PARAMETER("name", TYPE_STRING)};
-static const ParameterInfo ui_range_style_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("axis", TYPE_UI_AXIS),
-    GAME_PARAMETER("reversed", TYPE_BOOL), GAME_PARAMETER("page", TYPE_FLOAT), GAME_PARAMETER("arrows", TYPE_BOOL),
-};
-static const ParameterInfo ui_toggle_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("enabled", TYPE_BOOL), GAME_PARAMETER("group", TYPE_STRING),
-};
-static const ParameterInfo ui_option_parameters[] = {
-    GAME_PARAMETER("options", TYPE_ARRAY), GAME_PARAMETER("selected", TYPE_INT), GAME_PARAMETER("name", TYPE_STRING),
-    GAME_PARAMETER("dropdown", TYPE_BOOL),
-};
-static const ParameterInfo ui_get_property_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_set_property_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("value", TYPE_ANY),
-};
-static const ParameterInfo ui_enum_value_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("type", TYPE_STRING), GAME_PARAMETER("member", TYPE_STRING),
-};
-static const ParameterInfo ui_set_choices_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("choices", TYPE_ARRAY),
-    GAME_PARAMETER("selected", TYPE_INT),
-};
-static const ParameterInfo ui_items_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("items", TYPE_ARRAY),
-    GAME_PARAMETER("item_size", TYPE_VEC2), GAME_PARAMETER("multiple", TYPE_BOOL),
-    GAME_PARAMETER("virtualized", TYPE_BOOL),
-};
-static const ParameterInfo ui_item_row_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2),
-};
-static const ParameterInfo ui_item_selection_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
-static const ParameterInfo ui_set_item_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT),
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("disabled", TYPE_BOOL),
-};
-static const ParameterInfo ui_select_item_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT), GAME_PARAMETER("selected", TYPE_BOOL),
-};
-static const ParameterInfo ui_item_expanded_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT),
-};
-static const ParameterInfo ui_set_item_expanded_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT), GAME_PARAMETER("expanded", TYPE_BOOL),
-};
-static const ParameterInfo ui_popup_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING),
-    GAME_PARAMETER("modal", TYPE_BOOL), GAME_PARAMETER("dismiss_outside", TYPE_BOOL),
-};
-static const ParameterInfo ui_dialog_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("title", TYPE_STRING), GAME_PARAMETER("size", TYPE_VEC2),
-    GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("dismiss_outside", TYPE_BOOL),
-};
-static const ParameterInfo ui_window_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("title", TYPE_STRING), GAME_PARAMETER("size", TYPE_VEC2),
-    GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("modal", TYPE_BOOL), GAME_PARAMETER("resizable", TYPE_BOOL),
-};
-static const ParameterInfo ui_popupmenu_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_menuitem_parameters[] = {
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("submenu", TYPE_UI_NODE),
-    GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("enabled", TYPE_BOOL),
-};
-static const ParameterInfo ui_filedialog_parameters[] = {
-    GAME_PARAMETER("location", TYPE_STRING), GAME_PARAMETER("directories", TYPE_BOOL), GAME_PARAMETER("extension", TYPE_STRING),
-    GAME_PARAMETER("title", TYPE_STRING), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_set_file_dialog_location_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("location", TYPE_STRING),
-};
-static const ParameterInfo ui_set_tooltip_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("tooltip", TYPE_UI_NODE), GAME_PARAMETER("delay", TYPE_FLOAT),
-};
-static const ParameterInfo ui_popup_node_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
-static const ParameterInfo ui_blueprint_path_parameters[] = {GAME_PARAMETER("path", TYPE_STRING)};
-static const ParameterInfo ui_read_blueprint_parameters[] = {
-    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("root", TYPE_STRING),
-};
-static const ParameterInfo ui_author_blueprint_parameters[] = {
-    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("tree", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
-    GAME_PARAMETER("expected_revision", TYPE_STRING), GAME_PARAMETER("validate", TYPE_BOOL),
-    GAME_PARAMETER("authoring", TYPE_BOOL), GAME_PARAMETER("source", TYPE_STRING),
-};
-static const ParameterInfo ui_preview_blueprint_parameters[] = {
-    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("tree", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
-    GAME_PARAMETER("authoring", TYPE_BOOL),
-};
-static const ParameterInfo ui_save_project_parameters[] = {
-    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("settings", TYPE_DICT),
-};
-static const ParameterInfo ui_project_parameters[] = {GAME_PARAMETER("project", TYPE_DICT)};
-static const ParameterInfo ui_rebuild_project_parameters[] = {
-    GAME_PARAMETER("project", TYPE_DICT), GAME_PARAMETER("changed", TYPE_STRING),
-    GAME_PARAMETER("revisions", TYPE_BOOL), GAME_PARAMETER("validate", TYPE_BOOL),
-};
-static const ParameterInfo ui_save_theme_parameters[] = {
-    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("document", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
-    GAME_PARAMETER("expected_revision", TYPE_STRING), GAME_PARAMETER("authoring", TYPE_BOOL),
-};
-static const ParameterInfo ui_preview_theme_parameters[] = {
-    GAME_PARAMETER("document", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING), GAME_PARAMETER("repair_from", TYPE_DICT),
-    GAME_PARAMETER("authoring", TYPE_BOOL),
-};
-static const ParameterInfo ui_instantiate_parameters[] = {GAME_PARAMETER("definition", TYPE_UI_BLUEPRINT)};
-static const ParameterInfo ui_control_info_parameters[] = {GAME_PARAMETER("control", TYPE_UI_CONTROL)};
-static const ParameterInfo ui_control_accepts_parameters[] = {
-    GAME_PARAMETER("parent", TYPE_UI_CONTROL), GAME_PARAMETER("child", TYPE_UI_CONTROL),
-};
-static const ParameterInfo ui_drag_source_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("get_data", TYPE_ANY),
-    GAME_PARAMETER("preview", TYPE_ANY), GAME_PARAMETER("show_preview", TYPE_BOOL),
-};
-static const ParameterInfo ui_drop_target_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("can_drop", TYPE_ANY), GAME_PARAMETER("on_drop", TYPE_ANY),
-    GAME_PARAMETER("expand_delay", TYPE_FLOAT),
-};
-static const ParameterInfo ui_start_drag_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("item", TYPE_ANY),
-};
-static const ParameterInfo ui_drop_at_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2),
-};
-static const ParameterInfo ui_item_template_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("factory", TYPE_ANY), GAME_PARAMETER("caption", TYPE_STRING),
-    GAME_PARAMETER("bind", TYPE_FN),
-};
-static const ParameterInfo ui_tree_drop_target_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2),
-};
-static const ParameterInfo ui_move_tree_item_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT), GAME_PARAMETER("target", TYPE_INT),
-    GAME_PARAMETER("position", TYPE_STRING),
-};
-static const ParameterInfo ui_move_item_parameters[] = {
-    GAME_PARAMETER("source", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT), GAME_PARAMETER("destination", TYPE_UI_NODE),
-    GAME_PARAMETER("target", TYPE_ANY), GAME_PARAMETER("position", TYPE_STRING),
-};
-static const ParameterInfo ui_grid_view_parameters[] = {GAME_PARAMETER("name", TYPE_STRING)};
-static const ParameterInfo ui_color_picker_parameters[] = {
-    GAME_PARAMETER("value", TYPE_COLOR), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_color_picker_button_parameters[] = {
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("value", TYPE_COLOR), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_color_picker_mode_parameters[] = {GAME_PARAMETER("mode", TYPE_STRING)};
-static const ParameterInfo ui_menu_parameters[] = {
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("options", TYPE_ARRAY), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_image_control_parameters[] = {
-    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
-};
-static const ParameterInfo ui_animatedimage_parameters[] = {
-    GAME_PARAMETER("definition", TYPE_ANIMATION), GAME_PARAMETER("animation", TYPE_STRING),
-    GAME_PARAMETER("autoplay", TYPE_BOOL), GAME_PARAMETER("speed", TYPE_FLOAT),
-    GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
-};
-static const ParameterInfo ui_image_mode_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
-};
-static const ParameterInfo ui_texturebutton_parameters[] = {
-    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("hover", TYPE_ANY),
-    GAME_PARAMETER("pressed", TYPE_ANY), GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY),
-    GAME_PARAMETER("focused", TYPE_ANY), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
-};
-static const ParameterInfo ui_ninepatch_parameters[] = {
-    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("borders", TYPE_ANY), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_theme_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("text", TYPE_COLOR), GAME_PARAMETER("surface", TYPE_COLOR),
-    GAME_PARAMETER("hover", TYPE_COLOR), GAME_PARAMETER("pressed", TYPE_COLOR), GAME_PARAMETER("disabled", TYPE_COLOR),
-    GAME_PARAMETER("accent", TYPE_COLOR), GAME_PARAMETER("focus", TYPE_COLOR),
-};
-static const ParameterInfo ui_paint_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("tint", TYPE_COLOR), GAME_PARAMETER("background", TYPE_COLOR),
-};
-static const ParameterInfo ui_skin_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("normal", TYPE_ANY), GAME_PARAMETER("hover", TYPE_ANY),
-    GAME_PARAMETER("pressed", TYPE_ANY), GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY),
-    GAME_PARAMETER("focused", TYPE_ANY),
-};
-static const ParameterInfo ui_skin_part_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("part", TYPE_UI_PART), GAME_PARAMETER("paint", TYPE_ANY),
-    GAME_PARAMETER("state", TYPE_UI_PART_STATE), GAME_PARAMETER("patch", TYPE_NINEPATCH),
-};
-static const ParameterInfo ui_theme_skin_part_parameters[] = {
-    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL), GAME_PARAMETER("part", TYPE_UI_PART),
-    GAME_PARAMETER("paint", TYPE_ANY), GAME_PARAMETER("state", TYPE_UI_PART_STATE), GAME_PARAMETER("patch", TYPE_NINEPATCH),
-    GAME_PARAMETER("variation", TYPE_STRING),
-};
-static const ParameterInfo ui_variation_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("variation", TYPE_STRING),
-};
-static const ParameterInfo ui_theme_style_parameters[] = {
-    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
-    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("minimum", TYPE_VEC2),
-    GAME_PARAMETER("padding", TYPE_ANY), GAME_PARAMETER("margin", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("vertical", TYPE_UI_ALIGN),
-    GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("font_size", TYPE_FLOAT), GAME_PARAMETER("text_align", TYPE_FONT_ALIGN),
-    GAME_PARAMETER("variation", TYPE_STRING),
-    GAME_PARAMETER("child_horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("child_vertical", TYPE_UI_ALIGN),
-    GAME_PARAMETER("text_valign", TYPE_UI_ALIGN),
-    GAME_PARAMETER("shadow_color", TYPE_COLOR), GAME_PARAMETER("shadow_offset", TYPE_VEC2),
-};
-static const ParameterInfo ui_theme_colors_parameters[] = {
-    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
-    GAME_PARAMETER("text", TYPE_COLOR), GAME_PARAMETER("surface", TYPE_COLOR),
-    GAME_PARAMETER("hover", TYPE_COLOR), GAME_PARAMETER("pressed", TYPE_COLOR), GAME_PARAMETER("disabled", TYPE_COLOR),
-    GAME_PARAMETER("accent", TYPE_COLOR), GAME_PARAMETER("focus", TYPE_COLOR), GAME_PARAMETER("background", TYPE_COLOR),
-    GAME_PARAMETER("variation", TYPE_STRING),
-};
-static const ParameterInfo ui_theme_skin_parameters[] = {
-    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
-    GAME_PARAMETER("normal", TYPE_ANY), GAME_PARAMETER("hover", TYPE_ANY), GAME_PARAMETER("pressed", TYPE_ANY),
-    GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY), GAME_PARAMETER("focused", TYPE_ANY),
-};
-static const ParameterInfo ui_set_theme_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("theme", TYPE_ANY),
-};
 static const ParameterInfo resource_value_parameters[] = {GAME_PARAMETER("value", TYPE_ANY)};
 static const ParameterInfo runtime_measure_parameters[] = {GAME_PARAMETER("enabled", TYPE_BOOL)};
 static const ParameterInfo debug_camera_parameters[] = {
@@ -1675,14 +1348,6 @@ static const ParameterInfo debug_entities_parameters[] = {
     GAME_PARAMETER("entities", TYPE_ARRAY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR),
 };
 static const ParameterInfo debug_performance_parameters[] = {GAME_PARAMETER("position", TYPE_VEC2)};
-static const ParameterInfo ui_typography_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("wrap", TYPE_FLOAT),
-    GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
-    GAME_PARAMETER("valign", TYPE_UI_ALIGN),
-};
-static const ParameterInfo ui_value_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("value", TYPE_ANY),
-};
 static const ParameterInfo scene_add_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("layer", TYPE_INT), GAME_PARAMETER("active", TYPE_BOOL),
     GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("input_enabled", TYPE_BOOL),
@@ -1852,15 +1517,7 @@ static const ParameterInfo locale_plural_parameters[] = {
 static const ParameterInfo locale_font_parameters[] = {
     GAME_PARAMETER("language", TYPE_STRING), GAME_PARAMETER("font", TYPE_ANY),
 };
-static const ParameterInfo locale_binding_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("key", TYPE_STRING),
-    GAME_PARAMETER("parameters", TYPE_DICT), GAME_PARAMETER("count", TYPE_NUMBER),
-};
 #endif
-static const ParameterInfo ui_focus_parameters[] = {GAME_PARAMETER("node", TYPE_ANY)};
-static const ParameterInfo ui_select_on_focus_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("enabled", TYPE_BOOL),
-};
 static const ParameterInfo instance_parameters[] = {GAME_PARAMETER("arguments", TYPE_ARRAY)};
 static const ParameterInfo test_parameters[] = {
     GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("callback", TYPE_FN),
@@ -2567,172 +2224,6 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PARTICLES_DRAWN] = {TEXT("drawn"), particles_parameters, 1, 1, TYPE_INT},
     [NATIVE_PARTICLES_COLLISION] = {TEXT("collision"), particles_collision_parameters, 1, 4, TYPE_VOID},
     [NATIVE_PARTICLES_TRAIL] = {TEXT("trail"), particles_trail_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_UI_PANEL] = {TEXT("panel"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_STACK] = {TEXT("stack"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_HBOX] = {TEXT("hbox"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_VBOX] = {TEXT("vbox"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_GRID] = {TEXT("grid"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_ANCHOR] = {TEXT("anchor"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_CENTER] = {TEXT("center"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_PADDING] = {TEXT("padding"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_SCROLL] = {TEXT("scroll"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_LISTVIEW] = {TEXT("listview"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_LABEL] = {TEXT("label"), ui_label_parameters, 1, 4, TYPE_UI_NODE},
-    [NATIVE_V3_UI_LABEL] = {TEXT("label"), ui_v3_label_parameters, 1, 4, TYPE_UI_NODE},
-    [NATIVE_UI_IMAGE] = {TEXT("image"), ui_image_control_parameters, 1, 3, TYPE_UI_NODE},
-    [NATIVE_UI_ANIMATEDIMAGE] = {TEXT("animatedimage"), ui_animatedimage_parameters, 0, 6, TYPE_UI_NODE},
-    [NATIVE_UI_ANIMATOR] = {TEXT("animator"), ui_node_parameters, 1, 1, TYPE_ANIMATOR},
-    [NATIVE_UI_SET_IMAGE_MODE] = {TEXT("set_image_mode"), ui_image_mode_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_BUTTON] = {TEXT("button"), ui_caption_parameters, 1, 2, TYPE_UI_NODE},
-    [NATIVE_UI_TEXTUREBUTTON] = {TEXT("texturebutton"), ui_texturebutton_parameters, 0, 8, TYPE_UI_NODE},
-    [NATIVE_UI_CHECKBOX] = {TEXT("checkbox"), ui_checkbox_parameters, 1, 3, TYPE_UI_NODE},
-    [NATIVE_UI_SLIDER] = {TEXT("slider"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
-    [NATIVE_UI_PROGRESSBAR] = {TEXT("progressbar"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
-    [NATIVE_UI_TOGGLESWITCH] = {TEXT("toggleswitch"), ui_checkbox_parameters, 0, 3, TYPE_UI_NODE},
-    [NATIVE_UI_HSLIDER] = {TEXT("hslider"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
-    [NATIVE_UI_VSLIDER] = {TEXT("vslider"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
-    [NATIVE_UI_SCROLLBAR] = {TEXT("scrollbar"), ui_range_parameters, 2, 9, TYPE_UI_NODE},
-    [NATIVE_UI_HSCROLLBAR] = {TEXT("hscrollbar"), ui_range_parameters, 2, 9, TYPE_UI_NODE},
-    [NATIVE_UI_VSCROLLBAR] = {TEXT("vscrollbar"), ui_range_parameters, 2, 9, TYPE_UI_NODE},
-    [NATIVE_UI_SPINBOX] = {TEXT("spinbox"), ui_range_parameters, 2, 5, TYPE_UI_NODE},
-    [NATIVE_UI_SEPARATOR] = {TEXT("separator"), ui_separator_parameters, 0, 2, TYPE_UI_NODE},
-    [NATIVE_UI_HSEPARATOR] = {TEXT("hseparator"), ui_named_separator_parameters, 0, 1, TYPE_UI_NODE},
-    [NATIVE_UI_VSEPARATOR] = {TEXT("vseparator"), ui_named_separator_parameters, 0, 1, TYPE_UI_NODE},
-    [NATIVE_UI_RANGE_STYLE] = {TEXT("range_style"), ui_range_style_parameters, 1, 5, TYPE_VOID},
-    [NATIVE_UI_TOGGLE] = {TEXT("toggle"), ui_toggle_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_UI_TEXTBOX] = {TEXT("textbox"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
-    [NATIVE_UI_TEXTAREA] = {TEXT("textarea"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
-    [NATIVE_UI_TREEVIEW] = {TEXT("treeview"), ui_grid_view_parameters, 0, 1, TYPE_UI_NODE},
-    [NATIVE_UI_ITEM_EXPANDED] = {TEXT("item_expanded"), ui_item_expanded_parameters, 2, 2, TYPE_BOOL},
-    [NATIVE_UI_SET_ITEM_EXPANDED] = {TEXT("set_item_expanded"), ui_set_item_expanded_parameters, 3, 3, TYPE_VOID},
-    [NATIVE_UI_POPUP] = {TEXT("popup"), ui_popup_parameters, 0, 5, TYPE_UI_NODE},
-    [NATIVE_UI_DIALOG] = {TEXT("dialog"), ui_dialog_parameters, 0, 5, TYPE_UI_NODE},
-    [NATIVE_UI_OPEN_POPUP] = {TEXT("open_popup"), ui_popup_node_parameters, 1, 1, TYPE_VOID},
-    [NATIVE_UI_CLOSE_POPUP] = {TEXT("close_popup"), ui_popup_node_parameters, 1, 1, TYPE_VOID},
-    [NATIVE_UI_POPUP_OPEN] = {TEXT("popup_open"), ui_popup_node_parameters, 1, 1, TYPE_BOOL},
-    [NATIVE_UI_WINDOW] = {TEXT("window"), ui_window_parameters, 0, 6, TYPE_UI_NODE},
-    [NATIVE_UI_POPUPMENU] = {TEXT("popupmenu"), ui_popupmenu_parameters, 0, 3, TYPE_UI_NODE},
-    [NATIVE_UI_MENUBAR] = {TEXT("menubar"), ui_container_parameters, 0, 5, TYPE_UI_NODE},
-    [NATIVE_UI_MENUITEM] = {TEXT("menuitem"), ui_menuitem_parameters, 1, 4, TYPE_UI_NODE},
-    [NATIVE_UI_FILEDIALOG] = {TEXT("filedialog"), ui_filedialog_parameters, 0, 6, TYPE_UI_NODE},
-    [NATIVE_UI_FILE_DIALOG_LOCATION] = {TEXT("file_dialog_location"), ui_popup_node_parameters, 1, 1, TYPE_STRING},
-    [NATIVE_UI_SET_FILE_DIALOG_LOCATION] = {TEXT("set_file_dialog_location"), ui_set_file_dialog_location_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_TOOLTIP] = {TEXT("tooltip"), ui_popupmenu_parameters, 0, 3, TYPE_UI_NODE},
-    [NATIVE_UI_SET_TOOLTIP] = {TEXT("set_tooltip"), ui_set_tooltip_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_UI_GET_TOOLTIP] = {TEXT("get_tooltip"), ui_node_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_UI_ITEM_ROW] = {TEXT("item_row"), ui_item_row_parameters, 1, 3, TYPE_ANY},
-    [NATIVE_UI_DRAG_SOURCE] = {TEXT("drag_source"), ui_drag_source_parameters, 1, 4, TYPE_VOID},
-    [NATIVE_UI_DROP_TARGET] = {TEXT("drop_target"), ui_drop_target_parameters, 1, 4, TYPE_VOID},
-    [NATIVE_UI_START_DRAG] = {TEXT("start_drag"), ui_start_drag_parameters, 1, 2, TYPE_BOOL},
-    [NATIVE_UI_DROP_AT] = {TEXT("drop_at"), ui_drop_at_parameters, 1, 2, TYPE_BOOL},
-    [NATIVE_UI_CANCEL_DRAG] = {TEXT("cancel_drag"), NULL, 0, 0, TYPE_VOID},
-    [NATIVE_UI_DRAGGING] = {TEXT("dragging"), NULL, 0, 0, TYPE_BOOL},
-    [NATIVE_UI_COLLECTION_DROP_TARGET] = {TEXT("collection_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
-    [NATIVE_UI_CAN_MOVE_ITEM] = {TEXT("can_move_item"), ui_move_item_parameters, 3, 5, TYPE_BOOL},
-    [NATIVE_UI_MOVE_ITEM] = {TEXT("move_item"), ui_move_item_parameters, 3, 5, TYPE_VOID},
-    [NATIVE_UI_CONTROL_INFO] = {TEXT("control_info"), ui_control_info_parameters, 1, 1, TYPE_DICT},
-    [NATIVE_UI_CONTROL_ACCEPTS] = {TEXT("control_accepts"), ui_control_accepts_parameters, 2, 2, TYPE_BOOL},
-    [NATIVE_UI_BLUEPRINT] = {TEXT("blueprint"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_BLUEPRINT},
-    [NATIVE_UI_INSTANTIATE] = {TEXT("instantiate"), ui_instantiate_parameters, 1, 1, TYPE_UI_NODE},
-    [NATIVE_UI_LOAD] = {TEXT("load"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_NODE},
-    [NATIVE_UI_READ_BLUEPRINT] = {TEXT("read_blueprint"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_SAVE_BLUEPRINT] = {TEXT("save_blueprint"), ui_author_blueprint_parameters, 2, 7, TYPE_STRING},
-    [NATIVE_UI_PREVIEW_BLUEPRINT] = {TEXT("preview_blueprint"), ui_preview_blueprint_parameters, 2, 4, TYPE_UI_NODE},
-    [NATIVE_UI_OPEN_PROJECT] = {TEXT("open_project"), ui_blueprint_path_parameters, 0, 1, TYPE_DICT},
-    [NATIVE_UI_SAVE_PROJECT] = {TEXT("save_project"), ui_save_project_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_PROJECT_ASSETS] = {TEXT("project_assets"), ui_project_parameters, 1, 1, TYPE_DICT},
-    [NATIVE_UI_REBUILD_PROJECT] = {TEXT("rebuild_project"), ui_rebuild_project_parameters, 1, 4, TYPE_ARRAY},
-    [NATIVE_UI_LOAD_THEME] = {TEXT("load_theme"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_THEME},
-    [NATIVE_UI_READ_THEME] = {TEXT("read_theme"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_SAVE_THEME] = {TEXT("save_theme"), ui_save_theme_parameters, 2, 5, TYPE_STRING},
-    [NATIVE_UI_PREVIEW_THEME] = {TEXT("preview_theme"), ui_preview_theme_parameters, 1, 4, TYPE_UI_THEME},
-    [NATIVE_UI_CONTROLS] = {TEXT("controls"), NULL, 0, 0, TYPE_ARRAY},
-    [NATIVE_UI_THEME_INFO] = {TEXT("theme_info"), NULL, 0, 0, TYPE_DICT},
-    [NATIVE_UI_CANVAS_BOUNDS] = {TEXT("canvas_bounds"), ui_node_parameters, 1, 1, TYPE_RECT},
-    [NATIVE_UI_ASSET_REVISION] = {TEXT("asset_revision"), ui_read_blueprint_parameters, 1, 2, TYPE_STRING},
-    [NATIVE_UI_SET_CANVAS_TRANSFORM] = {TEXT("set_canvas_transform"), ui_canvas_transform_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_UI_LAYOUT_INFO] = {TEXT("layout_info"), ui_layout_info_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_VISIBLE_BOUNDS] = {TEXT("visible_bounds"), ui_layout_info_parameters, 1, 2, TYPE_RECT},
-    [NATIVE_UI_ALIGNMENT_GUIDES] = {TEXT("alignment_guides"), ui_alignment_guides_parameters, 1, 3, TYPE_ARRAY},
-    [NATIVE_UI_PICK] = {TEXT("pick"), ui_pick_parameters, 2, 4, TYPE_ANY},
-    [NATIVE_UI_SCROLL_LIMIT] = {TEXT("scroll_limit"), ui_node_parameters, 1, 1, TYPE_VEC2},
-    [NATIVE_UI_SET_VIEWPORT] = {TEXT("set_viewport"), window_viewport_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_UI_RESET_VIEWPORT] = {TEXT("reset_viewport"), NULL, 0, 0, TYPE_VOID},
-    [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
-    [NATIVE_UI_MOVE_TREE_ITEM] = {TEXT("move_tree_item"), ui_move_tree_item_parameters, 4, 4, TYPE_VOID},
-    [NATIVE_UI_GRIDVIEW] = {TEXT("gridview"), ui_grid_view_parameters, 0, 1, TYPE_UI_NODE},
-    [NATIVE_UI_SET_ITEMS] = {TEXT("set_items"), ui_items_parameters, 2, 5, TYPE_VOID},
-    [NATIVE_UI_SET_CHOICES] = {TEXT("set_choices"), ui_set_choices_parameters, 2, 3, TYPE_VOID},
-    [NATIVE_UI_GET_PROPERTY] = {TEXT("get_property"), ui_get_property_parameters, 2, 2, TYPE_ANY},
-    [NATIVE_UI_SET_PROPERTY] = {TEXT("set_property"), ui_set_property_parameters, 3, 3, TYPE_VOID},
-    [NATIVE_UI_ENUM_VALUE] = {TEXT("enum_value"), ui_enum_value_parameters, 3, 3, TYPE_STRING},
-    [NATIVE_UI_COMPONENT_SIGNAL] = {TEXT("component_signal"), ui_get_property_parameters, 2, 2, TYPE_SIGNAL},
-    [NATIVE_UI_READ_DEFINITIONS] = {TEXT("read_definitions"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_SAVE_DEFINITIONS] = {TEXT("save_definitions"), ui_save_theme_parameters, 2, 4, TYPE_STRING},
-    [NATIVE_UI_ITEM_SELECTION] = {TEXT("item_selection"), ui_item_selection_parameters, 1, 1, TYPE_ARRAY},
-    [NATIVE_UI_SET_ITEM] = {TEXT("set_item"), ui_set_item_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_UI_SELECT_ITEM] = {TEXT("select_item"), ui_select_item_parameters, 2, 3, TYPE_VOID},
-    [NATIVE_UI_COLORPICKER] = {TEXT("colorpicker"), ui_color_picker_parameters, 0, 2, TYPE_UI_NODE},
-    [NATIVE_UI_COLORPICKERBUTTON] = {TEXT("colorpickerbutton"), ui_color_picker_button_parameters, 0, 3, TYPE_UI_NODE},
-    [NATIVE_UI_COLORPICKER_MODES] = {TEXT("colorpicker_modes"), ui_node_parameters, 1, 1, TYPE_VOID},
-    [NATIVE_UI_COLORPICKER_MODE] = {TEXT("colorpicker_mode"), ui_color_picker_mode_parameters, 0, 1, TYPE_STRING},
-    [NATIVE_UI_MENUBUTTON] = {TEXT("menubutton"), ui_menu_parameters, 2, 3, TYPE_UI_NODE},
-    [NATIVE_UI_OPTIONBUTTON] = {TEXT("optionbutton"), ui_option_parameters, 1, 4, TYPE_UI_NODE},
-    [NATIVE_UI_NINEPATCH] = {TEXT("ninepatch"), ui_ninepatch_parameters, 2, 3, TYPE_UI_NODE},
-    [NATIVE_UI_CUSTOM] = {TEXT("custom"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_ADD] = {TEXT("add"), ui_add_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_REPARENT] = {TEXT("reparent"), ui_add_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_DETACH] = {TEXT("detach"), ui_add_parameters, 2, 2, TYPE_UI_NODE},
-    [NATIVE_UI_FIND] = {TEXT("find"), ui_find_parameters, 2, 2, TYPE_ANY},
-    [NATIVE_UI_PARENT] = {TEXT("parent"), ui_node_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_UI_CHILD] = {TEXT("child"), ui_child_parameters, 2, 2, TYPE_ANY},
-    [NATIVE_UI_CHILD_COUNT] = {TEXT("child_count"), ui_node_parameters, 1, 1, TYPE_INT},
-    [NATIVE_UI_NAME] = {TEXT("name"), ui_node_parameters, 1, 1, TYPE_STRING},
-    [NATIVE_UI_TEXT] = {TEXT("text"), ui_node_parameters, 1, 1, TYPE_STRING},
-    [NATIVE_UI_SET_TEXT] = {TEXT("set_text"), ui_text_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_V3_UI_SET_TEXT] = {TEXT("set_text"), ui_v3_text_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_SET_FONT] = {TEXT("set_font"), ui_font_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_STYLE] = {TEXT("style"), ui_style_parameters, 1, sizeof ui_style_parameters / sizeof *ui_style_parameters, TYPE_VOID},
-    [NATIVE_UI_STACKPANEL] = {TEXT("stackpanel"), ui_directional_parameters, 0, 6, TYPE_UI_NODE},
-    [NATIVE_UI_FLOWPANEL] = {TEXT("flowpanel"), ui_directional_parameters, 0, 6, TYPE_UI_NODE},
-    [NATIVE_UI_HFLOW] = {TEXT("hflow"), ui_container_parameters, 0, 5, TYPE_UI_NODE},
-    [NATIVE_UI_VFLOW] = {TEXT("vflow"), ui_container_parameters, 0, 5, TYPE_UI_NODE},
-    [NATIVE_UI_ASPECTRATIOPANEL] = {TEXT("aspectratiopanel"), ui_aspect_parameters, 0, 6, TYPE_UI_NODE},
-    [NATIVE_UI_SPLITPANEL] = {TEXT("splitpanel"), ui_split_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_HSPLIT] = {TEXT("hsplit"), ui_split_parameters, 0, 6, TYPE_UI_NODE},
-    [NATIVE_UI_VSPLIT] = {TEXT("vsplit"), ui_split_parameters, 0, 6, TYPE_UI_NODE},
-    [NATIVE_UI_SPLIT_POSITION] = {TEXT("split_position"), ui_node_parameters, 1, 1, TYPE_FLOAT},
-    [NATIVE_UI_SET_SPLIT_POSITION] = {TEXT("set_split_position"), ui_split_position_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_TABPANEL] = {TEXT("tabpanel"), ui_container_parameters, 0, 5, TYPE_UI_NODE},
-    [NATIVE_UI_FOLDPANEL] = {TEXT("foldpanel"), ui_fold_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_CANVASVIEW] = {TEXT("canvasview"), ui_canvasview_parameters, 0, 6, TYPE_UI_NODE},
-    [NATIVE_UI_SET_CANVAS] = {TEXT("set_canvas"), ui_set_canvas_parameters, 2, 3, TYPE_VOID},
-    [NATIVE_UI_LAYOUT] = {TEXT("layout"), ui_layout_parameters, 1, 3, TYPE_RECT},
-    [NATIVE_UI_BOUNDS] = {TEXT("bounds"), ui_node_parameters, 1, 1, TYPE_RECT},
-    [NATIVE_UI_POSITION] = {TEXT("position"), ui_node_parameters, 1, 1, TYPE_VEC2},
-    [NATIVE_UI_SCROLL_OFFSET] = {TEXT("scroll_offset"), ui_node_parameters, 1, 1, TYPE_VEC2},
-    [NATIVE_UI_SET_SCROLL] = {TEXT("set_scroll"), ui_scroll_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_THEME] = {TEXT("theme"), ui_theme_parameters, 1, 8, TYPE_VOID},
-    [NATIVE_UI_PAINT] = {TEXT("paint"), ui_paint_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_UI_SKIN] = {TEXT("skin"), ui_skin_parameters, 1, 7, TYPE_VOID},
-    [NATIVE_UI_SKIN_PART] = {TEXT("skin_part"), ui_skin_part_parameters, 3, 5, TYPE_VOID},
-    [NATIVE_UI_THEME_SKIN_PART] = {TEXT("theme_skin_part"), ui_theme_skin_part_parameters, 4, 7, TYPE_VOID},
-    [NATIVE_UI_SET_VARIATION] = {TEXT("set_variation"), ui_variation_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_TYPOGRAPHY] = {TEXT("typography"), ui_typography_parameters, 1, sizeof ui_typography_parameters / sizeof *ui_typography_parameters, TYPE_VOID},
-    [NATIVE_UI_VALUE] = {TEXT("value"), ui_node_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_UI_SET_VALUE] = {TEXT("set_value"), ui_value_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_DRAW] = {TEXT("draw"), ui_draw_parameters, 1, 4, TYPE_VOID},
-    [NATIVE_UI_UPDATE] = {TEXT("update"), ui_layout_parameters, 1, 3, TYPE_BOOL},
-    [NATIVE_UI_FOCUS] = {TEXT("focus"), ui_focus_parameters, 0, 1, TYPE_VOID},
-    [NATIVE_UI_FOCUSED] = {TEXT("focused"), NULL, 0, 0, TYPE_ANY},
-    [NATIVE_UI_ACTIVATE] = {TEXT("activate"), ui_node_parameters, 1, 1, TYPE_VOID},
-    [NATIVE_UI_THEME_CREATE] = {TEXT("theme_create"), NULL, 0, 0, TYPE_UI_THEME},
-    [NATIVE_UI_THEME_STYLE] = {TEXT("theme_style"), ui_theme_style_parameters, 2, sizeof ui_theme_style_parameters / sizeof *ui_theme_style_parameters, TYPE_VOID},
-    [NATIVE_UI_THEME_COLORS] = {TEXT("theme_colors"), ui_theme_colors_parameters, 2, 11, TYPE_VOID},
-    [NATIVE_UI_THEME_SKIN] = {TEXT("theme_skin"), ui_theme_skin_parameters, 2, 8, TYPE_VOID},
-    [NATIVE_UI_SET_THEME] = {TEXT("set_theme"), ui_set_theme_parameters, 2, 2, TYPE_VOID},
     [NATIVE_SCENE_ADD] = {TEXT("add"), scene_add_parameters, 1, 5, TYPE_SCENE},
     [NATIVE_SCENE_REPLACE] = {TEXT("replace"), scene_replace_parameters, 2, 6, TYPE_SCENE},
     [NATIVE_SCENE_REMOVE] = {TEXT("remove"), scene_handle_parameters, 1, 1, TYPE_BOOL},
@@ -2740,11 +2231,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_SCENE_CONFIGURE] = {TEXT("configure"), scene_configure_parameters, 1, 5, TYPE_VOID},
     [NATIVE_SCENE_CURRENT] = {TEXT("current"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_SCENE_GET] = {TEXT("get"), path_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_UI_CHECK_BLUEPRINT] = {TEXT("check_blueprint"), ui_read_blueprint_parameters, 1, 2, TYPE_VOID},
     [NATIVE_SYSTEM_START_INSTANCE] = {TEXT("start_instance"), instance_parameters, 1, 1, TYPE_VOID},
     [NATIVE_SYSTEM_INSTANCE_STATUS] = {TEXT("instance_status"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_SYSTEM_STOP_INSTANCE] = {TEXT("stop_instance"), NULL, 0, 0, TYPE_VOID},
-    [NATIVE_UI_SELECT_ON_FOCUS] = {TEXT("select_on_focus"), ui_select_on_focus_parameters, 1, 2, TYPE_VOID},
     [NATIVE_INPUT_DROPPED_FILES] = {TEXT("dropped_files"), NULL, 0, 0, TYPE_ARRAY},
 #define STATIC_METHOD(type, member, name, params, count, result, target) \
     [NATIVE_STATIC_##type##_##member] = {TEXT(name), params, count, count, TYPE_##result},
@@ -2805,8 +2294,6 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_LOCALE_DIRECTION] = {TEXT("direction"), locale_language_parameters, 0, 1, TYPE_FONT_DIRECTION},
     [NATIVE_LOCALE_FONT] = {TEXT("font"), locale_language_parameters, 0, 1, TYPE_ANY},
     [NATIVE_LOCALE_SET_FONT] = {TEXT("set_font"), locale_font_parameters, 1, 2, TYPE_VOID},
-    [NATIVE_LOCALE_BIND] = {TEXT("bind"), locale_binding_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_LOCALE_UNBIND] = {TEXT("unbind"), ui_node_parameters, 1, 1, TYPE_VOID},
     [NATIVE_LOCALE_LANGUAGES] = {TEXT("languages"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_LOCALE_HAS_TEXT] = {TEXT("has_text"), locale_key_parameters, 1, 1, TYPE_BOOL},
 #endif
@@ -2922,7 +2409,6 @@ static const NativeLibrary libraries[] = {
     {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_INSTANTIATE},
     {TEXT("pathfinding"), NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_REACHABLE},
     {TEXT("particles"), NATIVE_PARTICLES_CREATE, NATIVE_PARTICLES_TRAIL},
-    {TEXT("ui"), NATIVE_UI_PANEL, NATIVE_UI_SET_THEME},
     {TEXT("scene"), NATIVE_SCENE_ADD, NATIVE_SCENE_TRANSITION},
     {TEXT("net"), NATIVE_NET_SERVER, NATIVE_NET_REJECTED},
     {TEXT("rpc"), NATIVE_RPC_REGISTER, NATIVE_RPC_BROADCAST},
@@ -2933,7 +2419,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("http"), NATIVE_HTTP_START, NATIVE_HTTP_CANCEL},
     {TEXT("ws"), NATIVE_WS_OPEN, NATIVE_WS_CLOSE},
 #ifdef BLIT_ENABLE_LOCALE
-    {TEXT("locale"), NATIVE_LOCALE_LOAD, NATIVE_LOCALE_UNBIND},
+    {TEXT("locale"), NATIVE_LOCALE_LOAD, NATIVE_LOCALE_SET_FONT},
 #endif
     {TEXT("test"), NATIVE_TEST_RUN, NATIVE_TEST_RUN},
     {TEXT("xpack"), NATIVE_XPACK_MOUNT, NATIVE_XPACK_ADD_SCENE},
@@ -2964,15 +2450,6 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
     static const struct { NativeId library, first, last; } additions[] = {
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
-        {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
-        {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
-        {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_SCROLL_LIMIT},
-        {NATIVE_UI_PANEL, NATIVE_UI_SET_VIEWPORT, NATIVE_UI_RESET_VIEWPORT},
-        {NATIVE_UI_PANEL, NATIVE_UI_GET_TOOLTIP, NATIVE_UI_GET_TOOLTIP},
-        {NATIVE_UI_PANEL, NATIVE_UI_ITEM_ROW, NATIVE_UI_ITEM_ROW},
-        {NATIVE_UI_PANEL, NATIVE_UI_VISIBLE_BOUNDS, NATIVE_UI_ALIGNMENT_GUIDES},
-        {NATIVE_UI_PANEL, NATIVE_UI_CHECK_BLUEPRINT, NATIVE_UI_CHECK_BLUEPRINT},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_DROPPED_FILES, NATIVE_INPUT_DROPPED_FILES},
         {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
@@ -2981,11 +2458,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_START_INSTANCE, NATIVE_SYSTEM_STOP_INSTANCE},
-        {NATIVE_UI_PANEL, NATIVE_UI_SELECT_ON_FOCUS, NATIVE_UI_SELECT_ON_FOCUS},
-        {NATIVE_UI_PANEL, NATIVE_UI_SET_CHOICES, NATIVE_UI_SAVE_DEFINITIONS},
         {NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_SEQUENCE, NATIVE_ANIMATION_SPEED},
-        {NATIVE_UI_PANEL, NATIVE_UI_ANIMATEDIMAGE, NATIVE_UI_ANIMATOR},
-        {NATIVE_UI_PANEL, NATIVE_UI_COLORPICKER_MODES, NATIVE_UI_COLORPICKER_MODE},
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_TEXTURE_CELLS, NATIVE_FONT_TEXTURE_CELLS},
@@ -3213,13 +2686,6 @@ const NativeEnum *native_enums(size_t *count)
     };
     static const Text patch_modes[PATCH_MODE_COUNT] = {TEXT("NINE"), TEXT("HORIZONTAL"), TEXT("VERTICAL")};
     static const Text patch_fills[PATCH_FILL_COUNT] = {TEXT("STRETCH"), TEXT("TILE"), TEXT("NONE")};
-    static const Text ui_alignments[UI_ALIGN_COUNT] = {
-        [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
-    };
-    static const Text ui_axes[UI_AXIS_COUNT] = {TEXT("HORIZONTAL"), TEXT("VERTICAL")};
-    static const Text ui_image_modes[UI_IMAGE_MODE_COUNT] = {
-        TEXT("STRETCH"), TEXT("FIT"), TEXT("COVER"), TEXT("CENTER"), TEXT("TILE"),
-    };
     static const Text scene_transitions[SCENE_TRANSITION_COUNT] = {
         [SCENE_CROSSFADE] = TEXT("CROSSFADE"), [SCENE_FADE] = TEXT("FADE"), [SCENE_CIRCLE] = TEXT("CIRCLE"),
         [SCENE_WIPE] = TEXT("WIPE"), [SCENE_SLIDE] = TEXT("SLIDE"), [SCENE_PIXELATE] = TEXT("PIXELATE"),
@@ -3355,12 +2821,6 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
         {NATIVE_NINEPATCH, TEXT("mode"), TYPE_PATCH_MODE, patch_modes, PATCH_MODE_COUNT},
         {NATIVE_NINEPATCH, TEXT("fill"), TYPE_PATCH_FILL, patch_fills, PATCH_FILL_COUNT},
-        {NATIVE_UI_PANEL, TEXT("part"), TYPE_UI_PART, ui_part_names, UI_PART_COUNT},
-        {NATIVE_UI_PANEL, TEXT("state"), TYPE_UI_PART_STATE, ui_part_state_names, UI_PART_STATE_COUNT},
-        {NATIVE_UI_PANEL, TEXT("axis"), TYPE_UI_AXIS, ui_axes, UI_AXIS_COUNT},
-        {NATIVE_UI_PANEL, TEXT("image_mode"), TYPE_UI_IMAGE_MODE, ui_image_modes, UI_IMAGE_MODE_COUNT},
-        {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
-        {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_control_names, UI_CONTROL_COUNT},
         {NATIVE_GRID_LINE, TEXT("connectivity"), TYPE_GRID_CONNECTIVITY, grid_connectivity, GRID_CONNECTIVITY_COUNT},
         {NATIVE_SCENE_ADD, TEXT("transition_type"), TYPE_SCENE_TRANSITION, scene_transitions, SCENE_TRANSITION_COUNT},
         {NATIVE_SCENE_ADD, TEXT("direction"), TYPE_SCENE_DIRECTION, scene_directions, SCENE_DIRECTION_COUNT},
@@ -3558,114 +3018,6 @@ static NativeMember callable_member(const Native *method)
                           .minimum_arguments = method->minimum_arguments};
 }
 
-typedef struct {
-    NativeId operation;
-    bool method;
-    UiPropertyId property;
-} UiNodeMember;
-
-#define GET(name) {NATIVE_UI_##name, false, UI_PROPERTY_COUNT}
-#define CALL(name) {NATIVE_UI_##name, true, UI_PROPERTY_COUNT}
-#define CONTROL_GET(name, property) {NATIVE_UI_##name, false, UI_PROP_##property}
-#define CONTROL_CALL(name, property) {NATIVE_UI_##name, true, UI_PROP_##property}
-static const UiNodeMember ui_node_members[] = {
-    GET(NAME), GET(BOUNDS), GET(POSITION), GET(PARENT), GET(CHILD_COUNT),
-    CALL(CHILD), CALL(FIND), CALL(LAYOUT), CALL(STYLE), CALL(SET_FONT),
-    CALL(SET_THEME), CALL(FOCUS),
-    GET(TEXT), CALL(SET_TEXT),
-    GET(VALUE), CALL(SET_VALUE), CALL(ACTIVATE),
-    GET(SCROLL_OFFSET), GET(SCROLL_LIMIT), CALL(SET_SCROLL),
-    CONTROL_GET(SPLIT_POSITION, SPLIT), CONTROL_CALL(SET_SPLIT_POSITION, SPLIT),
-    CONTROL_GET(CANVAS_BOUNDS, CANVAS), CONTROL_CALL(SET_CANVAS, CANVAS),
-    CONTROL_CALL(SET_CANVAS_TRANSFORM, CANVAS),
-    CONTROL_GET(FILE_DIALOG_LOCATION, LOCATION), CONTROL_CALL(SET_FILE_DIALOG_LOCATION, LOCATION),
-    CONTROL_GET(ITEM_SELECTION, ITEMS), CONTROL_CALL(SET_ITEMS, ITEMS), CONTROL_CALL(SELECT_ITEM, ITEMS),
-    CALL(ITEM_EXPANDED), CALL(SET_ITEM_EXPANDED),
-    GET(POPUP_OPEN), CALL(OPEN_POPUP), CALL(CLOSE_POPUP),
-    CONTROL_GET(ANIMATOR, ANIMATIONS),
-};
-#undef CONTROL_CALL
-#undef CONTROL_GET
-#undef CALL
-#undef GET
-
-static Type ui_node_value_type(UiKind kind)
-{
-    if (kind == UI_CONTROL_COUNT || kind == UI_FILEDIALOG) return TYPE_ANY;
-    if (ui_property_applies(kind, UI_PROP_CHECKED) || kind == UI_FOLDPANEL) return TYPE_BOOL;
-    if (ui_range_kind(kind)) return TYPE_FLOAT;
-    if (ui_property_applies(kind, UI_PROP_COLOR)) return TYPE_COLOR;
-    if (kind == UI_TEXTBOX || kind == UI_TEXTAREA) return TYPE_STRING;
-    if (kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_TABPANEL) return TYPE_INT;
-    return TYPE_INFER;
-}
-
-static NativeMember ui_node_member_info(UiKind kind, UiNodeMember member)
-{
-    const Native *native = &natives[member.operation];
-    Type type = native->result;
-    if (kind != UI_CONTROL_COUNT) {
-        if (member.property != UI_PROPERTY_COUNT && !ui_property_applies(kind, member.property))
-            return (NativeMember){0};
-        switch (member.operation) {
-        case NATIVE_UI_TEXT: case NATIVE_UI_SET_TEXT:
-            if (!ui_control_has(kind, UI_CONTROL_TEXT) && kind != UI_FOLDPANEL)
-                return (NativeMember){0};
-            break;
-        case NATIVE_UI_VALUE: case NATIVE_UI_SET_VALUE:
-            type = ui_node_value_type(kind);
-            if (type == TYPE_INFER || (kind == UI_FILEDIALOG && member.method))
-                return (NativeMember){0};
-            break;
-        case NATIVE_UI_ACTIVATE: case NATIVE_UI_FOCUS:
-            if (!ui_event_supported(kind, UI_EVENT_FOCUSED)) return (NativeMember){0};
-            break;
-        case NATIVE_UI_SCROLL_OFFSET: case NATIVE_UI_SCROLL_LIMIT: case NATIVE_UI_SET_SCROLL:
-            if (!ui_scroll_viewport(kind) && !ui_is_collection_kind(kind))
-                return (NativeMember){0};
-            break;
-        case NATIVE_UI_ITEM_EXPANDED: case NATIVE_UI_SET_ITEM_EXPANDED:
-            if (kind != UI_TREEVIEW) return (NativeMember){0};
-            break;
-        case NATIVE_UI_POPUP_OPEN: case NATIVE_UI_OPEN_POPUP: case NATIVE_UI_CLOSE_POPUP:
-            if (!ui_overlay_kind(kind) || (member.operation == NATIVE_UI_OPEN_POPUP && kind == UI_TOOLTIP))
-                return (NativeMember){0};
-            break;
-        default: break;
-        }
-    }
-    if (!member.method) return (NativeMember){.name = native->name, .type = type};
-    NativeMember method = callable_member(native);
-    ++method.parameters;
-    --method.parameter_count;
-    if (method.minimum_arguments) --method.minimum_arguments;
-    return method;
-}
-
-NativeMember ui_node_member_at(UiKind kind, size_t index, NativeId *operation)
-{
-    if (index >= sizeof ui_node_members / sizeof *ui_node_members) {
-        *operation = NATIVE_COUNT;
-        return (NativeMember){0};
-    }
-    UiNodeMember member = ui_node_members[index];
-    *operation = member.operation;
-    return ui_node_member_info(kind, member);
-}
-
-NativeMember ui_node_member(UiKind kind, Text name, NativeId *operation)
-{
-    for (size_t i = 0; i < sizeof ui_node_members / sizeof *ui_node_members; ++i) {
-        UiNodeMember member = ui_node_members[i];
-        if (text_equal(name, natives[member.operation].name)) {
-            *operation = member.operation;
-            return ui_node_member_info(kind, member);
-        }
-    }
-    *operation = NATIVE_COUNT;
-    return (NativeMember){0};
-}
-
 NativeMember native_member_at(Type type, size_t index)
 {
     Type base = native_enum(type) ? TYPE_ENUM : type_base(type);
@@ -3689,15 +3041,6 @@ NativeMember native_member_at(Type type, size_t index)
     case TYPE_TILE_ROOM:
         return index < sizeof tile_room_members / sizeof *tile_room_members ? tile_room_members[index] :
                (NativeMember){0};
-    case TYPE_UI_NODE: {
-        if (index >= UI_NODE_BUILTIN_FIELDS) {
-            NativeId operation;
-            return ui_node_member_at(UI_CONTROL_COUNT, index - UI_NODE_BUILTIN_FIELDS, &operation);
-        }
-        if (index == UI_EVENT_COUNT) return (NativeMember){.name = TEXT("nodes"), .type = TYPE_UI_REFS};
-        if (index == UI_EVENT_COUNT + 1) return (NativeMember){.name = TEXT("refs"), .type = TYPE_UI_REFS};
-        return (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
-    }
     case TYPE_SIGNAL:
         if (index >= sizeof signal_methods / sizeof *signal_methods) return (NativeMember){0};
         if (index == SIGNAL_EMIT) {

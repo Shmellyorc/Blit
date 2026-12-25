@@ -6,7 +6,6 @@
 #include "draw_geometry.h"
 #include "image.h"
 #include "input.h"
-#include "ui_input.h"
 #include "vm.h"
 
 #include <limits.h>
@@ -231,94 +230,6 @@ done:
     return passed;
 }
 
-enum TooltipNode { TIP_ROOT, TIP_CLIP, TIP_OWNER, TIP_BOX, TIP_CONTENT, TIP_NODES };
-
-static UiNode *tooltip_lookup(void *context, ObjectHandle handle)
-{
-    UiNode **nodes = context;
-    if (handle.generation != 1 || !handle.index || handle.index > TIP_NODES) return NULL;
-    return nodes[handle.index - 1];
-}
-
-static bool tooltip_rendering(Graphics **graphics)
-{
-    const UiKind kinds[TIP_NODES] = {UI_PANEL, UI_PANEL, UI_PANEL, UI_TOOLTIP, UI_PANEL};
-    const Vec2 sizes[TIP_NODES] = {{96, 64}, {24, 18}, {40, 30}, {42, 24}, {14, 8}};
-    Canvas *canvas = NULL;
-    Image *raster = NULL;
-    FontStore fonts = {0};
-    Font *font = NULL;
-    UiNode *nodes[TIP_NODES] = {0};
-    UiInteraction interaction = {0};
-    UiNotices notices = {0};
-    bool passed = false, consumed;
-    char error[256];
-    OK(font_default(&fonts, &font));
-    CHECK(canvas_create(graphics, 96, 64, false, &canvas, error, sizeof error));
-    OK(graphics_set_target(*graphics, canvas));
-    for (size_t i = 0; i < TIP_NODES; ++i) {
-        UiStyle style = ui_default_style(kinds[i]);
-        style.size = sizes[i];
-        if (i == TIP_CLIP) {
-            style.offset = (Vec2){64, 42};
-            style.clip = true;
-        }
-        OK(ui_create(kinds[i], (Text){0}, (Text){0}, style, UI_STYLE_SIZE, &nodes[i]));
-        ui_set_handle(nodes[i], (ObjectHandle){(uint32_t)i + 1, 1});
-    }
-    UiNode *root = nodes[TIP_ROOT], *tip = nodes[TIP_BOX], *owner = nodes[TIP_OWNER];
-    CHECK(ui_reserve_children(root, 1) && ui_reserve_children(nodes[TIP_CLIP], 1) && ui_reserve_children(tip, 1));
-    ui_attach(root, nodes[TIP_CLIP]);
-    ui_attach(nodes[TIP_CLIP], owner);
-    ui_attach(tip, nodes[TIP_CONTENT]);
-    CHECK(ui_prepare_tooltip(owner));
-    ui_bind_tooltip(owner, tip, 30);
-    UiPartPaint paint = {.color = 0xf0bd55ff};
-    OK(ui_set_part(tip, UI_PART_POPUP, UI_PART_NORMAL, &paint));
-    const uint32_t child_paint = 0x526ed1ff;
-    ui_set_paint(nodes[TIP_CONTENT], NULL, &child_paint);
-    OK(ui_layout(root, font, (Vec2){0}, (Vec2){96, 64}));
-
-    UiInputFrame frame = {.viewport = {0, 0, 96, 64}, .pointer = {72, 48}, .pointer_present = true, .now = 10};
-    OK(ui_update(&interaction, root, frame, tooltip_lookup, nodes, &notices, &consumed));
-    CHECK(!consumed && !ui_shown_tooltip(&interaction, root, tooltip_lookup, nodes));
-    frame.now = 40;
-    OK(ui_update(&interaction, root, frame, tooltip_lookup, nodes, &notices, &consumed));
-    CHECK(!consumed && ui_shown_tooltip(&interaction, root, tooltip_lookup, nodes) == tip);
-    OK(ui_layout_tooltip(tip, font, frame.viewport, frame.pointer));
-    Rect box = ui_bounds(tip), content = ui_bounds(nodes[TIP_CONTENT]);
-    CHECK(box.x + box.width == frame.viewport.width && box.y + box.height == frame.pointer.y);
-    CHECK(box.y < ui_bounds(nodes[TIP_CLIP]).y);
-    OK(graphics_clear(*graphics, 0x182234ff));
-    OK(ui_draw_interaction(root, *graphics, &interaction, tooltip_lookup, nodes));
-    OK(canvas_to_image(canvas, &raster));
-    CHECK(patch_pixel(raster, (int)box.x + 1, (int)box.y + 1, paint.color));
-    CHECK(patch_pixel(raster, (int)content.x + 1, (int)content.y + 1, child_paint));
-    image_destroy(raster);
-    raster = NULL;
-
-    frame.pointer = (Vec2){92, 48};
-    OK(ui_update(&interaction, root, frame, tooltip_lookup, nodes, &notices, &consumed));
-    CHECK(!consumed && !ui_shown_tooltip(&interaction, root, tooltip_lookup, nodes));
-    OK(graphics_clear(*graphics, 0x182234ff));
-    OK(ui_draw_interaction(root, *graphics, &interaction, tooltip_lookup, nodes));
-    OK(canvas_to_image(canvas, &raster));
-    CHECK(patch_pixel(raster, (int)box.x + 1, (int)box.y + 1, 0x182234ff));
-    passed = true;
-done:
-    image_destroy(raster);
-    if (canvas) {
-        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
-        canvas_destroy(canvas);
-    }
-    ui_discard_notices(&notices);
-    ui_dispose_interaction(&interaction);
-    for (size_t i = TIP_NODES; i-- > 0;) ui_destroy(nodes[i]);
-    font_destroy(font);
-    font_store_destroy(&fonts);
-    return passed;
-}
-
 static int probe_device(void)
 {
     enum { DEVICE_UNAVAILABLE = 77 };
@@ -342,11 +253,10 @@ static int probe_device(void)
     return 0;
 }
 
-typedef enum { TEST_TOUCH_EVENTS, TEST_FIXED_INPUT, TEST_TOUCH_DRAG } InputEventMode;
+typedef enum { TEST_TOUCH_EVENTS, TEST_FIXED_INPUT } InputEventMode;
 
 typedef struct {
     InputEventMode mode;
-    size_t next_contact;
     bool sent;
 } InputEventFixture;
 
@@ -376,19 +286,6 @@ static bool send_input_events(void *context, Vm *vm, bool idle)
         tap.type = SDL_EVENT_KEY_UP;
         fixture->sent = SDL_PushEvent(&tap);
         return fixture->sent;
-    }
-    if (fixture->mode == TEST_TOUCH_DRAG) {
-        static const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
-            SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_CANCELED};
-        size_t cycle = sizeof phases / sizeof *phases;
-        if (SDL_HasEvents(SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED)) return true;
-        size_t step = fixture->next_contact;
-        SDL_Event finger = {.tfinger = {.type = phases[step % cycle], .touchID = 11, .fingerID = (SDL_FingerID)(23 + step / 3),
-            .windowID = id, .x = step % 3 == 0 ? 0.1f : 0.75f, .y = 0.2f, .pressure = 0.75f}};
-        if (!SDL_PushEvent(&finger)) return false;
-        // The script runs this sequence with inherited and separate UI viewports.
-        fixture->sent = ++fixture->next_contact == 2 * cycle;
-        return true;
     }
     const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
                                    SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED};
@@ -524,7 +421,6 @@ int main(int argc, char **argv)
     }
     if (argc == 3 && strcmp(argv[1], "--touch-input") == 0) return run_input_events(argv[2], TEST_TOUCH_EVENTS);
     if (argc == 3 && strcmp(argv[1], "--fixed-input") == 0) return run_input_events(argv[2], TEST_FIXED_INPUT);
-    if (argc == 3 && strcmp(argv[1], "--touch-drag") == 0) return run_input_events(argv[2], TEST_TOUCH_DRAG);
     if (argc == 3 && strcmp(argv[1], "--monitor-events") == 0) {
         return run_monitor_events(argv[2]);
     }
@@ -858,7 +754,6 @@ int main(int argc, char **argv)
     OK(graphics_capture(graphics, first, sizeof first));
     CHECK(solid(first, sizeof first, 0, 0));
     CHECK(ninepatch_rendering(&graphics));
-    CHECK(tooltip_rendering(&graphics));
     status = 0;
 
 done:

@@ -88,9 +88,9 @@ int main(void)
     for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id)
         signature("enum", natives[id].name.data, &natives[id], "method");
     for (size_t i = 0; i < NATIVE_COUNT; ++i) {
-        // Compatibility slots are available only to compiled images.
+        // The compiled image format reserves retired IDs.
+        if (!natives[i].name.length) continue;
         if (i == NATIVE_V3_WINDOW_CREATE || i == NATIVE_V3_WINDOW_SET_VIEWPORT ||
-            i == NATIVE_V3_UI_LABEL || i == NATIVE_V3_UI_SET_TEXT ||
             i == NATIVE_LEGACY_FONT_CREATE || i == NATIVE_LEGACY_FONT_FROM_IMAGE) continue;
         if (!exported[i]) {
             fprintf(stderr, "Unclassified native ID %zu\n", i);

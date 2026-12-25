@@ -85,11 +85,6 @@ char *editor_uri_path(Text uri)
     return uri_path(uri, "file://");
 }
 
-char *editor_blueprint_path(Text uri)
-{
-    return uri_path(uri, "blit-blueprint://");
-}
-
 static void write_uri(WireOutput *out, const char *path, const char *scheme)
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -123,19 +118,6 @@ static void write_uri(WireOutput *out, const char *path, const char *scheme)
 void editor_write_uri(WireOutput *out, const char *path)
 {
     write_uri(out, path, "file://");
-}
-
-void editor_blueprint_location(WireOutput *out, const char *path, uint32_t line, size_t length)
-{
-    wire_raw(out, "{\"uri\":");
-    write_uri(out, path, "blit-blueprint://");
-    wire_raw(out, ",\"range\":{\"start\":{\"line\":");
-    wire_int(out, line);
-    wire_raw(out, ",\"character\":0},\"end\":{\"line\":");
-    wire_int(out, line);
-    wire_raw(out, ",\"character\":");
-    wire_int(out, (int64_t)length);
-    wire_raw(out, "}}}");
 }
 
 static void editor_position(WireOutput *out, const Source *source, size_t offset)

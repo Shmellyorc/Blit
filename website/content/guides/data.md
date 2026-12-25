@@ -79,18 +79,17 @@ else
 end
 ```
 
-### Borrow a child
+### Borrow a stored image
 
-The panel owns its attached label. Use the borrowed child while the panel is alive, then release the panel once.
+The dictionary owns its image. Use the borrowed image while the dictionary
+is alive, then free the dictionary.
 
 ```blit
-import ui
+import image
 
-panel := ui.panel()
-ui.add(panel, ui.label("Ready", name = "status"))
-label := ui.find(panel, "status")
-print(ui.text(label))
-free(panel)
+sprites := {marker := image.create(8, 8, #e8d067)}
+print(image.size(sprites.marker))
+free(sprites)
 ```
 
 ## Resource inspection

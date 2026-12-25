@@ -1,6 +1,5 @@
 #include "font_internal.h"
 #include "text_layout.h"
-#include "ui.h"
 
 #include <stdio.h>
 #include <math.h>
@@ -17,7 +16,6 @@ static bool texture_font_reuse(void)
     bool ok = false;
     FontStore store = {0};
     Image *sheet = NULL;
-    UiNode *caption = NULL;
     Font *regular = NULL, *first = NULL, *same = NULL, *spaced = NULL, *reordered = NULL, *edited = NULL;
     TextureFontOptions options = {0};
     Text letters = text_from_cstr("AB");
@@ -43,17 +41,11 @@ static bool texture_font_reuse(void)
     first = NULL;
     CHECK(!image_get_pixel(same->primary->bitmap[0].image, 0, 0, &pixel) && pixel == UINT32_C(0x111111ff));
     CHECK(!image_get_pixel(edited->primary->bitmap[0].image, 0, 0, &pixel) && pixel == UINT32_MAX);
-    CHECK(!ui_create(UI_LABEL, (Text){0}, text_from_cstr("WWW"), ui_default_style(UI_LABEL), 0, &caption));
-    Vec2 position = {0}, size = {-1, -1};
-    CHECK(!ui_layout(caption, same, position, size));
-    double bitmap_width = ui_bounds(caption).width;
     CHECK(!font_add_fallback(same, regular));
-    CHECK(!ui_layout(caption, same, position, size));
-    CHECK(ui_bounds(caption).width > bitmap_width);
+    CHECK(same->fallback_count == 1);
     ok = true;
 
 done:
-    ui_destroy(caption);
     font_destroy(edited);
     font_destroy(reordered);
     font_destroy(spaced);

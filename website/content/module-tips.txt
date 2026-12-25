@@ -57,8 +57,6 @@ time Use `unscaled = true` for menu delays that must continue while the game clo
 timer Start a timer before awaiting its completion signal and keep the timer alive until the wait finishes
 tween Keep the object a tween animates alive until the movement finishes, since freeing the borrowed object cancels the tween
 udp Use datagrams for updates such as player positions that can tolerate packet loss, and discard old updates when newer positions arrive
-ui Attach menu controls to a root container so freeing the root also releases the controls it owns
-ui_node Connect a button's `pressed` signal so real input and scripted activation can share the same callback
 vec2 Use `move_toward()` when following a target so the final movement stops at the destination without overshooting
 window Let Blit present frames when you define a draw callback, and call `present()` yourself when using a manual window loop
 ws Wait for the connection to report `OPEN` before sending and keep polling during the closing handshake

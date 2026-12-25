@@ -25,8 +25,8 @@ bool resource_valid(Heap *heap, Audio *audio, Value value)
     }
     case VALUE_IMAGE: case VALUE_CANVAS: case VALUE_FONT: case VALUE_SOUND:
     case VALUE_ANIMATION: case VALUE_ANIMATOR: case VALUE_TILEMAP: case VALUE_CAMERA:
-    case VALUE_PHYSICS_WORLD: case VALUE_PARTICLE_EMITTER: case VALUE_PATH_GRID: case VALUE_UI_NODE:
-    case VALUE_UI_THEME: case VALUE_CHECKED_BINARY: case VALUE_SPATIAL_INDEX: case VALUE_PRELOAD_BATCH:
+    case VALUE_PHYSICS_WORLD: case VALUE_PARTICLE_EMITTER: case VALUE_PATH_GRID:
+    case VALUE_CHECKED_BINARY: case VALUE_SPATIAL_INDEX: case VALUE_PRELOAD_BATCH:
         return heap_reference_live(heap, value);
     default:
         return false;
@@ -236,24 +236,6 @@ bool resource_info(Heap *heap, Audio *audio, Value value, ResourceInfo *info)
             {"size", vector(path_grid_size(grid))}, {"origin", vector(path_grid_origin(grid))},
             {"diagonals", value_bool(diagonals)}, {"corners", enumeration(TYPE_PATH_CORNERS, corners)},
         }};
-        return true;
-    }
-    case VALUE_UI_NODE: {
-        UiNode *node;
-        heap_get_ui(heap, value, &node);
-        UiStyle style = ui_style(node);
-        *info = (ResourceInfo){{
-            {"control", enumeration(TYPE_UI_CONTROL, ui_kind(node))}, {"name", value_string(ui_name(node))},
-            {"bounds", {VALUE_RECT, {.rect = ui_bounds(node)}}},
-            {"child_count", value_integer((int64_t)(ui_kind(node) == UI_FILEDIALOG ? ui_public_child_count(node) : ui_child_count(node)))},
-            {"visible", value_bool(style.visible)}, {"enabled", value_bool(style.enabled)},
-        }};
-        return true;
-    }
-    case VALUE_UI_THEME: {
-        UiThemeResource *theme;
-        heap_get_ui_theme(heap, value, &theme);
-        *info = (ResourceInfo){{{"rule_count", value_integer((int64_t)ui_theme_rule_count(theme))}}};
         return true;
     }
     default:

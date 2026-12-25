@@ -6,7 +6,6 @@
 #include "file_system.h"
 #include "animation.h"
 #include "tween.h"
-#include "ui.h"
 #include "network.h"
 #include "socket_transport.h"
 #include "web_transport.h"
@@ -19,7 +18,7 @@ typedef enum {
     HEAP_BAD_ITERATOR, HEAP_NOT_COLLECTION, HEAP_NOT_DICT, HEAP_KEY_TYPE, HEAP_FIXED_FIELDS,
     HEAP_UNCOPYABLE_RESOURCE, HEAP_UNCOPYABLE_FILE, HEAP_UNCOPYABLE_ARCHIVE, HEAP_UNCOPYABLE_TIMER, HEAP_UNCOPYABLE_CANVAS,
     HEAP_UNCOPYABLE_PHYSICS, HEAP_UNCOPYABLE_TWEEN, HEAP_UNCOPYABLE_TILEMAP, HEAP_UNCOPYABLE_PATH_GRID,
-    HEAP_UNCOPYABLE_PARTICLE_EMITTER, HEAP_UNCOPYABLE_UI, HEAP_UI_CHILDREN, HEAP_UI_TREE, HEAP_DUPLICATE_KEY,
+    HEAP_UNCOPYABLE_PARTICLE_EMITTER, HEAP_DUPLICATE_KEY,
     HEAP_UNCOPYABLE_TILE_COLLISION,
     HEAP_UNCOPYABLE_TILE_WORLD, HEAP_UNCOPYABLE_ROOM_STREAM, HEAP_UNCOPYABLE_TILE_ROOM,
     HEAP_UNKNOWN_FIELD,
@@ -236,11 +235,6 @@ HeapStatus heap_make_sound(Heap *heap, Sound *sound, uint64_t frame, AllocationS
 HeapStatus heap_get_sound(Heap *heap, Value value, Sound **result);
 HeapStatus heap_make_animation(Heap *heap, AnimationDef *definition, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_animation(Heap *heap, Value value, AnimationDef **result);
-HeapStatus heap_make_ui_theme(Heap *heap, UiThemeResource *theme, uint64_t frame, AllocationSite site, Value *result);
-HeapStatus heap_get_ui_theme(Heap *heap, Value value, UiThemeResource **result);
-HeapStatus heap_make_ui_blueprint(Heap *heap, UiPreparedBlueprint *blueprint, uint64_t frame,
-                                  AllocationSite site, Value *result);
-HeapStatus heap_get_ui_blueprint(Heap *heap, Value value, UiPreparedBlueprint **result);
 HeapStatus heap_make_animator(Heap *heap, Animator *player, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_animator(Heap *heap, Value value, Animator **result);
 HeapStatus heap_animator_signal(Heap *heap, Value value, AnimationSignal kind, const SignalInfo *definition,
@@ -267,25 +261,6 @@ HeapStatus heap_make_path_grid(Heap *heap, PathGrid *grid, uint64_t frame, Alloc
 HeapStatus heap_get_path_grid(Heap *heap, Value value, PathGrid **result);
 HeapStatus heap_make_particle_emitter(Heap *heap, ParticleEmitter *emitter, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_particle_emitter(Heap *heap, Value value, ParticleEmitter **result);
-HeapStatus heap_make_ui(Heap *heap, UiNode *node, uint64_t frame, AllocationSite site, Value *result);
-HeapStatus heap_get_ui(Heap *heap, Value value, UiNode **result);
-Value heap_ui_ref(const UiNode *node);
-UiNode *heap_ui_node(const Heap *heap, ObjectHandle handle);
-HeapStatus heap_ui_signal(Heap *heap, Value node, UiEvent event, const SignalInfo *definition,
-                          uint64_t frame, AllocationSite site, Value *result);
-HeapStatus heap_ui_adopt_value(Heap *heap, Value node, Value value);
-const char *heap_ui_animate(Heap *heap, Value owner, AnimationSystem *system, const GameClock *clock,
-                            AnimationDef *definition, Text initial, bool autoplay, double speed,
-                            uint64_t frame, AllocationSite site);
-HeapStatus heap_ui_adopt_children(Heap *heap, Value parent, Value children);
-HeapStatus heap_ui_add(Heap *heap, Value parent, Value child, bool reparent);
-HeapStatus heap_ui_add_private(Heap *heap, Value parent, Value child);
-HeapStatus heap_ui_reserve(Heap *heap, Value parent, size_t children);
-HeapStatus heap_ui_set_tooltip(Heap *heap, Value owner, Value tooltip, uint64_t delay);
-HeapStatus heap_ui_adopt_row(Heap *heap, Value view, Value row, uint64_t factory_frame);
-HeapStatus heap_ui_discard_row(Heap *heap, Value view, uint64_t frame);
-HeapStatus heap_guard_ui(Heap *heap, Value tree, HeapMutationGuard *guard);
-HeapStatus heap_ui_detach(Heap *heap, Value parent, Value child, uint64_t frame, Value *result);
 HeapStatus heap_make_network_host(Heap *heap, NetworkHost *host, uint64_t frame, AllocationSite site, Value *result);
 NetworkHost *heap_network_host(const Heap *heap, ObjectHandle handle);
 HeapStatus heap_get_network_host(Heap *heap, Value value, NetworkHost **result);

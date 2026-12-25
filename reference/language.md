@@ -639,59 +639,6 @@ Precedence from strongest to weakest is shown below. Binary operators at the sam
 
 Operands and call arguments execute left to right. The callable is evaluated before its arguments. Boolean operators and branch conditions require boolean values. Equality compares strings by content, functions by identity, numeric values by magnitude and other scalar values by type and value. Arithmetic and bitwise operators have corresponding compound assignments, such as `+=` and `<<=`. A compound assignment reads the current value before evaluating the right operand.
 
-### UI component property and enum members
-
-A `ui_node` with a blueprint contract supports direct public property access.
-For example, if a HUD declares `health` and an item card declares `quantity`,
-use member and assignment syntax in a function that receives the authored HUD.
-The HUD must expose a numeric health property and a named linked item card.
-
-```blit
-fn refill(hud : ui_node)
-    health := hud.properties.health
-    print(health)
-    hud.properties.health = 100
-    hud.nodes.item_card.properties.quantity = 5
-end
-```
-
-A property read has the same `any` result and ownership rules as
-`ui.get_property`. Whole-property assignments, including compound assignments,
-use `ui.set_property` and validate the live contract. The receiver evaluates
-once, and a compound assignment reads the current value before evaluating the
-right operand. Bound controls update automatically. Dynamic property names use
-the explicit functions, including when the receiver's type is `any`.
-
-Keep owned dictionary and array snapshots in variables and free them after use.
-Modify a snapshot and assign the whole property to apply changes. Assignments
-into a temporary snapshot and standalone aliases of `node.properties` are
-rejected. Ordinary dictionaries retain their existing member access behavior.
-
-Use a complete enum member path to read an authored component-local or shared
-enum member from its owning component. The result is the immutable member
-identity string returned by `ui.enum_value`.
-
-This function assumes the owning blueprint and its linked card expose the
-appropriate AppleType enum and properties.
-
-```blit
-fn select_apple(hud : ui_node)
-    hud.properties.apple_type = hud.enums.AppleType.GOLDEN
-    apple := hud.enums.AppleType.RED
-    if hud.properties.apple_type == apple then
-        print("Red apple")
-    end
-    hud.nodes.item_card.properties.kind = hud.nodes.item_card.enums.AppleType.RED
-end
-```
-
-The `enums` qualifier and the enum type name are read-only traversal segments.
-They cannot be assigned or stored as standalone values. Direct access evaluates
-the receiver once and resolves the named member through the loaded contract.
-Use `ui.enum_value` for dynamic enum or member names, names that cannot be Blit
-identifiers, or a receiver typed as `any`. No Blit source enum declaration is
-required.
-
 ## Functions and control flow
 
 ```blit

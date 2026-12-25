@@ -651,8 +651,6 @@ static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
             static const struct { uint32_t previous, current; } native_aliases[] = {
                 {NATIVE_WINDOW_CREATE, NATIVE_V3_WINDOW_CREATE},
                 {NATIVE_WINDOW_SET_VIEWPORT, NATIVE_V3_WINDOW_SET_VIEWPORT},
-                {NATIVE_UI_LABEL, NATIVE_V3_UI_LABEL},
-                {NATIVE_UI_SET_TEXT, NATIVE_V3_UI_SET_TEXT},
             };
             for (size_t alias = 0; alias < sizeof native_aliases / sizeof *native_aliases; ++alias) {
                 if (instruction->b == native_aliases[alias].previous) {
@@ -1038,48 +1036,31 @@ static bool image_body(ImageCodec *codec)
     uint32_t type_count = u32(codec, TYPE_BUILTIN_COUNT);
     uint32_t flags = u32(codec, program->debug_info ? IMAGE_DEBUG : 0);
     bool version_3 = version == VERSION_3_IMAGE_VERSION;
+    // Older v4 and v5 images record the sizes of the tables that wrote them.
+    // The entries themselves still have to pass native, opcode and type validation.
+    static const struct { uint32_t natives, types; } historical_tables[] = {
+        {NATIVE_NINEPATCH, TYPE_NINEPATCH},
+        {919, 107},
+        {922, 109}, {932, 109}, {936, 109},
+        {949, 111}, {950, 111}, {952, 111}, {957, 111}, {962, 111}, {964, 111},
+        {969, 111}, {970, 111}, {973, 111}, {976, 111}, {978, 111}, {984, 111},
+        {987, 111}, {989, 111},
+        {992, 113}, {995, 113}, {999, 113}, {1003, 113}, {1004, 113}, {1006, 113},
+        {1007, 113}, {1010, 113}, {NATIVE_FONT_CREATE, 113}, {1013, 113}, {1015, 113},
+        {1016, 113}, {1017, 113}, {NATIVE_INPUT_MOUSE_CANCELED, 113},
+        {NATIVE_SCENE_GET, 113}, {1021, 113}, {NATIVE_SYSTEM_START_INSTANCE, 113},
+        {NATIVE_INPUT_DROPPED_FILES, 113}, {NATIVE_STATIC_VEC2_LENGTH, 113}, {1052, 113}, {1053, 113},
+    };
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
-        (native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_SET_CHOICES && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_GET_PROPERTY && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_STATIC_VEC2_LENGTH && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_NINEPATCH && type_count == TYPE_NINEPATCH) ||
-        (native_count == NATIVE_UI_SKIN_PART && type_count == TYPE_UI_PART) ||
-        (native_count == NATIVE_UI_STACKPANEL && type_count == TYPE_UI_AXIS) ||
-        (native_count == NATIVE_UI_TABPANEL && type_count == TYPE_UI_AXIS) ||
-        (native_count == NATIVE_UI_TOGGLESWITCH && type_count == TYPE_UI_AXIS) ||
-        (native_count == NATIVE_UI_MENUBUTTON && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_COLORPICKER && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_GRIDVIEW && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_TREEVIEW && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_SET_ITEM_TEMPLATE && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_POPUP && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_WINDOW && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_POPUPMENU && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_FILEDIALOG && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_TOOLTIP && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_DRAG_SOURCE && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_COLLECTION_DROP_TARGET && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_CONTROL_INFO && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_BLUEPRINT && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_READ_BLUEPRINT && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_OPEN_PROJECT && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_LOAD_THEME && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_CONTROLS && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_THEME_INFO && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_ASSET_REVISION && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_SET_CANVAS_TRANSFORM && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_SCROLL_LIMIT && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_FONT_CREATE && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_SET_VIEWPORT && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_GET_TOOLTIP && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_ITEM_ROW && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_VISIBLE_BOUNDS && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_INPUT_MOUSE_CANCELED && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_SCENE_GET && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_CHECK_BLUEPRINT && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_SYSTEM_START_INSTANCE && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_INPUT_DROPPED_FILES && type_count == TYPE_BUILTIN_COUNT);
+        native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT;
+    if (!version_3 && !valid_tables) {
+        for (size_t i = 0; i < sizeof historical_tables / sizeof *historical_tables; ++i) {
+            if (historical_tables[i].natives == native_count && historical_tables[i].types == type_count) {
+                valid_tables = true;
+                break;
+            }
+        }
+    }
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
     if ((!version_3 && version != IMAGE_VERSION && version != RECEIVER_IMAGE_VERSION) ||

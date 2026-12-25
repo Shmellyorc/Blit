@@ -16,7 +16,7 @@ core.remove.index Supply an index or a named value to remove.
 core.find.value Supply a value or a named predicate callback.
 core.get.fallback Without a fallback, a missing ordinary dictionary key returns nil. An unknown named-dictionary field or out-of-range array or string index is an error.
 draw.blit.region Omit to draw the entire source.
-draw.blit.linear Omit for nearest filtering on images or the canvas's configured filter.
+draw.blit.linear Omit to use the window sampling policy for images on the window, nearest sampling for images on canvases or the source canvas filter.
 draw.text.visible Omit to display the entire caption.
 grid.output Omit to allocate a new owned array.
 input.context Defaults to "gameplay".
@@ -24,8 +24,6 @@ locale.fallback.language Omit to query the current fallback language.
 locale.font.language Omit to use the active language.
 locale.text.parameters Omit when the message has no named substitutions.
 locale.text.count Omit for a message without a plural count.
-locale.bind.parameters Omit when the message has no named substitutions.
-locale.bind.count Omit for a message without a plural count.
 locale.number.digits Omit to display up to three fractional digits.
 locale.set_font.font Omit to clear the language's font association.
 particles.motion.* Omit to keep the current setting.
@@ -64,80 +62,6 @@ tilemap.add_tileset.tile_width Defaults to the map cell width.
 tilemap.add_tileset.tile_height Defaults to the map cell height.
 tilemap.pick.camera Omit to use the current draw camera. Pass nil for screen space.
 tilemap.pick.layer Omit when no layer offset is needed.
-ui.children Omit to create an empty container.
-ui.spacing Defaults to 0.
-ui.padding Defaults to 0.
-ui.size Defaults to vec2(-1, -1) for container dimensions (automatic sizing).
-ui.name Defaults to an empty name.
-ui.columns Defaults to 1.
-ui.anchor Defaults to vec2(0.5, 0.5).
-ui.label.size Omit to inherit or use the chosen font's default size.
-ui.label.font Omit to use the inherited or applicable theme font.
-ui.texturebutton.image Omit to use the theme skin.
-ui.texturebutton.hover Omit to use the normal image.
-ui.texturebutton.pressed Omit to use the normal image.
-ui.texturebutton.disabled Omit to use the normal image.
-ui.texturebutton.focused Omit to use the normal image.
-ui.texturebutton.borders Omit for an ordinary texture without patch borders.
-ui.axis Defaults to horizontal unless the constructor name specifies a vertical orientation.
-ui.hslider.axis Defaults to horizontal.
-ui.vslider.axis Defaults to vertical.
-ui.hscrollbar.axis Defaults to horizontal.
-ui.vscrollbar.axis Defaults to vertical.
-ui.reversed Defaults to false.
-ui.style.* Omit to keep the current style value.
-ui.theme.* Omit to keep the current local palette override.
-ui.theme_style.* Omit to keep the current theme rule value.
-ui.theme_colors.* Omit to keep the current theme rule value.
-ui.paint.* Omit to keep the current local paint value.
-ui.typography.* Omit to keep the current shaping or placement option.
-ui.range_style.* Omit to keep the current range presentation setting.
-ui.skin.normal Omit all image arguments to clear the local skin.
-ui.skin.hover Omit to use the normal skin.
-ui.skin.pressed Omit to use the normal skin.
-ui.skin.disabled Omit to use the normal skin.
-ui.skin.focused Omit to use the normal skin.
-ui.skin.borders Omit for ordinary image scaling.
-ui.theme_skin.normal Omit all image arguments to clear the rule's skin.
-ui.theme_skin.hover Omit to use the normal skin.
-ui.theme_skin.pressed Omit to use the normal skin.
-ui.theme_skin.disabled Omit to use the normal skin.
-ui.theme_skin.focused Omit to use the normal skin.
-ui.theme_skin.borders Omit for ordinary image scaling.
-ui.skin_part.patch Omit for a solid paint or ordinary image scaling.
-ui.theme_skin_part.patch Omit for a solid paint or ordinary image scaling.
-ui.draw.size Omit to use the root's fixed dimensions or the active drawing target.
-ui.draw.preview_overlay Omit for ordinary drawing without a separate passive overlay preview.
-ui.update.size Omit to use the root's fixed dimensions or the active drawing target.
-ui.aspectratiopanel.ratio Defaults to 1.
-ui.splitpanel.spacing Defaults to 6 pixels.
-ui.hsplit.spacing Defaults to 6 pixels.
-ui.vsplit.spacing Defaults to 6 pixels.
-ui.foldpanel.title Defaults to the node name.
-ui.canvasview.canvas Omit to attach a canvas later.
-ui.hslider.value Defaults to the minimum.
-ui.vslider.value Defaults to the minimum.
-ui.hscrollbar.value Defaults to the minimum.
-ui.vscrollbar.value Defaults to the minimum.
-ui.hslider.increment Defaults to 0.
-ui.vslider.increment Defaults to 0.
-ui.hscrollbar.increment Defaults to 0.
-ui.vscrollbar.increment Defaults to 0.
-ui.hscrollbar.page Defaults to 0.
-ui.vscrollbar.page Defaults to 0.
-ui.hscrollbar.arrows Defaults to false.
-ui.vscrollbar.arrows Defaults to false.
-ui.set_item.* Omit to leave the item's current field unchanged.
-ui.set_items.virtualized Omit to keep the current virtualization mode, initially enabled.
-ui.drop_target.expand_delay Omit to leave tree branches closed on hover.
-ui.save_blueprint.expected_revision Omit to save regardless of the current revision. An empty string requires a new file.
-ui.save_theme.expected_revision Omit to save regardless of the current revision. An empty string requires a new file.
-ui.save_definitions.expected_revision Omit to save regardless of the current revision. An empty string requires a new file.
-ui.preview_theme.repair_from Omit unless previewing a repair that needs the previous document's missing-reference information.
-ui.pick.viewport Omit for ordinary root coordinates.
-ui.set_viewport.filter Defaults to nearest on first configuration. Later calls retain the current UI filter when omitted.
-ui.item_row.id Omit when looking up by position or finding the first available row.
-ui.item_row.position Omit when looking up by item ID or finding the first available row.
 http.start.body Omit when the request has no body.
 http.start.headers Omit when no custom HTTP headers are needed.
 http.start.ca_file Omit to use the default certificate authorities.
@@ -183,16 +107,6 @@ steam.mount_workshop.key Omit for an unencrypted XPack.
 string.equals.ignore_case Defaults to false.
 tilemap.draw.background Defaults to false.
 time.start.seconds Omit to reuse the timer's duration.
-ui.splitpanel.position Defaults to 0.5.
-ui.hsplit.position Defaults to 0.5.
-ui.vsplit.position Defaults to 0.5.
-ui.drop_at.position Omit to use the center of the visible destination or its active collection row.
-ui.filedialog.title Defaults to Open file or Choose folder depending on the picker mode.
-ui.filedialog.size Defaults to vec2(540, 380).
-ui.menubar.spacing Defaults to 2.
-ui.menubar.padding Defaults to rect(4, 3, 4, 3).
-ui.rebuild_project.changed Omit or pass an empty string to rebuild the entire workspace.
-ui.rebuild_project.validate Defaults to false. Enable to construct the changed outputs before replacing files.
 window.create.filter Defaults to window.filter.NEAREST.
 window.set_viewport.filter Omit to keep the current sampling mode.
 window.set_mode.id Omit to use the window's current monitor or the primary monitor. Supply only for a fullscreen mode.
@@ -200,8 +114,7 @@ window.set_mode.width Omit width and height together to use the desktop resoluti
 window.set_mode.height Omit width and height together to use the desktop resolution for exclusive fullscreen.
 window.set_mode.refresh_rate Omit to select the supported refresh rate nearest the desktop refresh rate.
 xpack.key Omit for an unencrypted pack.
-ui.set_canvas.stretch Omit to use the authored CanvasView stretch setting, or false when no stretch was authored.
 animation.set_clip.source Omit when each frame supplies an image or image slice.
-ui.animatedimage.definition Omit to create an empty editable default sequence.
-ui.animatedimage.animation Omit to select default, or the first available clip.
-ui.colorpicker_mode.mode Omit to query the current editing mode, initially rgba255.
+blit.linear Omit to use the window sampling policy for images on the window, nearest sampling for images on canvases or the source canvas filter.
+blit.push_mask.linear Omit to use the source sampling policy. Color masks always use nearest sampling.
+scene.transition.linear Omit to sample each source canvas with its configured filter.

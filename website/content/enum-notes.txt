@@ -38,8 +38,6 @@ pathfinding.corners For a diagonal move, STRICT requires both side cells to be o
 particles.shape_type Set the emission region. POINT starts particles at one location. RECT, CIRCLE and POLYGON spread them across the selected shape.
 particles.primitive Choose rectangles or circles for drawing particles. The primitive is independent of the emitter shape.
 particles.collision_mode Disable collision response, bounce a particle on contact or remove it on impact.
-ui.align Position a control at the start, center or end of a layout axis. STRETCH uses the available space along that axis.
-ui.control Scope a theme rule to one control type, such as BUTTON or LABEL. Use ALL for a shared default across controls.
 grid.connectivity CARDINAL visits north, east, south and west. ALL includes the four diagonal neighbors as well.
 scene.transition_type Select the visual effect between two scene canvases. CROSSFADE mixes them, WIPE reveals the next canvas and SLIDE moves the view.
 scene.direction Choose the axis and direction of a directional scene transition. For example, RIGHT moves a wipe toward the right edge.
@@ -51,7 +49,3 @@ net.state Track a peer through connection setup, active communication and discon
 locale.plural_form Select the translation variant for a quantity. The locale decides which numbers belong to each category, so the same count can select different forms in different languages.
 patch.mode Use NINE for four corners and four edges. HORIZONTAL and VERTICAL use two caps on the selected axis and disregard the perpendicular borders.
 patch.fill Choose STRETCH to resize a region, TILE to repeat original source pixels with a cropped final tile or NONE to omit the region.
-ui.part Select a retained UI component such as a control background, slider track or text caret.
-ui.state Select the interaction or value state for a component rule. Omitted states fall back to applicable value and normal rules.
-ui.axis Choose whether a directional container lays children out horizontally or vertically. Flow containers wrap perpendicular to this axis.
-ui.image_mode Choose STRETCH to fill the bounds, FIT to contain the source, COVER to fill with cropping, CENTER to use the original size or TILE to repeat it.

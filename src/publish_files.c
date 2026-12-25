@@ -1,12 +1,8 @@
 #include "texture_font_asset.h"
 #include "publish_files.h"
 #include "archive.h"
-#include "blit_defs.h"
-#include "ui_contract.h"
 #include "paths.h"
-#include "ui_blueprint_project.h"
-#include "ui_blueprint_runtime.h"
-#include "ui_theme_asset.h"
+#include "string_value.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -160,7 +156,7 @@ static bool skip_file(Text local)
                                            "CMakePresets.json", "CMakeUserPresets.json",
                                            "Makefile", "compile_commands.json"};
     static const char *const extensions[] = {
-        ".bl", ".blc", ".blpk", ".xpack", ".uiproject", ".o", ".obj", ".a", ".lib", ".exe", ".dll",
+        ".bl", ".blc", ".blpk", ".xpack", ".o", ".obj", ".a", ".lib", ".exe", ".dll",
         ".so", ".dylib", ".pdb", ".swp", ".tmp", ".pyc", ".ninja",
         ".sln", ".slnx", ".vcxproj", ".vcxproj.filters", ".vcxproj.user",
     };
@@ -278,92 +274,7 @@ static const char *add_dependency(FileNames *assets, Text path)
     char *name = path_combine("", path);
     if (name && VECTOR_PUSH(assets, name)) return NULL;
     free(name);
-    return "out of memory including UI asset";
-}
-
-static const char *include_blueprint_assets(const char *root, const PublishSettings *settings,
-                                            FileNames *assets, StringBuilder *detail)
-{
-    size_t selected = assets->count;
-    for (size_t i = 0; i < selected; ++i) {
-        Text blueprint = text_from_cstr(assets->data[i]);
-        if (!ui_blueprint_path(blueprint)) continue;
-        char *file = file_project_asset_path(root, blueprint);
-        FileBytes bytes = {0};
-        const char *failure = file ? ui_blueprint_read_file(file, &bytes) : "cannot resolve blueprint asset";
-        UiBlueprint definition = {0};
-        if (!failure) failure = ui_blueprint_decode_resources(&bytes, &definition);
-        free(bytes.data);
-        free(file);
-        if (failure) string_builder_append(detail, blueprint);
-        for (uint32_t r = 0; !failure && r < definition.resource_count; ++r) {
-            Text asset = definition.strings[definition.resources[r].path];
-            if (allowed_dependency(asset, settings)) {
-                char *resource = file_project_asset_path(root, asset);
-                failure = resource ? add_dependency(assets, asset) : "cannot resolve UI blueprint resource";
-                free(resource);
-            } else {
-                failure = "required blueprint resource is excluded from publishing";
-            }
-            if (failure) {
-                string_builder_append(detail, blueprint);
-                string_builder_append(detail, text_from_cstr(" -> "));
-                string_builder_append(detail, asset);
-            }
-        }
-        ui_blueprint_destroy(&definition);
-        if (failure) return failure;
-    }
-    return NULL;
-}
-
-typedef struct {
-    const char *root;
-    const PublishSettings *settings;
-    FileNames *assets;
-    Text theme;
-    StringBuilder *detail;
-} ThemeDependencies;
-
-static const char *include_theme_resource(void *context, Text path)
-{
-    ThemeDependencies *dependencies = context;
-    const char *failure = NULL;
-    if (!allowed_dependency(path, dependencies->settings)) {
-        failure = "required theme resource is excluded from publishing";
-    } else {
-        char *file = file_project_asset_path(dependencies->root, path);
-        failure = file ? add_dependency(dependencies->assets, path) : "cannot resolve UI theme resource";
-        free(file);
-    }
-    if (failure) {
-        string_builder_append(dependencies->detail, dependencies->theme);
-        string_builder_append(dependencies->detail, text_from_cstr(" -> "));
-        string_builder_append(dependencies->detail, path);
-    }
-    return failure;
-}
-
-static const char *include_theme_assets(const char *root, const PublishSettings *settings,
-                                       FileNames *assets, StringBuilder *detail)
-{
-    size_t selected = assets->count;
-    for (size_t i = 0; i < selected; ++i) {
-        Text path = text_from_cstr(assets->data[i]);
-        if (!ui_theme_path(path)) continue;
-        FileBytes bytes = {0};
-        UiThemeDefinition definition = {0};
-        const char *failure = ui_theme_read_project(root, path, &bytes, &definition);
-        if (failure) string_builder_append(detail, path);
-        else {
-            ThemeDependencies dependencies = {root, settings, assets, path, detail};
-            failure = ui_theme_visit_assets(&definition, include_theme_resource, &dependencies);
-        }
-        arena_destroy(&definition.arena);
-        free(bytes.data);
-        if (failure) return failure;
-    }
-    return NULL;
+    return "out of memory including an asset dependency";
 }
 
 static const char *include_texture_fonts(const char *root, const PublishSettings *settings,
@@ -404,9 +315,7 @@ bool publish_files_collect(const char *root, const PublishSettings *settings, Pu
         return false;
     }
     StringBuilder detail = {0};
-    const char *failure = include_blueprint_assets(root, settings, &files->assets, &detail);
-    if (!failure) failure = include_theme_assets(root, settings, &files->assets, &detail);
-    if (!failure) failure = include_texture_fonts(root, settings, &files->assets, &detail);
+    const char *failure = include_texture_fonts(root, settings, &files->assets, &detail);
     if (failure) {
         Text chain = detail.string ? string_text(detail.string) : (Text){0};
         diagnostic_set(diag, NULL, (Span){0}, "BL4101", "%s%s%.*s", failure, chain.length ? ": " : "",
@@ -414,61 +323,6 @@ bool publish_files_collect(const char *root, const PublishSettings *settings, Pu
                        chain.data ? chain.data : "");
     }
     string_builder_destroy(&detail);
-    return !failure;
-}
-
-bool publish_files_validate_ui(const char *root, const PublishFiles *files, Diagnostic *diag)
-{
-    Vfs vfs = {0};
-    ImageCache images = {0};
-    FontStore fonts = {0};
-    UiAssets assets = {&vfs, &images, &fonts};
-    const char *failure = vfs_init(&vfs, root);
-    Text owner = text_from_cstr(root);
-    StringBuilder detail = {0};
-    char blueprint_issue[UI_BLUEPRINT_ERROR_BYTES], theme_issue[UI_THEME_ASSET_ERROR_BYTES];
-    Heap definitions = {0};
-    Value identities = {.kind = VALUE_NIL};
-    for (size_t i = 0; !failure && i < files->assets.count; ++i) {
-        owner = text_from_cstr(files->assets.data[i]);
-        if (ui_blueprint_path(owner)) {
-            failure = ui_blueprint_check_asset(root, owner, NULL, &detail);
-            UiPreparedBlueprint *prepared = NULL;
-            if (!failure) failure = ui_blueprint_prepare(assets, owner, &prepared, blueprint_issue);
-            if (prepared) ui_blueprint_release(prepared);
-        } else if (ui_theme_path(owner)) {
-            UiThemeResource *theme = NULL;
-            failure = ui_theme_load(assets, root, owner, &theme, theme_issue);
-            ui_theme_release(theme);
-        } else if (blit_defs_path(owner)) {
-            Value document;
-            failure = blit_defs_read(root, owner, &definitions, 0, (AllocationSite){0}, &document);
-            if (!failure) {
-                HeapStatus status = HEAP_OK;
-                if (identities.kind == VALUE_NIL)
-                    status = heap_make_dict(&definitions, TYPE_STRING, TYPE_ANY, false, 0, (AllocationSite){0}, &identities);
-                Value id = ui_contract_field(&definitions, document, "id"), previous;
-                if (status == HEAP_OK) status = heap_dict_get(&definitions, identities, id, &previous);
-                if (status == HEAP_OK && value_type(previous) == TYPE_STRING) {
-                    failure = "duplicate shared definition resource identity";
-                    string_builder_append(&detail, value_string_text(previous));
-                    string_builder_append(&detail, text_from_cstr(" -> "));
-                    string_builder_append(&detail, owner);
-                } else if (status == HEAP_OK) status = heap_dict_set(&definitions, identities, id, value_string(owner), TYPE_ANY);
-                if (status != HEAP_OK) failure = heap_status_message(status);
-                ui_contract_release_value(&definitions, document);
-            }
-        }
-    }
-    heap_destroy(&definitions);
-    if (failure) {
-        Text where = detail.string ? string_text(detail.string) : owner;
-        diagnostic_set(diag, NULL, (Span){0}, "BL4101", "unresolved UI dependency: %.*s: %s",
-                       (int)where.length, where.data, failure);
-    }
-    string_builder_destroy(&detail);
-    font_store_destroy(&fonts);
-    vfs_destroy(&vfs);
     return !failure;
 }
 

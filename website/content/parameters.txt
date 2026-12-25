@@ -582,96 +582,6 @@ time.scale Game speed multiplier. Zero pauses scaled time.
 tween.callback Function to call when playback reaches this point.
 tween.key Name or index of the property to change.
 tween.target Object whose property will change. Keep it alive while the tween runs.
-ui.accent Color for highlighted details.
-ui.anchor Point used to place the control in its parent.
-ui.arrows Show the step buttons.
-ui.authoring Use the editor’s authoring behavior.
-ui.background Color behind the control.
-ui.bind Function that fills a row with item data.
-ui.can_drop Function that checks whether a drop is allowed.
-ui.can_move_item.position Where to place the item relative to the target.
-ui.caption Name of the control that displays the item text.
-ui.changed Path of the asset that changed.
-ui.checked Whether the control starts checked.
-ui.child_horizontal Horizontal alignment of children. Align the complete group in a horizontal flow, or set the individual child default in a vertical flow. STRETCH uses the existing weighted allocator on the flow axis.
-ui.child_vertical Vertical alignment of children. Align the complete group in a vertical flow, or set the individual child default in a horizontal flow. STRETCH uses the existing weighted allocator on the flow axis.
-ui.clip Restrict drawing to the control’s bounds.
-ui.control Kind of control the rule applies to.
-ui.control_accepts.child Kind of control you want to put inside it.
-ui.control_accepts.parent Kind of container to check.
-ui.definition Prepared blueprint to instantiate.
-ui.delay Wait in seconds before showing the hint.
-ui.destination Control that will receive the item.
-ui.detach.child Immediate child to remove from the parent.
-ui.direction Reading direction.
-ui.directories Choose a folder instead of a file.
-ui.disabled Appearance when the control is disabled.
-ui.dismiss_outside Close when the player clicks outside.
-ui.document Editable theme data.
-ui.dropdown Display the choices as a drop-down list.
-ui.expand_delay Time to wait before expanding the target.
-ui.expanded Whether to show the children.
-ui.expected_revision Revision you read before editing. This protects newer changes.
-ui.extension File extension to use.
-ui.factory Function or prepared blueprint used to build a row.
-ui.filter Filtering mode for the viewport.
-ui.focus Color marking keyboard focus.
-ui.focused Appearance when the control has focus.
-ui.get_data Function that returns the data to drag.
-ui.group Name shared by mutually exclusive controls.
-ui.horizontal Horizontal alignment in the parent.
-ui.hover Appearance when the pointer is over the control.
-ui.item Entry to use in the collection.
-ui.items Entries to display in order.
-ui.layer Signed paint order, default zero. Higher layers paint in front. A negative layer puts a child behind an ordinary parent control.
-ui.colorpicker_mode.mode Editing representation: rgba255, rgba1, hsv or hsl.
-ui.margin Space outside the control.
-ui.minimum Minimum size or value allowed by the control.
-ui.modal Keep input inside this dialog while it is open.
-ui.mode How the image fits the control.
-ui.move_item.position Where to place the item relative to the target.
-ui.move_tree_item.position Where to place the item relative to the target.
-ui.normal Appearance at rest.
-ui.offset Position adjustment within the layout.
-ui.on_drop Function that handles an accepted drop.
-ui.options Choices to display.
-ui.page Size of the visible part of the range.
-ui.paint Color or image for this part.
-ui.part Part of the control to style.
-ui.pick.root Top control in the tree to search.
-ui.pressed Appearance while pressing the control.
-ui.preview Preview to display during a drag.
-ui.preview_overlay Overlay to use when previewing the interface.
-ui.project Project information returned by ui.open_project.
-ui.ratio Desired ratio of width to height.
-ui.repair_from Original document to use during repair.
-ui.reparent.child Control to move to the new parent.
-ui.reversed Reverse the direction of the range.
-ui.revisions Include asset revisions in the result.
-ui.root Project folder for resolving asset paths.
-ui.save_blueprint.source Source path of the blueprint.
-ui.set_item.disabled Prevent selection of this item.
-ui.set_split_position.position Position of the divider.
-ui.settings Project settings to save.
-ui.show_preview Show the dragged item during the drag.
-ui.size Requested width and height of the control.
-ui.source Control that holds the item.
-ui.state Interaction state the paint applies to.
-ui.stretch Fit the canvas to the available area.
-ui.submenu Menu to open from this item.
-ui.surface Surface color of the control.
-ui.target Item used as the reference for the move.
-ui.text Text to display in the control.
-ui.text_align Horizontal alignment of text within the control.
-ui.text_valign Vertical alignment of text within the control: START, CENTER or END.
-ui.theme.text Color of the text.
-ui.theme_colors.text Text color for this theme rule.
-ui.tolerance Maximum distance from a guide on each axis.
-ui.tree Editable blueprint hierarchy.
-ui.validate Check the content before accepting it.
-ui.valign Vertical alignment of text within the control: START, CENTER or END.
-ui.vertical Vertical alignment in the parent.
-ui.viewport Rectangle used to lay out the interface.
 vec2.amount Fraction of the way from the vector to the target.
 vec2.normal Direction perpendicular to the surface.
 vec2.vector Vector to use as the starting value.
@@ -681,20 +591,7 @@ window.scale How the logical viewport fits the window.
 ws.code WebSocket close status.
 xpack.key Key for opening the pack.
 xpack.layer Number that determines the scene’s order.
-ui.set_choices.choices One to 256 string captions for an OptionButton or MenuButton.
-ui.set_choices.selected Zero-based initial selection for an OptionButton. Omit for MenuButton.
-ui.get_property.name Name of the declared public component property.
-ui.set_property.name Name of the declared public component property.
-ui.set_property.value Value compatible with the authored property type and schema. The component copies the value.
-ui.enum_value.type Name of the authored local or imported enum definition.
-ui.enum_value.member Name of the member in the chosen enum definition.
-ui.component_signal.name Name of the component's declared public signal.
-ui.save_definitions.document Editable shared enum and dictionary definitions document.
 animation.set_clip.frames Ordered image handles, regions with a source, or frame records with optional duration and event.
 animation.set_clip.source Shared image for frame entries that supply only a region.
 animation.grid_regions.image_size Size of the source image in pixels.
-ui.animatedimage.definition Animation definition to share with the new control.
-ui.animatedimage.animation Initial named animation to select.
-ui.animatedimage.autoplay Begin automatic playback on creation.
-ui.animatedimage.speed Playback speed multiplier for this control.
 shadow_offset Signed horizontal and vertical displacement of a Label text shadow in logical pixels, default vec2(1, 1).

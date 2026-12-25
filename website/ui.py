@@ -31,7 +31,7 @@ PRIMARY = {
     "/why-blit/": ("Why Blit", {"/why-blit/": "Overview", "/performance/": "Performance"}),
     "/docs/": ("Docs", {"/docs/": "Guides", "/stdlib/": "Stdlib", "/docs/types/": "Built-in types",
                        "/search/": "Search"}),
-    "/tools/": ("Tools", {"/tools/": "Overview", "/tools/blitui/": "BlitUI", "/tools/debugger/": "Debugger",
+    "/tools/": ("Tools", {"/tools/": "Overview", "/tools/texture-font-editor/": "Texture Font Editor", "/tools/debugger/": "Debugger",
                           "/tools/profiler/": "Profiler", "/tools/formatter/": "Formatter", "/tools/blitls/": "BlitLS",
                           "/tools/editors/": "Editors", "/tools/publishing/": "Publishing"}),
     "/community/": ("Community", {"/community/": "Community", "/contributing/": "Contributing",
@@ -244,7 +244,7 @@ def render(url, title, description, body, section, picture, cls, stable=None):
     card = picture if section in ("/why-blit/", "/downloads/", "/docs/", "/stdlib/", "/examples/") else "lighthouse"
     share_image = f"{DOMAIN}/assets/share-{card}.jpg"
     share_alt = {
-        "lighthouse": "Blit 2D game engine and toolkit",
+        "lighthouse": "Blit code-first 2D game framework",
         "books": "Blit documentation",
         "toolbox": "Blit standard library",
         "ridge": "Why Blit",

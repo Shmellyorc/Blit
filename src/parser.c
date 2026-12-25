@@ -106,7 +106,7 @@ static Type parse_type_inner(Parser *parser, bool function_result, unsigned dept
     }
     Text name = spelling(parser, token);
     for (Type type = TYPE_ANY; parser->next.kind != TOK_DOT && type < TYPE_BUILTIN_COUNT; ++type) {
-        if (type != TYPE_ENUM && text_equal(name, text_from_cstr(type_name(type))) &&
+        if (type != TYPE_ENUM && types_known(NULL, type) && text_equal(name, text_from_cstr(type_name(type))) &&
             (function_result || type != TYPE_VOID)) {
             advance(parser);
             if (parser->builtin_types && !VECTOR_PUSH(parser->builtin_types, ((BuiltinTypeUse){token.span, type}))) {

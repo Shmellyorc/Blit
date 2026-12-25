@@ -31,7 +31,7 @@ with sync_playwright() as pw:
         .home p {{margin-top:52px;font:600 38px var(--serif)}}
         </style>
         <body class="dark"><main class="home"><img src="/assets/{scene}.webp" alt="">
-        <h1>{title}</h1><p>{"2D game engine and toolkit" if title == "Blit" else "Blit"}</p></main>""")
+        <h1>{title}</h1><p>{"Code-first 2D game framework" if title == "Blit" else "Blit"}</p></main>""")
         page.evaluate("document.fonts.ready")
         page.locator("img").evaluate("img => img.decode()")
         page.screenshot(path=BASE / "assets" / f"share-{card}.jpg", quality=92)

@@ -33,20 +33,6 @@ sounds and fonts may keep an unused backing in the bounded asset cache after
 the last owner is released. Keep calling `free` according to ownership.
 [Entity factories](library.md#entity-factories)
 
-### Retained UI and authored assets
-
-Existing runtime UI code can keep its authoring and attachment APIs. Review
-helpers that used to adopt through borrowed parameters as described below.
-The `.ui` loader accepts formats 1
-and 2. The Designer saves format 2 and supports shared `.blitdefs` resources,
-public properties, custom signals and reusable components. Keep definitions,
-blueprints, themes and their referenced images or fonts together when
-publishing. Existing `.refs` lookups continue to work. New scoped `.nodes`,
-`.properties` and `.enums` accessors are optional. Instances have independent
-property values. Use explicit text size to scale a texture font, or leave the
-size unset to use its native pixel dimensions. Check the layout and caption
-alignment when reopening older UI files. [BlitUI](blitui.md)
-
 ### Browser publishing
 
 Use `web-wasm32` for broad compatibility and `web-wasm64` where WebAssembly
@@ -132,11 +118,10 @@ free(detached)
 Avoid calling `describe([1, 2, 3])` directly. The function borrows the
 anonymous allocation, and a BL5002 warning identifies the lost owner. To
 return an owning child, create it within the function and return its owning
-dictionary. For UI helpers, return newly created controls to the caller that
-owns the parent. To transfer through a helper using existing collection
-operations, pass an owned carrier collection by borrow and use `remove` on
+dictionary. To transfer through a helper using existing collection operations,
+pass an owned carrier collection by borrow and use `remove` on
 that carrier to detach the owner inside the helper. The caller frees the
-empty carrier. The Designer and Tidelight examples use these patterns.
+empty carrier.
 
 Leak warnings are emitted on normal shutdown. If a game aborts or the debugger
 terminates it, defers still unwind and a fatal error retains its location and
@@ -206,7 +191,7 @@ Use `blit.blend_mode` for drawing and particle blending, for example
 `particles.style(emitter, blend = blit.blend_mode.ADD)`. Pass a
 `blit.mask_mode` value to `blit.push_mask`.
 
-Use `font.align` and `font.direction` in measurement, drawing and UI typography.
+Use `font.align` and `font.direction` in text measurement and drawing.
 For example, `draw.text("Title", vec2(0, 12), wrap = 320, align = font.align.CENTER)`
 centers the title in a logical width of 320 pixels. Compare the result of
 `locale.direction()` to `font.direction.LTR` or `font.direction.RTL`.
@@ -259,18 +244,6 @@ drawing. For example, call `particles.shape(emitter, particles.shape_type.CIRCLE
 to emit over a circle and `particles.style(emitter, particles.primitive.CIRCLE)`
 to draw circles. Pass a `particles.collision_mode` member when overriding
 the default collision behavior.
-
-## UI alignment and themes
-
-Pass `ui.align` members for horizontal and vertical layout. For example,
-`ui.style(panel, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)`
-stretches the panel horizontally and centers it vertically. Caption alignment
-in `ui.typography` uses `font.align`.
-
-Use `ui.theme_create()` and `ui.set_theme(root, theme)` to share appearance
-settings across a UI tree. Existing `ui.theme(node, ...)` calls still set a
-subtree palette and can override shared theme colors. Buttons center captions
-by default. An explicit `font.align.LEFT` now left-aligns button captions.
 
 ## Scene transition options
 

@@ -1,6 +1,6 @@
 # Blit
 
-Blit is a free, open-source, cross-platform 2D game engine with its own programming language.
+Blit is a free, open-source, code-first 2D game development framework with its own programming language.
 
 Designed around simplicity, performance and creative freedom, Blit combines native compilation, advanced blitting, automatic texture atlas packing, physics, animation, audio and networking in one integrated development environment. Build games without writing shaders, manually packing textures or assembling an entire framework yourself.
 
@@ -70,7 +70,7 @@ Native SDK releases cover Windows and Linux (x64 and ARM64) and universal macOS 
 
 Develop with VS Code, VSCodium, Vim or Neovim. See [editor integration](reference/editors.md) for language services and the debugger.
 
-BlitUI is included in Blit v0.3.0. Use it to design HUDs, dialogs and menus, share themes and components, and wire public data and signals into your game. See [BlitUI](reference/blitui.md) for the Designer workflow.
+Use the standalone [Texture Font Editor](reference/texture-font-editor.md) to map glyphs from a PNG, preview text and save a reusable texture font.
 
 ## Examples
 
@@ -80,7 +80,7 @@ Explore the [website showcase](https://blit-lang.com/showcase/) or run these exa
 - [Lantern Courier](examples/isometric.bl) uses isometric maps and weighted A* routing.
 - [Switchback Mine](examples/mine/main.bl) streams two LDtk levels.
 - [Physics sandbox](examples/physics_sandbox.bl) demonstrates contact geometry and moving platforms.
-- [Observatory Console](examples/observatory.bl) demonstrates themes and resizable retained UI.
+- [Observatory Console](examples/observatory.bl) demonstrates localized text and mouse and keyboard input with a resizable viewport.
 - [Relay Circuit](examples/multiplayer/client.bl) is a multiplayer game with a [headless server](examples/multiplayer/server.bl).
 
 ## Build from source

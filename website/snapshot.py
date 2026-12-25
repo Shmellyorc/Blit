@@ -4,7 +4,7 @@ import json
 import re
 import zipfile
 
-from ui import BASE, DATA, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, edition_links, icon, site_header
+from ui import BASE, DATA, GIT, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, edition_links, icon, site_header
 
 EDITIONS = BASE / "editions"
 
@@ -51,10 +51,17 @@ def restore(items):
         archives[version] = archive
     VERSIONS[:] = list(dict.fromkeys(stable + [VERSION])) if stable else [VERSION]
     for version, archive in archives.items():
+        historical_example = f"{GIT}/blob/v{version}/examples/ui_showcase.bl"
         with zipfile.ZipFile(archive) as bundle:
             for name in bundle.namelist():
                 data = bundle.read(name)
-                if name != f"search-{version}.json":
+                if name == f"search-{version}.json":
+                    rows = json.loads(data)
+                    for row in rows:
+                        if row[1] == "/examples/ui-showcase/":
+                            row[1] = historical_example
+                    data = json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()
+                else:
                     if not re.fullmatch(
                         r"(docs|stdlib)/" + re.escape(version) + r"/([a-z0-9_-]+/)*index.html", name
                     ):
@@ -67,6 +74,9 @@ def restore(items):
                     text = re.sub(r"/assets/style\.css\?v=[a-f0-9]+", "/assets/style.css?v=" + STYLE_HASH, text)
                     text = re.sub(r"/assets/site\.js\?v=[a-f0-9]+", "/assets/site.js?v=" + SCRIPT_HASH, text)
                     text = re.sub(r'<nav class="turn"[^>]*>.*?</nav>', archived_turn, text, flags=re.S)
+                    # The historical manual links to this example's source at its release tag.
+                    text = text.replace('href="/examples/ui-showcase/"',
+                                        f'href="{historical_example}"')
                     data = text.encode()
                 dest = OUT / name
                 dest.parent.mkdir(parents=True, exist_ok=True)

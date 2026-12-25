@@ -5,34 +5,6 @@
 
 typedef enum { DEFAULTS_UNCHECKED, DEFAULTS_VISITING, DEFAULTS_CHECKED } DefaultCheck;
 
-typedef struct BlueprintAsset BlueprintAsset;
-typedef struct BlueprintMutation BlueprintMutation;
-
-typedef struct BlueprintGuard {
-    const struct BlueprintGuard *previous;
-    const bool *assigned;
-} BlueprintGuard;
-
-typedef struct {
-    const BlueprintAsset *asset;
-    const BlueprintGuard *guard;
-    uint32_t node;
-    bool named;
-    bool property_namespace;
-    bool enum_namespace;
-    Text enum_name;
-    Text enum_member;
-    Type data_element;
-    bool data_array;
-    Text data_schema;
-} BlueprintOrigin;
-
-typedef struct {
-    BlueprintOrigin origin;
-    BlueprintGuard guard;
-    Text literal;
-} BlueprintBinding;
-
 typedef struct RecordFactory {
     Text name;
     Span span;
@@ -61,9 +33,8 @@ typedef struct Symbol {
     uint32_t function;
     bool constant;
     bool exported;
-    bool assigned;
     RecordDefinition *record;
-    BlueprintBinding *blueprint;
+    Text literal;
     struct Symbol *next;
 } Symbol;
 
@@ -141,10 +112,6 @@ typedef struct {
     Type receiver_type;
     Type factory_owner;
     Type enum_conversion;
-    unsigned receiver_ui_kind;
-    BlueprintOrigin blueprint;
-    BlueprintOrigin receiver_blueprint;
-    uint32_t blueprint_line;
     SemanticKind kind;
     uint32_t callable;
     size_t visible_until;
@@ -187,8 +154,6 @@ typedef struct {
     Values constants;
     Diagnostics warnings;
     SemanticReferences references;
-    BlueprintAsset *blueprint_assets;
-    BlueprintMutation *blueprint_mutations;
     ProgramOverlay overlay;
     const char *root;
     Module *entry;

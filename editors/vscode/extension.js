@@ -67,7 +67,6 @@ async function activate(context) {
 
     const folder = vscode.workspace.workspaceFolders?.[0];
     const command = settings(folder?.uri).get("languageServer.path", "blitls");
-    const blueprintFiles = vscode.workspace.createFileSystemWatcher("**/*.ui");
     client = new LanguageClient(
         "blit",
         "Blit Language Server",
@@ -77,24 +76,12 @@ async function activate(context) {
             workspaceFolder: folder,
             outputChannel: output,
             initializationOptions: {
-                blueprintDocuments: true,
                 builtinDocuments: true,
                 assetPathCompletionCommand: "editor.action.triggerSuggest",
             },
-            synchronize: { fileEvents: blueprintFiles },
         },
     );
-    const blueprintChanges = new vscode.EventEmitter();
-    const blueprintUri = (file) => file.with({ scheme: "blit-blueprint" });
-    context.subscriptions.push(blueprintChanges, blueprintFiles,
-        blueprintFiles.onDidChange((file) => blueprintChanges.fire(blueprintUri(file))),
-        blueprintFiles.onDidDelete((file) => blueprintChanges.fire(blueprintUri(file))),
-        vscode.workspace.registerTextDocumentContentProvider("blit-blueprint", {
-            onDidChange: blueprintChanges.event,
-            provideTextDocumentContent(uri, token) {
-                return client.sendRequest("blit/blueprintContents", { uri: uri.toString() }, token);
-            },
-        }),
+    context.subscriptions.push(
         vscode.workspace.registerTextDocumentContentProvider("blit-builtin", {
             provideTextDocumentContent(uri, token) {
                 const type = uri.path.replace(/^\//, "").replace(/\.md$/, "");

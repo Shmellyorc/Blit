@@ -57,8 +57,6 @@ time pause-for-a-moment Measure frame time and schedule work on the game clock o
 timer wait-for-a-timer Check whether a timer is running and listen for completion.
 tween move-halfway Animate a value over time, chain actions or run several changes together.
 udp send-a-udp-datagram Send individual packets when the receiver can tolerate loss or reordering.
-ui respond-to-a-button Build menus and HUDs from controls, arrange them in containers and handle input.
-ui_node respond-to-a-button Read a control’s position, update its appearance and connect its signals.
 vec2 move-a-copy Represent a position, direction or speed with a pair of coordinates.
 window draw-the-first-frame Open a game window and choose how logical pixels fit the display.
 ws exchange-a-message Keep a WebSocket open to send and receive messages while a game runs.

@@ -4,7 +4,6 @@ import canvas
 import draw
 import image
 import system
-import ui
 import window
 
 fn check_counts(draws : int, before : canvas, churn : canvas, after : canvas)
@@ -40,16 +39,10 @@ fn check_present(churn : canvas)
         draw.rect(rect(4, 4, 5, 5), #28dace)
         draw.target(nil)
     end
-    ui.set_viewport(32, 32)
-    overlay := ui.panel()
-    ui.paint(overlay, background = #396d91)
-    ui.draw(overlay)
     window.present()
     pixels := system.screenshot()
     assert(image.get_pixel(pixels, 6, 6) == #41b977, "Compositing lost the gameplay draw")
     free(pixels)
-    free(overlay)
-    ui.reset_viewport()
 end
 
 args := system.arguments()

@@ -824,8 +824,6 @@ static bool build_game_targets(Build *build, BuildOptions options, unsigned targ
     }
     if (ok) {
         ok = publish_files_collect(build->root, build->settings, &build->files, &build->diag) &&
-             (!text_equal(path_basename(build->config), text_from_cstr(BLIT_PROJECT_FILE)) ||
-              publish_files_validate_ui(build->root, &build->files, &build->diag)) &&
              compile_project(build);
     }
     if (ok) {
