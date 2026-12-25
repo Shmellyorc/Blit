@@ -32,7 +32,7 @@ Put a safety check on the left of `and`. Blit skips the right side when the chec
 
 Put a rule such as damage calculation in one function. Call it for each enemy and return the new health. This keeps the rule in one place even when attacks come from different sources.
 
-Write ordinary arguments first. Give later arguments names when two numbers could easily be confused.
+Write positional arguments first. Name a later argument when you want to skip an earlier parameter with a default.
 
 ## Errors
 

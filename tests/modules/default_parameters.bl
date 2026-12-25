@@ -1,0 +1,232 @@
+import "./default_parameters_button" as button
+import time
+
+fn on_pressed() -> int
+    return 7
+end
+
+pos := vec2(10, 20)
+size := vec2(32)
+first := button.create(pos, size, on_pressed)
+equivalent := button.create(pos, size, on_pressed, false)
+second := button.create(pos, size, on_pressed, true)
+third := button.create(pos, size, on_pressed, disabled = true)
+assert(first.position == equivalent.position and first.size == equivalent.size)
+assert(first.callback() == 7 and not first.disabled and not equivalent.disabled)
+assert(second.disabled and third.disabled)
+free(first)
+free(equivalent)
+free(second)
+free(third)
+
+player := button.player_data(health = 0)
+player.heal()
+player.heal(25)
+player.heal(amount = 50)
+bound := player.heal
+bound(limit = 90)
+dynamic : any = player
+dynamic.heal()
+assert(player.health == 100)
+free(player)
+
+trace := ""
+const baseline : int = 10
+mode := enum { normal, fast }
+
+fn stamp(tag : string, value : int) -> int
+    trace = "{trace}{tag}"
+    return value
+end
+
+fn choose(x : int, y : int = stamp("y", x + baseline), z : int = stamp("z", y + 1)) -> int
+    return x + y + z
+end
+
+assert(choose(stamp("x", 1)) == 24 and trace == "xyz")
+trace = ""
+assert(choose(z = stamp("Z", 30), x = stamp("X", 2)) == 44 and trace == "ZXy")
+trace = ""
+assert(choose(stamp("x", 1), stamp("Y", 11), stamp("Z", 12)) == 24 and trace == "xYZ")
+trace = ""
+
+fn record(y : int = stamp("y", 2), z : int = stamp("z", 2)) -> void
+    trace = "{trace}{y}{z}"
+end
+
+fn deferred() -> void
+    defer record(z = stamp("z", 2))
+    assert(trace == "z")
+end
+deferred()
+assert(trace == "zy22")
+
+fn shape(position : vec2 = vec2.ZERO, size : vec2 = vec2(32),
+         tint : color = color(30), setting : mode = mode.fast) -> rect
+    assert(tint == color(30) and setting == mode.fast)
+    return rect(position, size)
+end
+assert(shape() == rect(0, 0, 32, 32))
+
+fn recur(n : int, stride : int = 2) -> int
+    if n <= 1 then return stride end
+    return stride + recur(n - 1)
+end
+assert(recur(3, 3) == 7)
+
+fn make(stride : int) -> fn
+    fn walk(n : int = stride) -> int
+        if n <= 1 then return stride end
+        return 1 + walk(n - 1)
+    end
+    return fn(value : int = walk()) -> int return value end
+end
+
+handler := make(4)
+dispatch := {run := handler}
+callbacks := [handler]
+assert(handler() == 7 and handler(value = 10) == 10)
+assert(dispatch.run() == 7 and callbacks[0]() == 7)
+free(dispatch)
+free(callbacks)
+
+last : any = nil
+fn remember(value : array[int]) -> int
+    last = value
+    return count(value)
+end
+
+fn default_is_released() -> bool
+    try
+        count(last)
+        return false
+    catch message
+        return message == "collection reference refers to a freed allocation"
+    end
+end
+
+fn managed(items : array[int] = [1], data : dict = { "seen" := false },
+           count_items : int = remember(items)) -> int
+    assert(not data.seen and items[0] == 1)
+    items[0] += count_items
+    data.seen = true
+    inside := fn() -> int return items[0] end
+    defer then
+        assert(inside() == 2 and data.seen)
+    end
+    return inside()
+end
+
+assert(managed() == 2 and default_is_released())
+assert(managed() == 2 and default_is_released())
+explicit : array[int] = [1]
+assert(managed(explicit) == 2 and explicit[0] == 2)
+free(explicit)
+
+fn keep(items : array[int] = [7]) -> array[int]
+    return items
+end
+owned := keep()
+assert(owned[0] == 7)
+free(owned)
+
+fn pair(items : array[int] = [8]) -> dict
+    callback := fn() -> int return items[0] end
+    return {items := items, callback := callback}
+end
+owned_pair := pair()
+assert(owned_pair.callback() == 8)
+free(owned_pair)
+
+fn reader_without_owner(items : array[int] = [8]) -> fn
+    return fn() -> int return items[0] end
+end
+reader := reader_without_owner()
+try
+    reader()
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+
+fn fail() -> int
+    throw "default failed"
+end
+
+fn failing(items : array[int] = [10], seen : int = remember(items), failure : int = fail()) -> void
+    assert(false)
+end
+try
+    failing()
+    assert(false)
+catch message
+    assert(message == "default failed" and default_is_released())
+end
+
+fn fails_first(seen : int = remember([11]) + fail()) -> void
+    assert(false)
+end
+try
+    fails_first()
+    assert(false)
+catch message
+    assert(message == "default failed" and default_is_released())
+end
+
+fn fails_in_body(items : array[int] = [9], seen : int = remember(items)) -> void
+    defer then
+        assert(items[0] == 9)
+    end
+    throw "body failed"
+end
+try
+    fails_in_body()
+    assert(false)
+catch message
+    assert(message == "body failed" and default_is_released())
+end
+
+fn suspended(items : array[int] = [12], length : int = remember(items)) -> array[int]
+    await time.frame
+    assert(last[0] == 12 and length == 1)
+    return items
+end
+
+coroutine_result := await suspended()
+assert(coroutine_result[0] == 12)
+free(coroutine_result)
+
+fn delayed() -> int
+    await time.frame
+    return 13
+end
+
+fn suspending_default(value : int = await delayed()) -> int
+    return value
+end
+
+delayed_default := await suspending_default()
+assert(delayed_default == 13)
+assert(suspending_default(14) == 14)
+
+exit_count := 0
+tracked := dict { id : int }
+
+(self : tracked) fn exit() -> void
+    exit_count += 1
+    assert(self.id == 1)
+    throw "default exit failed"
+end
+
+fn use_tracked(entry : tracked = tracked(id = 1)) -> void
+    assert(entry.id == 1 and exit_count == 0)
+end
+
+try
+    use_tracked()
+    assert(false)
+catch message
+    assert(message == "default exit failed" and exit_count == 1)
+end
+
+print("default parameters verified")

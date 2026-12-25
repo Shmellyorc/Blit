@@ -95,6 +95,12 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     case OP_BOOL: return ins.a < n;
     case OP_JUMP: return ins.a < end;
     case OP_JUMP_FALSE: case OP_JUMP_TRUE: return ins.a < n && ins.b < end;
+    case OP_JUMP_BOUND:
+        return ins.a >= fn->parameter_count - fn->default_count && ins.a < fn->parameter_count &&
+               ins.b > ip && ins.b < end;
+    case OP_BIND_DEFAULT:
+        return ins.a >= fn->parameter_count - fn->default_count && ins.a < fn->parameter_count && ins.b < n;
+    case OP_END_DEFAULTS: return fn->default_count != 0;
     case OP_SWITCH:
         if (ins.a >= n || ins.c > SWITCH_TABLE_LIMIT) {
             return false;
@@ -162,7 +168,7 @@ static void set_bit(uint64_t *bits, uint32_t reg)
 static bool initialized_reads(const Function *fn, BytecodeLimits limits, Instruction ins, const uint64_t *bits)
 {
     switch ((Opcode)ins.op) {
-    case OP_INIT_GLOBAL: case OP_SET_GLOBAL: case OP_MOVE: case OP_BIND: case OP_UNARY:
+    case OP_INIT_GLOBAL: case OP_SET_GLOBAL: case OP_MOVE: case OP_BIND: case OP_BIND_DEFAULT: case OP_UNARY:
     case OP_NEW_ARRAY: case OP_RECORD_GET: case OP_SET_CAPTURE:
         return bit(bits, ins.b);
     case OP_SET_LOCAL: return bit(bits, ins.a) && bit(bits, ins.b);
@@ -236,7 +242,7 @@ static void mark_write(const Function *fn, Instruction ins, uint64_t *bits)
 {
     switch ((Opcode)ins.op) {
     case OP_CONST: case OP_MOVE: case OP_FUNCTION: case OP_NATIVE: case OP_GET_GLOBAL:
-    case OP_BIND: case OP_UNARY: case OP_BINARY: case OP_BINARY_INT: case OP_CALL: case OP_AWAIT_CALL:
+    case OP_BIND: case OP_BIND_DEFAULT: case OP_UNARY: case OP_BINARY: case OP_BINARY_INT: case OP_CALL: case OP_AWAIT_CALL:
     case OP_INTERPOLATE: case OP_INDEX: case OP_METHOD: case OP_ENUM_METHOD: case OP_ARRAY: case OP_NEW_ARRAY:
     case OP_DICT: case OP_DICT_KEYS:
     case OP_RECORD_GET: case OP_CLOSURE: case OP_GET_CAPTURE: case OP_SELF: case OP_SIGNAL:
@@ -304,7 +310,7 @@ static bool validate_dataflow(const Function *fn, BytecodeLimits limits, Diagnos
                        "out of memory while validating bytecode");
         goto done;
     }
-    for (uint32_t i = 0; i < fn->parameter_count; ++i) {
+    for (uint32_t i = 0; i < fn->parameter_count - fn->default_count; ++i) {
         set_bit(output, i);
     }
     merge(&flow, 0, output);
@@ -332,6 +338,13 @@ static bool validate_dataflow(const Function *fn, BytecodeLimits limits, Diagnos
         case OP_ITER_NEXT: case OP_AWAIT:
             merge(&flow, ins.b, output);
             break;
+        case OP_JUMP_BOUND: {
+            uint64_t word = output[ins.a / 64];
+            set_bit(output, ins.a);
+            merge(&flow, ins.b, output);
+            output[ins.a / 64] = word;
+            break;
+        }
         case OP_TRY: {
             uint64_t word = output[ins.a / 64];
             set_bit(output, ins.a);
@@ -380,7 +393,8 @@ done:
 bool bytecode_validate(const Function *fn, BytecodeLimits limits, Diagnostic *diag)
 {
     if (!fn->instructions.count || fn->instructions.count >= NO_INDEX ||
-        fn->parameter_count > fn->register_count || fn->spans.count != fn->instructions.count ||
+        fn->parameter_count > fn->register_count || fn->default_count > fn->parameter_count ||
+        fn->spans.count != fn->instructions.count ||
         !fn->spans.data || !fn->instructions.data ||
         (fn->calls.count && !fn->calls.data) || (fn->ranges.count && !fn->ranges.data) ||
         (fn->arrays.count && !fn->arrays.data) || (fn->iterations.count && !fn->iterations.data) ||

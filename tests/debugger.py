@@ -395,4 +395,33 @@ print("automatic lifecycle verified")
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 
+with tempfile.TemporaryDirectory(prefix="blit default parameter debug ") as temporary, Client() as client:
+    entry = Path(temporary) / "main.bl"
+    entry.write_text("""fn initial() -> int
+    return 7
+end
+
+fn score(value : int = initial()) -> int
+    return value
+end
+
+assert(score(8) == 8)
+assert(score() == 7)
+""", encoding="utf-8")
+    client.launch(entry)
+    [point] = client.request("setBreakpoints", {"source": {"path": str(entry)},
+                             "breakpoints": [{"line": 2}]})["breakpoints"]
+    client.request("configurationDone")
+    stopped = client.event("stopped")
+    assert stopped["hitBreakpointIds"] == [point["id"]], stopped
+    frames = client.frames(stopped["threadId"])
+    assert [(frame["name"], frame["line"]) for frame in frames[:3]] == [
+        ("initial", 2), ("score", 5), ("<module>", 10),
+    ], frames
+    client.request("continue", {"threadId": stopped["threadId"]})
+    assert client.event("exited")["exitCode"] == 0
+    client.event("terminated")
+    client.request("disconnect")
+    assert client.proc.wait(timeout=5) == 0
+
 print("Debug protocol, conditional stops, stepping, coroutine stacks, automatic lifecycles, and ownership verified")

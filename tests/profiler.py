@@ -122,6 +122,14 @@ print("profile workload complete")
 
         _, scenes = execute(root, ROOT / "tests/scripts/scene_layers.bl", "--virtual-time")
         assert any("/scenes/" in fn["file"].replace("\\", "/") for fn in scenes["functions"]), scenes
+
+        entry.write_text("""fn initial() -> int return 7 end
+fn score(value : int = initial()) -> int return value end
+assert(score(8) == 8 and score() == 7 and score() == 7)
+""", encoding="utf-8")
+        _, defaults = execute(root, entry, "--virtual-time")
+        calls = {fn["name"]: fn["calls"] for fn in defaults["functions"]}
+        assert calls["initial"] == 2 and calls["score"] == 3, calls
     else:
         assert MODE == "gpu"
         entry.write_text("""import window

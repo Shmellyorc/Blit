@@ -12,7 +12,8 @@ typedef enum {
     OP_SCOPE_ENTER, OP_SCOPE_EXIT, OP_JUMP_UNWIND, OP_TRY, OP_THROW,
     OP_DEFER_CALL, OP_DEFER_BLOCK, OP_DEFER_END,
     OP_CLOSURE, OP_GET_CAPTURE, OP_SET_CAPTURE, OP_SELF, OP_AWAIT_CALL, OP_AWAIT, OP_SIGNAL,
-    OP_WRITE_PATH, OP_SWITCH, OP_METHOD, OP_ENUM_METHOD, OP_DICT_KEYS, OP_COUNT,
+    OP_WRITE_PATH, OP_SWITCH, OP_METHOD, OP_ENUM_METHOD, OP_DICT_KEYS,
+    OP_JUMP_BOUND, OP_BIND_DEFAULT, OP_END_DEFAULTS, OP_COUNT,
 } Opcode;
 
 #define NO_INDEX UINT32_MAX
@@ -196,6 +197,7 @@ typedef struct Function {
     ParameterInfo *parameters;
     uint32_t index;
     uint32_t parameter_count;
+    uint32_t default_count;
     uint32_t register_count;
     uint32_t scope_depth;
     Type result;

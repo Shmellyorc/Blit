@@ -91,6 +91,31 @@ with tempfile.TemporaryDirectory() as folder:
     entry = fixture(root, "imports.bl", 'import "/missing" as absent\n')
     _, [event] = run(entry, "--root", root, "--check")
     assert event["code"] == "BL3001" and event["help"], event
+
+    signature = "fn select(a : int, b : int = a + 1) -> int return b end\n"
+    for statement, options, code, message, line in (
+        ("fn f(a = 1, b) end", ("--check",), "BL1001", "required parameter 'b'", 1),
+        ("fn f(a : bool = 1) end", ("--check",), "BL2001", "expected bool", 1),
+        ("fn f(a : byte = 256) end", ("--check",), "BL2001", "cannot store", 1),
+        ("fn f(a = a) end", ("--check",), "BL2002", "parameter 'a' is not initialized", 1),
+        ("later := 5\nfn f(a = later, later = 2) end", ("--check",), "BL2002",
+         "parameter 'later' is not initialized", 2),
+        ("fn f(a = fn() return b end, b = 2) end", ("--check",), "BL2002",
+         "parameter 'b' is not initialized", 1),
+        (signature + "select(b = 3)", ("--check",), "BL2002", "missing argument 'a'", 2),
+        (signature + "select(1, 2, 3)", ("--check",), "BL2002", "wrong number of arguments", 2),
+        (signature + "select(1, c = 3)", ("--check",), "BL2002", "unknown argument 'c'", 2),
+        (signature + "select(1, a = 3)", ("--check",), "BL2002", "argument 'a' already supplied", 2),
+        (signature + "select(1, false)", ("--check",), "BL2001", "expected int, got bool", 2),
+        (signature + "callback := select\ncallback(b = 3)", (), "BL5001", "missing argument 'a'", 3),
+        (signature + "callback := select\ncallback(1, c = 3)", (), "BL5001", "unknown argument 'c'", 3),
+        (signature + "callback := select\ncallback(1, a = 3)", (), "BL5001", "argument 'a' already supplied", 3),
+        (signature + "callback := select\ncallback(1, false)", (), "BL5001", "expected int, got bool", 3),
+    ):
+        entry = fixture(root, "parameter_default.bl", statement)
+        _, [event] = run(entry, *options)
+        assert event["code"] == code and message in event["message"] and event["location"]["start"]["line"] == line, event
+
     _, [event] = run(root / "missing.bl")
     assert event["code"] == "BL3001" and event["location"] is None, event
     entry = fixture(root, "warning.bl", 'create("array")\n')

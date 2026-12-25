@@ -288,9 +288,20 @@ static Node *function(Parser *parser, Token start, bool named, bool exported, bo
         return NULL;
     }
     if (parser->current.kind != TOK_RPAREN) {
+        bool defaults = false;
         do {
             Parameter *param = function_parameter(parser, false);
             if (!param) return NULL;
+            if (match(parser, TOK_ASSIGN)) {
+                param->default_value = expression(parser, 1);
+                if (!param->default_value) return NULL;
+                defaults = true;
+            } else if (defaults) {
+                diagnostic_set(parser->lexer.diag, parser->lexer.source, param->span, "BL1001",
+                               "required parameter '%.*s' must precede parameters with defaults",
+                               (int)param->name.length, param->name.data);
+                return NULL;
+            }
             *tail = param;
             tail = &param->next;
         } while (match(parser, TOK_COMMA));

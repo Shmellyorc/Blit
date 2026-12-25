@@ -25,6 +25,7 @@ int program_image_read_file(const char *path, FileBytes *image)
 enum {
     IMAGE_VERSION = 4,
     RECEIVER_IMAGE_VERSION = 5,
+    DEFAULT_IMAGE_VERSION = 6,
     VERSION_3_IMAGE_VERSION = 3,
     VERSION_3_NATIVE_COUNT = 739,
     VERSION_3_OPCODE_COUNT = 48,
@@ -49,6 +50,7 @@ typedef struct {
     uint32_t type_count;
     bool version_3;
     bool receiver_methods;
+    bool parameter_defaults;
 } ImageCodec;
 
 typedef struct {
@@ -867,6 +869,9 @@ static bool function_image(ImageCodec *codec, Function *fn, size_t index)
     fn->local_name = flag(codec, fn->local_name);
     fn->may_await = flag(codec, fn->may_await);
     fn->parameter_count = (uint32_t)count(codec, fn->parameter_count, TABLE_LIMIT);
+    if (codec->parameter_defaults) {
+        fn->default_count = (uint32_t)count(codec, fn->default_count, fn->parameter_count);
+    }
     if (codec->input) {
         fn->parameters = allocate(codec, &program->arena, fn->parameter_count, sizeof *fn->parameters, 24);
         fn->compiled = true;
@@ -911,7 +916,7 @@ static bool validate_types(ImageCodec *codec)
             const RecordMethod *method = &shape->methods[j];
             const Functions *functions = &codec->program->functions;
             const Function *fn = method->function < functions->count ? functions->data[method->function] : NULL;
-            if (!fn || fn->module != type->module || !fn->parameter_count || fn->lexical_parent ||
+            if (!fn || fn->module != type->module || fn->parameter_count <= fn->default_count || fn->lexical_parent ||
                 fn->captures.count || types_shape(types, fn->parameters[0].type) != shape) {
                 return fail(codec, "compiled receiver method refers to an invalid function");
             }
@@ -1048,6 +1053,9 @@ static bool prepare_modules(ImageCodec *codec)
 
 static uint32_t image_version(const Program *program)
 {
+    for (size_t i = 0; i < program->functions.count; ++i) {
+        if (program->functions.data[i]->default_count) return DEFAULT_IMAGE_VERSION;
+    }
     for (size_t i = 0; i < program->types.count; ++i) {
         const RecordShape *shape = program->types.data[i].shape;
         if (shape && shape->method_count) return RECEIVER_IMAGE_VERSION;
@@ -1060,7 +1068,7 @@ static bool image_body(ImageCodec *codec)
     Program *program = codec->program;
     uint32_t version = u32(codec, codec->input ? 0 : image_version(program));
     uint32_t native_count = u32(codec, NATIVE_COUNT);
-    uint32_t opcode_count = u32(codec, OP_COUNT);
+    uint32_t opcode_count = u32(codec, version == DEFAULT_IMAGE_VERSION ? OP_COUNT : OP_JUMP_BOUND);
     uint32_t type_count = u32(codec, TYPE_BUILTIN_COUNT);
     uint32_t flags = u32(codec, program->debug_info ? IMAGE_DEBUG : 0);
     bool version_3 = version == VERSION_3_IMAGE_VERSION;
@@ -1093,8 +1101,10 @@ static bool image_body(ImageCodec *codec)
         }
     }
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
-        opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
-    if ((!version_3 && version != IMAGE_VERSION && version != RECEIVER_IMAGE_VERSION) ||
+        version == DEFAULT_IMAGE_VERSION ? opcode_count == OP_COUNT :
+        opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_JUMP_BOUND;
+    if ((!version_3 && version != IMAGE_VERSION && version != RECEIVER_IMAGE_VERSION &&
+         version != DEFAULT_IMAGE_VERSION) ||
         !valid_tables || !valid_opcodes || flags > IMAGE_DEBUG) {
         return fail(codec, "compiled image version or VM instruction set does not match this player");
     }
@@ -1102,7 +1112,8 @@ static bool image_body(ImageCodec *codec)
     codec->opcode_count = opcode_count;
     codec->type_count = type_count;
     codec->version_3 = version_3;
-    codec->receiver_methods = version == RECEIVER_IMAGE_VERSION;
+    codec->receiver_methods = version >= RECEIVER_IMAGE_VERSION;
+    codec->parameter_defaults = version == DEFAULT_IMAGE_VERSION;
     program->debug_info = (flags & IMAGE_DEBUG) != 0;
     if (!IMAGE_VECTOR(codec, program->order, 60) || program->order.count > MODULE_LIMIT ||
         !IMAGE_VECTOR(codec, program->types, 17) || !IMAGE_VECTOR(codec, program->constants, 4) ||

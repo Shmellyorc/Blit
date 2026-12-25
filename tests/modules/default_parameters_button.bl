@@ -1,0 +1,25 @@
+export button_data := dict {
+    position : vec2
+    size : vec2
+    callback : fn = fn() end
+    disabled : bool = false
+}
+
+export fn create(position : vec2, size : vec2, callback : fn, disabled : bool = false) -> button_data
+    return button_data {
+        position = position
+        size = size
+        callback = callback
+        disabled = disabled
+    }
+end
+
+export player_data := dict { health : number }
+
+export (self : player_data) fn heal(amount : number = 10, limit : number = self.health + amount) -> void
+    if self.health + amount <= limit then
+        self.health += amount
+    else
+        self.health = limit
+    end
+end

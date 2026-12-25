@@ -382,6 +382,7 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                         expect(page.get_by_role("status")).to_have_text("Game ended.", timeout=20000)
                         assert save in messages, messages
                         assert "browser runtime verified" in messages, messages
+                        assert "default parameters verified" in messages, messages
                     assert not errors, errors
                     if simulate_no_adapter and not headed:
                         check_startup_errors(browser, url, target)
@@ -409,9 +410,12 @@ def main():
         project = Path(temp)
         architecture = args.target.removeprefix("web-")
         (project / "main.bl").write_text(
+            'import "./default_parameters" as default_parameters\n' +
             PROGRAM.replace("system.architecture.WASM32", f"system.architecture.{architecture.upper()}"),
             encoding="utf-8",
         )
+        for name in ("default_parameters.bl", "default_parameters_button.bl"):
+            shutil.copyfile(Path(__file__).with_name("modules") / name, project / name)
         shutil.copyfile(Path(__file__).with_name("fixtures") / "images/badge.svg", project / "badge.svg")
         metadata = {"name": "Browser runtime", "id": "org.blit.browser-runtime", "version": "1.0.0"}
         manifest = project / "blit.project"

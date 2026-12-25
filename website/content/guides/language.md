@@ -552,6 +552,19 @@ print(advance())
 
 ### Call with a named argument
 
+A named argument can skip an earlier parameter with a default. Here the
+first call uses both defaults, and the second leaves `health` at 100 while
+setting `speed` to 80.
+
+```blit
+fn spawn(position : vec2, health : number = 100, speed : number = 50) -> void
+    print(position, health, speed)
+end
+
+spawn(vec2(10, 20))
+spawn(vec2(10, 20), speed = 80)
+```
+
 ## Errors / Deferred cleanup
 
 ### Release on an early return

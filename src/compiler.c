@@ -16,6 +16,7 @@ typedef struct Local {
     size_t debug_index;
     Type type;
     uint32_t reg;
+    uint32_t callable;
     bool constant;
     Text literal;
     struct Local *next;
@@ -40,6 +41,7 @@ typedef struct Compiler {
     Diagnostic *diag;
     Local *locals;
     Local *scope_start;
+    const Parameter *pending_defaults;
     Loop *loop;
     uint32_t next_reg;
     uint32_t scope_depth;
@@ -416,9 +418,15 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
     for (Local *local = c->locals; local; local = local->next) {
         if (text_equal(local->name, name)) {
             *binding = (Binding){.name = name, .type = local->type, .slot = local->reg,
-                .callable = NO_INDEX, .constant = local->constant, .source = &c->fn->module->source,
+                .callable = local->callable, .constant = local->constant, .source = &c->fn->module->source,
                 .declaration = local->declaration, .literal = local->literal};
             return true;
+        }
+    }
+    for (const Parameter *p = c->pending_defaults; p; p = p->next) {
+        if (text_equal(name, p->name)) {
+            return error(c, span, "BL2002", "parameter '%.*s' is not initialized in this default expression",
+                         (int)name.length, name.data);
         }
     }
     Captures *captures = &c->fn->captures;
@@ -427,7 +435,7 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
         if (text_equal(capture.name, name)) {
             Local *local = captured_local(c->parent, capture.declaration);
             *binding = (Binding){.name = name, .type = capture.type, .slot = (uint32_t)i,
-                .callable = NO_INDEX, .constant = capture.constant, .captured = true,
+                .callable = local ? local->callable : NO_INDEX, .constant = capture.constant, .captured = true,
                 .source = &c->fn->module->source, .declaration = capture.declaration,
                 .literal = local ? local->literal : (Text){0}};
             return true;
@@ -444,7 +452,7 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
         return error(c, span, "BL0001", "cannot allocate another closure capture");
     }
     *binding = (Binding){.name = name, .type = capture.type, .slot = index,
-        .callable = NO_INDEX, .constant = capture.constant, .captured = true,
+        .callable = outer.callable, .constant = capture.constant, .captured = true,
         .source = &c->fn->module->source, .declaration = capture.declaration,
         .literal = outer.literal};
     return true;
@@ -1065,7 +1073,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         } else {
             const Function *fn = c->program->functions.data[target.callable];
             uint32_t receiver_count = target.bound_receiver ? 1 : 0;
-            required = maximum = fn->parameter_count - receiver_count;
+            maximum = fn->parameter_count - receiver_count;
+            required = maximum - fn->default_count;
             parameters = fn->parameters ? fn->parameters + receiver_count : NULL;
             result = fn->result;
         }
@@ -1100,7 +1109,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
     }
     uint32_t minimum = positional_coordinate ? coordinate_form->minimum_arguments : required;
-    if (count < minimum || count > maximum) {
+    bool script = target.callable != NO_INDEX && !target.native;
+    if ((!script && count < minimum) || count > maximum) {
         error(c, node->span, "BL2002", "wrong number of arguments");
         return expression_type(TYPE_INFER);
     }
@@ -1138,6 +1148,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     uint32_t positional = 0;
     uint32_t i = 0;
+    uint32_t supplied_required = 0;
     unsigned color_channels = 0;
     bool editor = c->program->analyze;
     bool analyze_paths = target.native && (editor || c->program->analyze_assets);
@@ -1176,6 +1187,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 }
             }
             parameter = index;
+            supplied_required += index < required;
             if (operation == NATIVE_COLOR) color_channels |= 1u << index;
             if (c->program->analyze && arg->name.length && !target.native && target.callable != NO_INDEX) {
                 const Function *fn = c->program->functions.data[target.callable];
@@ -1254,6 +1266,17 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             }
         }
         site.arguments[first_argument + i++] = (CallArgument){arg->name, arg->value->span, slot};
+    }
+    if (script && supplied_required < required) {
+        for (uint32_t j = positional; j < required; ++j) {
+            const Argument *arg = node->as.call.arguments;
+            while (arg && !text_equal(arg->name, parameters[j].name)) arg = arg->next;
+            if (!arg) {
+                Text name = parameters[j].name;
+                error(c, node->span, "BL2002", "missing argument '%.*s'", (int)name.length, name.data);
+                return expression_type(TYPE_INFER);
+            }
+        }
     }
     if (operation == NATIVE_COLOR) {
         const char *failure = color_constructor_error(color_channels);
@@ -1997,7 +2020,7 @@ static bool add_local(Compiler *c, Text name, Span span, Type type, uint32_t slo
         return false;
     }
     *local = (Local){.name = name, .declaration = span, .type = type, .reg = slot,
-        .constant = constant, .next = c->locals};
+        .callable = NO_INDEX, .constant = constant, .next = c->locals};
     if (c->program->debug_info) {
         DebugLocals *locals = &c->fn->debug_locals;
         local->debug_index = locals->count;
@@ -2017,6 +2040,15 @@ static bool add_local(Compiler *c, Text name, Span span, Type type, uint32_t slo
     }
     c->locals = local;
     return true;
+}
+
+static void local_callable(Compiler *c, uint32_t function)
+{
+    if (!c->program->functions.data[function]->default_count) return;
+    c->locals->callable = function;
+    if (c->program->analyze) {
+        c->program->references.data[c->locals->analysis_index].callable = function;
+    }
 }
 
 static bool compile_declaration(Compiler *c, const Node *node, bool module_scope)
@@ -2056,6 +2088,9 @@ static bool compile_declaration(Compiler *c, const Node *node, bool module_scope
             return false;
         }
         c->locals->literal = literal;
+        if (node->as.declaration.constant && node->as.declaration.initializer->kind == AST_FN) {
+            local_callable(c, value.callable);
+        }
     }
     return !c->diag->code;
 }
@@ -2814,13 +2849,14 @@ static bool compile_statements(Compiler *c, const Node *node, bool module_scope)
                     return error(c, node->span, "BL3001", "export is only allowed at module scope");
                 }
                 uint32_t slot = reg(c, node->span);
-                compile_closure(c, node, slot);
+                Expr closure = compile_closure(c, node, slot);
                 if (c->diag->code) {
                     return false;
                 }
                 instruction(c, node->span, OP_BIND, slot, slot, TYPE_FN);
                 ok = add_local(c, node->as.function.name, node->as.function.name_span,
                                TYPE_FN, slot, true);
+                if (ok) local_callable(c, closure.callable);
             }
             break;
         case AST_IMPORT:
@@ -2864,6 +2900,7 @@ static uint32_t add_function(Program *program, Module *module, const Node *node,
                 return NO_INDEX;
             }
             ++fn->parameter_count;
+            fn->default_count += p->default_value != NULL;
         }
         if (fn->parameter_count) {
             fn->parameters = arena_alloc(&program->arena,
@@ -3461,10 +3498,14 @@ static bool compile_function(Program *program, Function *fn, Diagnostic *diag, C
         return !diag->code;
     }
     const Node *body = fn->declaration ? fn->declaration->as.function.body : fn->module->statements;
+    const Parameter *p = fn->declaration ? fn->declaration->as.function.parameters : NULL;
     for (uint32_t i = 0; i < fn->parameter_count; ++i) {
+        reg(&c, fn->parameters[i].span);
+    }
+    uint32_t required = fn->parameter_count - fn->default_count;
+    for (uint32_t i = 0; i < required; ++i, p = p->next) {
         const ParameterInfo *param = &fn->parameters[i];
-        uint32_t slot = reg(&c, param->span);
-        if (!add_local(&c, param->name, param->span, param->type, slot, false)) {
+        if (!add_local(&c, param->name, param->span, param->type, i, false)) {
             return false;
         }
     }
@@ -3476,6 +3517,31 @@ static bool compile_function(Program *program, Function *fn, Diagnostic *diag, C
         if (!add_local(&c, fn->name, span, TYPE_FN, slot, true)) {
             return false;
         }
+        local_callable(&c, fn->index);
+    }
+    for (uint32_t i = required; i < fn->parameter_count; ++i, p = p->next) {
+        const ParameterInfo *param = &fn->parameters[i];
+        const Node *value = p->default_value;
+        c.pending_defaults = p;
+        uint32_t skip = instruction(&c, (Span){value->span.start, value->span.start}, OP_JUMP_BOUND, i, 0, 0);
+        uint32_t mark = c.next_reg;
+        uint32_t temporary = reg(&c, value->span);
+        Expr result = compile_expected(&c, value, temporary, param->type);
+        if (!require_type(&c, value->span, param->type, result)) {
+            diagnostic_note(diag, &fn->module->source, param->span, "while checking this parameter's default");
+            return false;
+        }
+        instruction(&c, value->span, OP_BIND_DEFAULT, i, temporary, 0);
+        c.next_reg = mark;
+        patch(&c, skip, next_ip(&c));
+        c.pending_defaults = NULL;
+        if (!add_local(&c, param->name, param->span, param->type, i, false)) {
+            return false;
+        }
+    }
+    if (fn->default_count) {
+        Span span = {fn->span.start, fn->span.start};
+        instruction(&c, span, OP_END_DEFAULTS, 0, 0, 0);
     }
     if (!compile_statements(&c, body, !fn->declaration)) {
         return false;

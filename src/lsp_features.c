@@ -82,17 +82,23 @@ typedef struct {
     Type result;
     const Native *native;
     Type enum_conversion;
+    const Parameter *syntax;
+    const Source *source;
 } Signature;
 
 static Signature signature(const Program *program, uint32_t callable, bool native)
 {
     if (native && callable < NATIVE_COUNT) {
         const Native *fn = &natives[callable];
-        return (Signature){fn->parameters, fn->parameter_count, fn->minimum_arguments, fn->result, fn, TYPE_INFER};
+        return (Signature){.parameters = fn->parameters, .count = fn->parameter_count,
+                           .required = fn->minimum_arguments, .result = fn->result, .native = fn};
     }
     if (!native && callable < program->functions.count) {
         const Function *fn = program->functions.data[callable];
-        return (Signature){fn->parameters, fn->parameter_count, fn->parameter_count, fn->result, NULL, TYPE_INFER};
+        return (Signature){.parameters = fn->parameters, .count = fn->parameter_count,
+                           .required = fn->parameter_count - fn->default_count, .result = fn->result,
+                           .syntax = fn->declaration ? fn->declaration->as.function.parameters : NULL,
+                           .source = &fn->module->source};
     }
     return (Signature){.result = TYPE_INFER};
 }
@@ -103,6 +109,7 @@ static Signature reference_signature(Signature sig, const SemanticReference *ref
     sig.enum_conversion = ref->enum_conversion;
     if (ref->receiver_method && sig.count) {
         ++sig.parameters;
+        if (sig.syntax) sig.syntax = sig.syntax->next;
         --sig.count;
         if (sig.required) --sig.required;
     }
@@ -154,7 +161,8 @@ static void signature_label(WireOutput *label, const Program *program, Text name
     if (sig.count == NO_INDEX) {
         wire_raw(label, "values : any...");
     } else {
-        for (uint32_t i = 0; i < sig.count; ++i) {
+        const Parameter *syntax = sig.syntax;
+        for (uint32_t i = 0; i < sig.count; ++i, syntax = syntax ? syntax->next : NULL) {
             if (i) {
                 wire_raw(label, ", ");
             }
@@ -178,7 +186,12 @@ static void signature_label(WireOutput *label, const Program *program, Text name
                 wire_raw(label, type_name(param->alternate));
             }
             if (i >= sig.required) {
-                wire_raw(label, " = optional");
+                wire_raw(label, " = ");
+                if (syntax && syntax->default_value) {
+                    wire_append(label, slice(sig.source, syntax->default_value->span));
+                } else {
+                    wire_raw(label, "optional");
+                }
             }
         }
     }
@@ -523,9 +536,13 @@ static void complete_module(Completion *list, const Program *program, const Modu
 {
     for (const Symbol *symbol = module ? module->symbols : NULL; symbol; symbol = symbol->next) {
         if (!exported_only || symbol->exported) {
-            SemanticKind kind = symbol->global == NO_INDEX ? SEMANTIC_TYPE :
-                symbol->function != NO_INDEX ? SEMANTIC_FUNCTION : SEMANTIC_VALUE;
-            complete(list, symbol->name, completion_kind(kind), types_name(&program->types, symbol->type));
+            if (symbol->function != NO_INDEX) {
+                complete_callable(list, program, symbol->name, completion_kind(SEMANTIC_FUNCTION),
+                                  signature(program, symbol->function, false));
+            } else {
+                SemanticKind kind = symbol->global == NO_INDEX ? SEMANTIC_TYPE : SEMANTIC_VALUE;
+                complete(list, symbol->name, completion_kind(kind), types_name(&program->types, symbol->type));
+            }
         }
     }
 }
@@ -1404,8 +1421,9 @@ static void signature_help(const Program *program, const Source *source, size_t 
     write_signature(out, program, name, sig);
     if (sig.native == &natives[NATIVE_ADD]) {
         const Native *dictionary = &native_dict_add;
-        Signature alternate = {dictionary->parameters, dictionary->parameter_count, dictionary->minimum_arguments,
-                               dictionary->result, dictionary, TYPE_INFER};
+        Signature alternate = {.parameters = dictionary->parameters, .count = dictionary->parameter_count,
+                               .required = dictionary->minimum_arguments, .result = dictionary->result,
+                               .native = dictionary};
         wire_raw(out, ",");
         write_signature(out, program, name, alternate);
     } else if (sig.native == &natives[NATIVE_CONVERT]) {

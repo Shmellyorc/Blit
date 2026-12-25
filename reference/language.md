@@ -719,6 +719,76 @@ each other’s changes. Keep any arrays or dictionaries they borrow alive
 for as long as those functions need them. Blit rejects assignments that
 would create a cycle between automatically managed closures.
 
+### Default function parameters
+
+Write `= expression` after a parameter to give it a default. All required
+parameters come first. Omit the trailing arguments to use their defaults,
+or name a later argument to supply it while skipping an earlier one.
+
+```blit
+fn spawn(position : vec2, health : number = 100, speed : number = 50) -> void
+    print(position, health, speed)
+end
+
+spawn(vec2(10, 20))
+spawn(vec2(10, 20), 200)
+spawn(vec2(10, 20), speed = 80)
+spawn(vec2(10, 20), health = 200, speed = 80)
+```
+
+Blit evaluates the written arguments in call order, then evaluates each
+omitted default once in parameter order before running the body. Supplying
+an argument skips its default entirely. A default can use earlier parameters
+and names from the function's declaration scope. A self-reference or a
+reference to a later parameter is an error. Defaults follow the same type
+and numeric conversion rules as supplied arguments. A missing required
+argument, an unknown argument name, a duplicate argument, or a value of
+the wrong type is an error.
+
+The same rules apply across modules, through function values, and to
+receiver methods. A receiver is bound before defaults are evaluated, so a
+default can read its fields.
+
+```blit
+export player_data := dict { health : number }
+
+export (self : player_data) fn heal(amount : number = 10,
+                                    limit : number = self.health + amount) -> void
+    if self.health + amount <= limit then self.health += amount
+    else self.health = limit end
+end
+
+player := player_data(health = 30)
+player.heal()
+heal_player := player.heal
+heal_player(limit = 45)
+print(player.health)
+free(player)
+```
+
+Explicit managed arguments are borrowed as usual. An array or dictionary
+created by a default is fresh for that invocation. A default that reads
+an existing collection borrows it. The call releases default-created
+resources it still owns after its deferred cleanup, including on failure.
+Returning an owning value or adopting it into another owner transfers
+ownership as usual. A closure can borrow a default-created collection
+while the call is active, including across suspension. To use the closure
+after the call, transfer the collection to an explicit owner that lives
+as long as the closure needs it.
+
+```blit
+fn build_reader(values : array[int] = [4, 7]) -> dict
+    read := fn(index : int = 0) -> int return values[index] end
+    return {values := values, read := read}
+end
+
+reader := build_reader()
+print(reader.read(), reader.read(index = 1))
+free(reader)
+```
+
+### Loops
+
 ```blit
 for i in 5 then print(i) end               // 0, 1, 2, 3, 4
 for i in 2..10 step 2 then print(i) end     // 2, 4, 6, 8

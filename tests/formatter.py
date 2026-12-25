@@ -83,6 +83,22 @@ with tempfile.TemporaryDirectory() as folder:
     assert format_run("-", data=nested).stdout == nested
     defaults = b"pos:vec2\nconst quota:number\nitems:array [byte]\n"
     assert format_run("-", data=defaults).stdout == b"pos : vec2\nconst quota : number\nitems : array[byte]\n"
+    parameter_defaults = (b'fn bounds(origin:vec2=vec2.ZERO, size:vec2=vec2(32))->rect\n'
+                          b'return rect(origin,size)\nend\n'
+                          b'fn total(\n// collection to count\nitems:array[int]=[1,2],\n'
+                          b'extra:int=count({value:=vec2(1+2)})\n)->int\nreturn count(items)+extra\nend\n'
+                          b'print(bounds(),total())\n')
+    formatted_parameters = (b'fn bounds(origin : vec2 = vec2.ZERO, size : vec2 = vec2(32)) -> rect\n'
+                            b'    return rect(origin, size)\nend\n'
+                            b'fn total(\n    // collection to count\n    items : array[int] = [1, 2],\n'
+                            b'    extra : int = count({ value := vec2(1 + 2) })\n) -> int\n'
+                            b'    return count(items) + extra\nend\nprint(bounds(), total())\n')
+    assert format_run("-", data=parameter_defaults).stdout == formatted_parameters
+    assert format_run("-", data=formatted_parameters).stdout == formatted_parameters
+    for contents in (parameter_defaults, formatted_parameters):
+        formatted.write_bytes(contents)
+        run = subprocess.run([BLIT, formatted], capture_output=True, check=True, timeout=8)
+        assert run.stdout.endswith(b" 3\n") and not run.stderr, run
     enum_calls = b'record:=dict{type:ores .ore_type}\nore:=convert(to=ores . ore_type,value="Dirt")\n'
     formatted_enum_calls = b'record := dict { type : ores.ore_type }\nore := convert(to = ores.ore_type, value = "Dirt")\n'
     assert format_run("-", data=enum_calls).stdout == formatted_enum_calls

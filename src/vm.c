@@ -109,6 +109,8 @@ typedef struct {
     uint32_t destination;
     Value self;
     bool requires_result;
+    uint64_t default_scope;
+    uint64_t default_claim;
 } Frame;
 
 typedef struct {
@@ -873,7 +875,7 @@ static bool bind_arguments(Vm *vm, const Frame *caller, CallSite site, const Par
                            uint32_t minimum, uint32_t maximum, Slot *destination, ArgumentAccess access,
                            const Value *captured)
 {
-    if (site.count < minimum || site.count > maximum) {
+    if (site.count > maximum || (access != ARGUMENT_BORROW && site.count < minimum)) {
         return runtime_error(vm, caller, "wrong number of arguments");
     }
     uint32_t positional = 0;
@@ -11689,7 +11691,8 @@ static bool invoke_function(Vm *vm, Frame caller, Value value, const Function *f
         ++signature;
         --count;
     }
-    if (!bind_arguments(vm, &caller, site, signature, count, count, parameters, ARGUMENT_BORROW, captured)) {
+    if (!bind_arguments(vm, &caller, site, signature, count - fn->default_count, count,
+                        parameters, ARGUMENT_BORROW, captured)) {
         pop_frame(vm, true);
         return false;
     }
@@ -12201,6 +12204,21 @@ static bool execute_return(Vm *vm, Frame frame, Value value)
     value_retain(result);
     while (vm->fiber->scopes.count > frame.scope_base) {
         if (!pop_scope(vm, frame, false)) {
+            value_release(result);
+            return false;
+        }
+    }
+    if (frame.default_scope) {
+        // Keep an owned result in this frame until the other default roots
+        // have been released and any lifecycle failure has been handled.
+        if (value_is_managed(result) &&
+            !check_heap(vm, &frame, active_span(&frame),
+                        heap_return(&vm->heap, frame.id, frame.id, result, &result))) {
+            value_release(result);
+            return false;
+        }
+        heap_unwind_scope(&vm->heap, frame.default_scope);
+        if (vm->fiber->diag.code) {
             value_release(result);
             return false;
         }
@@ -12837,6 +12855,38 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
         }
         case OP_JUMP:
             frame->ip = ins.a;
+            break;
+        case OP_JUMP_BOUND:
+            if (get_register(vm, frame, ins.a)->bound) {
+                frame->ip = ins.b;
+            } else if (!frame->default_scope) {
+                if (!push_scope(vm, frame)) return false;
+                frame->default_scope = active_scope(vm)->id;
+                frame->default_claim = vm->heap.last_claim;
+            }
+            break;
+        case OP_BIND_DEFAULT: {
+            Slot *slot = get_register(vm, frame, ins.a);
+            if (!frame->default_scope || active_scope(vm)->id != frame->default_scope || slot->bound) {
+                return runtime_error(vm, frame, "invalid default parameter initialization");
+            }
+            RootLocation root = {.frame = frame->id, .slot = ins.a, .scope = frame->default_scope};
+            if (!initialize_slot(vm, frame, span, slot, frame->fn->parameters[ins.a].type,
+                                 read_value(vm, frame, ins.b), &root)) return false;
+            // The binding belongs to the function's lexical scope. Only roots created by
+            // defaults belong to the cleanup scope, independently of later assignments.
+            slot->scope = vm->fiber->scopes.data[frame->scope_base].id;
+            break;
+        }
+        case OP_END_DEFAULTS:
+            if (frame->default_scope) {
+                if (active_scope(vm)->id != frame->default_scope) {
+                    return runtime_error(vm, frame, "invalid default parameter scope");
+                }
+                // Keep the roots through the body and its defers.
+                --vm->fiber->scopes.count;
+                if (frame->default_claim == vm->heap.last_claim) frame->default_scope = 0;
+            }
             break;
         case OP_SWITCH: {
             Value selector = read_value(vm, frame, ins.a);

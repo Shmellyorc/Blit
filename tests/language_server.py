@@ -125,6 +125,62 @@ assert(api.update(1, 2) == 3)
     assert extra_end["range"]["start"] == {"line": nested.count("\n"), "character": 0}, extra_end
     client.send("textDocument/didClose", {"textDocument": document(nested_uri)})
 
+    api_defaults = """export actor := dict { health : int }
+export (self : actor) fn heal(amount : int = 10) -> void
+    self.health += amount
+end
+export fn pick(base : int, amount : int = base + 2) -> int
+    return amount
+end
+"""
+    defaults_api_uri = (root / "defaults_api.bl").as_uri()
+    defaults_uri = (root / "defaults.bl").as_uri()
+    calls = """import "./defaults_api" as api
+player := api.actor(health = 10)
+player.heal()
+print(api.pick(base = 4))
+print(api.pick(4, amount = 8))
+free(player)
+"""
+    for uri, code in ((defaults_api_uri, api_defaults), (defaults_uri, calls)):
+        client.send("textDocument/didOpen", {"textDocument": {
+            "uri": uri, "languageId": "blit", "version": 1, "text": code}})
+        assert client.diagnostics(uri, 1) == []
+    receiver = choose(defaults_uri, calls, 2, "heal(", True)
+    hint = client.query("textDocument/signatureHelp", receiver)
+    assert hint["signatures"][0]["label"] == "fn heal(amount : int = 10) -> void", hint
+    hover = client.query("textDocument/hover", choose(defaults_uri, calls, 4, "pick"))
+    assert hover["contents"]["value"] == "fn pick(base : int, amount : int = base + 2) -> int", hover
+    hint = client.query("textDocument/signatureHelp", choose(defaults_uri, calls, 4, "amount =", True))
+    assert hint["activeParameter"] == 1 and hint["signatures"][0]["label"] == hover["contents"]["value"], hint
+    supplied = choose(defaults_uri, calls, 3, "base")
+    parameter = choose(defaults_api_uri, api_defaults, 4, "base")
+    definition = client.query("textDocument/definition", supplied)
+    assert definition["uri"] == defaults_api_uri and definition["range"]["start"] == parameter["position"], definition
+    used_in_default = choose(defaults_api_uri, api_defaults, 4, "base +")
+    assert client.query("textDocument/definition", used_in_default) == definition
+    renamed = client.query("textDocument/rename", dict(used_in_default, newName="starting"))["changes"]
+    assert set(renamed) == {defaults_api_uri, defaults_uri}, renamed
+    assert {edit["range"]["start"]["character"] for edit in renamed[defaults_api_uri]} == {
+        parameter["position"]["character"], used_in_default["position"]["character"],
+    }, renamed
+    [named_edit] = renamed[defaults_uri]
+    assert named_edit["range"]["start"] == supplied["position"], renamed
+    incomplete = calls + "print(api.pi)\n"
+    client.send("textDocument/didChange", {"textDocument": {"uri": defaults_uri, "version": 2},
+                                         "contentChanges": [{"text": incomplete}]})
+    assert client.diagnostics(defaults_uri, 2)
+    candidates = client.query("textDocument/completion", choose(defaults_uri, incomplete, 6, "api.pi", True))
+    [completed] = [item for item in candidates if item["label"] == "pick"]
+    assert completed["detail"] == hover["contents"]["value"], candidates
+    invalid = calls + "print(api.pick(amount = 8))\n"
+    client.send("textDocument/didChange", {"textDocument": {"uri": defaults_uri, "version": 3},
+                                         "contentChanges": [{"text": invalid}]})
+    [missing] = client.diagnostics(defaults_uri, 3)
+    assert missing["message"] == "missing argument 'base'" and missing["range"]["start"]["line"] == 6, missing
+    for uri in (defaults_uri, defaults_api_uri):
+        client.send("textDocument/didClose", {"textDocument": document(uri)})
+
     score = choose(source_uri, source, 4, "score")
     hello = client.query("textDocument/hover", score)
     assert hello["contents"]["value"] == "fn score(points : number, bonus : number) -> number", hello

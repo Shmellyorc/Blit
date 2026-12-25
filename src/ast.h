@@ -25,6 +25,7 @@ typedef struct Parameter {
     Text name;
     Type type;
     Span span;
+    Node *default_value;
     struct Parameter *next;
 } Parameter;
 
