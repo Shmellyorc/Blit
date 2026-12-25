@@ -163,7 +163,8 @@ bool camera_transform(const Camera *camera, Vec2 size, CameraTransform *transfor
         *transform = (CameraTransform){.cosine = 1, .zoom = 1};
         return true;
     }
-    Vec2 focus = bounded_focus(camera, size, camera->position);
+    Vec2 position = camera->smoothing > 0 ? camera->position : camera->target;
+    Vec2 focus = bounded_focus(camera, size, position);
     double cosine = camera->cosine, sine = camera->sine, zoom = camera->zoom;
     Vec2 translation = {
         size.x / 2 + camera->offset.x - zoom * (cosine * focus.x + sine * focus.y),

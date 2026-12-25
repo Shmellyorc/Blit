@@ -368,7 +368,7 @@ debug.weighted Color for cells with movement costs.
 draw.a First corner of the triangle.
 draw.b Second corner of the triangle.
 draw.blit.origin Pivot in pixels relative to the selected region.
-draw.blit.position Where to place the pivot on the drawing surface.
+draw.blit.position Place the pivot at a position, or also size the selected source region with a destination rectangle.
 draw.blit.rotation Clockwise angle in degrees.
 draw.blit.scale Horizontal and vertical scale. A negative value mirrors that axis.
 draw.blit.source Image, canvas or animation instance to draw.

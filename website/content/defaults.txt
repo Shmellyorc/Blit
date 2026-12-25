@@ -8,6 +8,7 @@ checked_binary.endian Defaults to little-endian. Byte order has no effect on one
 checked_binary.matches_layout.length Omit to compare the remaining regions through their ends.
 camera.set_bounds.bounds Omit or pass nil to remove the movement constraint.
 camera.world_to_screen.size Omit to use the current target size.
+camera.visible_bounds.size Omit to use the current logical drawing target size.
 camera.screen_to_world.size Omit to use the current target size.
 core.add.adopt Defaults to true.
 core.copy.deep Defaults to false (a shallow copy).
