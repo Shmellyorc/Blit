@@ -77,6 +77,10 @@ with tempfile.TemporaryDirectory() as folder:
                            b"        print(value)\n    else\n        print(2)\nend\n")
     assert format_run("-", data=selection).stdout == formatted_selection
     assert format_run("-", data=formatted_selection).stdout == formatted_selection
+    nested = (ROOT / "tests/scripts/nested_control_flow.bl").read_bytes().replace(b"\r\n", b"\n")
+    unindented = b"\r\n".join(line.lstrip() for line in nested.split(b"\n"))
+    assert format_run("-", data=unindented).stdout == nested
+    assert format_run("-", data=nested).stdout == nested
     defaults = b"pos:vec2\nconst quota:number\nitems:array [byte]\n"
     assert format_run("-", data=defaults).stdout == b"pos : vec2\nconst quota : number\nitems : array[byte]\n"
     enum_calls = b'record:=dict{type:ores .ore_type}\nore:=convert(to=ores . ore_type,value="Dirt")\n'

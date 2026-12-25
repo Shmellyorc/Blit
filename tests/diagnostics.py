@@ -56,6 +56,38 @@ with tempfile.TemporaryDirectory() as folder:
     entry = fixture(root, "syntax.bl", "fn invalid(\n")
     _, [event] = run(entry, "--check")
     assert event["code"] == "BL1003" and "expected" in event["message"], event
+
+    unclosed = "if false then\nelse\n    if true then end\n"
+    for text, line, message in (
+        (unclosed, 4, "expected 'end', found 'end of file'"),
+        (unclosed + "end\nend\n", 5, "expected 'end of file', found 'end'"),
+        ("for i in 1 then\n    if true then\n    case 1 then\nend\nend\n", 3, "expected 'end', found 'case'"),
+    ):
+        entry = fixture(root, "unbalanced.bl", text)
+        _, [event] = run(entry, "--check")
+        assert event["code"] == "BL1003" and event["message"] == message, event
+        assert event["location"]["start"]["line"] == line, event
+
+    def mixed_nesting(depth):
+        openers = ("if false then\nelse\n", "switch 1\ncase 1 then\n",
+                   "for i in 1 then\n", "defer then\n")
+        body = "".join(openers[i % len(openers)] for i in range(depth))
+        return ("reached := 0\nfn nested() -> void\n" + body + "reached += 1\n" + "end\n" * depth +
+                "end\nnested()\nassert(reached == 1)\n")
+
+    # The module and function body occupy two levels of the 128-block limit.
+    entry = fixture(root, "deep.bl", mixed_nesting(126))
+    result = subprocess.run([BINARY, "--no-jit", entry], capture_output=True, timeout=8)
+    assert result.returncode == 0 and not result.stdout and not result.stderr, result
+    for depth in (127, 1024):
+        entry = fixture(root, "too_deep.bl", mixed_nesting(depth))
+        _, [event] = run(entry, "--check")
+        assert event["code"] == "BL1003" and event["message"] == "block nesting exceeds 128", event
+    chain = "if false then " + "else if false then " * 512 + "else assert(true) end\n"
+    entry = fixture(root, "flat_chain.bl", chain)
+    result = subprocess.run([BINARY, "--no-jit", entry], capture_output=True, timeout=8)
+    assert result.returncode == 0 and not result.stdout and not result.stderr, result
+
     entry = fixture(root, "imports.bl", 'import "/missing" as absent\n')
     _, [event] = run(entry, "--root", root, "--check")
     assert event["code"] == "BL3001" and event["help"], event

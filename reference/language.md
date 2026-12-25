@@ -713,6 +713,9 @@ second names `amount` explicitly. Put positional arguments first. Named
 arguments can follow in any order, but each parameter gets one value.
 Blit evaluates arguments in the order you write them.
 
+Write `else if` on one line to continue a conditional with a shared `end`.
+An `if` that starts on a new line in an `else` body has its own `end`.
+
 A parameter without a type accepts any value. If you declare a return
 type such as `number`, every path that returns a result must match that
 type. Without a return annotation, you can return a value or use `return`
