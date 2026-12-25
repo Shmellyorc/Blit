@@ -39,7 +39,7 @@
   "Geometry": "Test whether a point hits a button, check the distance to a pickup and compare bounding boxes in Blit.",
   "Spatial indexing": "Find nearby objects without scanning an entire scene. Insert, move, query and remove entries in a Blit spatial index.",
   "Grid": "Trace cells across a grid, include diagonal neighbors and reuse a cell selection for board and tile-based games.",
-  "Fonts and text": "Measure a label, check character coverage and center a title using the same font settings for measurement and drawing.",
+  "Fonts and text": "Measure a label, check character coverage, size a dialogue box and center a button label using shared text layout.",
   "Layered scenes": "Load a menu from its own Blit file, manage scene layers and preview a wipe transition between two canvases.",
   "Localization": "Load translations from a JSON catalog, insert a player name and choose the right plural form for an item count in Blit.",
   "Text": "Work with Unicode text in Blit. Clean up a player name, edit a list of labels and compare strings across letter cases.",

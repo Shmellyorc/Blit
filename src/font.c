@@ -619,13 +619,13 @@ static const char *rasterize(FontBacking *face, uint32_t index, int stroke, Font
     return failure;
 }
 
-static size_t cache_slot(FontGlyphCache *cache, size_t capacity, uint32_t index, int size, int stroke)
+static size_t cache_slot(FontGlyphCache *cache, size_t capacity, uint32_t index, int size, int stroke, bool hard_outline)
 {
     uint32_t key = index * UINT32_C(2654435761) ^ (uint32_t)size * UINT32_C(2246822519) ^
-                   (uint32_t)stroke * UINT32_C(3266489917);
+                   (uint32_t)stroke * UINT32_C(3266489917) ^ (hard_outline ? UINT32_C(0x85ebca6b) : 0);
     size_t slot = key & (capacity - 1);
     while (cache[slot].occupied && (cache[slot].index != index || cache[slot].size != size ||
-                                    cache[slot].stroke != stroke)) {
+                                    cache[slot].stroke != stroke || cache[slot].hard_outline != hard_outline)) {
         slot = (slot + 1) & (capacity - 1);
     }
     return slot;
@@ -647,7 +647,7 @@ static bool grow_cache(FontBacking *face)
     for (size_t i = 0; i < face->cache_capacity; ++i) {
         FontGlyphCache entry = face->cache[i];
         if (entry.occupied) {
-            cache[cache_slot(cache, size, entry.index, entry.size, entry.stroke)] = entry;
+            cache[cache_slot(cache, size, entry.index, entry.size, entry.stroke, entry.hard_outline)] = entry;
         }
     }
     free(face->cache);
@@ -661,10 +661,11 @@ bool font_can_use_sdf(const FontBacking *face)
     return face->face && FT_IS_SCALABLE(face->face);
 }
 
-static const char *bitmap_outline(FontBacking *face, uint32_t index, double size, double stroke, FontGlyph *result)
+static const char *bitmap_outline(FontBacking *face, uint32_t index, double size, double stroke,
+                                  bool hard_outline, FontGlyph *result)
 {
     FontGlyph glyph;
-    const char *failure = font_glyph(face, index, size, 0, false, &glyph);
+    const char *failure = font_glyph(face, index, size, 0, false, false, &glyph);
     if (failure || !glyph.image) {
         if (!failure) {
             *result = glyph;
@@ -673,25 +674,27 @@ static const char *bitmap_outline(FontBacking *face, uint32_t index, double size
     }
     Image *mask;
     int padding;
-    failure = image_outline_mask(glyph.image, stroke / glyph.scale, &mask, &padding);
+    failure = image_outline_mask(glyph.image, stroke / glyph.scale, hard_outline, &mask, &padding);
     if (!failure) {
-        double border = padding * glyph.scale;
-        *result = (FontGlyph){mask, glyph.left - border, glyph.top + border, glyph.scale};
+        *result = glyph;
+        result->image = mask;
+        result->padding = padding;
     }
     return failure;
 }
 
-const char *font_glyph(FontBacking *face, uint32_t index, double size, double stroke, bool sdf, FontGlyph *result)
+const char *font_glyph(FontBacking *face, uint32_t index, double size, double stroke, bool sdf,
+                       bool hard_outline, FontGlyph *result)
 {
     if (!face->face) {
         const BitmapGlyph *cell = index ? face->bitmap + index - 1 : NULL;
         double scale = size / face->bitmap_height;
         if (!cell || cell->codepoint == ' ') {
-            *result = (FontGlyph){NULL, 0, size, scale};
+            *result = (FontGlyph){.top = size, .scale = scale};
             return NULL;
         }
         if (stroke == 0) {
-            *result = (FontGlyph){cell->image, 0, size - cell->top * scale, scale};
+            *result = (FontGlyph){.image = cell->image, .top = size - cell->top * scale, .scale = scale};
             return NULL;
         }
     }
@@ -704,12 +707,12 @@ const char *font_glyph(FontBacking *face, uint32_t index, double size, double st
     int stroke64 = sdf ? -1 : (int)lround(stroke * 64);
     int key_size = (int)lround((sdf ? sdf_size : size) * 64);
     size_t slot = face->cache_capacity ?
-        cache_slot(face->cache, face->cache_capacity, index, key_size, stroke64) : 0;
+        cache_slot(face->cache, face->cache_capacity, index, key_size, stroke64, hard_outline) : 0;
     if (face->cache_capacity && face->cache[slot].occupied) {
         *result = face->cache[slot].glyph;
     } else {
         failure = stroke > 0 && !font_can_use_sdf(face) ?
-            bitmap_outline(face, index, size, stroke, result) : rasterize(face, index, stroke64, result);
+            bitmap_outline(face, index, size, stroke, hard_outline, result) : rasterize(face, index, stroke64, result);
         if (failure) {
             return failure;
         }
@@ -725,8 +728,9 @@ const char *font_glyph(FontBacking *face, uint32_t index, double size, double st
             image_destroy(result->image);
             return "out of memory growing font glyph cache";
         }
-        slot = cache_slot(face->cache, face->cache_capacity, index, key_size, stroke64);
-        face->cache[slot] = (FontGlyphCache){*result, index, key_size, stroke64, true};
+        slot = cache_slot(face->cache, face->cache_capacity, index, key_size, stroke64, hard_outline);
+        face->cache[slot] = (FontGlyphCache){.glyph = *result, .index = index, .size = key_size,
+                                            .stroke = stroke64, .occupied = true, .hard_outline = hard_outline};
         face->cache_bytes += bytes;
         ++face->cache_count;
     }

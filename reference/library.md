@@ -346,6 +346,11 @@ native cell height for texture fonts. The font size is independent of the
 available area. Wrapping and spacing use logical pixels. `sdf` uses FreeType
 signed distance fields for scalable glyphs.
 
+Texture font outlines use hard pixel edges with nearest filtering and
+smooth coverage with linear filtering. Scalable font outlines remain
+smooth. A texture font shadow uses the glyph's own alpha, multiplied by
+the alpha in `shadow_color`, and follows the destination's sampling filter.
+
 Text can be a string or an array of strings and dictionaries containing
 `text` and an optional `color`. HarfBuzz shapes each font and script run.
 SheenBidi orders directional runs, and line breaks and source text positions

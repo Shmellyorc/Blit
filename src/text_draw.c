@@ -9,7 +9,9 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
 {
     FontGlyph glyph;
     bool distance_field = sdf && font_can_use_sdf(placement->face);
-    const char *failure = font_glyph(placement->face, placement->index, size, stroke, distance_field, &glyph);
+    bool snap = !placement->face->face && !graphics_target_linear(graphics);
+    const char *failure = font_glyph(placement->face, placement->index, size, stroke, distance_field,
+                                     snap && stroke > 0, &glyph);
     if (failure || !glyph.image) {
         return failure;
     }
@@ -19,10 +21,13 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
         .linear = distance_field || (placement->face->face && glyph.scale != 1),
         .has_filter = placement->face->face != NULL, .distance_field = distance_field,
     };
-    if (!placement->face->face && !graphics_target_linear(graphics)) {
-        // Align bitmap glyphs to the destination grid at nearest-sampling boundaries.
+    if (snap) {
+        // Align the glyph before offsetting the mask so every stroke shares the fill's sample grid.
         drawing.position = graphics_align_to_raster(graphics, drawing.position);
     }
+    double border = glyph.padding * glyph.scale;
+    drawing.position.x -= border;
+    drawing.position.y -= border;
     if (clip) {
         ImageView image = image_view(glyph.image);
         Vec2 at = drawing.position;

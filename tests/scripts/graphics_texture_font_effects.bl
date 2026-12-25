@@ -1,0 +1,151 @@
+import canvas
+import draw as paint
+import font
+import image
+import math
+import window
+
+fn check_outline(actual : canvas, expected : canvas, face : font, size : number, thickness : number) -> void
+    pixels := canvas.pixel_size(actual)
+    logical := canvas.size(actual)
+    density := vec2(pixels.x / logical.x, pixels.y / logical.y)
+    position := vec2(12.4, 12.4)
+    snapped := vec2(math.floor(position.x * density.x + 0.5) / density.x,
+                    math.floor(position.y * density.y + 0.5) / density.y)
+    radius := thickness / size
+    margin := math.floor(radius)
+    paint.target(expected)
+    paint.clear(#00000000)
+    for y in -margin..margin + 1 then
+        for x in -margin..margin + 1 then
+            if x * x + y * y <= radius * radius then
+                paint.rect(rect(snapped.x + x * size, snapped.y + y * size, size, size), #ffffff)
+            end
+        end
+    end
+    paint.rect(rect(snapped.x, snapped.y, size, size), #35ef71)
+    paint.target(actual)
+    paint.clear(#00000000)
+    paint.text("X", position, #35ef71, font = face, size = size, outline = thickness, outline_color = #ffffff)
+
+    a := canvas.to_image(actual)
+    b := canvas.to_image(expected)
+    defer free(a)
+    defer free(b)
+    for y in pixels.y then
+        for x in pixels.x then
+            pixel := image.get_pixel(a, x, y)
+            assert(pixel.a == 0 or pixel.a == 255, "partly transparent nearest outline at {x}, {y}, thickness {thickness}")
+            // At exactly half a raster pixel, texture sampling and triangle edge inclusion may choose either side.
+            tx := (x + 0.5 - snapped.x * density.x) / (size * density.x)
+            ty := (y + 0.5 - snapped.y * density.y) / (size * density.y)
+            if math.abs(tx - math.floor(tx + 0.5)) > 0.00001 and math.abs(ty - math.floor(ty + 0.5)) > 0.00001 then
+                assert(pixel == image.get_pixel(b, x, y), "outline mismatch at {x}, {y}, thickness {thickness}")
+            end
+        end
+    end
+end
+
+fn check_shadow(target : canvas, face : font, expected_alpha : number) -> void
+    paint.target(target)
+    paint.clear(#00000000)
+    paint.text("X", vec2(4, 3), #35ef71, font = face, size = 4, shadow = vec2(8, 7), shadow_color = #236de080)
+    pixels := canvas.to_image(target)
+    defer free(pixels)
+    logical := canvas.size(target)
+    size := image.size(pixels)
+    density := vec2(size.x / logical.x, size.y / logical.y)
+    fill := vec2(math.floor(4 * density.x + 0.5), math.floor(3 * density.y + 0.5))
+    shadow := vec2(math.floor(12 * density.x + 0.5), math.floor(10 * density.y + 0.5))
+    for y in size.y then
+        for x in size.x then
+            pixel := image.get_pixel(pixels, x, y)
+            center := vec2(x + 0.5, y + 0.5)
+            alpha := 0
+            if center.x >= fill.x and center.x < fill.x + 4 * density.x and
+                center.y >= fill.y and center.y < fill.y + 4 * density.y then alpha = 255 end
+            if center.x >= shadow.x and center.x < shadow.x + 4 * density.x and
+                center.y >= shadow.y and center.y < shadow.y + 4 * density.y then alpha = expected_alpha end
+            assert(pixel.a == alpha, "shadow alpha mismatch at {x}, {y}")
+        end
+    end
+end
+
+sheet := image.create(3, 3, #ff00ff)
+image.set_pixel(sheet, 1, 1, #ffffff)
+face := font.from_image(sheet, "X", spacing = 0, line_spacing = 0)
+free(sheet)
+window.create(72, 72, "Texture font effects", 72, 72, window.scale.STRETCH, hidden = true, filter = window.filter.NEAREST)
+fixed := canvas.create(26, 26, canvas.resolution.FIXED, window.filter.NEAREST)
+fixed_reference := canvas.create(26, 26, canvas.resolution.FIXED, window.filter.NEAREST)
+dense := canvas.create(26, 26, canvas.resolution.WINDOW_DENSITY, window.filter.NEAREST)
+dense_reference := canvas.create(26, 26, canvas.resolution.WINDOW_DENSITY, window.filter.NEAREST)
+viewports := [72, 48, 36, 24]
+for width in viewports then
+    window.set_viewport(width, width, window.scale.STRETCH, filter = window.filter.NEAREST)
+    for thickness in 1..5 then
+        check_outline(dense, dense_reference, face, 1, thickness)
+        check_outline(dense, dense_reference, face, 2, thickness)
+        check_outline(fixed, fixed_reference, face, 1, thickness)
+    end
+    check_shadow(dense, face, 128)
+    check_shadow(fixed, face, 128)
+end
+free(viewports)
+
+// Switching filters on the same font exercises both cached versions of the stroke.
+paint.target(fixed)
+canvas.set_filter(fixed, window.filter.LINEAR)
+paint.clear(#00000000)
+paint.text("X", vec2(10, 10), #35ef71, font = face, outline = 2, outline_color = #ffffff)
+smooth := canvas.to_image(fixed)
+assert(image.get_pixel(smooth, 8, 10).a == 128)
+assert(image.get_pixel(smooth, 9, 10).a == 255)
+free(smooth)
+canvas.set_filter(fixed, window.filter.NEAREST)
+check_outline(fixed, fixed_reference, face, 1, 2)
+
+// A real alpha transition in the sheet stays sharp with nearest and is sampled with linear.
+shadow_sheet := image.create(4, 3, #ff00ff)
+image.set_pixel(shadow_sheet, 1, 1, #ffffff80)
+image.set_pixel(shadow_sheet, 2, 1, #00000000)
+shadow_face := font.from_image(shadow_sheet, "X", spacing = 0, line_spacing = 0)
+free(shadow_sheet)
+paint.clear(#00000000)
+paint.text("X", vec2(4, 10), #00000000, font = shadow_face, size = 4,
+    shadow = vec2(6, 0), shadow_color = #ffffff80)
+shadow_pixels := canvas.to_image(fixed)
+assert(image.get_pixel(shadow_pixels, 13, 11).a == 64 and image.get_pixel(shadow_pixels, 14, 11).a == 0)
+free(shadow_pixels)
+canvas.set_filter(fixed, window.filter.LINEAR)
+paint.clear(#00000000)
+paint.text("X", vec2(4, 10), #00000000, font = shadow_face, size = 4,
+    shadow = vec2(6, 0), shadow_color = #ffffff80)
+shadow_pixels = canvas.to_image(fixed)
+mixed := image.get_pixel(shadow_pixels, 14, 11).a
+assert(mixed > 0 and mixed < 64)
+free(shadow_pixels)
+free(shadow_face)
+canvas.set_filter(fixed, window.filter.NEAREST)
+
+scalable := font.default()
+paint.clear(#00000000)
+paint.text("O", vec2(5, 0), #35ef71, font = scalable, size = 18, outline = 2, outline_color = #ffffff)
+smooth = canvas.to_image(fixed)
+edges := 0
+for y in 26 then
+    for x in 26 then
+        pixel := image.get_pixel(smooth, x, y)
+        if pixel.a > 0 and pixel.a < 255 and pixel.r == 255 then edges += 1 end
+    end
+end
+assert(edges > 10)
+free(smooth)
+free(scalable)
+free(dense_reference)
+free(dense)
+free(fixed_reference)
+free(fixed)
+free(face)
+window.close()
+print("graphics_texture_font_effects verified")

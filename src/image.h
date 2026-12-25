@@ -53,6 +53,6 @@ const char *image_rotate(const Image *source, double degrees, bool linear, Image
 const char *image_flip(const Image *source, bool horizontal, bool vertical, Image **result);
 const char *image_palette(const Image *source, size_t limit, uint32_t **colors, size_t *count);
 const char *image_palette_scan(const Image *source, size_t limit, uint32_t **colors, size_t *count, bool *truncated);
-const char *image_outline_mask(const Image *source, double radius, Image **result, int *padding);
+const char *image_outline_mask(const Image *source, double radius, bool hard_edge, Image **result, int *padding);
 
 #endif

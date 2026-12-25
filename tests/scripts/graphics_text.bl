@@ -46,7 +46,7 @@ assert(image.get_pixel(target, 143, 20) == #ff0000 and image.get_pixel(target, 1
 assert(image.get_pixel(target, 141, 36) == #ff0000 and image.get_pixel(target, 143, 38) == #0000ff)
 assert(image.get_pixel(target, 140, 35) == #00000000)
 edge := image.get_pixel(target, 139, 10)
-assert(edge.g == 255 and edge.a >= 127 and edge.a <= 128)
+assert(edge == #00ff00)
 for y in 39..47 then
     for x in 157..171 then
         expected := #00000000
