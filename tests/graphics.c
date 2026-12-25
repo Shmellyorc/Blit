@@ -115,12 +115,17 @@ static bool sprite_visibility(Graphics **graphics)
     draw = (SpriteDraw){.position = {100, 90}, .origin = {3, 2}, .scale = {-1, 1}, .tint = 0x0000ffff};
     OK(graphics_blit_image(*graphics, sprite, &draw));
     CHECK(submitted.sprites == 2);
+    uint64_t batches = rendered.batches;
     draw.position.y = 50;
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    OK(graphics_set_camera(*graphics, NULL));
+    draw = (SpriteDraw){.position = {12, 8}, .scale = {1, 1}, .tint = 0xff000080};
     OK(graphics_blit_image(*graphics, sprite, &draw));
     OK(canvas_to_image(canvas, &raster));
     CHECK(patch_pixel(raster, 8, 2, 0x0000ffff));
     CHECK(patch_pixel(raster, 16, 2, 0));
-    CHECK(submitted.sprites == 3);
+    CHECK(patch_pixel(raster, 13, 9, 0x80007fff));
+    CHECK(submitted.sprites == 4 && rendered.batches == batches + 1);
     passed = true;
 done:
     graphics_metrics(*graphics, NULL);

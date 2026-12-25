@@ -1563,16 +1563,9 @@ const char *graphics_set_camera(Graphics *graphics, const Camera *camera)
     if (camera) {
         camera_transform(camera, size, &next);
     }
-    CameraTransform current = graphics->transform;
-    if (current.cosine == next.cosine && current.sine == next.sine && current.zoom == next.zoom &&
-        current.translation.x == next.translation.x && current.translation.y == next.translation.y) {
-        return NULL;
-    }
-    const char *failure = flush_batch(graphics);
-    if (!failure) {
-        graphics->transform = next;
-    }
-    return failure;
+    // Pending vertices already use the camera that was active when they were added.
+    graphics->transform = next;
+    return NULL;
 }
 
 bool graphics_target_size(Graphics *graphics, Vec2 *size)
