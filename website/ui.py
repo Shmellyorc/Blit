@@ -14,6 +14,7 @@ DATA = BASE / "content"
 OUT = BASE / "dist"
 SCRIPT_HASH = sha256((BASE / "assets/site.js").read_bytes()).hexdigest()[:12]
 STYLE_HASH = sha256((BASE / "assets/style.css").read_bytes()).hexdigest()[:12]
+FAVICON_LINK = '<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">'
 SDK_VERSION = re.search(r"project\(Blit VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
 # Keep the development edition separate until the corresponding stable release is published.
 STABLE_VERSION = next((row["tag_name"].removeprefix("v")
@@ -296,7 +297,7 @@ def render(url, title, description, body, section, picture, cls, stable=None):
 <meta name="twitter:image:alt" content="{share_alt}"><meta name="twitter:title" content="{full}">
 <meta name="twitter:description" content="{meta}">
 <script type="application/ld+json">{json.dumps(schema)}</script>
-<link rel="icon" href="/assets/mark.svg"><link rel="preload" href="/assets/serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+{FAVICON_LINK}<link rel="preload" href="/assets/serif-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/serif.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/style.css?v={STYLE_HASH}"><script src="/assets/site.js?v={SCRIPT_HASH}" defer></script></head>
 <body data-version="{VERSION}"{theme}><a class="skip" href="#main">Skip to content</a>
