@@ -1,0 +1,175 @@
+import blit
+import camera
+import canvas
+import draw as paint
+import image
+import runtime
+
+fn compare(actual : canvas, expected : canvas) -> void
+    a := canvas.to_image(actual)
+    b := canvas.to_image(expected)
+    defer free(a)
+    defer free(b)
+    size := image.size(a)
+    for y in size.y then
+        for x in size.x then
+            assert(image.get_pixel(a, x, y) == image.get_pixel(b, x, y))
+        end
+    end
+end
+
+actual := canvas.create(36, 32, canvas.resolution.FIXED)
+expected := canvas.create(36, 32, canvas.resolution.FIXED)
+shape := [vec2(5, 4), vec2(25, 4), vec2(25, 12), vec2(13, 12), vec2(13, 25), vec2(5, 25)]
+reversed := [shape[0], shape[5], shape[4], shape[3], shape[2], shape[1], shape[0]]
+shape_color := #f583b155
+paint.target(expected)
+paint.clear(#00000000)
+paint.rect(rect(5, 4, 20, 8), shape_color)
+paint.rect(rect(5, 12, 8, 13), shape_color)
+paint.target(actual)
+paint.clear(#00000000)
+paint.polygon(shape, shape_color)
+compare(actual, expected)
+paint.clear(#00000000)
+paint.polygon(reversed, shape_color)
+compare(actual, expected)
+assert(count(shape) == 6 and shape[3] == vec2(13, 12))
+assert(count(reversed) == 7 and reversed[0] == reversed[6])
+
+// A semi-transparent outline must cover corners once and leave the interior clear.
+box := [vec2(5, 4), vec2(25, 4), vec2(25, 24), vec2(5, 24)]
+paint.target(expected)
+paint.clear(#00000000)
+paint.rect(rect(3, 2, 24, 24), shape_color, filled = false, thickness = 4)
+paint.target(actual)
+paint.clear(#00000000)
+paint.polygon(box, shape_color, filled = false, thickness = 4)
+compare(actual, expected)
+
+paint.clear(#00000000)
+paint.polygon(shape, shape_color, filled = false, thickness = 4)
+paint.target(expected)
+paint.clear(#00000000)
+paint.polygon(reversed, shape_color, filled = false, thickness = 4)
+compare(actual, expected)
+pixels := canvas.to_image(actual)
+assert(image.get_pixel(pixels, 12, 12).a == 85 and image.get_pixel(pixels, 13, 13).a == 85)
+assert(image.get_pixel(pixels, 7, 15).a == 0 and image.get_pixel(pixels, 8, 8).a == 0)
+free(pixels)
+
+paint.target(actual)
+paint.clear(#00000000)
+for phase in 2 then
+    offset := 0.125 + phase * 0.5
+    paint.clear(#00000000)
+    moving := [vec2(2 + offset, 2), vec2(8 + offset, 2), vec2(8 + offset, 8), vec2(2 + offset, 8)]
+    paint.polygon(moving, #ff8844)
+    pixels = canvas.to_image(actual)
+    if offset < 0.5 then
+        assert(image.get_pixel(pixels, 2, 4) == #ff8844 and image.get_pixel(pixels, 8, 4).a == 0)
+    else
+        assert(image.get_pixel(pixels, 2, 4).a == 0 and image.get_pixel(pixels, 8, 4) == #ff8844)
+    end
+    free(pixels)
+    free(moving)
+end
+
+// A long, narrow tip uses a bevel instead of a long miter.
+paint.clear(#00000000)
+paint.polygon([vec2(18, 5), vec2(21, 25), vec2(15, 25)], #ffffff, filled = false, thickness = 4)
+pixels = canvas.to_image(actual)
+assert(image.get_pixel(pixels, 18, 6) == #ffffff and image.get_pixel(pixels, 18, 2).a == 0)
+free(pixels)
+
+paint.clear(#000000)
+view := camera.create(vec2(12, 8), zoom = 2, rotation = 90, offset = vec2(0.25, 0.75))
+paint.camera(view)
+blit.push_rect(rect(18, 3, 5, 19))
+paint.polygon(box, #219aec)
+blit.pop_clip()
+paint.camera(nil)
+paint.target(expected)
+paint.clear(#000000)
+paint.rect(rect(18, 2.75, 5, 19.25), #219aec)
+compare(actual, expected)
+free(view)
+
+mask := canvas.create(10, 8, canvas.resolution.FIXED)
+paint.target(mask)
+paint.clear(#00000000)
+paint.rect(rect(2, 2, 5, 4), #ffffff)
+paint.target(actual)
+paint.clear(#202020)
+paint.pixel(vec2(9, 8), #f01010)
+blit.push_mask(mask, vec2(5, 4))
+blit.blend(blit.blend_mode.ADD)
+paint.polygon(box, #403020)
+blit.blend(blit.blend_mode.ALPHA)
+blit.pop_clip()
+paint.pixel(vec2(8, 7), #3080f0)
+pixels = canvas.to_image(actual)
+assert(image.get_pixel(pixels, 6, 8) == #202020)
+assert(image.get_pixel(pixels, 7, 8) == #605040)
+assert(image.get_pixel(pixels, 9, 8) == #ff4030)
+assert(image.get_pixel(pixels, 8, 7) == #3080f0)
+assert(image.get_pixel(pixels, 12, 8) == #202020)
+free(pixels)
+free(mask)
+
+paint.clear(#00000000)
+invalid : array[vec2] = []
+defer free(invalid)
+try
+    paint.polygon(invalid, #ffffff)
+    assert(false)
+catch message
+    assert(message == "draw.polygon: polygon needs 3..128 distinct points")
+end
+try
+    paint.polygon([vec2(0, 0), vec2(12, 12), vec2(0, 12), vec2(12, 0)], #ffffff)
+    assert(false)
+catch message
+    assert(message == "draw.polygon: polygon edges intersect")
+end
+try
+    paint.polygon([vec2(2, 2), vec2(4, 4), vec2(6, 6)], #ffffff, filled = false)
+    assert(false)
+catch message
+    assert(message == "draw.polygon: polygon edges fold back on themselves")
+end
+try
+    paint.polygon(box, #ffffff, filled = false, thickness = 0)
+    assert(false)
+catch message
+    assert(message == "draw.polygon: polygon thickness must be positive and within the supported range")
+end
+
+offscreen := [vec2(-50, 0), vec2(-25, 0), vec2(-25, 24), vec2(-50, 24)]
+runtime.measure()
+before := runtime.stats()
+paint.polygon(offscreen, #ffffff)
+paint.polygon(offscreen, #ffffff, filled = false, thickness = 8)
+pixels = canvas.to_image(actual)
+after := runtime.stats()
+assert(before.batches == after.batches and before.vertex_uploads == after.vertex_uploads)
+assert(image.get_pixel(pixels, 5, 4).a == 0)
+free(pixels)
+free(before)
+free(after)
+paint.polygon(box, #ffffff)
+paint.polygon(shape, #ffffff)
+pixels = canvas.to_image(actual)
+after = runtime.stats()
+assert(after.batches == 1 and after.vertex_uploads == 1)
+free(after)
+free(pixels)
+runtime.measure(false)
+
+free(offscreen)
+free(box)
+free(reversed)
+free(shape)
+free(actual)
+free(expected)
+print("graphics_polygon verified")

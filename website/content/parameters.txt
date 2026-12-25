@@ -379,10 +379,12 @@ draw.line.finish Last endpoint of the line.
 draw.line.start First endpoint of the line.
 draw.line.width Line width in logical pixels.
 draw.target.target Canvas to draw on, or nil to draw on the window.
-draw.text.align Horizontal alignment inside the wrapping width.
+draw.polygon.points Three to 128 vertices in contour order. The first point may be repeated at the end.
+draw.polygon.thickness Centered outline width in logical pixels.
+draw.text.align Line alignment and text block alignment. Defaults to font.align.TOP_LEFT.
 draw.text.direction Reading direction for the paragraph.
 draw.text.outline Width of the text outline.
-draw.text.position Upper left corner of the text.
+draw.text.bounds A vec2 anchor or a rect with the available text width and height.
 draw.text.sdf Use distance fields for scalable glyphs.
 draw.text.shadow Offset of the text shadow.
 draw.text.size Font height in logical pixels. Zero uses the default size.
@@ -394,6 +396,7 @@ font.direction Reading direction for the text.
 font.index Zero-based face index in a font collection.
 font.size Font size for measuring the text.
 font.spacing Space between glyphs.
+font.measure.bounds A vec2 anchor or a rect with the available text width and height.
 fs.from Source path.
 fs.mode Choose how to open the file for reading or writing.
 fs.offset Number of bytes from the selected origin.

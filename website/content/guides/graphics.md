@@ -31,6 +31,30 @@ fn draw()
 end
 ```
 
+### Draw a custom polygon
+
+The outline and fill use the same concave contour. The final edge runs
+from the last point back to the first.
+
+```blit
+import draw
+import window
+
+window.create(320, 180, "Arrow")
+arrow := [vec2(62, 78), vec2(130, 78), vec2(130, 55), vec2(170, 90),
+          vec2(130, 125), vec2(130, 102), vec2(62, 102)]
+
+fn draw()
+    draw.clear(#101113)
+    draw.polygon(arrow, #348467)
+    draw.polygon(arrow, #acd9bb, filled = false, thickness = 2)
+end
+
+fn exit()
+    free(arrow)
+end
+```
+
 ## Window and drawing surface / Window modes
 
 ### Check the current mode

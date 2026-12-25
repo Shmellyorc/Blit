@@ -1144,6 +1144,13 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 return expression_type(TYPE_INFER);
             }
             expected = parameters[index].type;
+            if (parameters[index].element) {
+                expected = types_array(&c->program->types, parameters[index].element);
+                if (expected == TYPE_INFER) {
+                    error(c, arg->value->span, "BL0001", "cannot allocate argument array type");
+                    return expression_type(TYPE_INFER);
+                }
+            }
             parameter = index;
             if (c->program->analyze && arg->name.length && !target.native && target.callable != NO_INDEX) {
                 const Function *fn = c->program->functions.data[target.callable];
@@ -1164,6 +1171,15 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             if (load->op == OP_GET_GLOBAL || load->op == OP_GET_CAPTURE) {
                 load->c = LOAD_FOR_INSPECTION;
             }
+        }
+        Type alternate = parameters ? parameters[parameter].alternate : TYPE_INFER;
+        if (alternate && !static_compatible(expected, value.type)) {
+            if (!static_compatible(alternate, value.type)) {
+                error(c, arg->value->span, "BL2001", "expected %s or %s, got %s",
+                      type_name(expected), type_name(alternate), types_name(&c->program->types, value.type));
+                return expression_type(TYPE_INFER);
+            }
+            expected = alternate;
         }
         if (!require_type(c, arg->value->span, expected, value)) {
             return expression_type(TYPE_INFER);
@@ -1679,7 +1695,7 @@ static Expr compile_signal(Compiler *c, const Node *node, uint32_t dst)
         if (c->diag->code) {
             return expression_type(TYPE_INFER);
         }
-        parameters[index] = (ParameterInfo){p->name, type, p->span};
+        parameters[index] = (ParameterInfo){.name = p->name, .type = type, .span = p->span};
     }
     SignalInfo info = {node->as.signal.name, parameters, (uint32_t)count};
     index = (uint32_t)c->fn->signals.count;
@@ -2793,7 +2809,7 @@ static uint32_t add_function(Program *program, Module *module, const Node *node,
             if (diag->code) {
                 return NO_INDEX;
             }
-            fn->parameters[i] = (ParameterInfo){p->name, type, p->span};
+            fn->parameters[i] = (ParameterInfo){.name = p->name, .type = type, .span = p->span};
         }
     }
     uint32_t index = (uint32_t)program->functions.count;

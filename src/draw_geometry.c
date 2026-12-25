@@ -1,4 +1,5 @@
 #include "draw_geometry.h"
+#include "polygon.h"
 
 #include <math.h>
 
@@ -143,6 +144,101 @@ const char *draw_triangle(Graphics *graphics, Vec2 a, Vec2 b, Vec2 c, bool fille
         inner[i] = add(outer[i], (Vec2){offset.x * amount, offset.y * amount});
     }
     return ring(graphics, outer, inner, 3, color);
+}
+
+static const char *polygon_error(PolygonStatus status)
+{
+    switch (status) {
+    case POLYGON_OK: return NULL;
+    case POLYGON_INVALID_POINTS: return "polygon needs 3..128 distinct points within the supported range";
+    case POLYGON_NONSIMPLE: return "polygon edges intersect";
+    case POLYGON_FOLDED_EDGE: return "polygon edges fold back on themselves";
+    case POLYGON_NO_AREA: return "polygon has no enclosed area";
+    case POLYGON_NO_EAR: return "cannot triangulate polygon";
+    }
+    return "invalid polygon";
+}
+
+static const char *fill_polygon(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color)
+{
+    PolygonPart parts[POLYGON_PART_LIMIT];
+    size_t triangles;
+    PolygonStatus status = polygon_partition(points, count, 1e9, 3, parts, &triangles);
+    if (status != POLYGON_OK) return polygon_error(status);
+    Vec2 vertices[POLYGON_PART_LIMIT * 3];
+    for (size_t i = 0; i < triangles; ++i) {
+        for (size_t j = 0; j < 3; ++j) vertices[i * 3 + j] = points[parts[i].indices[j]];
+    }
+    return graphics_triangles(graphics, vertices, triangles * 3, color);
+}
+
+typedef struct {
+    Vec2 incoming[2];
+    Vec2 outgoing[2];
+} StrokeJoin;
+
+static Vec2 edge_normal(Vec2 edge, double *length)
+{
+    *length = hypot(edge.x, edge.y);
+    return (Vec2){-edge.y / *length, edge.x / *length};
+}
+
+static const char *stroke_polygon(Graphics *graphics, const Vec2 *points, size_t count, double thickness, uint32_t color)
+{
+    PolygonContour contour;
+    PolygonStatus status = polygon_contour(points, count, 1e9, &contour);
+    if (status != POLYGON_OK) return polygon_error(status);
+    size_t length = contour.count;
+    const unsigned *indices = contour.indices;
+    StrokeJoin joins[POLYGON_POINT_LIMIT];
+    Vec2 vertices[POLYGON_POINT_LIMIT * 9];
+    size_t used = 0;
+    double half = thickness / 2;
+    double previous_length;
+    Vec2 previous = edge_normal(subtract(points[indices[0]], points[indices[length - 1]]), &previous_length);
+    for (size_t i = 0; i < length; ++i) {
+        Vec2 point = points[indices[i]];
+        double next_length;
+        Vec2 next = edge_normal(subtract(points[indices[(i + 1) % length]], point), &next_length);
+        double dot = previous.x * next.x + previous.y * next.y;
+        double turn = previous.x * next.y - previous.y * next.x;
+        double divisor = 1 + dot;
+        // Limit sharp miters and keep the inner join from running past a neighboring corner.
+        if (divisor >= 0.125 && half * fabs(turn) <= divisor * fmin(previous_length, next_length) / 2) {
+            Vec2 offset = {(previous.x + next.x) * half / divisor, (previous.y + next.y) * half / divisor};
+            Vec2 left = add(point, offset), right = subtract(point, offset);
+            joins[i] = (StrokeJoin){{left, right}, {left, right}};
+        } else {
+            size_t outer = turn > 0 ? 1 : 0;
+            double side = outer ? -half : half;
+            Vec2 incoming = add(point, (Vec2){previous.x * side, previous.y * side});
+            Vec2 outgoing = add(point, (Vec2){next.x * side, next.y * side});
+            joins[i].incoming[outer] = incoming;
+            joins[i].outgoing[outer] = outgoing;
+            joins[i].incoming[1 - outer] = joins[i].outgoing[1 - outer] = point;
+            vertices[used++] = incoming;
+            vertices[used++] = point;
+            vertices[used++] = outgoing;
+        }
+        previous = next;
+        previous_length = next_length;
+    }
+    for (size_t i = 0; i < length; ++i) {
+        const Vec2 *start = joins[i].outgoing;
+        const Vec2 *finish = joins[(i + 1) % length].incoming;
+        quad(vertices + used, start[0], finish[0], finish[1], start[1]);
+        used += 6;
+    }
+    return graphics_triangles(graphics, vertices, used, color);
+}
+
+const char *draw_polygon(Graphics *graphics, const Vec2 *points, size_t count, bool filled, double thickness,
+                         uint32_t color)
+{
+    if (count > 1 && points[0].x == points[count - 1].x && points[0].y == points[count - 1].y) --count;
+    if (filled) return fill_polygon(graphics, points, count, color);
+    if (!valid_thickness(thickness)) return "polygon thickness must be positive and within the supported range";
+    return stroke_polygon(graphics, points, count, thickness, color);
 }
 
 const char *draw_circle(Graphics *graphics, Vec2 center, double radius, bool filled, double thickness, uint32_t color)

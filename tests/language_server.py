@@ -345,14 +345,17 @@ screen.create(640, 480, scale = scale)
 
     typography = """import font
 direction : font.direction = font.direction.AUTO
-font.measure("Blit", direction = direction)
+font.measure("Blit", vec2(0, 0), direction = direction)
 """
     assert replace(typography, version + 17) == []
     signature = client.query("textDocument/signatureHelp", choose(source_uri, typography, 2, "direction ="))
-    assert "align : font_align" in signature["signatures"][0]["label"], signature
+    label = signature["signatures"][0]["label"]
+    assert "bounds : vec2 or rect" in label and "wrap" not in label, signature
+    assert "align : font_align" in label, signature
     assert "direction : font_direction" in signature["signatures"][0]["label"], signature
-    for index, (group, expected) in enumerate((("align", {"LEFT", "CENTER", "RIGHT"}),
-                                               ("direction", {"AUTO", "LTR", "RTL"}))):
+    positions = {"TOP_LEFT", "TOP_CENTER", "TOP_RIGHT", "CENTER_LEFT", "CENTER", "CENTER_RIGHT",
+                 "BOTTOM_LEFT", "BOTTOM_CENTER", "BOTTOM_RIGHT"}
+    for index, (group, expected) in enumerate((("align", positions), ("direction", {"AUTO", "LTR", "RTL"}))):
         unfinished = typography + f"font.{group}.\n"
         replace(unfinished, version + 18 + index)
         params = choose(source_uri, unfinished, 3, f"font.{group}.", True)
@@ -985,6 +988,20 @@ window.set_viewport(320, 180, window.scale.FIT, filter = window.filter.NEAREST)
     assert hover["contents"]["value"] == "source : rect", hover
     choices = client.query("textDocument/completion", choose(source_uri, patch_source, 2, "picture.", True))
     assert {item["label"] for item in choices} == {"source", "borders", "mode", "edges", "center"}, choices
+
+    painting = """import draw as paint
+paint.text("Blit", bounds = rect(0, 0, 96, 48))
+paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
+"""
+    assert replace(painting, version + 132) == []
+    shapes = client.query("textDocument/completion", choose(source_uri, painting, 2, "paint.", True))
+    polygon = next(item for item in shapes if item["label"] == "polygon")
+    assert "points : array[vec2]" in polygon["detail"], polygon
+    for line, word, expected in [(1, "bounds", "bounds : vec2 or rect"), (2, "#ffffff", "points : array[vec2]")]:
+        signature = client.query("textDocument/signatureHelp", choose(source_uri, painting, line, word))
+        assert expected in signature["signatures"][0]["label"], signature
+    [diagnostic] = replace(painting.replace("rect(0, 0, 96, 48)", "true"), version + 133)
+    assert diagnostic["message"] == "expected vec2 or rect, got bool", diagnostic
 
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []

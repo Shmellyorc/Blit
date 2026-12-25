@@ -644,7 +644,7 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_fixed.bl")
         add_test(NAME graphics.window_events COMMAND blit_graphics_tests --window-events
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/window_events.bl")
-        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_asset_cache graphics_canvases graphics_canvas_density graphics_cameras graphics_text
+        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_asset_cache graphics_canvases graphics_canvas_density graphics_cameras graphics_text graphics_text_layout graphics_polygon
                               graphics_clips graphics_blend graphics_mapping graphics_filters graphics_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}

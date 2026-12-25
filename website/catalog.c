@@ -11,6 +11,8 @@ static void parameters(const ParameterInfo *values, uint32_t count, uint32_t req
     else for (size_t i = 0; i < count; i++) {
         const ParameterInfo *p = values + i;
         printf("\t%s%s : %s", i >= required ? "?" : "", p->name.data, type_name(p->type));
+        if (p->element) printf("[%s]", type_name(p->element));
+        if (p->alternate) printf(" or %s", type_name(p->alternate));
     }
     puts("");
 }
@@ -91,7 +93,8 @@ int main(void)
         // The compiled image format reserves retired IDs.
         if (!natives[i].name.length) continue;
         if (i == NATIVE_V3_WINDOW_CREATE || i == NATIVE_V3_WINDOW_SET_VIEWPORT ||
-            i == NATIVE_LEGACY_FONT_CREATE || i == NATIVE_LEGACY_FONT_FROM_IMAGE) continue;
+            i == NATIVE_LEGACY_FONT_CREATE || i == NATIVE_LEGACY_FONT_FROM_IMAGE ||
+            i == NATIVE_LEGACY_DRAW_TEXT || i == NATIVE_LEGACY_FONT_MEASURE) continue;
         if (!exported[i]) {
             fprintf(stderr, "Unclassified native ID %zu\n", i);
             return 1;

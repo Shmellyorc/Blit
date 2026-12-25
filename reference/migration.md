@@ -214,11 +214,33 @@ Use `blit.blend_mode` for drawing and particle blending, for example
 `particles.style(emitter, blend = blit.blend_mode.ADD)`. Pass a
 `blit.mask_mode` value to `blit.push_mask`.
 
-Use `font.align` and `font.direction` in text measurement and drawing.
-For example, `draw.text("Title", vec2(0, 12), wrap = 320, align = font.align.CENTER)`
-centers the title in a logical width of 320 pixels. Compare the result of
-`locale.direction()` to `font.direction.LTR` or `font.direction.RTL`.
-Catalog JSON accepts the existing lowercase direction strings.
+Compare the result of `locale.direction()` to `font.direction.LTR` or
+`font.direction.RTL`. Catalog JSON accepts the existing lowercase
+direction strings.
+
+## Text bounds and alignment
+
+Supply a `vec2` or `rect` as the second argument of `draw.text` and
+`font.measure`. If a named draw call used `position`, rename it to
+`bounds`. Add `vec2(0, 0)` to existing measure calls that need a single
+unwrapped line. Move the old wrapping width into the rectangle width.
+Use the height you have available for the text, or zero to wrap from a
+top-aligned origin.
+
+For the former horizontal-only left, center and right options, use
+`font.align.TOP_LEFT`, `font.align.TOP_CENTER` and `font.align.TOP_RIGHT`.
+For example, this centers a title horizontally across 320 pixels while
+keeping its top at y = 12.
+
+```blit
+import draw
+import font
+
+draw.text("Title", rect(0, 12, 320, 0), align = font.align.TOP_CENTER)
+```
+
+Measurement now reports the text block width and full height. Keep the
+desired area width separately when sizing backgrounds.
 
 ## Audio enum options
 

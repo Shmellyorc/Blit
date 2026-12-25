@@ -478,6 +478,10 @@ static const ParameterInfo draw_triangle_parameters[] = {
     GAME_PARAMETER("a", TYPE_VEC2), GAME_PARAMETER("b", TYPE_VEC2), GAME_PARAMETER("c", TYPE_VEC2),
     GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
 };
+static const ParameterInfo draw_polygon_parameters[] = {
+    {.name = TEXT("points"), .type = TYPE_ARRAY, .element = TYPE_VEC2},
+    GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
+};
 static const ParameterInfo draw_circle_parameters[] = {
     GAME_PARAMETER("center", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT), GAME_PARAMETER("color", TYPE_COLOR),
     GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
@@ -602,20 +606,34 @@ static const ParameterInfo font_metrics_parameters[] = {
 static const ParameterInfo font_fallback_parameters[] = {
     GAME_PARAMETER("font", TYPE_FONT), GAME_PARAMETER("fallback", TYPE_FONT),
 };
+#define TEXT_CONTENT GAME_PARAMETER("text", TYPE_ANY)
+#define TEXT_BOUNDS {.name = TEXT("bounds"), .type = TYPE_VEC2, .alternate = TYPE_RECT}
+#define TEXT_FONT GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT)
+#define TEXT_LAYOUT \
+    GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("spacing", TYPE_FLOAT), \
+    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION)
+#define TEXT_EFFECTS \
+    GAME_PARAMETER("outline", TYPE_FLOAT), GAME_PARAMETER("outline_color", TYPE_COLOR), \
+    GAME_PARAMETER("shadow", TYPE_VEC2), GAME_PARAMETER("shadow_color", TYPE_COLOR), \
+    GAME_PARAMETER("visible", TYPE_INT), GAME_PARAMETER("sdf", TYPE_BOOL)
 static const ParameterInfo font_measure_parameters[] = {
-    GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT),
-    GAME_PARAMETER("wrap", TYPE_FLOAT), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
+    TEXT_CONTENT, TEXT_BOUNDS, TEXT_FONT, TEXT_LAYOUT,
 };
 static const ParameterInfo draw_text_parameters[] = {
-    GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR),
-    GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("wrap", TYPE_FLOAT),
-    GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
-    GAME_PARAMETER("outline", TYPE_FLOAT), GAME_PARAMETER("outline_color", TYPE_COLOR),
-    GAME_PARAMETER("shadow", TYPE_VEC2), GAME_PARAMETER("shadow_color", TYPE_COLOR), GAME_PARAMETER("visible", TYPE_INT),
-    GAME_PARAMETER("sdf", TYPE_BOOL),
+    TEXT_CONTENT, TEXT_BOUNDS, GAME_PARAMETER("color", TYPE_COLOR), TEXT_FONT, TEXT_LAYOUT, TEXT_EFFECTS,
 };
+static const ParameterInfo legacy_font_measure_parameters[] = {
+    TEXT_CONTENT, TEXT_FONT, GAME_PARAMETER("wrap", TYPE_FLOAT), TEXT_LAYOUT,
+};
+static const ParameterInfo legacy_draw_text_parameters[] = {
+    TEXT_CONTENT, GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR), TEXT_FONT,
+    GAME_PARAMETER("wrap", TYPE_FLOAT), TEXT_LAYOUT, TEXT_EFFECTS,
+};
+#undef TEXT_CONTENT
+#undef TEXT_BOUNDS
+#undef TEXT_FONT
+#undef TEXT_LAYOUT
+#undef TEXT_EFFECTS
 static const ParameterInfo clip_rect_parameters[] = {
     GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("feather", TYPE_FLOAT), GAME_PARAMETER("subtract", TYPE_BOOL),
 };
@@ -1826,7 +1844,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_DRAW_BLIT] = {TEXT("blit"), draw_blit_parameters, 2, 7, TYPE_VOID},
     [NATIVE_DRAW_TARGET] = {TEXT("target"), draw_target_parameters, 1, 1, TYPE_VOID},
     [NATIVE_DRAW_CAMERA] = {TEXT("camera"), draw_camera_parameters, 1, 1, TYPE_VOID},
-    [NATIVE_DRAW_TEXT] = {TEXT("text"), draw_text_parameters, 2, 16, TYPE_VOID},
+    [NATIVE_LEGACY_DRAW_TEXT] = {TEXT("text"), legacy_draw_text_parameters, 2, 16, TYPE_VOID},
+    [NATIVE_DRAW_TEXT] = {TEXT("text"), draw_text_parameters, 2, 15, TYPE_VOID},
+    [NATIVE_DRAW_POLYGON] = {TEXT("polygon"), draw_polygon_parameters, 2, 4, TYPE_VOID},
     [NATIVE_IMAGE_CREATE] = {TEXT("create"), image_create_parameters, 2, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_LOAD] = {TEXT("load"), path_parameters, 1, 1, TYPE_IMAGE},
     [NATIVE_IMAGE_DECODE] = {TEXT("decode"), image_decode_parameters, 1, 1, TYPE_IMAGE},
@@ -1879,7 +1899,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_FONT_FROM_IMAGE] = {TEXT("from_image"), font_image_parameters, 2, 4, TYPE_FONT},
     [NATIVE_FONT_COPY] = {TEXT("copy"), font_object_parameters, 1, 1, TYPE_FONT},
     [NATIVE_FONT_ADD_FALLBACK] = {TEXT("add_fallback"), font_fallback_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_FONT_MEASURE] = {TEXT("measure"), font_measure_parameters, 1, 8, TYPE_VEC2},
+    [NATIVE_LEGACY_FONT_MEASURE] = {TEXT("measure"), legacy_font_measure_parameters, 1, 8, TYPE_VEC2},
+    [NATIVE_FONT_MEASURE] = {TEXT("measure"), font_measure_parameters, 2, 8, TYPE_VEC2},
     [NATIVE_FONT_HAS_GLYPH] = {TEXT("has_glyph"), font_glyph_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_FONT_TEXTURE_CELLS] = {TEXT("texture_cells"), font_cells_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_FONT_METRICS] = {TEXT("metrics"), font_metrics_parameters, 1, 2, TYPE_DICT},
@@ -2393,11 +2414,11 @@ static const NativeLibrary libraries[] = {
     {TEXT("date"), NATIVE_DATE_NOW, NATIVE_DATE_MONTH_DAYS},
     {TEXT("system"), NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_CONFIRM},
     {TEXT("window"), NATIVE_WINDOW_CREATE, NATIVE_WINDOW_SET_FILTER},
-    {TEXT("draw"), NATIVE_DRAW_CLEAR, NATIVE_DRAW_TEXT},
+    {TEXT("draw"), NATIVE_DRAW_CLEAR, NATIVE_LEGACY_DRAW_TEXT},
     {TEXT("image"), NATIVE_IMAGE_CREATE, NATIVE_IMAGE_PALETTE},
     {TEXT("canvas"), NATIVE_CANVAS_CREATE, NATIVE_CANVAS_TO_IMAGE},
     {TEXT("camera"), NATIVE_CAMERA_CREATE, NATIVE_CAMERA_MOUSE},
-    {TEXT("font"), NATIVE_FONT_DEFAULT, NATIVE_FONT_MEASURE},
+    {TEXT("font"), NATIVE_FONT_DEFAULT, NATIVE_LEGACY_FONT_MEASURE},
     {TEXT("blit"), NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_TRAIL},
     {TEXT("physics"), NATIVE_PHYSICS_WORLD, NATIVE_PHYSICS_MOVE_AND_SLIDE},
     {TEXT("audio"), NATIVE_AUDIO_START, NATIVE_AUDIO_RENDER},
@@ -2447,6 +2468,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
 {
     static const struct { NativeId library, first, last; } additions[] = {
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
+        {NATIVE_DRAW_CLEAR, NATIVE_DRAW_POLYGON, NATIVE_DRAW_POLYGON},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
         {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
@@ -2474,6 +2496,8 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
     size_t count = (size_t)(library->last - library->first) + 1;
     if (index < count) {
         NativeId id = (NativeId)(library->first + index);
+        if (id == NATIVE_LEGACY_DRAW_TEXT) id = NATIVE_DRAW_TEXT;
+        if (id == NATIVE_LEGACY_FONT_MEASURE) id = NATIVE_FONT_MEASURE;
         if (id == NATIVE_LEGACY_FONT_CREATE) id = NATIVE_FONT_CREATE;
         if (id == NATIVE_LEGACY_FONT_FROM_IMAGE) id = NATIVE_FONT_FROM_IMAGE;
         return (NativeLibraryFunction){id, natives[id].name};
@@ -2605,7 +2629,15 @@ const NativeEnum *native_enums(size_t *count)
         [MASK_COLOR] = TEXT("COLOR"),
     };
     static const Text font_alignment[TEXT_ALIGN_COUNT] = {
-        [TEXT_ALIGN_LEFT] = TEXT("LEFT"), [TEXT_ALIGN_CENTER] = TEXT("CENTER"), [TEXT_ALIGN_RIGHT] = TEXT("RIGHT"),
+        [TEXT_ALIGN_TOP_LEFT] = TEXT("TOP_LEFT"),
+        [TEXT_ALIGN_TOP_CENTER] = TEXT("TOP_CENTER"),
+        [TEXT_ALIGN_TOP_RIGHT] = TEXT("TOP_RIGHT"),
+        [TEXT_ALIGN_CENTER_LEFT] = TEXT("CENTER_LEFT"),
+        [TEXT_ALIGN_CENTER] = TEXT("CENTER"),
+        [TEXT_ALIGN_CENTER_RIGHT] = TEXT("CENTER_RIGHT"),
+        [TEXT_ALIGN_BOTTOM_LEFT] = TEXT("BOTTOM_LEFT"),
+        [TEXT_ALIGN_BOTTOM_CENTER] = TEXT("BOTTOM_CENTER"),
+        [TEXT_ALIGN_BOTTOM_RIGHT] = TEXT("BOTTOM_RIGHT"),
     };
     static const Text font_directions[TEXT_DIRECTION_COUNT] = {
         [TEXT_DIRECTION_AUTO] = TEXT("AUTO"), [TEXT_DIRECTION_LTR] = TEXT("LTR"), [TEXT_DIRECTION_RTL] = TEXT("RTL"),

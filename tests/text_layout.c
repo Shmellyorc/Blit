@@ -91,7 +91,8 @@ static bool editing_carets(Font *font)
     text_caret_map_destroy(&carets);
     text_layout_destroy(&layout);
 
-    options.wrap = 2;
+    options.width = 2;
+    options.bounded = true;
     CHECK(!text_edit_layout(font, text_from_cstr("éé"), &options, &layout, &carets));
     CHECK(carets.count == 4);
     CHECK(carets.stops[0].offset == 0 && carets.stops[1].offset == 3);
@@ -100,7 +101,7 @@ static bool editing_carets(Font *font)
     text_caret_map_destroy(&carets);
     text_layout_destroy(&layout);
 
-    options.wrap = 0;
+    options.bounded = false;
     Text ascii = text_from_cstr("A\r\nB\tC\rD\nE");
     CHECK(!text_edit_layout(font, ascii, &options, &layout, &carets));
     CHECK(carets.count == ascii.length);
@@ -151,8 +152,9 @@ int main(void)
     text_layout_destroy(&layout);
     CHECK(!text_layout(font, text_from_cstr("hello"), &options, &layout));
     double height = layout.height;
-    options.wrap = layout.width + 3;
-    options.align = TEXT_ALIGN_RIGHT;
+    options.width = layout.width + 3;
+    options.bounded = true;
+    options.align = TEXT_ALIGN_TOP_RIGHT;
     text_layout_destroy(&layout);
     CHECK(!text_layout(font, text_from_cstr("hello hello"), &options, &layout));
     CHECK(layout.count == 10 && fabs(layout.height - height * 2) < 0.001);

@@ -8,6 +8,8 @@ const char *draw_line(Graphics *graphics, Vec2 start, Vec2 finish, double width,
 const char *draw_outline(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color);
 const char *draw_rect(Graphics *graphics, Rect bounds, bool filled, double thickness, uint32_t color);
 const char *draw_triangle(Graphics *graphics, Vec2 a, Vec2 b, Vec2 c, bool filled, double thickness, uint32_t color);
+const char *draw_polygon(Graphics *graphics, const Vec2 *points, size_t count, bool filled, double thickness,
+                         uint32_t color);
 const char *draw_circle(Graphics *graphics, Vec2 center, double radius, bool filled, double thickness, uint32_t color);
 
 #endif

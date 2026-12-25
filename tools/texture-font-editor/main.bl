@@ -417,9 +417,9 @@ fn paint_field(index : int, label : string)
     if index == field then
         a := convert(math.max(first, math.min(anchor, caret)), "int")
         b := convert(math.min(last, math.max(anchor, caret)), "int")
-        x := font.measure(text.substring(draft, first, a - first), size = 15).x
+        x := font.measure(text.substring(draft, first, a - first), vec2(0, 0), size = 15).x
         if b > a then
-            right := font.measure(text.substring(draft, first, b - first), size = 15).x
+            right := font.measure(text.substring(draft, first, b - first), vec2(0, 0), size = 15).x
             draw.rect(rect(left + x, bounds.y + 3, right - x, 21), #355e84)
         else if a == b then
             draw.rect(rect(left + x, bounds.y + 4, 1, 19), accent)
@@ -454,7 +454,7 @@ fn refresh_previews()
             defer free(metrics)
             native := math.max(1, metrics.ascent)
             size := native * math.max(1, math.floor(22 / native))
-            draw.text(fields[3], vec2(8, 8), font = face, size = size, wrap = preview_box.width - 16)
+            draw.text(fields[3], rect(8, 8, preview_box.width - 16, preview_box.height - 16), font = face, size = size)
         end
     end
     draw.target(nil)

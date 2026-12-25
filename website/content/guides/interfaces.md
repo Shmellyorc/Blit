@@ -7,8 +7,8 @@ Compare two sizes before reserving space on a button. This works without opening
 ```blit
 import font
 
-print(font.measure("Play", size = 16))
-print(font.measure("Play", size = 32))
+print(font.measure("Play", vec2(0, 0), size = 16))
+print(font.measure("Play", vec2(0, 0), size = 32))
 ```
 
 ### Check character coverage
@@ -24,22 +24,47 @@ print(font.has_glyph(face, "ß"))
 free(face)
 ```
 
-### Center a title
+### Size a dialogue box to its text
 
-Measure and draw with the same size. Subtract half the measured width from the screen center.
+Measure with the intended inner width. Use the returned height plus padding
+to draw the background, then pass the inner bounds and the same text options
+to `paint.text`.
 
 ```blit
-import window
-import draw
+import draw as paint
 import font
+import window
 
-window.create(320, 180, "Title")
-size := font.measure("Ready", size = 28)
+window.create(320, 180, "Dialogue")
+message := "Follow the river to the old bridge. The path continues on the far bank."
+offer := rect(24, 92, 272, 0)
+measured := font.measure(message, offer, size = 12, line_spacing = 2)
+content := rect(offer.x, offer.y, offer.width, measured.y)
 
 fn draw()
-    draw.clear(#101113)
-    x := 160 - size.x / 2
-    draw.text("Ready", vec2(x, 60), #ffe9c8, size = 28)
+    paint.clear(#101113)
+    paint.rect(rect(content.x - 8, content.y - 8, content.width + 16, content.height + 16), #29364e)
+    paint.text(message, content, #f5edcf, size = 12, line_spacing = 2)
+end
+```
+
+### Center a button label
+
+Use the button rectangle as the text area. `font.align.CENTER` centers
+each line horizontally and places the block in the middle vertically.
+
+```blit
+import draw as paint
+import font
+import window
+
+window.create(320, 180, "Button")
+button := rect(100, 68, 120, 44)
+
+fn draw()
+    paint.clear(#101113)
+    paint.rect(button, #3956a4)
+    paint.text("Play", button, #ffffff, size = 16, align = font.align.CENTER)
 end
 ```
 

@@ -152,6 +152,15 @@ static void signature_label(WireOutput *label, const Program *program, Text name
                     types_name(&program->types, sig.enum_conversion);
             }
             wire_raw(label, type);
+            if (param->element) {
+                wire_raw(label, "[");
+                wire_raw(label, type_name(param->element));
+                wire_raw(label, "]");
+            }
+            if (param->alternate) {
+                wire_raw(label, " or ");
+                wire_raw(label, type_name(param->alternate));
+            }
             if (i >= sig.required) {
                 wire_raw(label, " = optional");
             }

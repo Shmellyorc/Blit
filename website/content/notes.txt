@@ -62,7 +62,9 @@ date.offset_seconds Display offset from UTC in seconds.
 system.notify Request the user’s attention for the game window.
 system.screenshot Capture the logical window surface as an owned image. Free it after saving.
 draw.camera Apply a camera to subsequent draws. Pass nil to return to screen coordinates.
-draw.text Render text at a logical position using the selected font, layout and color.
+draw.text Lay out text in a rectangle or around a point, then draw it using the selected font and color.
+draw.polygon Fill or outline a simple convex or concave polygon. Accepts either winding and closes the contour automatically.
+font.measure Return the laid-out text width and full height in logical pixels. Effects and unused space are excluded.
 canvas.create Allocate a transparent offscreen target. The default raster follows the window density. Sampling inherits the window filter unless selected explicitly. Free the canvas when finished.
 canvas.size Read the declared logical width and height.
 canvas.pixel_size Read the backing texture width and height in raster pixels.

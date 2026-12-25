@@ -38,6 +38,7 @@
 #include "platform.h"
 #include "graphics.h"
 #include "draw_geometry.h"
+#include "polygon.h"
 #include "debug_draw.h"
 #include "image.h"
 #include "camera.h"
@@ -905,7 +906,17 @@ static bool bind_arguments(Vm *vm, const Frame *caller, CallSite site, const Par
             heap_note_temporary_borrow(&vm->heap, argument, caller->id,
                                        (AllocationSite){&caller->fn->module->source, arg.span});
         }
-        if (!initialize_slot(vm, caller, arg.span, &destination[index], params[index].type,
+        Type type = params[index].type;
+        Type alternate = params[index].alternate;
+        if (alternate) {
+            Type actual = value_type(argument);
+            if (actual != type && actual != alternate) {
+                return vm_error(vm, caller, arg.span, "BL5001", "expected %s or %s, got %s",
+                                type_name(type), type_name(alternate), type_name(actual));
+            }
+            type = actual;
+        }
+        if (!initialize_slot(vm, caller, arg.span, &destination[index], type,
                              access == ARGUMENT_BORROW ? heap_borrow(argument) : argument, NULL)) {
             return false;
         }
@@ -1654,7 +1665,7 @@ static bool file_operation_error(Vm *vm, const Frame *frame, NativeId operation,
                          operation == NATIVE_CHECKED_SAVE ? "binary" :
                          operation == NATIVE_INPUT_SAVE_BINDINGS || operation == NATIVE_INPUT_LOAD_BINDINGS ? "input" :
                          operation >= NATIVE_IMAGE_CREATE && operation <= NATIVE_IMAGE_PALETTE ? "image" :
-                         operation >= NATIVE_FONT_DEFAULT && operation <= NATIVE_FONT_MEASURE ? "font" : "archive";
+                         operation >= NATIVE_FONT_DEFAULT && operation <= NATIVE_LEGACY_FONT_MEASURE ? "font" : "archive";
     if (path) {
         return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s '%s': %s",
                         module, natives[operation].name.data, path, message);
@@ -3709,6 +3720,21 @@ static bool apply_draw_camera(Vm *vm, const Frame *frame)
     return !failure || runtime_error(vm, frame, failure);
 }
 
+static bool draw_polygon_points(Vm *vm, const Frame *frame, Value array, Vec2 *points, size_t *count)
+{
+    Span span = active_span(frame);
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, array, count))) return false;
+    if (*count < 3 || *count > POLYGON_POINT_LIMIT + 1)
+        return runtime_error(vm, frame, "draw.polygon: polygon needs 3..128 distinct points");
+    for (size_t i = 0; i < *count; ++i) {
+        Value point;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, array, i, &point))) return false;
+        if (point.kind != VALUE_VEC2) return runtime_error(vm, frame, "draw.polygon: polygon points must be vec2");
+        points[i] = point.as.vec2;
+    }
+    return true;
+}
+
 static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
 {
     if (!apply_draw_camera(vm, frame)) {
@@ -3732,6 +3758,14 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
                                 !args[4].bound || args[4].value.as.boolean,
                                 args[5].bound ? args[5].value.as.decimal : 1, args[3].value.as.color);
         break;
+    case NATIVE_DRAW_POLYGON: {
+        Vec2 points[POLYGON_POINT_LIMIT + 1];
+        size_t count;
+        if (!draw_polygon_points(vm, frame, args[0].value, points, &count)) return false;
+        failure = draw_polygon(graphics, points, count, !args[2].bound || args[2].value.as.boolean,
+                               args[3].bound ? args[3].value.as.decimal : 1, args[1].value.as.color);
+        break;
+    }
     case NATIVE_DRAW_CIRCLE:
         failure = draw_circle(graphics, args[0].value.as.vec2, args[1].value.as.decimal,
                               !args[3].bound || args[3].value.as.boolean,
@@ -3798,7 +3832,7 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
         }
         vm->active_camera = args[0].value.as.object.handle;
         return true;
-    case NATIVE_DRAW_TEXT: return native_text(vm, frame, operation, args, NULL);
+    case NATIVE_LEGACY_DRAW_TEXT: case NATIVE_DRAW_TEXT: return native_text(vm, frame, operation, args, NULL);
     default: return runtime_error(vm, frame, "invalid drawing operation");
     }
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "draw.%s: %s",
@@ -4277,25 +4311,44 @@ static bool styled_text(Vm *vm, const Frame *frame, Value input, StyledText *res
 
 static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    bool drawing = operation == NATIVE_DRAW_TEXT;
-    const Slot *layout_args = args + (drawing ? 3 : 1);
+    bool legacy = operation == NATIVE_LEGACY_DRAW_TEXT || operation == NATIVE_LEGACY_FONT_MEASURE;
+    bool drawing = operation == NATIVE_DRAW_TEXT || operation == NATIVE_LEGACY_DRAW_TEXT;
+    const Slot *font_args = args + (drawing ? 3 : legacy ? 1 : 2);
+    const Slot *layout_args = font_args + (legacy ? 3 : 2);
+    Vec2 origin = {0};
+    Rect bounds = {0};
+    bool bounded = false;
+    if (legacy) {
+        if (drawing) origin = args[1].value.as.vec2;
+        bounds.width = font_args[2].bound ? font_args[2].value.as.decimal : 0;
+        bounded = bounds.width > 0;
+    } else if (args[1].value.kind == VALUE_RECT) {
+        bounds = args[1].value.as.rect;
+        origin = (Vec2){bounds.x, bounds.y};
+        bounded = true;
+    } else {
+        origin = args[1].value.as.vec2;
+    }
     const char *operation_name = drawing ? "draw.text" : "font.measure";
     Font *font;
     const char *failure = NULL;
-    if (!layout_args[0].bound || layout_args[0].value.kind == VALUE_NIL) {
+    if (!font_args[0].bound || font_args[0].value.kind == VALUE_NIL) {
         failure = font_builtin(&vm->fonts, &font);
-    } else if (layout_args[0].value.kind != VALUE_FONT) {
+    } else if (font_args[0].value.kind != VALUE_FONT) {
         failure = "font option requires a font or nil";
-    } else if (!check_heap(vm, frame, active_span(frame), heap_get_font(&vm->heap, layout_args[0].value, &font))) {
+    } else if (!check_heap(vm, frame, active_span(frame), heap_get_font(&vm->heap, font_args[0].value, &font))) {
         return false;
     }
     TextLayoutOptions options = {
-        .size = layout_args[1].bound ? layout_args[1].value.as.decimal : 0,
-        .wrap = layout_args[2].bound ? layout_args[2].value.as.decimal : 0,
-        .align = layout_args[3].bound ? (TextAlign)layout_args[3].value.as.enumeration.integer : TEXT_ALIGN_LEFT,
-        .spacing = layout_args[4].bound ? layout_args[4].value.as.decimal : 0,
-        .line_spacing = layout_args[5].bound ? layout_args[5].value.as.decimal : 0,
-        .direction = layout_args[6].bound ? (TextDirection)layout_args[6].value.as.enumeration.integer : TEXT_DIRECTION_AUTO,
+        .size = font_args[1].bound ? font_args[1].value.as.decimal : 0,
+        .width = bounds.width,
+        .height = bounds.height,
+        .bounded = bounded,
+        .legacy = legacy,
+        .align = layout_args[0].bound ? (TextAlign)layout_args[0].value.as.enumeration.integer : TEXT_ALIGN_TOP_LEFT,
+        .spacing = layout_args[1].bound ? layout_args[1].value.as.decimal : 0,
+        .line_spacing = layout_args[2].bound ? layout_args[2].value.as.decimal : 0,
+        .direction = layout_args[3].bound ? (TextDirection)layout_args[3].value.as.enumeration.integer : TEXT_DIRECTION_AUTO,
     };
     uint32_t color = drawing && args[2].bound ? args[2].value.as.color : UINT32_MAX;
     StyledText styled = {0};
@@ -4308,13 +4361,15 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
         failure = text_layout(font, styled.text, &options, &layout);
     }
     if (!failure && drawing) {
-        double outline = args[10].bound ? args[10].value.as.decimal : 0;
-        uint32_t outline_color = args[11].bound ? args[11].value.as.color : UINT32_C(0x000000ff);
-        Vec2 shadow = args[12].bound ? args[12].value.as.vec2 : (Vec2){0, 0};
-        uint32_t shadow_color = args[13].bound ? args[13].value.as.color : UINT32_C(0x0000009f);
-        int64_t visible = args[14].bound ? args[14].value.as.integer : INT64_MAX;
-        bool sdf = args[15].bound && args[15].value.as.boolean;
-        Vec2 origin = args[1].value.as.vec2, target;
+        const Slot *effects = layout_args + 4;
+        double outline = effects[0].bound ? effects[0].value.as.decimal : 0;
+        uint32_t outline_color = effects[1].bound ? effects[1].value.as.color : UINT32_C(0x000000ff);
+        Vec2 shadow = effects[2].bound ? effects[2].value.as.vec2 : (Vec2){0, 0};
+        uint32_t shadow_color = effects[3].bound ? effects[3].value.as.color : UINT32_C(0x0000009f);
+        int64_t visible = effects[4].bound ? effects[4].value.as.integer : INT64_MAX;
+        bool sdf = effects[5].bound && effects[5].value.as.boolean;
+        origin.y += layout.offset_y;
+        Vec2 target;
         if (!graphics_target_size(vm->graphics, &target)) {
             failure = "no window or canvas is available";
         } else if (!(outline >= 0 && outline <= 16 && fabs(shadow.x) <= 1e6 && fabs(shadow.y) <= 1e6 && visible >= 0)) {
@@ -4359,7 +4414,7 @@ static const char *append_font_cell(void *context, Rect bounds, int band_top, in
 
 static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    if (operation == NATIVE_FONT_MEASURE) {
+    if (operation == NATIVE_FONT_MEASURE || operation == NATIVE_LEGACY_FONT_MEASURE) {
         return native_text(vm, frame, operation, args, result);
     }
     Span span = active_span(frame);
@@ -10842,7 +10897,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_MONITOR_COUNT && id <= NATIVE_MONITOR_EVENTS) {
         return native_monitor(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_DRAW_CLEAR && id <= NATIVE_DRAW_TEXT) {
+    if ((id >= NATIVE_DRAW_CLEAR && id <= NATIVE_LEGACY_DRAW_TEXT) || id == NATIVE_DRAW_TEXT || id == NATIVE_DRAW_POLYGON) {
         return native_draw(vm, frame, id, args);
     }
     if (id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) {
@@ -10854,7 +10909,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_CAMERA_CREATE && id <= NATIVE_CAMERA_MOUSE) {
         return native_camera(vm, frame, id, args, result);
     }
-    if ((id >= NATIVE_FONT_DEFAULT && id <= NATIVE_FONT_MEASURE) ||
+    if ((id >= NATIVE_FONT_DEFAULT && id <= NATIVE_LEGACY_FONT_MEASURE) || id == NATIVE_FONT_MEASURE ||
         id == NATIVE_FONT_HAS_GLYPH || id == NATIVE_FONT_METRICS ||
         id == NATIVE_FONT_CREATE || id == NATIVE_FONT_FROM_IMAGE || id == NATIVE_FONT_TEXTURE_CELLS) {
         return native_font(vm, frame, id, args, result);
@@ -11264,7 +11319,7 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
         return true;
     }
     bool draws = (operation >= NATIVE_DRAW_CLEAR && operation <= NATIVE_DRAW_BLIT) ||
-                 operation == NATIVE_DRAW_TEXT ||
+                 operation == NATIVE_DRAW_TEXT || operation == NATIVE_LEGACY_DRAW_TEXT || operation == NATIVE_DRAW_POLYGON ||
                  (operation >= NATIVE_BLIT_PUSH_RECT && operation <= NATIVE_BLIT_CLEAR_CLIPS) ||
                  (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
@@ -11290,6 +11345,7 @@ static unsigned native_temporary_collections(NativeId operation)
     // Only parameters whose collections and managed children cannot escape the call.
     switch (operation) {
     case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
+    case NATIVE_DRAW_POLYGON:
         return 1;
     case NATIVE_INPUT_BIND:
         return 1u << 1;

@@ -339,7 +339,8 @@ draw	circle	function	void	center : vec2	radius : float	color : color	?filled : b
 draw	blit	function	void	source : any	position : vec2	?region : rect	?scale : vec2	?rotation : float	?origin : vec2	?tint : color
 draw	target	function	void	target : any
 draw	camera	function	void	camera : any
-draw	text	function	void	text : any	position : vec2	?color : color	?font : any	?size : float	?wrap : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction	?outline : float	?outline_color : color	?shadow : vec2	?shadow_color : color	?visible : int	?sdf : bool
+draw	text	function	void	text : any	bounds : vec2 or rect	?color : color	?font : any	?size : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction	?outline : float	?outline_color : color	?shadow : vec2	?shadow_color : color	?visible : int	?sdf : bool
+draw	polygon	function	void	points : array[vec2]	color : color	?filled : bool	?thickness : float
 image	create	function	image	width : int	height : int	?color : color
 image	load	function	image	path : string
 image	decode	function	image	bytes : array
@@ -390,7 +391,7 @@ font	create	function	font	path : string	chars : string	?spacing : float	?line_sp
 font	from_image	function	font	image : image	chars : string	?spacing : float	?line_spacing : float
 font	copy	function	font	font : font
 font	add_fallback	function	void	font : font	fallback : font
-font	measure	function	vec2	text : any	?font : any	?size : float	?wrap : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction
+font	measure	function	vec2	text : any	bounds : vec2 or rect	?font : any	?size : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction
 font	has_glyph	function	bool	font : font	character : string
 font	metrics	function	dict	font : font	?size : float
 font	texture_cells	function	array	image : image
@@ -946,9 +947,15 @@ blit	mask_mode.ALPHA	enum	0
 blit	mask_mode.INVERSE	enum	1
 blit	mask_mode.STENCIL	enum	2
 blit	mask_mode.COLOR	enum	3
-font	align.LEFT	enum	0
-font	align.CENTER	enum	1
-font	align.RIGHT	enum	2
+font	align.TOP_LEFT	enum	0
+font	align.TOP_CENTER	enum	1
+font	align.TOP_RIGHT	enum	2
+font	align.CENTER_LEFT	enum	3
+font	align.CENTER	enum	4
+font	align.CENTER_RIGHT	enum	5
+font	align.BOTTOM_LEFT	enum	6
+font	align.BOTTOM_CENTER	enum	7
+font	align.BOTTOM_RIGHT	enum	8
 font	direction.AUTO	enum	0
 font	direction.LTR	enum	1
 font	direction.RTL	enum	2

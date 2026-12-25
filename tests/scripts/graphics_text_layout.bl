@@ -1,0 +1,110 @@
+import canvas
+import draw as paint
+import font
+import image
+
+fn same_pixels(actual : canvas, expected : canvas) -> void
+    a := canvas.to_image(actual)
+    b := canvas.to_image(expected)
+    defer free(a)
+    defer free(b)
+    dimensions := image.size(a)
+    for y in dimensions.y then
+        for x in dimensions.x then
+            assert(image.get_pixel(a, x, y) == image.get_pixel(b, x, y))
+        end
+    end
+end
+
+fn check_layout(face : font, first : string, second : string, size : number, direction : font.direction) -> void
+    layouts := [font.align.TOP_LEFT, font.align.TOP_CENTER, font.align.TOP_RIGHT,
+        font.align.CENTER_LEFT, font.align.CENTER, font.align.CENTER_RIGHT,
+        font.align.BOTTOM_LEFT, font.align.BOTTOM_CENTER, font.align.BOTTOM_RIGHT]
+    defer free(layouts)
+    anchor := vec2(0, 0)
+    spacing := 1
+    line_spacing := 3
+    a := font.measure(first, anchor, face, size, spacing = spacing, direction = direction)
+    b := font.measure(second, anchor, face, size, spacing = spacing, direction = direction)
+    assert(a.x > b.x and a.y == b.y)
+    width := a.x + 2
+    height := a.y + b.y + line_spacing
+    message := "{first} {second}"
+    lines := "{first}\n{second}"
+    assert(font.measure(message, anchor, face, size, spacing = spacing, direction = direction).x > width)
+    assert(font.measure(lines, anchor, face, size, spacing = spacing, line_spacing = line_spacing, direction = direction)
+        == vec2(a.x, height))
+    assert(font.measure("{first}\r\n{second}", anchor, face, size, spacing = spacing,
+        line_spacing = line_spacing, direction = direction) == vec2(a.x, height))
+    assert(font.measure("", rect(0, 0, width, height), face, size) == vec2(0, 0))
+
+    actual := canvas.create(120, 96, canvas.resolution.FIXED)
+    expected := canvas.create(120, 96, canvas.resolution.FIXED)
+    defer free(actual)
+    defer free(expected)
+    for row in 3 then
+        for column in 3 then
+            mode := layouts[row * 3 + column]
+            // The middle row overflows above and below its one-pixel-high area.
+            area_height := height + 6
+            if row == 1 then area_height = 1 end
+            area := rect(20, 35, width, area_height)
+            assert(font.measure(message, area, face, size, mode, spacing, line_spacing, direction) == vec2(a.x, height))
+            assert(font.measure(first, area, face, size, mode, spacing, line_spacing, direction) == a)
+
+            paint.target(expected)
+            paint.clear(#00000000)
+            y := area.y + (area.height - height) * row / 2
+            paint.text(first, vec2(area.x + (width - a.x) * column / 2, y), font = face,
+                size = size, spacing = spacing, direction = direction)
+            paint.text(second, vec2(area.x + (width - b.x) * column / 2, y + a.y + line_spacing), font = face,
+                size = size, spacing = spacing, direction = direction)
+
+            paint.target(actual)
+            paint.clear(#00000000)
+            paint.text(message, area, font = face, size = size, spacing = spacing, line_spacing = line_spacing,
+                direction = direction, align = mode)
+            same_pixels(actual, expected)
+
+            paint.clear(#00000000)
+            pin := vec2(area.x + width * column / 2, area.y + area.height * row / 2)
+            paint.text(lines, pin, font = face, size = size, spacing = spacing, line_spacing = line_spacing,
+                direction = direction, align = mode)
+            same_pixels(actual, expected)
+        end
+    end
+end
+
+sheet := image.create(4, 5, #ff00ff)
+for y in 1..4 then
+    for x in 1..3 then image.set_pixel(sheet, x, y, #75b0ff) end
+end
+bitmap := font.from_image(sheet, "X", spacing = 0, line_spacing = 0)
+free(sheet)
+check_layout(bitmap, "XXX", "X", 0, font.direction.LTR)
+// A zero-width rectangle still wraps at each nonzero-width glyph.
+assert(font.measure("XXX", rect(0, 0, 0, 0), bitmap) == vec2(2, 9))
+
+scalable := font.default()
+check_layout(scalable, "שלום", "אב", 14, font.direction.RTL)
+check_layout(scalable, "Bézier", "été", 14, font.direction.AUTO)
+font.add_fallback(bitmap, scalable)
+surface := canvas.create(64, 28, canvas.resolution.FIXED)
+paint.target(surface)
+paint.clear(#00000000)
+assert(font.has_glyph(bitmap, "Ω"))
+assert(font.measure("Ω", rect(5, 1, 54, 2), bitmap, 16).x > 0)
+paint.text("Ω", rect(5, 1, 54, 2), font = bitmap, size = 16, align = font.align.TOP_CENTER)
+pixels := canvas.to_image(surface)
+ink := 0
+for y in 2..28 then
+    for x in 5..59 then
+        if image.get_pixel(pixels, x, y).a > 0 then ink += 1 end
+    end
+end
+assert(ink > 10)
+free(pixels)
+free(surface)
+free(scalable)
+free(bitmap)
+print("graphics_text_layout verified")

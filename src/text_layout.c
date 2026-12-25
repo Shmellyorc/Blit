@@ -494,7 +494,7 @@ static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size
     if (state->layout->count > before) {
         *width = fmax(state->bitmap_ink_right, *width - state->options->spacing);
     }
-    if (!failure && state->carets && (!wrap_check || *width <= state->options->wrap) &&
+    if (!failure && state->carets && (!wrap_check || *width <= state->options->width) &&
         !shaped_carets(state, runs, count, before, end, logical_end, *width, rtl)) failure = memory;
     SBLineRelease(line);
     return failure;
@@ -519,12 +519,14 @@ static void mark_line_break(LayoutState *state, size_t caret_start)
 
 static void finish_line(LayoutState *state, size_t glyph_start, size_t caret_start, double width)
 {
-    double display = fmax(width, state->options->wrap);
-    double extra = display - width;
-    double offset = state->options->align == TEXT_ALIGN_CENTER ? extra / 2 :
-                    state->options->align == TEXT_ALIGN_RIGHT ? extra : 0;
-    for (size_t i = glyph_start; i < state->layout->count; ++i) {
-        state->layout->glyphs[i].x += offset;
+    const TextLayoutOptions *options = state->options;
+    double extra = (options->bounded ? options->width : 0) - width;
+    if (options->legacy) extra = fmax(0, extra);
+    double offset = extra * (options->align % 3) / 2;
+    if (offset != 0) {
+        for (size_t i = glyph_start; i < state->layout->count; ++i) {
+            state->layout->glyphs[i].x += offset;
+        }
     }
     if (state->carets) {
         for (size_t i = caret_start; i < state->carets->count; ++i) {
@@ -533,7 +535,7 @@ static void finish_line(LayoutState *state, size_t glyph_start, size_t caret_sta
         }
         if (state->break_bytes) mark_line_break(state, caret_start);
     }
-    state->layout->width = fmax(state->layout->width, display);
+    state->layout->width = fmax(state->layout->width, options->legacy ? width + extra : width);
     state->layout->height += state->line_height;
     state->baseline += state->line_height;
 }
@@ -563,8 +565,8 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
         return "cannot allocate bidirectional paragraph";
     }
     double width;
-    const char *failure = shape_line(state, paragraph, first, end, end, state->options->wrap > 0, &width);
-    if (failure || state->options->wrap == 0 || width <= state->options->wrap) {
+    const char *failure = shape_line(state, paragraph, first, end, end, state->options->bounded, &width);
+    if (failure || !state->options->bounded || width <= state->options->width) {
         if (!failure) {
             finish_line(state, start, caret_start, width);
         }
@@ -603,7 +605,7 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
             }
             double next_width = next - state->options->spacing;
             if (ink) next_width = fmax(next_width, next_ink);
-            if (limit > line && next > 0 && advance + next_width > state->options->wrap) {
+            if (limit > line && next > 0 && advance + next_width > state->options->width) {
                 if (state->points[limit] == ' ' && next_limit == limit + 1) {
                     if (state->carets) {
                         ++limit;
@@ -660,9 +662,12 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
 {
     *result = (TextLayout){0};
     if (carets) *carets = (TextCaretMap){0};
-    if (!(options->size >= 0 && options->size <= FONT_MAX_TEXT_SIZE && options->wrap >= 0 && options->wrap <= 1e6 &&
+    if (!(options->size >= 0 && options->size <= FONT_MAX_TEXT_SIZE &&
           options->spacing >= 0 && options->spacing <= 1024 && options->line_spacing >= 0 && options->line_spacing <= 1024)) {
-        return "text size, wrapping or spacing is outside the supported range";
+        return "text size or spacing is outside the supported range";
+    }
+    if (!(options->width >= 0 && options->width <= 1e6 && options->height >= 0 && options->height <= 1e9)) {
+        return "text bounds are outside the supported range";
     }
     result->size = font_size(font, options->size);
     if (!input.length) {
@@ -713,8 +718,16 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
         }
         hb_buffer_destroy(state.buffer);
     }
-    if (!failure && !font->primary->face && font->primary->bitmap_options.line_spacing < 0) {
-        result->height = fmax(result->height, state.baseline - state.line_height);
+    if (!failure) {
+        if (!options->legacy) result->height -= options->line_spacing;
+        if (!font->primary->face && font->primary->bitmap_options.line_spacing < 0) {
+            result->height = fmax(result->height, state.baseline - state.line_height);
+        }
+        double extra = (options->bounded ? options->height : 0) - result->height;
+        result->offset_y = extra * (options->align / 3) / 2;
+        if (carets && result->offset_y != 0) {
+            for (size_t i = 0; i < carets->count; ++i) carets->stops[i].position.y += result->offset_y;
+        }
     }
     free(state.runs);
     free(state.points);

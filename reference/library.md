@@ -77,9 +77,21 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `draw.line(start : vec2, finish : vec2, color : color, width = 1) -> void` | Draws a centered line of the given logical width with flat ends. Coincident endpoints draw a square. |
 | `draw.rect(bounds : rect, color : color, filled = true, thickness = 1) -> void` | Draws a filled rectangle or an inward outline. |
 | `draw.triangle(a : vec2, b : vec2, c : vec2, color : color, filled = true, thickness = 1) -> void` | Draws a filled triangle or an inward outline. Collinear points have no area. |
+| `draw.polygon(points : array[vec2], color : color, filled = true, thickness = 1) -> void` | Draws a filled or outlined simple polygon. The closing edge is implicit. |
 | `draw.circle(center : vec2, radius : float, color : color, filled = true, thickness = 1) -> void` | Draws a filled circle or an inward outline. Zero radius has no area. |
 | `draw.blit(source, position : vec2, region : rect, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0), tint = #ffffffff) -> void` | Draws an image or canvas, with optional scaling, clockwise rotation in degrees and tint. Omit the region to draw the entire source. The origin is a pivot in region-local pixels and maps to position. A negative scale mirrors that axis. The active drawing target selects nearest or linear sampling for images, animation frames and completed canvases. |
 | `draw.target(target) -> void` | Selects a canvas as the drawing target. Pass nil to draw to the logical window surface. |
+
+Pass 3 to 128 vertices to `draw.polygon`, in either clockwise or
+counterclockwise order. The function reads the caller's array for the
+duration of the call. A repeated closing point and collinear points
+along a straight edge are accepted. Outlines are centered on the edges,
+with miter joins and bevels at sharp or crowded corners. The stroke can
+overlap where edges run close together. Coordinates must be finite and
+within ±1 billion logical pixels. Self-intersections, touching or
+overlapping nonadjacent edges, folded edges, repeated interior vertices,
+zero area, holes and multiple contours are unsupported. Invalid points
+or geometry raise a runtime error before anything is drawn.
 
 Coordinates, widths, radii and thicknesses use logical pixels. Window drawing
 rasterizes at the drawable's pixel density. A 320×180 logical viewport in a
@@ -298,17 +310,41 @@ fonts alone. Blit clears unused fonts over time or when the cache fills.
 | `font.add_fallback(font, fallback) -> void` | Appends a fallback face. The font retains that face. A font can hold up to eight fallbacks. |
 | `font.has_glyph(font, character : string) -> bool` | Checks the primary face and its fallbacks for one Unicode scalar. |
 | `font.metrics(font, size = 0) -> dict` | Returns the primary face's `ascent`, `descent` and `line_height` in an owned dictionary. Size zero uses the face's default measurement size. |
-| `font.measure(text, font = nil, size = 0, wrap = 0, align = font.align.LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO) -> vec2` | Measures the same layout that `draw.text` uses. Measurement needs no window or GPU. A positive wrap width defines the minimum layout width. |
+| `font.measure(text, bounds : vec2 or rect, font = nil, size = 0, align = font.align.TOP_LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO) -> vec2` | Returns the longest laid-out line width and the full text block height in logical pixels. Measurement needs no window or GPU. |
 
-`draw.text(text, position, color = #ffffffff, font = nil, size = 0, wrap = 0,
-align = font.align.LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO, outline = 0,
+`draw.text(text, bounds : vec2 or rect, color = #ffffffff, font = nil, size = 0,
+align = font.align.TOP_LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO, outline = 0,
 outline_color = #000000ff, shadow = vec2(0, 0), shadow_color = #0000009f,
-visible, sdf = false)` draws at the logical upper-left position. Use
-`font.align.LEFT`, `font.align.CENTER` or `font.align.RIGHT` for alignment.
+visible, sdf = false)` draws using the same layout as `font.measure`.
+
+| Vertical placement | Left | Center | Right |
+| --- | --- | --- | --- |
+| Top | `TOP_LEFT` | `TOP_CENTER` | `TOP_RIGHT` |
+| Center | `CENTER_LEFT` | `CENTER` | `CENTER_RIGHT` |
+| Bottom | `BOTTOM_LEFT` | `BOTTOM_CENTER` | `BOTTOM_RIGHT` |
+
+With a `rect`, the width sets where text wraps. Each line aligns
+horizontally and the whole block aligns vertically. With a `vec2`,
+explicit line breaks still apply and the supplied point anchors the
+chosen alignment. For example, `TOP_RIGHT` puts the right edge of every
+line at the point's x coordinate and the top of the block at its y
+coordinate. `CENTER` centers each line and puts the vertical center of
+the block at the point.
+
+The returned size includes character spacing and spacing between lines.
+It excludes outline, shadow and the extra room in the rectangle.
+Compare the measured height with the rectangle height to detect overflow.
+Top-aligned overflow extends below the rectangle, centered overflow extends
+above and below, and bottom-aligned overflow extends above it. Use
+`blit.push_rect` and `blit.pop_clip` when you want to clip the result.
+A rectangle must have a nonnegative width and height. An individual glyph
+may exceed the available width.
+
 For paragraph direction use `font.direction.AUTO`, `font.direction.LTR` or
 `font.direction.RTL`. Size zero uses 16 pixels for scalable faces and the
-native cell height for texture fonts. Wrapping and spacing use logical pixels.
-`sdf` uses FreeType signed distance fields for scalable glyphs.
+native cell height for texture fonts. The font size is independent of the
+available area. Wrapping and spacing use logical pixels. `sdf` uses FreeType
+signed distance fields for scalable glyphs.
 
 Text can be a string or an array of strings and dictionaries containing
 `text` and an optional `color`. HarfBuzz shapes each font and script run.
