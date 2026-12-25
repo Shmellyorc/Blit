@@ -908,17 +908,74 @@ static const char *reserve_batch(Graphics *graphics, size_t count, GpuTexture *t
     return NULL;
 }
 
-static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int texture_width, int texture_height,
-                               Rect source, bool rotated, const SpriteDraw *options, Vec2 crop)
+static bool quad_outside(const Vec2 points[4], SDL_Rect clip)
 {
-    RenderSurface *surface = drawing_surface(graphics);
-    double cosine = 1, sine = 0;
-    if (options->rotation != 0) {
-        double radians = fmod(options->rotation, 360) * (3.14159265358979323846 / 180);
-        cosine = cos(radians);
-        sine = sin(radians);
+    // Keep edge pixels even when conversion to GPU float positions rounds outwards.
+    double left = clip.x - 1.0, top = clip.y - 1.0;
+    double right = clip.x + clip.w + 1.0, bottom = clip.y + clip.h + 1.0;
+    return !clip.w || !clip.h ||
+           (points[0].x < left && points[1].x < left && points[2].x < left && points[3].x < left) ||
+           (points[0].x > right && points[1].x > right && points[2].x > right && points[3].x > right) ||
+           (points[0].y < top && points[1].y < top && points[2].y < top && points[3].y < top) ||
+           (points[0].y > bottom && points[1].y > bottom && points[2].y > bottom && points[3].y > bottom);
+}
+
+static const char *sprite_points(const Graphics *graphics, const RenderSurface *surface, Vec2 dimensions,
+                                 const SpriteDraw *options, Vec2 crop, Vec2 points[4], bool *visible)
+{
+    if (crop.x > 0) {
+        dimensions.x *= crop.x;
     }
-    Vec2 dimensions = rotated ? (Vec2){source.height, source.width} : (Vec2){source.width, source.height};
+    if (crop.y > 0) {
+        dimensions.y *= crop.y;
+    }
+    Vec2 first = {-options->origin.x * options->scale.x, -options->origin.y * options->scale.y};
+    Vec2 last = {(dimensions.x - options->origin.x) * options->scale.x,
+                 (dimensions.y - options->origin.y) * options->scale.y};
+    if (options->rotation == 0 && graphics->transform.zoom == 0) {
+        first.x += options->position.x;
+        first.y += options->position.y;
+        last.x += options->position.x;
+        last.y += options->position.y;
+        if (!(fabs(first.x) <= 1e9 && fabs(first.y) <= 1e9 && fabs(last.x) <= 1e9 && fabs(last.y) <= 1e9)) {
+            return "sprite coordinate exceeds the supported range";
+        }
+        first = raster_point(graphics, surface, first);
+        last = raster_point(graphics, surface, last);
+        points[0] = first;
+        points[1] = (Vec2){last.x, first.y};
+        points[2] = last;
+        points[3] = (Vec2){first.x, last.y};
+    } else {
+        double cosine = 1, sine = 0;
+        if (options->rotation != 0) {
+            double radians = fmod(options->rotation, 360) * (3.14159265358979323846 / 180);
+            cosine = cos(radians);
+            sine = sin(radians);
+        }
+        Vec2 corners[] = {first, {last.x, first.y}, last, {first.x, last.y}};
+        for (size_t i = 0; i < 4; ++i) {
+            double x = corners[i].x, y = corners[i].y;
+            Vec2 point = {options->position.x + x * cosine - y * sine, options->position.y + x * sine + y * cosine};
+            if (graphics->transform.zoom != 0) {
+                point = camera_world_to_screen(&graphics->transform, point);
+            }
+            if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
+                return "sprite coordinate exceeds the supported range";
+            }
+            points[i] = raster_point(graphics, surface, point);
+        }
+    }
+    SDL_Rect clip = surface->scissor_enabled ? surface_scissor(graphics, surface) :
+                    (SDL_Rect){0, 0, surface->width, surface->height};
+    *visible = !quad_outside(points, clip);
+    return NULL;
+}
+
+static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface, GpuTexture *texture,
+                               int texture_width, int texture_height, Rect source, bool rotated,
+                               const SpriteDraw *options, Vec2 crop, const Vec2 points[4])
+{
     Vec2 start = {source.x / texture_width, source.y / texture_height};
     Vec2 end = {(source.x + source.width) / texture_width, (source.y + source.height) / texture_height};
     Vec2 right_top = {end.x, start.y};
@@ -934,10 +991,7 @@ static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int text
         uv[1] = (Vec2){uv[0].x + (uv[1].x - uv[0].x) * x, uv[0].y + (uv[1].y - uv[0].y) * x};
         uv[3] = (Vec2){uv[0].x + (uv[3].x - uv[0].x) * y, uv[0].y + (uv[3].y - uv[0].y) * y};
         uv[2] = (Vec2){uv[1].x + uv[3].x - uv[0].x, uv[1].y + uv[3].y - uv[0].y};
-        dimensions.x *= x;
-        dimensions.y *= y;
     }
-    Vec2 corners[] = {{0, 0}, {dimensions.x, 0}, dimensions, {0, dimensions.y}};
     GpuVertex vertices[4];
     GpuVertex base = gpu_vertex((Vec2){0, 0}, 0, 0, 1, 1, options->tint);
     if (options->distance_field) {
@@ -948,16 +1002,7 @@ static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int text
         base.distance_smoothing = (float)fmin(0.49, fmax(1.0 / 255.0, 1.0 / (32 * scale)));
     }
     for (size_t i = 0; i < 4; ++i) {
-        double x = (corners[i].x - options->origin.x) * options->scale.x;
-        double y = (corners[i].y - options->origin.y) * options->scale.y;
-        Vec2 point = {options->position.x + x * cosine - y * sine, options->position.y + x * sine + y * cosine};
-        if (graphics->transform.zoom != 0) {
-            point = camera_world_to_screen(&graphics->transform, point);
-        }
-        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
-            return "sprite coordinate exceeds the supported range";
-        }
-        point = raster_point(graphics, surface, point);
+        Vec2 point = points[i];
         vertices[i] = base;
         vertices[i].x = (float)(point.x * 2.0 / surface->width - 1.0);
         vertices[i].y = (float)(1.0 - point.y * 2.0 / surface->height);
@@ -1020,10 +1065,17 @@ static const char *blit_image_region(Graphics *graphics, Image *image, const Spr
         options->scale.x == 0 || options->scale.y == 0) {
         return NULL;
     }
+    Vec2 points[4];
+    bool visible;
+    const char *failure = sprite_points(graphics, surface, (Vec2){region.width, region.height},
+                                        options, crop, points, &visible);
+    if (failure || !visible) {
+        return failure;
+    }
     ImageView backing;
     int x, y;
     GpuImage *gpu = image_gpu_view(image, &backing, &x, &y);
-    const char *failure = ensure_surface(graphics, surface);
+    failure = ensure_surface(graphics, surface);
     if (failure) {
         return failure;
     }
@@ -1039,7 +1091,8 @@ static const char *blit_image_region(Graphics *graphics, Image *image, const Spr
             region.x += left;
             region.y += top;
         }
-        return draw_sprite(graphics, placed.texture, placed.page_size, placed.page_size, region, placed.rotated, options, crop);
+        return draw_sprite(graphics, surface, placed.texture, placed.page_size, placed.page_size,
+                           region, placed.rotated, options, crop, points);
     }
     if (gpu->texture && gpu->dirty) {
         for (size_t slot = 0; slot < graphics->source_count; ++slot) {
@@ -1057,7 +1110,8 @@ static const char *blit_image_region(Graphics *graphics, Image *image, const Spr
     }
     region.x += x;
     region.y += y;
-    return draw_sprite(graphics, gpu->texture, backing.width, backing.height, region, false, options, crop);
+    return draw_sprite(graphics, surface, gpu->texture, backing.width, backing.height,
+                       region, false, options, crop, points);
 }
 
 const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options)
@@ -1087,12 +1141,6 @@ static const char *blit_canvas_region(Graphics *graphics, Canvas *canvas, const 
         return NULL;
     }
     const char *failure = sync_canvas(canvas);
-    if (!failure) {
-        failure = ensure_surface(graphics, source);
-    }
-    if (!failure) {
-        failure = ensure_surface(graphics, destination);
-    }
     if (failure) {
         return failure;
     }
@@ -1105,7 +1153,21 @@ static const char *blit_canvas_region(Graphics *graphics, Canvas *canvas, const 
                     region.width * density.x, region.height * density.y};
     config.origin = (Vec2){config.origin.x * density.x, config.origin.y * density.y};
     config.scale = (Vec2){config.scale.x / density.x, config.scale.y / density.y};
-    return draw_sprite(graphics, source->texture, source->width, source->height, region, false, &config, crop);
+    Vec2 points[4];
+    bool visible;
+    failure = sprite_points(graphics, destination, (Vec2){region.width, region.height}, &config, crop, points, &visible);
+    if (failure || !visible) {
+        return failure;
+    }
+    failure = ensure_surface(graphics, source);
+    if (!failure) {
+        failure = ensure_surface(graphics, destination);
+    }
+    if (failure) {
+        return failure;
+    }
+    return draw_sprite(graphics, destination, source->texture, source->width, source->height,
+                       region, false, &config, crop, points);
 }
 
 const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options)

@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include "camera.h"
 #include "graphics.h"
 #include "draw_geometry.h"
 #include "image.h"
@@ -63,6 +64,75 @@ static bool patch_pixel(Image *image, int x, int y, uint32_t expected)
         return false;
     }
     return true;
+}
+
+static bool sprite_visibility(Graphics **graphics)
+{
+    Canvas *canvas = NULL;
+    Image *sprite = NULL, *raster = NULL;
+    bool passed = false;
+    char error[256];
+    GraphicsMetrics submitted = {0};
+    RenderMetrics rendered = {0};
+    CHECK(canvas_create(graphics, 24, 16, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
+    OK(graphics_set_target(*graphics, canvas));
+    OK(graphics_clear(*graphics, 0));
+    OK(image_create(6, 4, UINT32_MAX, &sprite));
+    graphics_metrics(*graphics, &submitted);
+    graphics_render_metrics(*graphics, &rendered);
+
+    SpriteDraw draw = {.position = {-15, 3}, .origin = {1, 1}, .scale = {-1, 1},
+                       .rotation = 90, .tint = 0x00ff00ff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    draw.position.x = 1e10;
+    CHECK(graphics_blit_image(*graphics, sprite, &draw) != NULL);
+    CHECK(submitted.sprites == 0 && rendered.texture_uploads == 0);
+    draw.position = (Vec2){1.25, 3.25};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+
+    Rect clip = {8, 0, 4, 16};
+    OK(graphics_set_scissor(*graphics, &clip));
+    draw = (SpriteDraw){.position = {0, 6}, .scale = {1, 1}, .tint = 0xff0000ff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    CHECK(submitted.sprites == 1);
+    draw.position.x = 10;
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    OK(graphics_set_scissor(*graphics, NULL));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 0, 2, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 3, 2, 0));
+    CHECK(patch_pixel(raster, 10, 6, 0xff0000ff));
+    CHECK(patch_pixel(raster, 12, 6, 0));
+    image_destroy(raster);
+    raster = NULL;
+
+    Camera camera;
+    camera_init(&camera);
+    CHECK(camera_set_position(&camera, (Vec2){100, 50}));
+    CHECK(camera_set_zoom(&camera, 2));
+    CHECK(camera_set_rotation(&camera, 90));
+    OK(graphics_set_camera(*graphics, &camera));
+    draw = (SpriteDraw){.position = {100, 90}, .origin = {3, 2}, .scale = {-1, 1}, .tint = 0x0000ffff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    CHECK(submitted.sprites == 2);
+    draw.position.y = 50;
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 8, 2, 0x0000ffff));
+    CHECK(patch_pixel(raster, 16, 2, 0));
+    CHECK(submitted.sprites == 3);
+    passed = true;
+done:
+    graphics_metrics(*graphics, NULL);
+    graphics_render_metrics(*graphics, NULL);
+    image_destroy(raster);
+    image_destroy(sprite);
+    if (canvas) {
+        passed = graphics_set_camera(*graphics, NULL) == NULL && passed;
+        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
+        canvas_destroy(canvas);
+    }
+    return passed;
 }
 
 static bool ninepatch_rendering(Graphics **graphics)
@@ -179,7 +249,7 @@ static bool fractional_window(void)
     }
     OK(image_take_pixels(6, 6, pixels, &sheet));
     OK(image_slice(sheet, 1, 1, 4, 4, &slice));
-    SpriteDraw sprite = {.scale = {1, 1}, .position = {-8, -8}, .tint = UINT32_MAX};
+    SpriteDraw sprite = {.scale = {1, 1}, .tint = UINT32_MAX};
     OK(graphics_blit_image(graphics, sheet, &sprite));
     CHECK(graphics_atlas_pages(graphics) == 1);
     TextureSource source = {.image = slice};
@@ -756,6 +826,7 @@ int main(int argc, char **argv)
     OK(graphics_capture(graphics, first, sizeof first));
     CHECK(solid(first, sizeof first, 0, 0));
     CHECK(ninepatch_rendering(&graphics));
+    CHECK(sprite_visibility(&graphics));
     status = 0;
 
 done:
