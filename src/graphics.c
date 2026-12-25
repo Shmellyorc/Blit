@@ -809,6 +809,12 @@ static SDL_Rect surface_scissor(const Graphics *graphics, const RenderSurface *s
     return (SDL_Rect){x, y, scissor_edge(last.x, surface->width) - x, scissor_edge(last.y, surface->height) - y};
 }
 
+static SDL_Rect drawing_clip(const Graphics *graphics, const RenderSurface *surface)
+{
+    return surface->scissor_enabled ? surface_scissor(graphics, surface) :
+           (SDL_Rect){0, 0, surface->width, surface->height};
+}
+
 static const char *flush_effect(Graphics *graphics, const float *effect)
 {
     if (!graphics->vertex_count) {
@@ -966,9 +972,7 @@ static const char *sprite_points(const Graphics *graphics, const RenderSurface *
             points[i] = raster_point(graphics, surface, point);
         }
     }
-    SDL_Rect clip = surface->scissor_enabled ? surface_scissor(graphics, surface) :
-                    (SDL_Rect){0, 0, surface->width, surface->height};
-    *visible = !quad_outside(points, clip);
+    *visible = !quad_outside(points, drawing_clip(graphics, surface));
     return NULL;
 }
 
@@ -1325,18 +1329,27 @@ typedef struct {
     float uv[4];
 } TextureInput;
 
+static const char *texture_source_error(const Graphics *graphics, TextureSource source)
+{
+    if (source.canvas && source.canvas->graphics != graphics) {
+        return "canvas belongs to a different GPU device";
+    }
+    if (source.canvas && source.canvas == graphics->canvas) {
+        return "cannot sample the active drawing target";
+    }
+    return NULL;
+}
+
 static const char *texture_input(Graphics *graphics, TextureSource source, TextureInput *input)
 {
     *input = (TextureInput){.width = 1, .height = 1, .uv = {0, 0, 1, 1}};
+    const char *failure = texture_source_error(graphics, source);
+    if (failure) {
+        return failure;
+    }
     if (source.canvas) {
-        if (source.canvas->graphics != graphics) {
-            return "canvas belongs to a different GPU device";
-        }
-        if (graphics->canvas == source.canvas) {
-            return "cannot sample the active drawing target";
-        }
         RenderSurface *surface = &source.canvas->surface;
-        const char *failure = sync_canvas(source.canvas);
+        failure = sync_canvas(source.canvas);
         if (!failure) {
             failure = ensure_surface(graphics, surface);
         }
@@ -1373,6 +1386,45 @@ static const char *texture_input(Graphics *graphics, TextureSource source, Textu
     return NULL;
 }
 
+static const char *effect_quad(Rect bounds, TexturePoint points[6])
+{
+    if (!(bounds.width > 0 && bounds.height > 0 && bounds.width <= 1e9 && bounds.height <= 1e9)) {
+        return "effect bounds must have positive dimensions";
+    }
+    Vec2 corners[] = {
+        {bounds.x, bounds.y}, {bounds.x + bounds.width, bounds.y},
+        {bounds.x + bounds.width, bounds.y + bounds.height}, {bounds.x, bounds.y + bounds.height},
+    };
+    return texture_quad(corners, false, points);
+}
+
+static bool effect_outside(const Graphics *graphics, const RenderSurface *surface,
+                           const TexturePoint *points, size_t count)
+{
+    SDL_Rect clip = drawing_clip(graphics, surface);
+    double left = clip.x - 1.0, top = clip.y - 1.0;
+    double right = clip.x + clip.w + 1.0, bottom = clip.y + clip.h + 1.0;
+    unsigned outside = 15;
+    for (size_t i = 0; i < count; ++i) {
+        Vec2 point = points[i].position, uv = points[i].uv;
+        if (graphics->transform.zoom != 0) {
+            point = camera_world_to_screen(&graphics->transform, point);
+        }
+        // Let the drawing path report invalid geometry, even outside the viewport.
+        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9 && fabs(uv.x) <= 1e6 && fabs(uv.y) <= 1e6 &&
+              points[i].weight > 0 && isfinite(points[i].weight))) {
+            return false;
+        }
+        point = raster_point(graphics, surface, point);
+        outside &= (point.x < left ? 1u : 0u) | (point.x > right ? 2u : 0u) |
+                   (point.y < top ? 4u : 0u) | (point.y > bottom ? 8u : 0u);
+        if (!outside && clip.w && clip.h) {
+            return false;
+        }
+    }
+    return outside || !clip.w || !clip.h;
+}
+
 const char *graphics_draw_texture(Graphics *graphics, TextureSource source, TextureSource map, const TextureDraw *options)
 {
     RenderSurface *surface = drawing_surface(graphics);
@@ -1384,14 +1436,7 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
     size_t count = options->count;
     const TexturePoint *points = options->points;
     if (!points) {
-        if (!(bounds.width > 0 && bounds.height > 0 && bounds.width <= 1e9 && bounds.height <= 1e9)) {
-            return "effect bounds must have positive dimensions";
-        }
-        Vec2 corners[] = {
-            {bounds.x, bounds.y}, {bounds.x + bounds.width, bounds.y},
-            {bounds.x + bounds.width, bounds.y + bounds.height}, {bounds.x, bounds.y + bounds.height},
-        };
-        const char *failure = texture_quad(corners, false, quad);
+        const char *failure = effect_quad(bounds, quad);
         if (failure) {
             return failure;
         }
@@ -1400,6 +1445,10 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
     }
     if (!count || count % 3 || count > VERTEX_BATCH_LIMIT) {
         return "invalid number of texture vertices";
+    }
+    if (options->mode != TEXTURE_NINEPATCH && effect_outside(graphics, surface, points, count)) {
+        const char *failure = texture_source_error(graphics, source);
+        return failure ? failure : texture_source_error(graphics, map);
     }
     const char *failure = flush_batch(graphics);
     TextureInput texture, displacement;
@@ -1476,15 +1525,17 @@ Vec2 graphics_source_size(TextureSource source)
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, int radius, Vec2 offset,
                                   bool shadow, uint32_t tint)
 {
-    if (!drawing_surface(graphics)) {
+    RenderSurface *surface = drawing_surface(graphics);
+    if (!surface) {
         return no_window;
     }
-    if (source.canvas && source.canvas == graphics->canvas) {
-        return "cannot sample the active drawing target";
+    const char *failure = texture_source_error(graphics, source);
+    if (failure) {
+        return failure;
     }
     Vec2 size;
     if (source.canvas) {
-        const char *failure = canvas_pixel_size(source.canvas, &size);
+        failure = canvas_pixel_size(source.canvas, &size);
         if (failure) {
             return failure;
         }
@@ -1495,13 +1546,26 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
     if (!image_dimensions(width, height)) {
         return "padded filter texture dimensions exceed the supported range";
     }
-    bool linear = graphics_target_linear(graphics);
+    double xpad = radius * bounds.width / size.x, ypad = radius * bounds.height / size.y;
+    TextureDraw vertical = {
+        .mode = TEXTURE_BLUR, .tint = tint, .linear = graphics_target_linear(graphics),
+        .bounds = {bounds.x + offset.x - xpad, bounds.y + offset.y - ypad,
+                   bounds.width + 2 * xpad, bounds.height + 2 * ypad},
+        .parameters = {{(float)radius, 0, 1, 0}, {shadow}},
+    };
+    TexturePoint quad[6];
+    failure = effect_quad(vertical.bounds, quad);
+    if (failure || effect_outside(graphics, surface, quad, sizeof quad / sizeof quad[0])) {
+        return failure;
+    }
+    vertical.points = quad;
+    vertical.count = sizeof quad / sizeof quad[0];
     Canvas *previous = graphics->canvas;
     CameraTransform transform = graphics->transform;
     Canvas *scratch = &graphics->filter;
     scratch->graphics = graphics;
     scratch->resolution = CANVAS_FIXED;
-    const char *failure = canvas_resize(scratch, width, height);
+    failure = canvas_resize(scratch, width, height);
     if (!failure) {
         failure = graphics_set_target(graphics, scratch);
     }
@@ -1522,13 +1586,6 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
     if (failure) {
         return failure;
     }
-    double xpad = radius * bounds.width / size.x, ypad = radius * bounds.height / size.y;
-    TextureDraw vertical = {
-        .mode = TEXTURE_BLUR, .tint = tint, .linear = linear,
-        .bounds = {bounds.x + offset.x - xpad, bounds.y + offset.y - ypad,
-                   bounds.width + 2 * xpad, bounds.height + 2 * ypad},
-        .parameters = {{(float)radius, 0, 1, 0}, {shadow}},
-    };
     return graphics_draw_texture(graphics, (TextureSource){.canvas = scratch}, (TextureSource){0}, &vertical);
 }
 
