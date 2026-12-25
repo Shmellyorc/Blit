@@ -248,6 +248,9 @@ static const ParameterInfo vec2_parameters[] = {NUMBER_PARAMETER("x"), NUMBER_PA
 static const ParameterInfo rect_parameters[] = {
     NUMBER_PARAMETER("x"), NUMBER_PARAMETER("y"), NUMBER_PARAMETER("width"), NUMBER_PARAMETER("height"),
 };
+static const ParameterInfo rect_vector_parameters[] = {
+    {.name = TEXT("position"), .type = TYPE_VEC2}, {.name = TEXT("size"), .type = TYPE_VEC2},
+};
 static const ParameterInfo color_parameters[] = {
     {.name = TEXT("r"), .type = TYPE_BYTE}, {.name = TEXT("g"), .type = TYPE_BYTE},
     {.name = TEXT("b"), .type = TYPE_BYTE}, {.name = TEXT("a"), .type = TYPE_BYTE},
@@ -2426,6 +2429,7 @@ const Native natives[NATIVE_COUNT] = {
 };
 
 const Native *const native_coordinate_signatures[NATIVE_COUNT] = {
+    [NATIVE_RECT] = &(const Native){TEXT("rect"), rect_vector_parameters, 2, 2, TYPE_RECT},
     [NATIVE_IMAGE_SLICE] = &(const Native){TEXT("slice"), image_bounds_parameters, 2, 2, TYPE_IMAGE},
     [NATIVE_IMAGE_CROP] = &(const Native){TEXT("crop"), image_bounds_parameters, 2, 2, TYPE_IMAGE},
     [NATIVE_TILEMAP_IN_BOUNDS] = &(const Native){TEXT("in_bounds"), tilemap_get_cell_parameters, 2, 2, TYPE_BOOL},

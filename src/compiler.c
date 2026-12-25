@@ -1051,6 +1051,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     uint32_t required = 0, maximum = NO_INDEX;
     NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
     const Native *coordinate_form = native_coordinate_signature(operation);
+    uint32_t coordinate_index = native_coordinate_parameter(operation);
     const Argument *positional_coordinate = NULL;
     Type result = target.call_result == TYPE_INFER ? TYPE_ANY : target.call_result;
     if (target.callable != NO_INDEX) {
@@ -1081,11 +1082,15 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     if (coordinate_form) {
         const Argument *first = node->as.call.arguments;
-        if (first && !first->name.length && first->next && !first->next->name.length) {
-            positional_coordinate = first->next;
+        const Argument *coordinate = first;
+        for (uint32_t i = 0; i < coordinate_index && coordinate && !coordinate->name.length; ++i) {
+            coordinate = coordinate->next;
+        }
+        if (coordinate && !coordinate->name.length) {
+            positional_coordinate = coordinate;
         } else {
             for (const Argument *arg = first; arg; arg = arg->next) {
-                if (text_equal(arg->name, coordinate_form->parameters[1].name)) {
+                if (text_equal(arg->name, coordinate_form->parameters[coordinate_index].name)) {
                     parameters = coordinate_form->parameters;
                     required = coordinate_form->minimum_arguments;
                     maximum = coordinate_form->parameter_count;
@@ -1185,7 +1190,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         uint32_t first = next_ip(c);
         Expr value = compile_expected(c, arg->value, slot, arg == positional_coordinate ? TYPE_ANY : expected);
         if (arg == positional_coordinate && !c->diag->code) {
-            Type coordinate = coordinate_form->parameters[1].type;
+            Type coordinate = coordinate_form->parameters[coordinate_index].type;
             if (value.type == coordinate) {
                 parameters = coordinate_form->parameters;
                 required = coordinate_form->minimum_arguments;

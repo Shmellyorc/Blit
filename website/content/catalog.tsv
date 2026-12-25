@@ -14,6 +14,7 @@ core	convert	function	any	value : any	to : string
 core	create	function	any	kind : string	?size : number
 core	vec2	function	vec2	x : number	?y : number
 core	rect	function	rect	x : number	y : number	width : number	height : number
+core	rect	function	rect	position : vec2	size : vec2
 core	color	function	color	r : byte	?g : byte	?b : byte	?a : byte
 core	ninepatch	function	ninepatch	source : rect	borders : rect	?mode : patch_mode	?edges : patch_fill	?center : patch_fill
 core	add	function	void	collection : dict	key : any	value : any

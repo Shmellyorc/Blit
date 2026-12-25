@@ -1296,7 +1296,11 @@ fn destination() -> vec2 return current.target end
         hover = client.query("textDocument/hover", choose(uri, values, 7, token))
         assert hover["contents"]["value"] == detail, hover
     assert "`vec2.UP = vec2(0, -1)`" in client.query("blit/builtinReference", {"type": "vec2"})
-    assert "`right : number` (read-only)" in client.query("blit/builtinReference", {"type": "rect"})
+    rectangle_reference = client.query("blit/builtinReference", {"type": "rect"})
+    scalar_constructor = "fn rect(x : number, y : number, width : number, height : number) -> rect"
+    vector_constructor = "fn rect(position : vec2, size : vec2) -> rect"
+    assert scalar_constructor in rectangle_reference and vector_constructor in rectangle_reference
+    assert "`right : number` (read-only)" in rectangle_reference
 
     (root / "badge.svg").write_text('<svg viewBox="0 0 2 2"/>', encoding="utf-8")
     graphics = """import animation
@@ -1305,7 +1309,7 @@ import draw
 import image
 import tilemap
 picture := image.load("badge.svg")
-part := image.slice(picture, rect(0, 0, 1, 1))
+part := image.slice(picture, rect(vec2.ZERO, vec2.ONE))
 draw.blit(part, rect(1, 2, 3, 4))
 map := tilemap.create(3, 3, 8, 8)
 cell := vec2(1, 1)
@@ -1317,6 +1321,11 @@ tilemap.set_layer(map, "Ground", tint = color.GRAY)
     assert client.diagnostics(uri, 21) == []
     hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 6, "rect"))
     assert [item["label"] for item in hint["signatures"][1]["parameters"]] == ["image", "bounds"], hint
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 6, "vec2.ONE"))
+    assert [item["label"] for item in hint["signatures"]] == [scalar_constructor, vector_constructor], hint
+    assert hint["activeSignature"] == 1 and hint["activeParameter"] == 1, hint
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 7, "3, 4"))
+    assert hint["activeSignature"] == 0 and hint["activeParameter"] == 2, hint
     hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 10, "layer = ", True))
     assert hint["activeSignature"] == 1 and hint["activeParameter"] == 3, hint
     hover = client.query("textDocument/hover", choose(uri, graphics, 7, "blit("))

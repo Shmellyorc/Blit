@@ -51,6 +51,8 @@ using a position for the source's natural size. A camera with map bounds
 now smooths toward the nearest permitted focus, so the view slows as it
 approaches an edge. Use `camera.bounds` for the authored map limit and
 `camera.visible_bounds` for the visible world rectangle.
+When the position and size are already vectors, use `rect(position, size)`.
+The four-number form `rect(x, y, width, height)` remains available.
 
 ### Maps and ownership
 

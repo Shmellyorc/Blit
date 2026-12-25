@@ -1,5 +1,5 @@
 core.vec2 Construct a vector from horizontal and vertical coordinates, or give one coordinate to set both.
-core.rect Construct a rectangle from its position and dimensions.
+core.rect Construct a rectangle from four numbers or two vectors. Both forms require nonnegative dimensions.
 core.color Construct a color from three RGB channels and optional alpha. Pass a single gray channel, with optional alpha, for grayscale. Channels are whole numbers from 0 to 255.
 color.from_hsv Build an RGBA value from hue in degrees, saturation and brightness in 0..1 and optional alpha in 0..255.
 text.upper Return a new string using Unicode uppercase mappings.

@@ -517,6 +517,10 @@ static inline const Native *native_coordinate_signature(NativeId id)
 {
     return (unsigned)id < NATIVE_COUNT ? native_coordinate_signatures[id] : NULL;
 }
+static inline uint32_t native_coordinate_parameter(NativeId id)
+{
+    return id == NATIVE_RECT ? 0 : 1;
+}
 bool native_draw_source_argument(NativeId id, uint32_t parameter);
 
 typedef struct {

@@ -30,6 +30,24 @@ assert(dynamic_round(v) == v.round(2))
 
 bounds := rect(-5.5, 8.25, 12, 4)
 assert(rect.EMPTY == rect(0, 0, 0, 0))
+assert(rect(0, 0, 0, 0) == rect(vec2.ZERO, vec2.ZERO))
+assert(bounds == rect(vec2(-5.5, 8.25), vec2(12, 4)))
+assert(bounds == rect(size = vec2(12, 4), position = vec2(-5.5, 8.25)))
+assert(bounds == rect(vec2(-5.5, 8.25), size = vec2(12, 4)))
+fn dynamic_rect(position : any, size : any) -> rect
+    return rect(position, size)
+end
+assert(bounds == dynamic_rect(vec2(-5.5, 8.25), vec2(12, 4)))
+invalid_sizes := [vec2(-1, 0), vec2(0, -1)]
+for invalid_size in invalid_sizes then
+    try
+        print(rect(vec2.ZERO, invalid_size))
+        assert(false)
+    catch message
+        assert(message == "rectangle dimensions must be nonnegative")
+    end
+end
+free(invalid_sizes)
 assert(bounds.left == -5.5 and bounds.right == 6.5 and bounds.top == 8.25 and bounds.bottom == 12.25)
 bounds.position = vec2(1, 2)
 bounds.size = vec2(5, 8)

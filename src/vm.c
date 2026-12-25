@@ -11341,13 +11341,19 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_VEC2: case NATIVE_RECT: {
         double coordinates[4];
         size_t count = id == NATIVE_VEC2 ? (args[1].bound ? 2 : 1) : 4;
-        for (size_t i = 0; i < count; ++i) {
-            Value cast;
-            const char *failure = value_coerce(args[i].value, TYPE_FLOAT, &cast);
-            if (failure) {
-                return runtime_error(vm, frame, failure);
+        if (id == NATIVE_RECT && args[0].value.kind == VALUE_VEC2) {
+            Vec2 position = args[0].value.as.vec2, size = args[1].value.as.vec2;
+            coordinates[0] = position.x;
+            coordinates[1] = position.y;
+            coordinates[2] = size.x;
+            coordinates[3] = size.y;
+        } else {
+            for (size_t i = 0; i < count; ++i) {
+                Value cast;
+                const char *failure = value_coerce(args[i].value, TYPE_FLOAT, &cast);
+                if (failure) return runtime_error(vm, frame, failure);
+                coordinates[i] = cast.as.decimal;
             }
-            coordinates[i] = cast.as.decimal;
         }
         if (id == NATIVE_VEC2) {
             *result = value_vec2(coordinates[0], count == 2 ? coordinates[1] : coordinates[0]);
@@ -11408,14 +11414,15 @@ static const Native *coordinate_call_signature(Vm *vm, const Frame *caller, Nati
                                                 const Value *captured)
 {
     const Native *alternative = native_coordinate_signature(id);
-    if (alternative && site.count > 1) {
-        CallArgument coordinate = site.arguments[1];
+    uint32_t index = native_coordinate_parameter(id);
+    if (alternative && site.count > index) {
+        CallArgument coordinate = site.arguments[index];
         if (!coordinate.name.length) {
-            Value value = captured ? captured[1] : read_value(vm, caller, coordinate.reg);
-            if (value_type(value) == alternative->parameters[1].type) return alternative;
+            Value value = captured ? captured[index] : read_value(vm, caller, coordinate.reg);
+            if (value_type(value) == alternative->parameters[index].type) return alternative;
         } else {
             for (uint32_t i = 0; i < site.count; ++i) {
-                if (text_equal(site.arguments[i].name, alternative->parameters[1].name)) return alternative;
+                if (text_equal(site.arguments[i].name, alternative->parameters[index].name)) return alternative;
             }
         }
     }

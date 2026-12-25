@@ -354,6 +354,8 @@ core.mode How to divide and draw the nine-patch.
 core.ninepatch.center How to fill the middle of the nine-patch.
 core.predicate Function that returns true for a matching item.
 core.r Red channel from 0 to 255.
+core.rect.position Coordinates of the rectangle's top-left corner.
+core.rect.size Width and height of the rectangle.
 core.size Initial collection size.
 core.source Rectangle to divide into nine regions.
 core.to Name of the type to convert to.

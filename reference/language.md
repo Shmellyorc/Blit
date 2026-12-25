@@ -315,8 +315,18 @@ An integer destination requires an integral value within its range. A binary64 d
 
 `vec2(x, y)` has writable `x` and `y` coordinates. `vec2(x)` sets both coordinates to `x`. Add or subtract two vectors, negate a vector, multiply it by a scalar on either side, or divide it by a scalar. Vector methods are `length()`, `normalized()`, `angle()`, `dot(other)`, and `rotated(angle)`. Angles use degrees. The zero vector normalizes to itself and has angle zero.
 
-`rect(x, y, width, height)` has writable components and `position` and `size` vector views. Dimensions must be nonnegative. The read-only edges `left`, `right`, `top`
-and `bottom` evaluate to `x`, `x + width`, `y` and `y + height`.
+Construct a rectangle with `rect(x, y, width, height)` or `rect(position, size)`.
+The two-vector form takes `x` and `y` from `position` and `width` and `height`
+from `size`. Both forms require nonnegative dimensions. Rectangles have
+writable components and `position` and `size` vector views. The read-only
+edges `left`, `right`, `top` and `bottom` evaluate to `x`, `x + width`, `y`
+and `y + height`.
+
+```blit
+position := vec2(-8, 12)
+size := vec2(32, 16)
+assert(rect(position, size) == rect(-8, 12, 32, 16))
+```
 
 `color(r, g, b, a = 255)` accepts whole-number channels in `0..255`.
 Use `color(128)` for opaque gray or `color(128, 200)` for the same gray

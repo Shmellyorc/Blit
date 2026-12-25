@@ -206,7 +206,10 @@ bool lsp_builtin_reference(Text name, WireOutput *markdown)
     NativeId ctor = native_type_constructor(type);
     if (ctor != NATIVE_COUNT) {
         wire_raw(markdown, "## Constructor\n\n");
-        reference_callable(markdown, &program, name, signature(&program, ctor, true));
+        Signature primary = signature(&program, ctor, true);
+        reference_callable(markdown, &program, name, primary);
+        Signature coordinate = coordinate_signature(primary);
+        if (coordinate.count) reference_callable(markdown, &program, name, coordinate);
         wire_raw(markdown, "\n");
     }
     for (size_t i = 0;; ++i) {
@@ -1355,19 +1358,31 @@ static void write_signature(WireOutput *out, const Program *program, Text name, 
 
 static bool uses_coordinate_form(const Program *program, const Source *source, CallContext call, Signature coordinate)
 {
+    NativeId id = signature_native_id(coordinate);
+    uint32_t index = native_coordinate_parameter(id);
     Diagnostic diag = {0};
     Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
     Token name = lexer_next(&lexer);
-    if (name.kind == TOK_NAME && text_equal(token_text(source, name), coordinate.parameters[1].name) &&
-        lexer_next(&lexer).kind == TOK_ASSIGN) return true;
-    if (!call.coordinate_start) return false;
-    lexer = (Lexer){.source = source, .diag = &diag, .cursor = call.coordinate_start};
+    if (name.kind == TOK_NAME && lexer_next(&lexer).kind == TOK_ASSIGN) {
+        Text argument = token_text(source, name);
+        if (text_equal(argument, coordinate.parameters[index].name) ||
+            (id == NATIVE_RECT && text_equal(argument, coordinate.parameters[1].name))) return true;
+    }
+    size_t start = index == 0 ? call.open.span.end : call.coordinate_start;
+    if (!start) return false;
+    lexer = (Lexer){.source = source, .diag = &diag, .cursor = start};
     name = lexer_next(&lexer);
     if (name.kind != TOK_NAME) return false;
-    Type type = coordinate.parameters[1].type;
+    Type type = coordinate.parameters[index].type;
     const SemanticReference *ref = symbol_at(program, source, name.span.start);
-    return (ref && ref->type == type) ||
-           (equals(token_text(source, name), type_name(type)) && lexer_next(&lexer).kind == TOK_LPAREN);
+    if (ref && ref->type == type) return true;
+    if (!equals(token_text(source, name), type_name(type))) return false;
+    Token next = lexer_next(&lexer);
+    if (next.kind == TOK_LPAREN) return true;
+    if (next.kind != TOK_DOT) return false;
+    Token member = lexer_next(&lexer);
+    ref = member.kind == TOK_NAME ? symbol_at(program, source, member.span.start) : NULL;
+    return ref && ref->type == type;
 }
 
 static void signature_help(const Program *program, const Source *source, size_t offset, WireOutput *out)
