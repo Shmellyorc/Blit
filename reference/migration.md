@@ -233,10 +233,14 @@ For example, this centers a title horizontally across 320 pixels while
 keeping its top at y = 12.
 
 ```blit
+import canvas
 import draw
 import font
 
+surface := canvas.create(320, 64)
+draw.target(surface)
 draw.text("Title", rect(0, 12, 320, 0), align = font.align.TOP_CENTER)
+free(surface)
 ```
 
 Measurement now reports the text block width and full height. Keep the
