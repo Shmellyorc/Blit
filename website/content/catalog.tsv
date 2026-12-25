@@ -336,7 +336,7 @@ draw	line	function	void	start : vec2	finish : vec2	color : color	?width : float
 draw	rect	function	void	bounds : rect	color : color	?filled : bool	?thickness : float
 draw	triangle	function	void	a : vec2	b : vec2	c : vec2	color : color	?filled : bool	?thickness : float
 draw	circle	function	void	center : vec2	radius : float	color : color	?filled : bool	?thickness : float
-draw	blit	function	void	source : any	position : vec2	?region : rect	?scale : vec2	?rotation : float	?origin : vec2	?tint : color	?linear : bool
+draw	blit	function	void	source : any	position : vec2	?region : rect	?scale : vec2	?rotation : float	?origin : vec2	?tint : color
 draw	target	function	void	target : any
 draw	camera	function	void	camera : any
 draw	text	function	void	text : any	position : vec2	?color : color	?font : any	?size : float	?wrap : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction	?outline : float	?outline_color : color	?shadow : vec2	?shadow_color : color	?visible : int	?sdf : bool
@@ -360,11 +360,12 @@ image	resize	function	image	image : image	width : int	height : int	?linear : boo
 image	rotate	function	image	image : image	degrees : float	?linear : bool
 image	flip	function	image	image : image	?horizontal : bool	?vertical : bool
 image	palette	function	array	image : image	?limit : int
-canvas	create	function	canvas	width : int	height : int	?linear : bool
+canvas	create	function	canvas	width : int	height : int	?resolution : canvas_resolution	?filter : window_filter
 canvas	size	function	vec2	canvas : canvas
 canvas	resize	function	void	canvas : canvas	width : int	height : int
-canvas	set_filter	function	void	canvas : canvas	linear : bool
+canvas	set_filter	function	void	canvas : canvas	?filter : window_filter
 canvas	to_image	function	image	canvas : canvas
+canvas	pixel_size	function	vec2	canvas : canvas
 camera	create	function	camera	?position : vec2	?zoom : float	?rotation : float	?offset : vec2	?pixel_snap : bool	?smoothing : float
 camera	position	function	vec2	camera : camera
 camera	offset	function	vec2	camera : camera
@@ -402,7 +403,7 @@ font	charset.RAYLIB	constant	string
 blit	push_rect	function	void	bounds : rect	?feather : float	?subtract : bool
 blit	push_circle	function	void	center : vec2	radius : float	?feather : float	?subtract : bool
 blit	push_polygon	function	void	points : array	?feather : float	?subtract : bool
-blit	push_mask	function	void	source : any	position : vec2	?scale : vec2	?rotation : float	?mode : mask_mode	?opacity : float	?key : color	?subtract : bool	?linear : bool
+blit	push_mask	function	void	source : any	position : vec2	?scale : vec2	?rotation : float	?mode : mask_mode	?opacity : float	?key : color	?subtract : bool
 blit	pop_clip	function	void
 blit	clear_clips	function	void
 blit	palette	function	array	image : image	?limit : int
@@ -413,16 +414,16 @@ blit	palette_lerp	function	array	first : array	second : array	amount : float
 blit	quantize	function	image	image : image	palette : any	?dither : bool
 blit	blend	function	void	mode : blend_mode
 blit	gradient	function	void	bounds : rect	first : color	second : color	?start : vec2	?finish : vec2
-blit	repeat	function	void	source : any	bounds : rect	?scale : vec2	?offset : vec2	?linear : bool
-blit	ninepatch	function	void	source : any	bounds : rect	left : int	top : int	right : int	bottom : int	?linear : bool
-blit	wave	function	void	source : any	bounds : rect	amplitude : vec2	wavelength : float	?phase : float	?linear : bool
-blit	distort	function	void	source : any	bounds : rect	strength : vec2	?linear : bool
-blit	displace	function	void	source : any	map : any	bounds : rect	strength : vec2	?linear : bool	?map_linear : bool
-blit	mode7	function	void	source : any	bounds : rect	origin : vec2	height : float	?angle : float	?horizon : float	?focal : float	?linear : bool
-blit	quad	function	void	source : any	corners : array	?linear : bool	?tint : color
-blit	perspective	function	void	source : any	corners : array	?linear : bool	?tint : color
-blit	mesh	function	void	source : any	positions : array	uv : array	?linear : bool	?tint : color
-blit	pixelate	function	void	source : any	bounds : rect	?block : vec2	?linear : bool
+blit	repeat	function	void	source : any	bounds : rect	?scale : vec2	?offset : vec2
+blit	ninepatch	function	void	source : any	bounds : rect	left : int	top : int	right : int	bottom : int
+blit	wave	function	void	source : any	bounds : rect	amplitude : vec2	wavelength : float	?phase : float
+blit	distort	function	void	source : any	bounds : rect	strength : vec2
+blit	displace	function	void	source : any	map : any	bounds : rect	strength : vec2	?map_linear : bool
+blit	mode7	function	void	source : any	bounds : rect	origin : vec2	height : float	?angle : float	?horizon : float	?focal : float
+blit	quad	function	void	source : any	corners : array	?tint : color
+blit	perspective	function	void	source : any	corners : array	?tint : color
+blit	mesh	function	void	source : any	positions : array	uv : array	?tint : color
+blit	pixelate	function	void	source : any	bounds : rect	?block : vec2
 blit	dissolve	function	void	source : any	bounds : rect	amount : float	?seed : int	?edge : float	?edge_color : color
 blit	dither	function	void	source : any	bounds : rect	?levels : int	?strength : float
 blit	brightness	function	void	source : any	bounds : rect	amount : float
@@ -434,7 +435,7 @@ blit	outline	function	void	source : any	bounds : rect	color : color	?radius : in
 blit	blur	function	void	source : any	bounds : rect	?radius : int
 blit	shadow	function	void	source : any	bounds : rect	?offset : vec2	?radius : int	?color : color
 blit	trail	function	void	?retention : float
-blit	patch	function	void	source : any	patch : ninepatch	bounds : rect	?tint : color	?origin : vec2	?rotation : float	?linear : bool
+blit	patch	function	void	source : any	patch : ninepatch	bounds : rect	?tint : color	?origin : vec2	?rotation : float
 physics	world	function	physics_world	?gravity : vec2	?pixels_per_meter : float	?automatic : bool
 physics	update	function	void	?seconds : float	?world : any
 physics	gravity	function	vec2	?world : any
@@ -918,6 +919,8 @@ window	mode.BORDERLESS	enum	1
 window	mode.FULLSCREEN	enum	2
 window	filter.NEAREST	enum	0
 window	filter.LINEAR	enum	1
+canvas	resolution.WINDOW_DENSITY	enum	0
+canvas	resolution.FIXED	enum	1
 window	event_kind.FOCUS_GAINED	enum	0
 window	event_kind.FOCUS_LOST	enum	1
 window	event_kind.RESIZED	enum	2

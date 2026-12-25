@@ -25,9 +25,10 @@ import math
 import system
 import window
 
-target := canvas.create(57, 37)
+target := canvas.create(57, 37, canvas.resolution.FIXED)
 texture := image.create(3, 4, #b496d2)
 frames := 0
+density : any = nil
 first_badge : any = nil
 second_badge : any = nil
 
@@ -45,6 +46,7 @@ fn enter()
     image.set_pixel(texture, 0, 1, #45e2b3)
     image.set_pixel(texture, 2, 3, #e72a65)
     window.create(114, 74, "Browser runtime", resizable = false)
+    density = canvas.create(114, 74)
     red := image.create(4, 4, #d56877)
     green := image.create(6, 6, #58c699)
     sequence := animation.sequence()
@@ -72,6 +74,8 @@ fn check_scaling()
         scale := window.viewport_scale()
         assert(math.abs(scale.x - expected[i].x) < 0.0001)
         assert(math.abs(scale.y - expected[i].y) < 0.0001)
+        assert(canvas.size(density) == vec2(114, 74))
+        assert(canvas.pixel_size(density) == vec2(math.round(114 * scale.x), math.round(74 * scale.y)))
     end
     assert(window.viewport() == rect(18, 78, 684, 444))
     assert(window.get_filter() == window.filter.NEAREST)
@@ -111,7 +115,11 @@ fn draw()
     assert(image.get_pixel(pixels, 41, 6) == #58c699)
     assert(image.get_pixel(pixels, 47, 6) == #d56877)
     free(pixels)
+    draw.target(density)
+    draw.clear(#261e3c)
     draw.blit(target, vec2(0, 0))
+    draw.target(nil)
+    draw.blit(density, vec2(0, 0))
 end
 
 fn exit()
@@ -119,6 +127,7 @@ fn exit()
     free(first_badge)
     free(second_badge)
     free(texture)
+    free(density)
     free(target)
     print("browser runtime verified")
 end

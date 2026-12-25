@@ -71,7 +71,7 @@ static bool ninepatch_rendering(Graphics **graphics)
     Image *sheet = NULL, *raster = NULL;
     bool passed = false;
     char error[256];
-    CHECK(canvas_create(graphics, 24, 16, false, &canvas, error, sizeof error));
+    CHECK(canvas_create(graphics, 24, 16, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
     OK(graphics_set_target(*graphics, canvas));
     OK(graphics_clear(*graphics, 0));
     OK(image_create(6, 6, 0xff00ffff, &sheet));
@@ -100,10 +100,12 @@ static bool ninepatch_rendering(Graphics **graphics)
     draw = (PatchDraw){.bounds = {16, 8, 3, 5}, .tint = UINT32_MAX};
     patch = (Ninepatch){.source = {1, 1, 4, 4}, .borders = {2, 1, 2, 1}};
     OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
-    draw = (PatchDraw){.bounds = {20, 8, 4, 7}, .tint = UINT32_MAX, .linear = true};
+    canvas_set_filter(canvas, VIEWPORT_FILTER_LINEAR);
+    draw = (PatchDraw){.bounds = {20, 8, 4, 7}, .tint = UINT32_MAX};
     patch.borders = (Rect){1, 1, 1, 1};
     patch.center = PATCH_NONE;
     OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    canvas_set_filter(canvas, VIEWPORT_FILTER_NEAREST);
     draw = (PatchDraw){.bounds = {9, 8, 4, 7}, .tint = 0xff00ffff};
     patch.mode = PATCH_VERTICAL;
     patch.center = PATCH_NONE;
@@ -206,7 +208,7 @@ static bool fractional_window(void)
         result = NULL;
     }
 
-    CHECK(canvas_create(&graphics, 320, 180, false, &canvas, error, sizeof error));
+    CHECK(canvas_create(&graphics, 320, 180, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
     OK(graphics_set_target(graphics, canvas));
     OK(graphics_clear(graphics, 0));
     TextureDraw repeat = {
@@ -443,7 +445,7 @@ int main(int argc, char **argv)
                            .hidden = hidden, .resizable = true, .high_dpi = true, .vsync = true};
     char error[256];
     bool open;
-    if (!canvas_create(&graphics, 9, 7, false, &offscreen, error, sizeof error)) {
+    if (!canvas_create(&graphics, 9, 7, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &offscreen, error, sizeof error)) {
         fprintf(stderr, "canvas_create: %s\n", error);
         goto done;
     }

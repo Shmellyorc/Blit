@@ -19,7 +19,7 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
         .linear = distance_field || (placement->face->face && glyph.scale != 1),
         .has_filter = placement->face->face != NULL, .distance_field = distance_field,
     };
-    if (!placement->face->face && !graphics_source_linear(graphics, (TextureSource){.image = glyph.image})) {
+    if (!placement->face->face && !graphics_target_linear(graphics)) {
         // Align bitmap glyphs to the destination grid at nearest-sampling boundaries.
         drawing.position = graphics_align_to_raster(graphics, drawing.position);
     }

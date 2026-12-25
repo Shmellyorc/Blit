@@ -485,7 +485,7 @@ static const ParameterInfo draw_circle_parameters[] = {
 static const ParameterInfo draw_blit_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("region", TYPE_RECT),
     GAME_PARAMETER("scale", TYPE_VEC2), GAME_PARAMETER("rotation", TYPE_FLOAT), GAME_PARAMETER("origin", TYPE_VEC2),
-    GAME_PARAMETER("tint", TYPE_COLOR), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("tint", TYPE_COLOR),
 };
 static const ParameterInfo draw_target_parameters[] = {GAME_PARAMETER("target", TYPE_ANY)};
 static const ParameterInfo draw_camera_parameters[] = {GAME_PARAMETER("camera", TYPE_ANY)};
@@ -533,14 +533,15 @@ static const ParameterInfo image_palette_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("limit", TYPE_INT),
 };
 static const ParameterInfo canvas_create_parameters[] = {
-    GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
+    GAME_PARAMETER("resolution", TYPE_CANVAS_RESOLUTION), GAME_PARAMETER("filter", TYPE_WINDOW_FILTER),
 };
 static const ParameterInfo canvas_object_parameters[] = {GAME_PARAMETER("canvas", TYPE_CANVAS)};
 static const ParameterInfo canvas_resize_parameters[] = {
     GAME_PARAMETER("canvas", TYPE_CANVAS), GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
 };
 static const ParameterInfo canvas_filter_parameters[] = {
-    GAME_PARAMETER("canvas", TYPE_CANVAS), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("canvas", TYPE_CANVAS), GAME_PARAMETER("filter", TYPE_WINDOW_FILTER),
 };
 static const ParameterInfo camera_create_parameters[] = {
     GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("zoom", TYPE_FLOAT),
@@ -628,7 +629,7 @@ static const ParameterInfo clip_polygon_parameters[] = {
 static const ParameterInfo clip_mask_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("scale", TYPE_VEC2),
     GAME_PARAMETER("rotation", TYPE_FLOAT), GAME_PARAMETER("mode", TYPE_MASK_MODE), GAME_PARAMETER("opacity", TYPE_FLOAT),
-    GAME_PARAMETER("key", TYPE_COLOR), GAME_PARAMETER("subtract", TYPE_BOOL), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("key", TYPE_COLOR), GAME_PARAMETER("subtract", TYPE_BOOL),
 };
 static const ParameterInfo palette_swap_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("from", TYPE_ARRAY), GAME_PARAMETER("to", TYPE_ARRAY),
@@ -649,7 +650,7 @@ static const ParameterInfo gradient_parameters[] = {
 };
 static const ParameterInfo repeat_texture_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("scale", TYPE_VEC2),
-    GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("offset", TYPE_VEC2),
 };
 static const ParameterInfo patch_value_parameters[] = {
     GAME_PARAMETER("source", TYPE_RECT), GAME_PARAMETER("borders", TYPE_RECT),
@@ -660,41 +661,37 @@ static const ParameterInfo patch_draw_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("patch", TYPE_NINEPATCH),
     GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("tint", TYPE_COLOR),
     GAME_PARAMETER("origin", TYPE_VEC2), GAME_PARAMETER("rotation", TYPE_FLOAT),
-    GAME_PARAMETER("linear", TYPE_BOOL),
 };
 static const ParameterInfo ninepatch_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("left", TYPE_INT),
     GAME_PARAMETER("top", TYPE_INT), GAME_PARAMETER("right", TYPE_INT), GAME_PARAMETER("bottom", TYPE_INT),
-    GAME_PARAMETER("linear", TYPE_BOOL),
 };
 static const ParameterInfo wave_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("amplitude", TYPE_VEC2),
-    GAME_PARAMETER("wavelength", TYPE_FLOAT), GAME_PARAMETER("phase", TYPE_FLOAT), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("wavelength", TYPE_FLOAT), GAME_PARAMETER("phase", TYPE_FLOAT),
 };
 static const ParameterInfo distort_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("strength", TYPE_VEC2),
-    GAME_PARAMETER("linear", TYPE_BOOL),
 };
 static const ParameterInfo displace_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("map", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT),
-    GAME_PARAMETER("strength", TYPE_VEC2), GAME_PARAMETER("linear", TYPE_BOOL), GAME_PARAMETER("map_linear", TYPE_BOOL),
+    GAME_PARAMETER("strength", TYPE_VEC2), GAME_PARAMETER("map_linear", TYPE_BOOL),
 };
 static const ParameterInfo mode7_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("origin", TYPE_VEC2),
     GAME_PARAMETER("height", TYPE_FLOAT), GAME_PARAMETER("angle", TYPE_FLOAT), GAME_PARAMETER("horizon", TYPE_FLOAT),
-    GAME_PARAMETER("focal", TYPE_FLOAT), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("focal", TYPE_FLOAT),
 };
 static const ParameterInfo quad_texture_parameters[] = {
-    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("corners", TYPE_ARRAY), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("corners", TYPE_ARRAY),
     GAME_PARAMETER("tint", TYPE_COLOR),
 };
 static const ParameterInfo mesh_texture_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("positions", TYPE_ARRAY), GAME_PARAMETER("uv", TYPE_ARRAY),
-    GAME_PARAMETER("linear", TYPE_BOOL), GAME_PARAMETER("tint", TYPE_COLOR),
+    GAME_PARAMETER("tint", TYPE_COLOR),
 };
 static const ParameterInfo pixelate_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("block", TYPE_VEC2),
-    GAME_PARAMETER("linear", TYPE_BOOL),
 };
 static const ParameterInfo dissolve_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("amount", TYPE_FLOAT),
@@ -1557,7 +1554,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_VEC2] = {TEXT("vec2"), vec2_parameters, 2, 2, TYPE_VEC2},
     [NATIVE_RECT] = {TEXT("rect"), rect_parameters, 4, 4, TYPE_RECT},
     [NATIVE_NINEPATCH] = {TEXT("ninepatch"), patch_value_parameters, 2, 5, TYPE_NINEPATCH},
-    [NATIVE_BLIT_PATCH] = {TEXT("patch"), patch_draw_parameters, 3, 7, TYPE_VOID},
+    [NATIVE_BLIT_PATCH] = {TEXT("patch"), patch_draw_parameters, 3, 6, TYPE_VOID},
     [NATIVE_COLOR] = {TEXT("color"), color_parameters, 3, 4, TYPE_COLOR},
     [NATIVE_MATH_DIV] = {TEXT("div"), div_parameters, 2, 2, TYPE_NUMBER},
     [NATIVE_MATH_CLAMP] = {TEXT("clamp"), clamp_parameters, 3, 3, TYPE_NUMBER},
@@ -1826,7 +1823,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_DRAW_RECT] = {TEXT("rect"), draw_rect_parameters, 2, 4, TYPE_VOID},
     [NATIVE_DRAW_TRIANGLE] = {TEXT("triangle"), draw_triangle_parameters, 4, 6, TYPE_VOID},
     [NATIVE_DRAW_CIRCLE] = {TEXT("circle"), draw_circle_parameters, 3, 5, TYPE_VOID},
-    [NATIVE_DRAW_BLIT] = {TEXT("blit"), draw_blit_parameters, 2, 8, TYPE_VOID},
+    [NATIVE_DRAW_BLIT] = {TEXT("blit"), draw_blit_parameters, 2, 7, TYPE_VOID},
     [NATIVE_DRAW_TARGET] = {TEXT("target"), draw_target_parameters, 1, 1, TYPE_VOID},
     [NATIVE_DRAW_CAMERA] = {TEXT("camera"), draw_camera_parameters, 1, 1, TYPE_VOID},
     [NATIVE_DRAW_TEXT] = {TEXT("text"), draw_text_parameters, 2, 16, TYPE_VOID},
@@ -1850,10 +1847,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_IMAGE_ROTATE] = {TEXT("rotate"), image_rotate_parameters, 2, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_FLIP] = {TEXT("flip"), image_flip_parameters, 1, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_PALETTE] = {TEXT("palette"), image_palette_parameters, 1, 2, TYPE_ARRAY},
-    [NATIVE_CANVAS_CREATE] = {TEXT("create"), canvas_create_parameters, 2, 3, TYPE_CANVAS},
+    [NATIVE_CANVAS_CREATE] = {TEXT("create"), canvas_create_parameters, 2, 4, TYPE_CANVAS},
+    [NATIVE_CANVAS_PIXEL_SIZE] = {TEXT("pixel_size"), canvas_object_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_CANVAS_SIZE] = {TEXT("size"), canvas_object_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_CANVAS_RESIZE] = {TEXT("resize"), canvas_resize_parameters, 3, 3, TYPE_VOID},
-    [NATIVE_CANVAS_SET_FILTER] = {TEXT("set_filter"), canvas_filter_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_CANVAS_SET_FILTER] = {TEXT("set_filter"), canvas_filter_parameters, 1, 2, TYPE_VOID},
     [NATIVE_CANVAS_TO_IMAGE] = {TEXT("to_image"), canvas_object_parameters, 1, 1, TYPE_IMAGE},
     [NATIVE_CAMERA_CREATE] = {TEXT("create"), camera_create_parameters, 0, 6, TYPE_CAMERA},
     [NATIVE_CAMERA_POSITION] = {TEXT("position"), camera_object_parameters, 1, 1, TYPE_VEC2},
@@ -1888,7 +1886,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_PUSH_RECT] = {TEXT("push_rect"), clip_rect_parameters, 1, 3, TYPE_VOID},
     [NATIVE_BLIT_PUSH_CIRCLE] = {TEXT("push_circle"), clip_circle_parameters, 2, 4, TYPE_VOID},
     [NATIVE_BLIT_PUSH_POLYGON] = {TEXT("push_polygon"), clip_polygon_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_BLIT_PUSH_MASK] = {TEXT("push_mask"), clip_mask_parameters, 2, 9, TYPE_VOID},
+    [NATIVE_BLIT_PUSH_MASK] = {TEXT("push_mask"), clip_mask_parameters, 2, 8, TYPE_VOID},
     [NATIVE_BLIT_POP_CLIP] = {TEXT("pop_clip"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_BLIT_CLEAR_CLIPS] = {TEXT("clear_clips"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_BLIT_PALETTE] = {TEXT("palette"), image_palette_parameters, 1, 2, TYPE_ARRAY},
@@ -1899,16 +1897,16 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_QUANTIZE] = {TEXT("quantize"), palette_quantize_parameters, 2, 3, TYPE_IMAGE},
     [NATIVE_BLIT_BLEND] = {TEXT("blend"), blend_parameters, 1, 1, TYPE_VOID},
     [NATIVE_BLIT_GRADIENT] = {TEXT("gradient"), gradient_parameters, 3, 5, TYPE_VOID},
-    [NATIVE_BLIT_REPEAT] = {TEXT("repeat"), repeat_texture_parameters, 2, 5, TYPE_VOID},
-    [NATIVE_BLIT_NINEPATCH] = {TEXT("ninepatch"), ninepatch_parameters, 6, 7, TYPE_VOID},
-    [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 4, 6, TYPE_VOID},
-    [NATIVE_BLIT_DISTORT] = {TEXT("distort"), distort_parameters, 3, 4, TYPE_VOID},
-    [NATIVE_BLIT_DISPLACE] = {TEXT("displace"), displace_parameters, 4, 6, TYPE_VOID},
-    [NATIVE_BLIT_MODE7] = {TEXT("mode7"), mode7_parameters, 4, 8, TYPE_VOID},
-    [NATIVE_BLIT_QUAD] = {TEXT("quad"), quad_texture_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_BLIT_PERSPECTIVE] = {TEXT("perspective"), quad_texture_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_BLIT_MESH] = {TEXT("mesh"), mesh_texture_parameters, 3, 5, TYPE_VOID},
-    [NATIVE_BLIT_PIXELATE] = {TEXT("pixelate"), pixelate_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_BLIT_REPEAT] = {TEXT("repeat"), repeat_texture_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_BLIT_NINEPATCH] = {TEXT("ninepatch"), ninepatch_parameters, 6, 6, TYPE_VOID},
+    [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 4, 5, TYPE_VOID},
+    [NATIVE_BLIT_DISTORT] = {TEXT("distort"), distort_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_BLIT_DISPLACE] = {TEXT("displace"), displace_parameters, 4, 5, TYPE_VOID},
+    [NATIVE_BLIT_MODE7] = {TEXT("mode7"), mode7_parameters, 4, 7, TYPE_VOID},
+    [NATIVE_BLIT_QUAD] = {TEXT("quad"), quad_texture_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_BLIT_PERSPECTIVE] = {TEXT("perspective"), quad_texture_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_BLIT_MESH] = {TEXT("mesh"), mesh_texture_parameters, 3, 4, TYPE_VOID},
+    [NATIVE_BLIT_PIXELATE] = {TEXT("pixelate"), pixelate_parameters, 2, 3, TYPE_VOID},
     [NATIVE_BLIT_DISSOLVE] = {TEXT("dissolve"), dissolve_parameters, 3, 6, TYPE_VOID},
     [NATIVE_BLIT_DITHER] = {TEXT("dither"), dither_parameters, 2, 4, TYPE_VOID},
     [NATIVE_BLIT_BRIGHTNESS] = {TEXT("brightness"), tone_parameters, 3, 3, TYPE_VOID},
@@ -2450,6 +2448,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
     static const struct { NativeId library, first, last; } additions[] = {
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
+        {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_DROPPED_FILES, NATIVE_INPUT_DROPPED_FILES},
         {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
@@ -2768,6 +2767,9 @@ const NativeEnum *native_enums(size_t *count)
         [TILE_NAVIGATION_NEVER] = TEXT("NEVER"), [TILE_NAVIGATION_OCCUPIED] = TEXT("OCCUPIED"),
         [TILE_NAVIGATION_EMPTY] = TEXT("EMPTY"), [TILE_NAVIGATION_SOLID] = TEXT("SOLID"),
     };
+    static const Text canvas_resolutions[CANVAS_RESOLUTION_COUNT] = {
+        [CANVAS_WINDOW_DENSITY] = TEXT("WINDOW_DENSITY"), [CANVAS_FIXED] = TEXT("FIXED"),
+    };
     static const Text window_filters[VIEWPORT_FILTER_COUNT] = {
         [VIEWPORT_FILTER_NEAREST] = TEXT("NEAREST"), [VIEWPORT_FILTER_LINEAR] = TEXT("LINEAR"),
     };
@@ -2793,6 +2795,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_WINDOW_CREATE, TEXT("scale"), TYPE_WINDOW_SCALE, scales, VIEWPORT_MODE_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("mode"), TYPE_WINDOW_MODE, window_modes, WINDOW_MODE_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("filter"), TYPE_WINDOW_FILTER, window_filters, VIEWPORT_FILTER_COUNT},
+        {NATIVE_CANVAS_CREATE, TEXT("resolution"), TYPE_CANVAS_RESOLUTION, canvas_resolutions, CANVAS_RESOLUTION_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("event_kind"), TYPE_WINDOW_EVENT_KIND, window_events, WINDOW_CHANGE_COUNT},
         {NATIVE_IMAGE_CREATE, TEXT("format"), TYPE_IMAGE_FORMAT, image_formats, IMAGE_FORMAT_COUNT},
         {NATIVE_BLIT_PUSH_RECT, TEXT("blend_mode"), TYPE_BLEND_MODE, blend_modes, BLEND_MODE_COUNT},

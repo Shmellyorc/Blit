@@ -625,6 +625,30 @@ static bool parameters(ImageCodec *codec, ParameterInfo *parameters, size_t entr
     return !codec->error;
 }
 
+static bool changed_render_signature(NativeId id)
+{
+    switch (id) {
+    case NATIVE_CANVAS_CREATE:
+    case NATIVE_CANVAS_SET_FILTER:
+    case NATIVE_DRAW_BLIT:
+    case NATIVE_BLIT_PUSH_MASK:
+    case NATIVE_BLIT_REPEAT:
+    case NATIVE_BLIT_PATCH:
+    case NATIVE_BLIT_NINEPATCH:
+    case NATIVE_BLIT_WAVE:
+    case NATIVE_BLIT_DISTORT:
+    case NATIVE_BLIT_DISPLACE:
+    case NATIVE_BLIT_MODE7:
+    case NATIVE_BLIT_QUAD:
+    case NATIVE_BLIT_PERSPECTIVE:
+    case NATIVE_BLIT_MESH:
+    case NATIVE_BLIT_PIXELATE:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
 {
     if (!IMAGE_VECTOR(codec, fn->instructions, 30)) {
@@ -646,6 +670,10 @@ static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
             (instruction->op == OP_NATIVE && instruction->b >= codec->native_count) ||
             (instruction->op == OP_ENUM_METHOD && instruction->c >= codec->native_count))) {
             return fail(codec, "instruction or native identifier is unavailable in this compiled image version");
+        }
+        if (codec->input && codec->type_count <= TYPE_CANVAS_RESOLUTION &&
+            instruction->op == OP_NATIVE && changed_render_signature((NativeId)instruction->b)) {
+            return fail(codec, "compiled image uses earlier rendering signatures; rebuild with this SDK");
         }
         if (codec->version_3 && instruction->op == OP_NATIVE) {
             static const struct { uint32_t previous, current; } native_aliases[] = {
@@ -1049,7 +1077,7 @@ static bool image_body(ImageCodec *codec)
         {1007, 113}, {1010, 113}, {NATIVE_FONT_CREATE, 113}, {1013, 113}, {1015, 113},
         {1016, 113}, {1017, 113}, {NATIVE_INPUT_MOUSE_CANCELED, 113},
         {NATIVE_SCENE_GET, 113}, {1021, 113}, {NATIVE_SYSTEM_START_INSTANCE, 113},
-        {NATIVE_INPUT_DROPPED_FILES, 113}, {NATIVE_STATIC_VEC2_LENGTH, 113}, {1052, 113}, {1053, 113},
+        {NATIVE_INPUT_DROPPED_FILES, 113}, {NATIVE_STATIC_VEC2_LENGTH, 113}, {1052, 113}, {1053, 113}, {1075, 113},
     };
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
         native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT;

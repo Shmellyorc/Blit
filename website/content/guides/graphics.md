@@ -151,6 +151,27 @@ fn exit()
 end
 ```
 
+### Compare logical and backing sizes
+
+A canvas uses the window density by default. In a 1280×720 drawable with a
+320×180 logical viewport, the first canvas has a 1280×720 backing texture.
+The second stays at 320×180 for pixel-based rendering. Both use 320×180
+drawing coordinates.
+
+```blit
+import canvas
+import window
+
+window.create(1280, 720, "Canvas density", 320, 180, window.scale.STRETCH)
+layer := canvas.create(320, 180)
+pixel_layer := canvas.create(320, 180, canvas.resolution.FIXED, window.filter.NEAREST)
+print(canvas.size(layer), canvas.pixel_size(layer))
+print(canvas.size(pixel_layer), canvas.pixel_size(pixel_layer))
+free(pixel_layer)
+free(layer)
+window.close()
+```
+
 ### Read a pixel back
 
 Take a CPU snapshot of the blue surface. Release the snapshot and the original separately.
@@ -160,7 +181,7 @@ import canvas
 import draw
 import image
 
-layer := canvas.create(8, 8)
+layer := canvas.create(8, 8, canvas.resolution.FIXED)
 draw.target(layer)
 draw.clear(#1488ff)
 draw.target(nil)

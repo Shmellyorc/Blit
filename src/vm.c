@@ -3746,8 +3746,6 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
             .rotation = args[4].bound ? args[4].value.as.decimal : 0,
             .origin = args[5].bound ? args[5].value.as.vec2 : (Vec2){0, 0},
             .tint = args[6].bound ? args[6].value.as.color : UINT32_MAX,
-            .linear = args[7].bound && args[7].value.as.boolean,
-            .has_filter = args[7].bound,
         };
         if (args[0].value.kind == VALUE_CANVAS) {
             Canvas *canvas;
@@ -4040,8 +4038,11 @@ static bool native_canvas(Vm *vm, const Frame *frame, NativeId operation, const 
             return runtime_error(vm, frame, "canvas dimensions exceed the supported range");
         }
         char error[256];
-        if (!canvas_create(&vm->graphics, width, height, args[2].bound && args[2].value.as.boolean,
-                           &canvas, error, sizeof error)) {
+        CanvasResolution resolution = args[2].bound ? (CanvasResolution)args[2].value.as.enumeration.integer :
+                                                     CANVAS_WINDOW_DENSITY;
+        ViewportFilter filter = args[3].bound ? (ViewportFilter)args[3].value.as.enumeration.integer :
+                                              VIEWPORT_FILTER_COUNT;
+        if (!canvas_create(&vm->graphics, width, height, resolution, filter, &canvas, error, sizeof error)) {
             return vm_error(vm, frame, span, "BL5001", "canvas.create: %s", error);
         }
         graphics_render_metrics(vm->graphics, vm->stats.enabled ? &vm->stats.render : NULL);
@@ -4062,6 +4063,14 @@ static bool native_canvas(Vm *vm, const Frame *frame, NativeId operation, const 
         *result = value_vec2(size.x, size.y);
         return true;
     }
+    case NATIVE_CANVAS_PIXEL_SIZE: {
+        Vec2 size;
+        failure = canvas_pixel_size(canvas, &size);
+        if (!failure) {
+            *result = value_vec2(size.x, size.y);
+        }
+        break;
+    }
     case NATIVE_CANVAS_RESIZE: {
         int width, height;
         if (!nonnegative_int_pair(args + 1, &width, &height)) {
@@ -4071,7 +4080,8 @@ static bool native_canvas(Vm *vm, const Frame *frame, NativeId operation, const 
         break;
     }
     case NATIVE_CANVAS_SET_FILTER:
-        canvas_set_filter(canvas, args[1].value.as.boolean);
+        canvas_set_filter(canvas, args[1].bound ? (ViewportFilter)args[1].value.as.enumeration.integer :
+                                                VIEWPORT_FILTER_COUNT);
         return true;
     case NATIVE_CANVAS_TO_IMAGE: {
         Image *image;
@@ -4491,11 +4501,6 @@ static bool clip_points(Vm *vm, const Frame *frame, Value array, Vec2 *points, s
     return true;
 }
 
-static bool texture_filter(Graphics *graphics, TextureSource source, const Slot *linear)
-{
-    return linear->bound ? linear->value.as.boolean : graphics_source_linear(graphics, source);
-}
-
 static bool native_blit(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
 {
     Graphics *graphics = vm->graphics;
@@ -4536,7 +4541,6 @@ static bool native_blit(Vm *vm, const Frame *frame, NativeId operation, const Sl
         spec.key = args[6].bound ? args[6].value.as.color : UINT32_MAX;
         spec.subtract = args[7].bound && args[7].value.as.boolean;
         Image *source;
-        TextureSource filtering = {0};
         if (args[0].value.kind == VALUE_IMAGE) {
             if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &source))) {
                 return false;
@@ -4547,14 +4551,19 @@ static bool native_blit(Vm *vm, const Frame *frame, NativeId operation, const Sl
                 return false;
             }
             failure = canvas_to_image(canvas, &snapshot);
-            filtering.canvas = canvas;
+            if (!failure) {
+                Vec2 logical = canvas_size(canvas);
+                ImageView pixels = image_view(snapshot);
+                spec.scale.x *= logical.x / pixels.width;
+                spec.scale.y *= logical.y / pixels.height;
+            }
             source = snapshot;
         } else {
             return runtime_error(vm, frame, "blit.push_mask expects an image or canvas");
         }
         if (!failure) {
             spec.image = image_view(source);
-            spec.linear = texture_filter(graphics, filtering, &args[8]);
+            spec.linear = graphics_target_linear(graphics);
         }
         break;
     }
@@ -4703,12 +4712,10 @@ static bool texture_geometry(Vm *vm, const Frame *frame, NativeId operation, con
         return false;
     }
     bool mesh = operation == NATIVE_BLIT_MESH;
-    TextureDraw options = {.mode = TEXTURE_PLAIN, .tint = UINT32_MAX};
+    const Slot *tint = &args[mesh ? 3 : 2];
+    TextureDraw options = {.mode = TEXTURE_PLAIN, .tint = tint->bound ? tint->value.as.color : UINT32_MAX,
+                           .linear = graphics_target_linear(vm->graphics)};
     size_t limit = mesh ? 32766 : 4;
-    options.linear = texture_filter(vm->graphics, source, &args[mesh ? 3 : 2]);
-    if (args[mesh ? 4 : 3].bound) {
-        options.tint = args[mesh ? 4 : 3].value.as.color;
-    }
     TexturePoint quad[6];
     TexturePoint *vertices = NULL;
     if (mesh) {
@@ -4782,7 +4789,7 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
     if (operation >= NATIVE_BLIT_QUAD && operation <= NATIVE_BLIT_MESH) {
         return texture_geometry(vm, frame, operation, args, source);
     }
-    TextureDraw options = {.tint = UINT32_MAX};
+    TextureDraw options = {.tint = UINT32_MAX, .linear = graphics_target_linear(vm->graphics)};
     size_t bounds_index = operation == NATIVE_BLIT_GRADIENT ? 0 : operation == NATIVE_BLIT_DISPLACE ? 2 : 1;
     options.bounds = args[bounds_index].value.as.rect;
     float *a = options.parameters[0], *b = options.parameters[1];
@@ -4807,7 +4814,6 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
             return texture_failure(vm, frame, operation, "repeat requires a finite, nonzero scale and finite offset");
         }
         options.mode = TEXTURE_REPEAT;
-        options.linear = texture_filter(vm->graphics, source, &args[4]);
         a[0] = (float)scale.x; a[1] = (float)scale.y; a[2] = (float)offset.x; a[3] = (float)offset.y;
         break;
     }
@@ -4820,7 +4826,7 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
             }
             borders[i] = (double)border;
         }
-        PatchDraw draw = {.bounds = options.bounds, .tint = options.tint, .linear = texture_filter(vm->graphics, source, &args[6])};
+        PatchDraw draw = {.bounds = options.bounds, .tint = options.tint};
         const char *failure = graphics_draw_legacy_ninepatch(vm->graphics, source,
             (Rect){borders[0], borders[1], borders[2], borders[3]}, &draw);
         return texture_failure(vm, frame, operation, failure);
@@ -4833,7 +4839,6 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
             return texture_failure(vm, frame, operation, "wave requires finite amplitude and phase and positive wavelength");
         }
         options.mode = TEXTURE_WAVE;
-        options.linear = texture_filter(vm->graphics, source, &args[5]);
         a[0] = (float)amplitude.x; a[1] = (float)amplitude.y;
         a[2] = (float)wavelength; a[3] = (float)fmod(phase, 1);
         break;
@@ -4848,10 +4853,8 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         if (!texture_vector(strength)) {
             return texture_failure(vm, frame, operation, "invalid distortion strength");
         }
-        const Slot *filter = &args[mapped ? 4 : 3];
         options.mode = mapped ? TEXTURE_DISPLACE : TEXTURE_DISTORT;
-        options.linear = texture_filter(vm->graphics, source, filter);
-        options.map_linear = !mapped || !args[5].bound || args[5].value.as.boolean;
+        options.map_linear = mapped && (!args[4].bound || args[4].value.as.boolean);
         a[0] = (float)strength.x; a[1] = (float)strength.y;
         break;
     }
@@ -4867,7 +4870,6 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         }
         double radians = fmod(angle, 360) * (3.14159265358979323846 / 180);
         options.mode = TEXTURE_MODE7;
-        options.linear = texture_filter(vm->graphics, source, &args[7]);
         a[0] = (float)origin.x; a[1] = (float)origin.y; a[2] = (float)height; a[3] = (float)horizon;
         b[0] = (float)(focal > 0 ? focal : fmax(0.001, options.bounds.height * 0.5));
         b[1] = (float)cos(radians); b[2] = (float)sin(radians);
@@ -4921,7 +4923,7 @@ static bool native_texture_filter(Vm *vm, const Frame *frame, NativeId operation
     }
     Rect bounds = args[1].value.as.rect;
     TextureDraw options = {
-        .bounds = bounds, .tint = UINT32_MAX, .linear = graphics_source_linear(vm->graphics, source),
+        .bounds = bounds, .tint = UINT32_MAX, .linear = graphics_target_linear(vm->graphics),
     };
     float *a = options.parameters[0];
     switch (operation) {
@@ -4931,7 +4933,6 @@ static bool native_texture_filter(Vm *vm, const Frame *frame, NativeId operation
             return texture_failure(vm, frame, operation, "pixel block dimensions must be in 1..16384");
         }
         options.mode = TEXTURE_PIXELATE;
-        options.linear = texture_filter(vm->graphics, source, &args[3]);
         a[0] = (float)block.x;
         a[1] = (float)block.y;
         break;
@@ -10847,7 +10848,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) {
         return native_image(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_CANVAS_CREATE && id <= NATIVE_CANVAS_TO_IMAGE) {
+    if ((id >= NATIVE_CANVAS_CREATE && id <= NATIVE_CANVAS_TO_IMAGE) || id == NATIVE_CANVAS_PIXEL_SIZE) {
         return native_canvas(vm, frame, id, args, result);
     }
     if (id >= NATIVE_CAMERA_CREATE && id <= NATIVE_CAMERA_MOUSE) {
@@ -11125,7 +11126,6 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
             .tint = args[3].bound ? args[3].value.as.color : UINT32_MAX,
             .origin = args[4].bound ? args[4].value.as.vec2 : (Vec2){0},
             .rotation = args[5].bound ? args[5].value.as.decimal : 0,
-            .linear = texture_filter(vm->graphics, source, &args[6]),
         };
         Ninepatch patch = ninepatch_geometry(args[1].value.as.ninepatch);
         return texture_failure(vm, frame, id, graphics_draw_ninepatch(vm->graphics, source, patch, &draw));
@@ -14023,10 +14023,10 @@ static bool scene_transition(Vm *vm, Frame frame, const Slot *args)
     if (!(block >= 1 && block <= 1024) || seed < 0 || seed > UINT32_MAX) {
         return runtime_error(vm, &frame, "scene.transition: block size needs 1..1024 and seed must be an unsigned 32-bit integer");
     }
+    bool linear = args[9].bound ? args[9].value.as.boolean : graphics_target_linear(vm->graphics);
     TextureDraw options = {
         .mode = TEXTURE_TRANSITION, .bounds = bounds, .tint = UINT32_MAX,
-        .linear = texture_filter(vm->graphics, from, &args[9]),
-        .map_linear = texture_filter(vm->graphics, to, &args[9]),
+        .linear = linear, .map_linear = linear,
         .parameters = {{(float)progress, (float)style, (float)axes[direction].x, (float)axes[direction].y},
                        {(float)block, (float)((uint32_t)seed & UINT32_C(65535)), (float)((uint32_t)seed >> 16)}},
     };

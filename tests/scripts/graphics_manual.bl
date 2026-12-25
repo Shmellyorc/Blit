@@ -40,7 +40,7 @@ draw.circle(vec2(28, 8), 6, #442299)
 draw.pixel(vec2(28, 8), #ffffff)
 sprite := image.create(2, 2, #e7aa11)
 image.set_pixel(sprite, 1, 0, #aa3411ff)
-draw.blit(sprite, vec2(10, 10), scale = vec2(2, 2), rotation = 90, tint = #ffffffc0, linear = true)
+draw.blit(sprite, vec2(10, 10), scale = vec2(2, 2), rotation = 90, tint = #ffffffc0)
 try
     draw.circle(vec2(4, 4), -1, #000000)
     assert(false, "negative radius must be rejected")

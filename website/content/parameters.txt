@@ -595,3 +595,5 @@ animation.set_clip.frames Ordered image handles, regions with a source, or frame
 animation.set_clip.source Shared image for frame entries that supply only a region.
 animation.grid_regions.image_size Size of the source image in pixels.
 shadow_offset Signed horizontal and vertical displacement of a Label text shadow in logical pixels, default vec2(1, 1).
+canvas.resolution Choose a raster that follows window density or uses exactly the declared width and height.
+canvas.filter Select nearest or linear texture sampling for draws to this canvas.

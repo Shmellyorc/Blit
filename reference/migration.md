@@ -22,6 +22,29 @@ are written as format 5, which needs a compatible player. Other programs use
 format 4. Rebuild from source when changing SDK versions, and ship the entire
 new package. [Compiled programs](publishing.md#compiled-programs)
 
+### Canvases and filtering
+
+New canvases use the window's drawable density while retaining their declared
+drawing coordinates. If a pass needs an exact pixel grid or its exported
+image must have particular dimensions, create a fixed-resolution canvas.
+
+```blit
+import canvas
+import window
+
+low_resolution := canvas.create(320, 180, canvas.resolution.FIXED,
+    filter = window.filter.NEAREST)
+free(low_resolution)
+```
+
+Set sampling on the destination window or canvas. Remove `linear` arguments
+from `draw.blit` and `blit` calls. `blit.displace` still accepts
+`map_linear` for its displacement map. `canvas.to_image` returns the
+backing raster and `canvas.size` returns the logical dimensions. Use
+`canvas.pixel_size` to query the backing dimensions before readback.
+Recompile programs containing the earlier canvas or rendering signatures.
+[Canvas reference](library.md#canvases)
+
 ### Maps and ownership
 
 Existing LDtk and Tiled map assets work with the imported layer names. The

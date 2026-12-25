@@ -96,6 +96,7 @@ scene.clear()
     for table_size in (prior_count, 1027):  # Also accept the table before static geometry.
         prior_image = bytearray(raw)
         struct.pack_into("<I", prior_image, 12, table_size)
+        struct.pack_into("<I", prior_image, 20, 113)
         alternate.write_bytes(check_crc(prior_image))
         prior = command(PLAYER, "--virtual-time", "--bytecode", alternate)
         assert prior.stdout == baseline.stdout and not prior.stderr, prior
@@ -105,6 +106,7 @@ scene.clear()
     command(EMITTER, new_native, alternate)
     newest = bytearray(alternate.read_bytes())
     struct.pack_into("<I", newest, 12, prior_count)
+    struct.pack_into("<I", newest, 20, 113)
     alternate.write_bytes(check_crc(newest))
     result = command(PLAYER, "--diagnostics=json", "--bytecode", alternate, status=1)
     diagnostic = json.loads(result.stderr)
@@ -134,6 +136,17 @@ scene.clear()
     assert not list(room_player.rglob("*.bl"))
     played = command(PLAYER, "--bytecode", room_image)
     assert played.stdout.replace(b"\r\n", b"\n") == b"tile_rooms verified\n" and not played.stderr, played
+
+    prior_render_source = temporary / "prior_canvas.bl"
+    prior_render_source.write_text("import canvas\nsurface := canvas.create(8, 8)\nfree(surface)\n", encoding="utf-8")
+    command(EMITTER, prior_render_source, alternate)
+    prior_render = bytearray(alternate.read_bytes())
+    struct.pack_into("<I", prior_render, 12, 1075)
+    struct.pack_into("<I", prior_render, 20, 113)
+    alternate.write_bytes(check_crc(prior_render))
+    result = command(PLAYER, "--diagnostics=json", "--bytecode", alternate, status=1)
+    diagnostic = json.loads(result.stderr)
+    assert diagnostic["code"] == "BL4002" and "earlier rendering signatures" in diagnostic["message"], result
 
     corrupt = assetless / "bad.blc"
     legacy = bytearray(raw)

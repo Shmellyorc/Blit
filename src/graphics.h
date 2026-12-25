@@ -39,6 +39,9 @@ typedef struct Input Input;
 typedef struct Image Image;
 typedef struct Canvas Canvas;
 typedef struct Camera Camera;
+typedef enum {
+    CANVAS_WINDOW_DENSITY, CANVAS_FIXED, CANVAS_RESOLUTION_COUNT,
+} CanvasResolution;
 typedef struct {
     Image *image;
     Canvas *canvas;
@@ -94,7 +97,6 @@ typedef struct {
     Vec2 origin;
     double rotation;
     uint32_t tint;
-    bool linear;
 } PatchDraw;
 
 typedef enum { VIEWPORT_FILTER_NEAREST, VIEWPORT_FILTER_LINEAR, VIEWPORT_FILTER_COUNT } ViewportFilter;
@@ -185,8 +187,8 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
 const char *graphics_draw_ninepatch(Graphics *graphics, TextureSource source, Ninepatch patch, const PatchDraw *options);
 const char *graphics_draw_legacy_ninepatch(Graphics *graphics, TextureSource source, Rect borders, const PatchDraw *options);
 Vec2 graphics_source_size(TextureSource source);
-bool graphics_source_linear(const Graphics *graphics, TextureSource source);
-Vec2 graphics_align_to_raster(const Graphics *graphics, Vec2 position);
+bool graphics_target_linear(const Graphics *graphics);
+Vec2 graphics_align_to_raster(Graphics *graphics, Vec2 position);
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, int radius, Vec2 offset,
                                   bool shadow, uint32_t tint);
 const char *graphics_trail(Graphics *graphics, double retention);
@@ -241,14 +243,15 @@ const char *graphics_driver(const Graphics *graphics);
 uint64_t graphics_draw_count(const Graphics *graphics);
 size_t graphics_atlas_pages(const Graphics *graphics);
 uint64_t graphics_atlas_reclaims(const Graphics *graphics);
-bool canvas_create(Graphics **graphics, int width, int height, bool linear, Canvas **result,
+bool canvas_create(Graphics **graphics, int width, int height, CanvasResolution resolution, ViewportFilter filter, Canvas **result,
                    char *error, size_t capacity);
 void canvas_destroy(Canvas *canvas);
 void canvas_release_handle(Canvas *canvas);
 Vec2 canvas_size(const Canvas *canvas);
+const char *canvas_pixel_size(Canvas *canvas, Vec2 *size);
 bool canvas_linear(const Canvas *canvas);
 const char *canvas_resize(Canvas *canvas, int width, int height);
-void canvas_set_filter(Canvas *canvas, bool linear);
+void canvas_set_filter(Canvas *canvas, ViewportFilter filter);
 const char *canvas_to_image(Canvas *canvas, Image **result);
 
 #endif

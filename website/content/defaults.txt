@@ -16,7 +16,6 @@ core.remove.index Supply an index or a named value to remove.
 core.find.value Supply a value or a named predicate callback.
 core.get.fallback Without a fallback, a missing ordinary dictionary key returns nil. An unknown named-dictionary field or out-of-range array or string index is an error.
 draw.blit.region Omit to draw the entire source.
-draw.blit.linear Omit to use the window sampling policy for images on the window, nearest sampling for images on canvases or the source canvas filter.
 draw.text.visible Omit to display the entire caption.
 grid.output Omit to allocate a new owned array.
 input.context Defaults to "gameplay".
@@ -115,6 +114,6 @@ window.set_mode.height Omit width and height together to use the desktop resolut
 window.set_mode.refresh_rate Omit to select the supported refresh rate nearest the desktop refresh rate.
 xpack.key Omit for an unencrypted pack.
 animation.set_clip.source Omit when each frame supplies an image or image slice.
-blit.linear Omit to use the window sampling policy for images on the window, nearest sampling for images on canvases or the source canvas filter.
-blit.push_mask.linear Omit to use the source sampling policy. Color masks always use nearest sampling.
-scene.transition.linear Omit to sample each source canvas with its configured filter.
+scene.transition.linear Omit to sample with the active target's filter.
+canvas.create.filter Omit to inherit the window filter and follow subsequent window filter changes.
+canvas.set_filter.filter Omit to restore inheritance of the window filter.

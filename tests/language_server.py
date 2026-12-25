@@ -471,6 +471,23 @@ particles.style(cloud, primitive = particles.primitive.CIRCLE)
                                choose(source_uri, unfinished, 3, f"particles.{group}.", True))
         assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
+    canvas_config = """import canvas
+import window
+surface := canvas.create(32, 24, resolution = canvas.resolution.FIXED, filter = window.filter.LINEAR)
+print(canvas.pixel_size(surface))
+free(surface)
+"""
+    assert replace(canvas_config, version + 42) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, canvas_config, 2, "resolution ="))
+    assert "resolution : canvas_resolution" in hints["signatures"][0]["label"], hints
+    partial_canvas = canvas_config.replace("canvas.resolution.FIXED", "canvas.resolution.")
+    replace(partial_canvas, version + 43)
+    choices = client.query("textDocument/completion", choose(source_uri, partial_canvas, 2, "canvas.resolution.", True))
+    assert {"WINDOW_DENSITY", "FIXED"} | ENUM_TYPE_METHODS == {item["label"] for item in choices}, choices
+    obsolete_filter = canvas_config.replace("filter = window.filter.LINEAR", "linear = true")
+    [diagnostic] = replace(obsolete_filter, version + 44)
+    assert "unknown argument 'linear'" in diagnostic["message"], diagnostic
+
     transition = """import canvas
 import scene
 before := canvas.create(16, 16)

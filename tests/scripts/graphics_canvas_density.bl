@@ -1,0 +1,145 @@
+import blit
+import camera
+import canvas
+import draw
+import image
+import math
+import resource
+import window
+
+dense := canvas.create(320, 180)
+fixed := canvas.create(320, 180, canvas.resolution.FIXED)
+assert(canvas.pixel_size(dense) == vec2(320, 180))
+
+draw.target(dense)
+draw.clear(#000000)
+draw.rect(rect(4, 4, 6, 6), #23b886)
+blit.push_rect(rect(12, 7, 160, 30))
+window.create(1280, 720, "Canvas density", 320, 180, window.scale.STRETCH, hidden = true)
+assert(canvas.size(dense) == vec2(320, 180))
+assert(canvas.pixel_size(dense) == vec2(1280, 720))
+assert(canvas.pixel_size(fixed) == vec2(320, 180))
+draw.rect(rect(11, 7, 3, 3), #e78264)
+raster := canvas.to_image(dense)
+assert(image.get_pixel(raster, 20, 20) == #23b886)
+assert(image.get_pixel(raster, 47, 30) == #000000 and image.get_pixel(raster, 48, 30) == #e78264)
+free(raster)
+blit.pop_clip()
+
+sheet := image.create(6, 3, #ff00ff)
+colors := [#ff0000, #00ff00, #0000ff, #ffffff]
+for x in 4 then image.set_pixel(sheet, x + 1, 1, colors[x]) end
+sprite := image.slice(sheet, 1, 1, 4, 1)
+draw.blit(sheet, vec2(-9, -9))
+draw.clear(#000000)
+blit.repeat(sprite, rect(0, 0, 160, 4), offset = vec2(0.25, 0))
+for tile in 8 then
+    draw.blit(sprite, vec2(160 + tile * 4 - 0.25, 1))
+end
+raster = canvas.to_image(dense)
+for x in 32..48 then
+    expected := colors[math.div(x + 1, 4) % 4]
+    assert(image.get_pixel(raster, x, 6) == expected)
+    assert(image.get_pixel(raster, 640 + x, 6) == expected)
+end
+free(raster)
+
+draw.target(fixed)
+draw.clear(#000000)
+blit.repeat(sprite, rect(0, 0, 160, 4), offset = vec2(0.25, 0))
+raster = canvas.to_image(fixed)
+for x in 16 then assert(image.get_pixel(raster, x, 1) == colors[x % 4]) end
+free(raster)
+
+tile := canvas.create(4, 1)
+draw.target(tile)
+draw.clear(#000000)
+draw.blit(sprite, vec2(0, 0))
+draw.target(fixed)
+blit.repeat(tile, rect(0, 1, 12, 2), offset = vec2(1, 0))
+raster = canvas.to_image(fixed)
+for x in 8 then assert(image.get_pixel(raster, x, 1) == colors[(x + 1) % 4]) end
+free(raster)
+free(tile)
+
+mask := canvas.create(4, 2)
+draw.target(mask)
+draw.clear(#00000000)
+draw.rect(rect(0, 0, 2, 2), #ffffff)
+draw.target(dense)
+blit.push_mask(mask, vec2(20.25, 8))
+draw.rect(rect(18, 7, 8, 5), #86bb44)
+blit.pop_clip()
+raster = canvas.to_image(dense)
+assert(image.get_pixel(raster, 80, 35) == #000000)
+assert(image.get_pixel(raster, 81, 35) == #86bb44)
+assert(image.get_pixel(raster, 88, 35) == #86bb44)
+assert(image.get_pixel(raster, 89, 35) == #000000)
+free(raster)
+free(mask)
+
+nested := canvas.create(12, 6)
+draw.target(nested)
+draw.clear(#000000)
+draw.blit(dense, vec2(0, 0), region = rect(8, 0, 4, 2))
+raster = canvas.to_image(nested)
+assert(image.size(raster) == vec2(48, 24))
+for x in 16 then
+    assert(image.get_pixel(raster, x, 6) == colors[math.div(x + 1, 4) % 4])
+end
+free(raster)
+
+source := canvas.create(2, 1, canvas.resolution.FIXED, window.filter.LINEAR)
+destination := canvas.create(16, 4, canvas.resolution.FIXED, window.filter.NEAREST)
+draw.target(source)
+draw.clear(#ff0000)
+draw.pixel(vec2(1, 0), #0000ff)
+draw.target(destination)
+draw.blit(source, vec2(0, 0), scale = vec2(8, 4))
+raster = canvas.to_image(destination)
+assert(image.get_pixel(raster, 7, 1) == #ff0000)
+free(raster)
+assert(window.set_filter(window.filter.LINEAR))
+properties := resource.info(destination)
+assert(not properties.linear)
+free(properties)
+canvas.set_filter(destination)
+canvas.set_filter(source, window.filter.NEAREST)
+draw.blit(source, vec2(0, 0), scale = vec2(8, 4))
+raster = canvas.to_image(destination)
+assert(image.get_pixel(raster, 7, 1) == #8f0070)
+free(raster)
+assert(window.set_filter(window.filter.NEAREST))
+draw.blit(source, vec2(0, 0), scale = vec2(8, 4))
+raster = canvas.to_image(destination)
+assert(image.get_pixel(raster, 7, 1) == #ff0000)
+free(raster)
+
+draw.target(dense)
+blit.push_rect(rect(3, 3, 5, 5))
+window.resize(960, 540)
+assert(window.poll())
+assert(canvas.pixel_size(dense) == vec2(960, 540))
+assert(canvas.pixel_size(nested) == vec2(36, 18))
+assert(canvas.pixel_size(fixed) == vec2(320, 180))
+view := camera.create(vec2(160.25, 90))
+draw.camera(view)
+draw.rect(rect(0, 0, 14, 14), #88a6de)
+draw.camera(nil)
+blit.pop_clip()
+raster = canvas.to_image(dense)
+assert(image.get_pixel(raster, 10, 10) == #88a6de)
+assert(image.get_pixel(raster, 8, 10) != #88a6de)
+free(raster)
+
+free(view)
+free(source)
+free(destination)
+free(nested)
+free(fixed)
+free(dense)
+free(sprite)
+free(sheet)
+free(colors)
+window.close()
+print("graphics_canvas_density verified")
