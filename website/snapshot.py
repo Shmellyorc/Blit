@@ -4,7 +4,7 @@ import json
 import re
 import zipfile
 
-from ui import BASE, DATA, GIT, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, edition_links, icon, site_header
+from ui import BASE, DATA, FAVICON_LINK, GIT, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, edition_links, icon, site_header
 
 EDITIONS = BASE / "editions"
 
@@ -67,6 +67,7 @@ def restore(items):
                     ):
                         raise ValueError(f"Unexpected manual entry {name}")
                     text = data.decode().replace("<head>", '<head><meta name="robots" content="noindex">', 1)
+                    text = text.replace('<link rel="icon" href="/assets/mark.svg">', FAVICON_LINK, 1)
                     section = "/" + name.split("/")[0] + "/"
                     url = "/" + name.removesuffix("index.html")
                     text = re.sub(r"<header(?: [^>]*)?>.*?</header>",

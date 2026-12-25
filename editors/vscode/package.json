@@ -4,6 +4,7 @@
   "description": "Language, formatting, and debugging support for Blit.",
   "version": "0.3.0",
   "publisher": "blit-language",
+  "icon": "icons/blit-extension.png",
   "license": "MIT",
   "engines": {
     "vscode": "^1.90.0"
@@ -34,7 +35,11 @@
         "id": "blit",
         "aliases": ["Blit", "blit"],
         "extensions": [".bl"],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/blit-file-light.svg",
+          "dark": "./icons/blit-file.svg"
+        }
       }
     ],
     "grammars": [
