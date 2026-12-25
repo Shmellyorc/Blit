@@ -818,8 +818,11 @@ static SDL_Rect intersect_clip(SDL_Rect first, SDL_Rect second)
 
 static SDL_Rect drawing_clip(const Graphics *graphics, const RenderSurface *surface)
 {
-    SDL_Rect bounds = surface->clips ? surface->clips->coverage : (SDL_Rect){0, 0, surface->width, surface->height};
-    return surface->scissor_enabled ? intersect_clip(bounds, surface_scissor(graphics, surface)) : bounds;
+    if (surface->scissor_enabled) {
+        SDL_Rect scissor = surface_scissor(graphics, surface);
+        return surface->clips ? intersect_clip(scissor, surface->clips->coverage) : scissor;
+    }
+    return surface->clips ? surface->clips->coverage : (SDL_Rect){0, 0, surface->width, surface->height};
 }
 
 static const char *flush_effect(Graphics *graphics, const float *effect)
@@ -1089,8 +1092,9 @@ static const char *blit_image_region(Graphics *graphics, Image *image, const Spr
     if (failure) {
         return failure;
     }
+    bool resident = gpu->texture && gpu->texture->owner == &graphics->drawing;
     AtlasLocation placed;
-    if (atlas_place(&graphics->atlas, graphics->commands, gpu, backing,
+    if ((gpu->placements || !resident) && atlas_place(&graphics->atlas, graphics->commands, gpu, backing,
                     (PixelRect){x, y, view.width, view.height}, &placed)) {
         Rect relative = region;
         int left = placed.rectangle.x, top = placed.rectangle.y;
@@ -1115,7 +1119,7 @@ static const char *blit_image_region(Graphics *graphics, Image *image, const Spr
             }
         }
     }
-    if (!gpu_image_prepare(&graphics->drawing, gpu, backing)) {
+    if ((!resident || gpu->dirty) && !gpu_image_prepare(&graphics->drawing, gpu, backing)) {
         return gpu_error(graphics);
     }
     region.x += x;
