@@ -2,6 +2,7 @@ import camera
 import canvas
 import draw
 import image
+import math
 import tilemap
 import time
 
@@ -71,13 +72,21 @@ free(durations)
 image.fill(sheet, #ffffff)
 free(sheet)
 time.set_scale(0)
+paused := time.elapsed()
+before_wait := time.unscaled_elapsed()
 await time.wait(0.5, unscaled = true)
+continued := time.unscaled_elapsed()
+assert(time.elapsed() == paused and continued - before_wait > 0.49)
+scaled_color := #ff0000
+unscaled_color := #ff0000
+if paused - math.floor(paused) >= 0.25 then scaled_color = #ff00ff end
+if continued - math.floor(continued) >= 0.25 then unscaled_color = #ff00ff end
 draw.clear(#00000000)
 tilemap.draw(scaled, vec2(1, 1))
 tilemap.draw(unscaled, vec2(4, 1))
 check = canvas.to_image(surface)
-assert(image.get_pixel(check, 1, 1) == #ff0000)
-assert(image.get_pixel(check, 4, 1) == #ff00ff)
+assert(image.get_pixel(check, 1, 1) == scaled_color)
+assert(image.get_pixel(check, 4, 1) == unscaled_color)
 free(check)
 free(scaled)
 free(unscaled)
