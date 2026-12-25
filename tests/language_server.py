@@ -108,6 +108,23 @@ assert(api.update(1, 2) == 3)
         "uri": source_uri, "languageId": "blit", "version": 1, "text": source}})
     assert client.diagnostics(source_uri, 1) == []
 
+    nested = (Path(__file__).parent / "scripts/nested_control_flow.bl").read_text(encoding="utf-8")
+    nested_uri = (root / "nested.bl").as_uri()
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": nested_uri, "languageId": "blit", "version": 1,
+        "text": "\n".join(line.lstrip() for line in nested.split("\n"))}})
+    assert client.diagnostics(nested_uri, 1) == []
+    formatted = client.query("textDocument/formatting", {
+        "textDocument": document(nested_uri), "options": {"tabSize": 4, "insertSpaces": True}})
+    assert formatted[0]["newText"] == nested, formatted
+    client.send("textDocument/didChange", {"textDocument": {"uri": nested_uri, "version": 2},
+                                         "contentChanges": [{"text": nested + "end\n"}]})
+    [extra_end] = client.diagnostics(nested_uri, 2)
+    assert extra_end["code"] == "BL1003", extra_end
+    assert extra_end["message"] == "expected 'end of file', found 'end'", extra_end
+    assert extra_end["range"]["start"] == {"line": nested.count("\n"), "character": 0}, extra_end
+    client.send("textDocument/didClose", {"textDocument": document(nested_uri)})
+
     score = choose(source_uri, source, 4, "score")
     hello = client.query("textDocument/hover", score)
     assert hello["contents"]["value"] == "fn score(points : number, bonus : number) -> number", hello

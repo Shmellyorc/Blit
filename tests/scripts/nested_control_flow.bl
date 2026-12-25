@@ -1,0 +1,74 @@
+import input
+
+export button_data := dict { was_hovering : bool = false }
+fn get_bounds(self : button_data) -> rect
+    return rect(0, 0, 1, 1)
+end
+
+export (self : button_data) fn update() -> void
+    pos := input.mouse_position()
+    bounds := get_bounds(self)
+
+    if bounds.contains(pos) then
+        if input.mouse_down("left") then
+        end
+    else
+        if self.was_hovering then
+        end
+    end
+end
+
+fn empty() -> void end
+
+checks := 0
+fn condition(value : bool) -> bool
+    checks += 1
+    return value
+end
+
+fn mixed(value : number) -> number
+    total := 0
+    if false then
+    else if value < 0 then
+        assert(false)
+    else // The first statement of this branch owns its own end.
+        if condition(true) then
+            for row in 2 then
+                switch value
+                    case 0 then
+                    case 1 then
+                        for column in 3 then
+                            if column == 0 then continue end
+                            switch row
+                                case 0 then
+                                    defer then
+                                        total += 1
+                                        defer then
+                                            total += 10
+                                        end
+                                    end
+                                    defer then end
+                                case 1 then
+                                    if condition(true) then end
+                                    total += 100
+                                else
+                                    assert(false)
+                            end
+                        end
+                    else
+                end
+            end
+        else
+        end
+    end
+    return total
+end
+
+empty()
+if condition(false) then else end
+if condition(true) then else assert(false) end
+assert(mixed(0) == 0)
+assert(mixed(1) == 222)
+assert(mixed(2) == 0)
+assert(checks == 7)
+print("nested control flow verified")

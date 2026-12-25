@@ -2370,17 +2370,18 @@ static bool compile_if(Compiler *c, const Node *node)
             return false;
         }
         const Node *otherwise = branch->as.branch.no;
-        if (otherwise && !add_jump(c, branch->span, &done, OP_JUMP, 0)) {
+        const Node *continuation = branch->as.branch.else_if;
+        if ((otherwise || continuation) && !add_jump(c, branch->span, &done, OP_JUMP, 0)) {
             return false;
         }
         patch(c, skip, next_ip(c));
-        if (!otherwise || otherwise->kind != AST_IF || otherwise->next) {
+        if (!continuation) {
             if (!compile_scope(c, otherwise)) {
                 return false;
             }
             break;
         }
-        branch = otherwise;
+        branch = continuation;
     }
     patch_jumps(c, done, next_ip(c));
     return !c->diag->code;

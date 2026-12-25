@@ -93,7 +93,7 @@ struct Node {
         } declaration;
         struct { Node *target; TokenKind op; Span op_span; Node *value; } assignment;
         Node *expression;
-        struct { Node *condition; Node *yes; Node *no; } branch;
+        struct { Node *condition; Node *yes; Node *no; Node *else_if; } branch;
         struct { Node *selector; SwitchCase *cases; Node *otherwise; } selection;
         struct { Node *body; Node *handler; Text name; Span name_span; } attempt;
         struct {

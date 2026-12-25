@@ -866,12 +866,16 @@ static Node *if_statement(Parser *parser, Token start)
         if (!match(parser, TOK_ELSE)) {
             break;
         }
-        if (!match(parser, TOK_IF)) {
+        // Only a same-line "else if" shares this conditional's end.
+        size_t after_else = parser->previous.span.end;
+        if (parser->current.kind != TOK_IF ||
+            memchr(parser->lexer.source->data + after_else, '\n',
+                   parser->current.span.start - after_else)) {
             current->as.branch.no = block(parser);
             break;
         }
-        start = parser->previous;
-        branch = &current->as.branch.no;
+        start = advance(parser);
+        branch = &current->as.branch.else_if;
     }
     if (!expect(parser, TOK_END)) {
         return NULL;
