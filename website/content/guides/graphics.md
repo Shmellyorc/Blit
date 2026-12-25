@@ -620,8 +620,9 @@ import draw
 import image
 
 tile := image.create(12, 12, #1488ff)
-clip := animation.sequence()
-animation.set_clip(clip, "idle", [tile])
+clip := animation.create(tile, 12, 12)
+free(tile)
+animation.add(clip, "idle", [0])
 actor := animation.instance(clip)
 animation.play(actor, "idle")
 surface := canvas.create(64, 64, canvas.resolution.FIXED)
@@ -632,7 +633,6 @@ draw.blit(actor, bounds)
 free(surface)
 free(actor)
 free(clip)
-free(tile)
 ```
 
 ### Shift the hue
