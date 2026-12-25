@@ -95,17 +95,20 @@ static void emit_instruction(FILE *out, LoweredInstruction ins)
     }
 }
 
-static const char *emit_c(FILE *out, const Program *program, const FileBytes *image, bool *eligible)
+static const char *emit_c(FILE *out, const Program *program, const FileBytes *image,
+                         bool explicit_backend, bool *emitted)
 {
     bool *enabled = calloc(program->functions.count, sizeof *enabled);
     if (!enabled) {
         return "out of memory compiling native functions";
     }
     size_t count = 0;
+    bool defaults = false;
     fputs(native_headers, out);
     fputs("\n#include <math.h>\n#include <string.h>\n", out);
     for (size_t i = 0; i < program->functions.count; ++i) {
         const Function *fn = program->functions.data[i];
+        defaults |= fn->default_count != 0;
         NativeFunction lowered;
         if (!native_function(program, fn, &lowered)) {
             continue;
@@ -132,8 +135,12 @@ static const char *emit_c(FILE *out, const Program *program, const FileBytes *im
         fprintf(out, "L%u:\n    return 0;\n}\n", (unsigned)NATIVE_FALLBACK);
         free(lowered.data);
     }
-    if (count) {
+    // Explicit AOT packages can use the same bytecode fallback even when
+    // every callable needs a VM default-argument prologue.
+    *emitted = count != 0 || (explicit_backend && defaults);
+    if (*emitted) {
         fprintf(out, "\nstatic const NativeCode functions[%zu] = {\n", program->functions.count);
+        if (!count) fputs("    0,\n", out);
         for (size_t i = 0; i < program->functions.count; ++i) {
             if (enabled[i]) {
                 fprintf(out, "    [%zu] = blit_f%zu,\n", i, i);
@@ -148,7 +155,6 @@ static const char *emit_c(FILE *out, const Program *program, const FileBytes *im
         fputs("}, functions};\n\nconst NativeModule *blit_native_module(void)\n{\n    return &module;\n}\n", out);
     }
     free(enabled);
-    *eligible = count != 0;
     return ferror(out) ? "cannot write generated C" : NULL;
 }
 
@@ -173,17 +179,17 @@ const char *aot_build(const Program *program, const FileBytes *image, const char
                       bool automatic, bool *built)
 {
     StagedFile source = {0}, module = {0};
-    bool eligible = false;
+    bool emitted = false;
     *built = false;
     const char *error = file_stage(path, &source) || file_stage(path, &module) ? "cannot stage native C output" :
-                        emit_c(source.file.stream, program, image, &eligible);
-    if (!error && eligible && (file_close(&source.file) || file_close(&module.file))) {
+                        emit_c(source.file.stream, program, image, !automatic, &emitted);
+    if (!error && emitted && (file_close(&source.file) || file_close(&module.file))) {
         error = "cannot finish writing native C input";
     }
-    if (!error && !eligible && !automatic) {
+    if (!error && !emitted && !automatic) {
         error = "the program has no functions eligible for generated C";
     }
-    if (!error && eligible) {
+    if (!error && emitted) {
         const char *args[] = {compiler, "-std=c17", "-O2", "-ffp-contract=off", "-fPIC", "-shared", "-x", "c",
                               source.name, "-o", module.name, NULL};
         SDL_Process *process = start_compiler(args, automatic);

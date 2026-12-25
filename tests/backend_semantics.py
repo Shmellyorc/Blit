@@ -67,6 +67,17 @@ def main(blit):
         for backend, player in zip(("MIR", "generated C"), packages[1:]):
             result = run(player, "--blit-virtual-time", cwd=root)
             assert outcome(result) == outcome(reference), (backend, result, reference)
+
+        standalone = root / "defaults-only"
+        standalone.mkdir()
+        entry = standalone / "main.bl"
+        entry.write_text("""fn score(value : int = 6) -> int return value + 1 end
+print(score(), score(8))
+""", encoding="utf-8")
+        shipped = run(blit, "build", "--backend", "aot", entry, cwd=standalone)
+        assert shipped.returncode == 0 and not shipped.stderr, shipped
+        entry.unlink()
+        assert outcome(run(Path(shipped.stdout.strip()), cwd=standalone)) == (0, "7 9\n", "")
     print(f"{len(SCRIPTS) + 5} shared semantic fixtures verified in VM, MIR, and generated C packages")
 
 
