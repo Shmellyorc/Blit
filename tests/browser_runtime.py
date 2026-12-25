@@ -61,8 +61,10 @@ end
 fn check_scaling()
     modes := [window.scale.FIT, window.scale.STRETCH, window.scale.FILL,
               window.scale.NONE, window.scale.PIXEL_PERFECT]
+    defer free(modes)
     expected := [vec2(720.0 / 114, 720.0 / 114), vec2(720.0 / 114, 600.0 / 74),
                  vec2(600.0 / 74, 600.0 / 74), vec2(1, 1), vec2(6, 6)]
+    defer free(expected)
     assert(window.pixel_size() == vec2(720, 600))
     for i in count(modes) then
         window.set_viewport(114, 74, modes[i], window.filter.NEAREST)

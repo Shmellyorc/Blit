@@ -887,8 +887,7 @@ individual directions `NW_RESIZE`, `N_RESIZE`, `NE_RESIZE`, `E_RESIZE`,
 can use the same image for several shapes.
 
 Native text entry requires a window. Blit requests inline composition from the
-platform input method. Retained text controls draw it automatically. Custom
-editors that call `input.text_start` can draw the provisional text from
+platform input method. Editors that call `input.text_start` can draw the provisional text from
 `input.text_editing()`. To request the platform's own composition display, set
 `SDL_IME_IMPLEMENTED_UI=none` before launching the program.
 
