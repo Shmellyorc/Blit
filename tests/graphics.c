@@ -2,11 +2,11 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include "camera.h"
 #include "graphics.h"
 #include "draw_geometry.h"
 #include "image.h"
 #include "input.h"
-#include "ui_input.h"
 #include "vm.h"
 
 #include <limits.h>
@@ -66,13 +66,100 @@ static bool patch_pixel(Image *image, int x, int y, uint32_t expected)
     return true;
 }
 
+static bool sprite_visibility(Graphics **graphics)
+{
+    Canvas *canvas = NULL;
+    Image *sprite = NULL, *raster = NULL;
+    bool passed = false;
+    char error[256];
+    GraphicsMetrics submitted = {0};
+    RenderMetrics rendered = {0};
+    CHECK(canvas_create(graphics, 24, 16, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
+    OK(graphics_set_target(*graphics, canvas));
+    OK(graphics_clear(*graphics, 0));
+    OK(image_create(6, 4, UINT32_MAX, &sprite));
+    graphics_metrics(*graphics, &submitted);
+    graphics_render_metrics(*graphics, &rendered);
+
+    SpriteDraw draw = {.position = {-15, 3}, .origin = {1, 1}, .scale = {-1, 1},
+                       .rotation = 90, .tint = 0x00ff00ff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    draw.position.x = 1e10;
+    CHECK(graphics_blit_image(*graphics, sprite, &draw) != NULL);
+    CHECK(submitted.sprites == 0 && rendered.texture_uploads == 0);
+    draw.position = (Vec2){1.25, 3.25};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+
+    Rect clip = {8, 0, 4, 16};
+    OK(graphics_set_scissor(*graphics, &clip));
+    draw = (SpriteDraw){.position = {0, 6}, .scale = {1, 1}, .tint = 0xff0000ff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    CHECK(submitted.sprites == 1);
+    draw.position.x = 10;
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    OK(graphics_set_scissor(*graphics, NULL));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 0, 2, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 3, 2, 0));
+    CHECK(patch_pixel(raster, 10, 6, 0xff0000ff));
+    CHECK(patch_pixel(raster, 12, 6, 0));
+    image_destroy(raster);
+    raster = NULL;
+
+    Camera camera;
+    camera_init(&camera);
+    CHECK(camera_set_position(&camera, (Vec2){100, 50}));
+    CHECK(camera_set_zoom(&camera, 2));
+    CHECK(camera_set_rotation(&camera, 90));
+    OK(graphics_set_camera(*graphics, &camera));
+    draw = (SpriteDraw){.position = {100, 90}, .origin = {3, 2}, .scale = {-1, 1}, .tint = 0x0000ffff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    CHECK(submitted.sprites == 2);
+    uint64_t batches = rendered.batches;
+    draw.position.y = 50;
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    OK(graphics_set_camera(*graphics, NULL));
+    draw = (SpriteDraw){.position = {12, 8}, .scale = {1, 1}, .tint = 0xff000080};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 8, 2, 0x0000ffff));
+    CHECK(patch_pixel(raster, 16, 2, 0));
+    CHECK(patch_pixel(raster, 13, 9, 0x80007fff));
+    CHECK(submitted.sprites == 4 && rendered.batches == batches + 1);
+    image_destroy(raster);
+    raster = NULL;
+
+    batches = rendered.batches;
+    OK(draw_circle(*graphics, (Vec2){60, 13}, 10, false, 2, UINT32_MAX));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(rendered.batches == batches);
+    image_destroy(raster);
+    raster = NULL;
+    OK(draw_rect(*graphics, (Rect){-8, 13, 48, 2}, true, 1, 0xffff00ff));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 0, 14, 0xffff00ff));
+    CHECK(patch_pixel(raster, 23, 14, 0xffff00ff));
+    passed = true;
+done:
+    graphics_metrics(*graphics, NULL);
+    graphics_render_metrics(*graphics, NULL);
+    image_destroy(raster);
+    image_destroy(sprite);
+    if (canvas) {
+        passed = graphics_set_camera(*graphics, NULL) == NULL && passed;
+        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
+        canvas_destroy(canvas);
+    }
+    return passed;
+}
+
 static bool ninepatch_rendering(Graphics **graphics)
 {
     Canvas *canvas = NULL;
     Image *sheet = NULL, *raster = NULL;
     bool passed = false;
     char error[256];
-    CHECK(canvas_create(graphics, 24, 16, false, &canvas, error, sizeof error));
+    CHECK(canvas_create(graphics, 24, 16, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
     OK(graphics_set_target(*graphics, canvas));
     OK(graphics_clear(*graphics, 0));
     OK(image_create(6, 6, 0xff00ffff, &sheet));
@@ -101,10 +188,12 @@ static bool ninepatch_rendering(Graphics **graphics)
     draw = (PatchDraw){.bounds = {16, 8, 3, 5}, .tint = UINT32_MAX};
     patch = (Ninepatch){.source = {1, 1, 4, 4}, .borders = {2, 1, 2, 1}};
     OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
-    draw = (PatchDraw){.bounds = {20, 8, 4, 7}, .tint = UINT32_MAX, .linear = true};
+    canvas_set_filter(canvas, VIEWPORT_FILTER_LINEAR);
+    draw = (PatchDraw){.bounds = {20, 8, 4, 7}, .tint = UINT32_MAX};
     patch.borders = (Rect){1, 1, 1, 1};
     patch.center = PATCH_NONE;
     OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    canvas_set_filter(canvas, VIEWPORT_FILTER_NEAREST);
     draw = (PatchDraw){.bounds = {9, 8, 4, 7}, .tint = 0xff00ffff};
     patch.mode = PATCH_VERTICAL;
     patch.center = PATCH_NONE;
@@ -150,91 +239,84 @@ done:
     return passed;
 }
 
-enum TooltipNode { TIP_ROOT, TIP_CLIP, TIP_OWNER, TIP_BOX, TIP_CONTENT, TIP_NODES };
-
-static UiNode *tooltip_lookup(void *context, ObjectHandle handle)
+static bool fractional_window(void)
 {
-    UiNode **nodes = context;
-    if (handle.generation != 1 || !handle.index || handle.index > TIP_NODES) return NULL;
-    return nodes[handle.index - 1];
-}
-
-static bool tooltip_rendering(Graphics **graphics)
-{
-    const UiKind kinds[TIP_NODES] = {UI_PANEL, UI_PANEL, UI_PANEL, UI_TOOLTIP, UI_PANEL};
-    const Vec2 sizes[TIP_NODES] = {{96, 64}, {24, 18}, {40, 30}, {42, 24}, {14, 8}};
+    Graphics *graphics = NULL;
     Canvas *canvas = NULL;
-    Image *raster = NULL;
-    FontStore fonts = {0};
-    Font *font = NULL;
-    UiNode *nodes[TIP_NODES] = {0};
-    UiInteraction interaction = {0};
-    UiNotices notices = {0};
-    bool passed = false, consumed;
+    Image *sheet = NULL, *slice = NULL, *result = NULL;
+    bool passed = false;
     char error[256];
-    OK(font_default(&fonts, &font));
-    CHECK(canvas_create(graphics, 96, 64, false, &canvas, error, sizeof error));
-    OK(graphics_set_target(*graphics, canvas));
-    for (size_t i = 0; i < TIP_NODES; ++i) {
-        UiStyle style = ui_default_style(kinds[i]);
-        style.size = sizes[i];
-        if (i == TIP_CLIP) {
-            style.offset = (Vec2){64, 42};
-            style.clip = true;
+    WindowConfig window = {
+        .title = "Blit fractional window test", .width = 1280, .height = 720,
+        .logical_width = 320, .logical_height = 180, .mode = VIEWPORT_STRETCH,
+        .filter = VIEWPORT_FILTER_NEAREST, .has_filter = true, .hidden = true, .vsync = true,
+    };
+    const uint32_t colors[] = {0xff0000ff, 0x00ff00ff, 0x0000ffff, 0xff8800ff};
+    CHECK(graphics_open(&graphics, &window, error, sizeof error));
+    uint8_t *pixels = malloc(6 * 6 * 4);
+    CHECK(pixels);
+    for (size_t y = 0; y < 6; ++y) {
+        for (size_t x = 0; x < 6; ++x) {
+            uint32_t color = x == 0 || y == 0 || x == 5 || y == 5 ? 0xff00ffff : colors[x - 1];
+            uint8_t *pixel = pixels + (y * 6 + x) * 4;
+            pixel[0] = (uint8_t)(color >> 24);
+            pixel[1] = (uint8_t)(color >> 16);
+            pixel[2] = (uint8_t)(color >> 8);
+            pixel[3] = (uint8_t)color;
         }
-        OK(ui_create(kinds[i], (Text){0}, (Text){0}, style, UI_STYLE_SIZE, &nodes[i]));
-        ui_set_handle(nodes[i], (ObjectHandle){(uint32_t)i + 1, 1});
     }
-    UiNode *root = nodes[TIP_ROOT], *tip = nodes[TIP_BOX], *owner = nodes[TIP_OWNER];
-    CHECK(ui_reserve_children(root, 1) && ui_reserve_children(nodes[TIP_CLIP], 1) && ui_reserve_children(tip, 1));
-    ui_attach(root, nodes[TIP_CLIP]);
-    ui_attach(nodes[TIP_CLIP], owner);
-    ui_attach(tip, nodes[TIP_CONTENT]);
-    CHECK(ui_prepare_tooltip(owner));
-    ui_bind_tooltip(owner, tip, 30);
-    UiPartPaint paint = {.color = 0xf0bd55ff};
-    OK(ui_set_part(tip, UI_PART_POPUP, UI_PART_NORMAL, &paint));
-    const uint32_t child_paint = 0x526ed1ff;
-    ui_set_paint(nodes[TIP_CONTENT], NULL, &child_paint);
-    OK(ui_layout(root, font, (Vec2){0}, (Vec2){96, 64}));
+    OK(image_take_pixels(6, 6, pixels, &sheet));
+    OK(image_slice(sheet, 1, 1, 4, 4, &slice));
+    SpriteDraw sprite = {.scale = {1, 1}, .tint = UINT32_MAX};
+    OK(graphics_blit_image(graphics, sheet, &sprite));
+    CHECK(graphics_atlas_pages(graphics) == 1);
+    TextureSource source = {.image = slice};
+    const double offsets[] = {0, 0.25, 0.49, 0.51, 0.75, 1, -0.25, -0.75, -4.25};
+    const int shifts[] = {0, 1, 2, 2, 3, 4, -1, -3, -1};
+    for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+        OK(graphics_clear(graphics, 0));
+        TextureDraw repeat = {
+            .mode = TEXTURE_REPEAT, .bounds = {0, 0, 160, 4}, .tint = UINT32_MAX,
+            .parameters = {{1, 1, (float)offsets[i], 0}},
+        };
+        OK(graphics_draw_texture(graphics, source, (TextureSource){0}, &repeat));
+        for (int tile = 0; tile < 6; ++tile) {
+            sprite.position = (Vec2){160 + tile * 4 - offsets[i], 0};
+            OK(graphics_blit_image(graphics, slice, &sprite));
+        }
+        OK(graphics_capture_raster(graphics, &result));
+        ImageView view = image_view(result);
+        CHECK(view.width == 1280 && view.height == 720);
+        for (int x = 32; x < 48; ++x) {
+            uint32_t expected = colors[((x + shifts[i]) / 4) % 4];
+            CHECK(patch_pixel(result, x, 6, expected));
+            CHECK(patch_pixel(result, 640 + x, 6, expected));
+        }
+        image_destroy(result);
+        result = NULL;
+    }
 
-    UiInputFrame frame = {.viewport = {0, 0, 96, 64}, .pointer = {72, 48}, .pointer_present = true, .now = 10};
-    OK(ui_update(&interaction, root, frame, tooltip_lookup, nodes, &notices, &consumed));
-    CHECK(!consumed && !ui_shown_tooltip(&interaction, root, tooltip_lookup, nodes));
-    frame.now = 40;
-    OK(ui_update(&interaction, root, frame, tooltip_lookup, nodes, &notices, &consumed));
-    CHECK(!consumed && ui_shown_tooltip(&interaction, root, tooltip_lookup, nodes) == tip);
-    OK(ui_layout_tooltip(tip, font, frame.viewport, frame.pointer));
-    Rect box = ui_bounds(tip), content = ui_bounds(nodes[TIP_CONTENT]);
-    CHECK(box.x + box.width == frame.viewport.width && box.y + box.height == frame.pointer.y);
-    CHECK(box.y < ui_bounds(nodes[TIP_CLIP]).y);
-    OK(graphics_clear(*graphics, 0x182234ff));
-    OK(ui_draw_interaction(root, *graphics, &interaction, tooltip_lookup, nodes));
-    OK(canvas_to_image(canvas, &raster));
-    CHECK(patch_pixel(raster, (int)box.x + 1, (int)box.y + 1, paint.color));
-    CHECK(patch_pixel(raster, (int)content.x + 1, (int)content.y + 1, child_paint));
-    image_destroy(raster);
-    raster = NULL;
-
-    frame.pointer = (Vec2){92, 48};
-    OK(ui_update(&interaction, root, frame, tooltip_lookup, nodes, &notices, &consumed));
-    CHECK(!consumed && !ui_shown_tooltip(&interaction, root, tooltip_lookup, nodes));
-    OK(graphics_clear(*graphics, 0x182234ff));
-    OK(ui_draw_interaction(root, *graphics, &interaction, tooltip_lookup, nodes));
-    OK(canvas_to_image(canvas, &raster));
-    CHECK(patch_pixel(raster, (int)box.x + 1, (int)box.y + 1, 0x182234ff));
+    CHECK(canvas_create(&graphics, 320, 180, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
+    OK(graphics_set_target(graphics, canvas));
+    OK(graphics_clear(graphics, 0));
+    TextureDraw repeat = {
+        .mode = TEXTURE_REPEAT, .bounds = {0, 0, 160, 4}, .tint = UINT32_MAX,
+        .parameters = {{1, 1, 0.25f, 0}},
+    };
+    OK(graphics_draw_texture(graphics, source, (TextureSource){0}, &repeat));
+    OK(canvas_to_image(canvas, &result));
+    ImageView view = image_view(result);
+    CHECK(view.width == 320 && view.height == 180);
+    for (int x = 0; x < 16; ++x) {
+        CHECK(patch_pixel(result, x, 1, colors[x % 4]));
+    }
     passed = true;
 done:
-    image_destroy(raster);
-    if (canvas) {
-        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
-        canvas_destroy(canvas);
-    }
-    ui_discard_notices(&notices);
-    ui_dispose_interaction(&interaction);
-    for (size_t i = TIP_NODES; i-- > 0;) ui_destroy(nodes[i]);
-    font_destroy(font);
-    font_store_destroy(&fonts);
+    image_destroy(result);
+    image_destroy(slice);
+    image_destroy(sheet);
+    canvas_destroy(canvas);
+    graphics_destroy(graphics);
     return passed;
 }
 
@@ -261,11 +343,10 @@ static int probe_device(void)
     return 0;
 }
 
-typedef enum { TEST_TOUCH_EVENTS, TEST_FIXED_INPUT, TEST_TOUCH_DRAG } InputEventMode;
+typedef enum { TEST_TOUCH_EVENTS, TEST_FIXED_INPUT } InputEventMode;
 
 typedef struct {
     InputEventMode mode;
-    size_t next_contact;
     bool sent;
 } InputEventFixture;
 
@@ -295,19 +376,6 @@ static bool send_input_events(void *context, Vm *vm, bool idle)
         tap.type = SDL_EVENT_KEY_UP;
         fixture->sent = SDL_PushEvent(&tap);
         return fixture->sent;
-    }
-    if (fixture->mode == TEST_TOUCH_DRAG) {
-        static const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
-            SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_CANCELED};
-        size_t cycle = sizeof phases / sizeof *phases;
-        if (SDL_HasEvents(SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED)) return true;
-        size_t step = fixture->next_contact;
-        SDL_Event finger = {.tfinger = {.type = phases[step % cycle], .touchID = 11, .fingerID = (SDL_FingerID)(23 + step / 3),
-            .windowID = id, .x = step % 3 == 0 ? 0.1f : 0.75f, .y = 0.2f, .pressure = 0.75f}};
-        if (!SDL_PushEvent(&finger)) return false;
-        // The script runs this sequence with inherited and separate UI viewports.
-        fixture->sent = ++fixture->next_contact == 2 * cycle;
-        return true;
     }
     const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
                                    SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED};
@@ -434,12 +502,15 @@ static int run_window_events(const char *entry)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--fractional-window")) {
+        return fractional_window() ? 0 : 1;
+    }
+
     if (argc == 2 && strcmp(argv[1], "--probe-device") == 0) {
         return probe_device();
     }
     if (argc == 3 && strcmp(argv[1], "--touch-input") == 0) return run_input_events(argv[2], TEST_TOUCH_EVENTS);
     if (argc == 3 && strcmp(argv[1], "--fixed-input") == 0) return run_input_events(argv[2], TEST_FIXED_INPUT);
-    if (argc == 3 && strcmp(argv[1], "--touch-drag") == 0) return run_input_events(argv[2], TEST_TOUCH_DRAG);
     if (argc == 3 && strcmp(argv[1], "--monitor-events") == 0) {
         return run_monitor_events(argv[2]);
     }
@@ -462,7 +533,7 @@ int main(int argc, char **argv)
                            .hidden = hidden, .resizable = true, .high_dpi = true, .vsync = true};
     char error[256];
     bool open;
-    if (!canvas_create(&graphics, 9, 7, false, &offscreen, error, sizeof error)) {
+    if (!canvas_create(&graphics, 9, 7, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &offscreen, error, sizeof error)) {
         fprintf(stderr, "canvas_create: %s\n", error);
         goto done;
     }
@@ -500,7 +571,8 @@ int main(int argc, char **argv)
     CHECK(solid(first, sizeof first, UINT32_C(0x2b7ce5a9), 1));
 
     unsigned char pixels[64 * 64 * 4];
-    OK(graphics_set_viewport(graphics, 64, 64, VIEWPORT_FIT));
+    // Exact source sampling assertions below use one destination pixel per logical pixel.
+    OK(graphics_set_viewport(graphics, 64, 64, VIEWPORT_NONE));
     OK(draw_rect(graphics, (Rect){2, 2, 13, 10}, true, 1, UINT32_C(0xff0000ff)));
     OK(draw_rect(graphics, (Rect){20, 2, 12, 12}, false, 2, UINT32_C(0x00ff00ff)));
     OK(draw_triangle(graphics, (Vec2){36, 3}, (Vec2){52, 3}, (Vec2){36, 14}, true, 1, UINT32_MAX));
@@ -772,7 +844,7 @@ int main(int argc, char **argv)
     OK(graphics_capture(graphics, first, sizeof first));
     CHECK(solid(first, sizeof first, 0, 0));
     CHECK(ninepatch_rendering(&graphics));
-    CHECK(tooltip_rendering(&graphics));
+    CHECK(sprite_visibility(&graphics));
     status = 0;
 
 done:

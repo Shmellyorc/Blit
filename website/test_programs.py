@@ -39,7 +39,7 @@ def check(blit, display):
                     ).strip()
                     (Path(path) / "bonus.xpack").write_bytes(Path(target).read_bytes())
                     assert "org.blit.demo.bonus" in run(file)
-                elif key in {"first-blit", "first-game", "watch", "ui_showcase"}:
+                elif key in {"first-blit", "first-game", "watch"}:
                     if not display:
                         continue
                     with subprocess.Popen([blit, file], cwd=path, stderr=subprocess.PIPE) as proc:
@@ -64,8 +64,6 @@ def check(blit, display):
                     "particle_stress",
                     "physics_sandbox",
                     "scene_transitions",
-                    "ui_viewport",
-                    "ui_animatedimage",
                 }:
                     run(file, "--", "--smoke")
                 elif key == "headless.test":

@@ -147,6 +147,7 @@ const char *tilemap_set_layer(Tilemap *map, int64_t layer, TileLayerInfo info);
 const char *tilemap_remove_layer(Tilemap *map, int64_t layer);
 const char *tilemap_move_layer(Tilemap *map, int64_t layer, int64_t position);
 void tilemap_set_layer_tint(Tilemap *map, int64_t layer, uint32_t tint);
+uint32_t tilemap_layer_tint(const Tilemap *map, int64_t layer);
 const char *tilemap_set_layer_image(Tilemap *map, int64_t layer, const Image *image, bool repeat_x, bool repeat_y);
 const char *tilemap_add_tileset(Tilemap *map, const Image *sheet, TilesetLayout layout, int64_t *first);
 const char *tilemap_add_tileset_count(Tilemap *map, const Image *sheet, TilesetLayout layout,

@@ -169,21 +169,6 @@ PROJECTS = {
             450,
         ),
         (
-            "ui_showcase",
-            "Receiver controls",
-            "Choose a band and run a scan on a resizable console without localization.",
-        ),
-        (
-            "ui_animatedimage",
-            "Animated badges",
-            "Create two independently playing image controls from a shared definition, with a shadowed Label child.",
-        ),
-        (
-            "ui_viewport",
-            "Scale the HUD separately",
-            "Draw a 640 × 360 HUD over a 160 × 90 game. Click the button or press U to switch the HUD resolution.",
-        ),
-        (
             "observatory",
             "Observatory Console",
             "Edit the target and start a scan. Press F6 to change languages. This version requires a locale-enabled SDK.",
@@ -250,7 +235,7 @@ EXTRA = {
     "grove": ["grove.ldtk"],
     "grid_entities/main": ["actors.bl", "grid.bl", "blit.project", "README.md"],
     "mine/main": ["miner.bl", "assets/mine.ldtk"],
-    "observatory": ["ui_showcase.bl", "assets/observatory-en.json", "assets/observatory-fr.json"],
+    "observatory": ["assets/observatory-en.json", "assets/observatory-fr.json"],
     "platformer": ["assets/signal-ridge.ldtk"],
     "first-blit": ["hill.webp"],
     "multiplayer/server": ["rules.bl", "client.bl"],
@@ -401,7 +386,7 @@ def samples(browser_games=None):
     page(
         "/examples/",
         "Blit examples",
-        "Download complete Blit programs with assets, source, controls and run commands. Explore rendering, audio, UI and multiplayer.",
+        "Download complete Blit programs with assets, source, controls and run commands. Explore rendering, audio, input and multiplayer.",
         index,
         picture="gamepad",
         cls="examples",

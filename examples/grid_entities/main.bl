@@ -56,7 +56,7 @@ fn enter() -> void
     g.move_requested.connect(move_unit)
 
     if smoke then
-        probe = canvas.create(width, height)
+        probe = canvas.create(width, height, canvas.resolution.FIXED)
         g.move_requested.emit(player_id, vec2(2, 1))
         g.move_requested.emit(player_id, vec2(3, 1))
         assert(count(entities) == 5 and entities[player_id].cell == vec2(2, 1))

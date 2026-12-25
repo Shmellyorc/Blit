@@ -188,6 +188,25 @@ ImageView image_view(const Image *image)
                        stride, image->width, image->height};
 }
 
+Rect image_alpha_bounds(const Image *image)
+{
+    ImageView view = image_view(image);
+    int left = view.width, top = view.height, right = -1, bottom = -1;
+    for (int y = 0; y < view.height; ++y) {
+        const uint8_t *alpha = view.pixels + (size_t)y * view.stride + 3;
+        int first = 0;
+        while (first < view.width && !alpha[(size_t)first * 4]) ++first;
+        if (first == view.width) continue;
+        int last = view.width - 1;
+        while (last > right && !alpha[(size_t)last * 4]) --last;
+        if (first < left) left = first;
+        if (last > right) right = last;
+        if (y < top) top = y;
+        bottom = y;
+    }
+    return right < 0 ? (Rect){0} : (Rect){left, top, right - left + 1, bottom - top + 1};
+}
+
 static int clamp_pixel(int coordinate, int size)
 {
     return coordinate < 0 ? 0 : coordinate < size ? coordinate : size - 1;
@@ -751,13 +770,13 @@ static void distance_line(uint32_t *field, int count, size_t stride, uint32_t *v
     }
 }
 
-const char *image_outline_mask(const Image *source, double radius, Image **result, int *padding)
+const char *image_outline_mask(const Image *source, double radius, bool hard_edge, Image **result, int *padding)
 {
     if (!(radius > 0 && radius <= 8191)) {
         return "image outline radius exceeds the supported range";
     }
     ImageView view = image_view(source);
-    int pad = (int)ceil(radius + 0.5);
+    int pad = (int)ceil(radius + (hard_edge ? 0 : 0.5));
     int width = view.width + pad * 2;
     int height = view.height + pad * 2;
     if (!image_dimensions(width, height)) {
@@ -793,9 +812,17 @@ const char *image_outline_mask(const Image *source, double radius, Image **resul
     for (int x = 0; x < width; ++x) {
         distance_line(field + x, height, (size_t)width, values, sites, limits);
     }
-    for (size_t i = 0; i < cells; ++i) {
-        double coverage = fmax(0, fmin(1, radius + 0.5 - sqrt(field[i])));
-        store_color((*result)->backing->pixels + i * 4, UINT32_C(0xffffff00) | (uint32_t)lround(coverage * 255));
+    if (hard_edge) {
+        double radius_squared = radius * radius;
+        for (size_t i = 0; i < cells; ++i) {
+            uint32_t alpha = field[i] <= radius_squared ? 255 : 0;
+            store_color((*result)->backing->pixels + i * 4, UINT32_C(0xffffff00) | alpha);
+        }
+    } else {
+        for (size_t i = 0; i < cells; ++i) {
+            double coverage = fmax(0, fmin(1, radius + 0.5 - sqrt(field[i])));
+            store_color((*result)->backing->pixels + i * 4, UINT32_C(0xffffff00) | (uint32_t)lround(coverage * 255));
+        }
     }
     *padding = pad;
 

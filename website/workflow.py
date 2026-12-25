@@ -1,12 +1,10 @@
 """Development tool guides and built-in type reference pages."""
 
-import blitui
-
-from ui import CATALOG, DOC, LIB, SDK_NAME, VERSION, banner, button, code, esc, link, md, page, slug, version_label
+from ui import BASE, CATALOG, DOC, LIB, SDK_NAME, VERSION, banner, button, code, esc, link, md, page, slug, version_label
 
 
 TOOLS = {
-    "blitui": ("BlitUI", f"Build your game's HUD and menus with the {SDK_NAME}."),
+    "texture-font-editor": ("Texture Font Editor", "Map PNG glyphs, adjust spacing and export a reusable font."),
     "debugger": ("Debugger", "Stop at a breakpoint and inspect game state, ownership and scene instances."),
     "profiler": ("Profiler", "Find expensive calls and measure CPU time, GPU work and allocations."),
     "formatter": ("Formatter", "Format Blit source with one command or your editor's formatting action."),
@@ -22,29 +20,36 @@ TYPE_GUIDES = {
         "Blit's drawing surface uses x to the right and y downward. "
         "A positive rotation turns clockwise in screen coordinates. Angles use degrees. "
         "Distances and movement deltas use the same units as the coordinates. "
+        "A single coordinate initializes both components. Vector rounding uses a whole-number precision from 0 through 15. "
         "`move_toward` stops at the target when the supplied step is large enough.",
         """position := vec2(2, 4)
 target := vec2(10, 4)
 assert(position.move_toward(target, 3) == vec2(5, 4))
-assert(vec2.distance(position, target) == 8)""",
+assert(vec2.distance(position, target) == 8)
+assert(vec2.UP.perpendicular() == vec2.RIGHT)
+assert(vec2(12.345).round(2) == vec2(12.35))""",
     ),
     "rect": (
         "Axis-aligned areas for collision, drawing and layout.",
         "The constructor takes the left and top coordinates followed by the width and height. "
         "Dimensions are nonnegative. `position` and `size` are vector views. "
+        "The read-only edges follow changes to the position and size. "
         "Containment includes the boundary, and a disjoint `intersection` returns `nil`.",
         """room := rect(16, 32, 80, 40)
-assert(room.position == vec2(16, 32))
+assert(room.position == vec2(16, 32) and room.right == 96)
 assert(rect.contains(room, vec2(24, 40)))
 assert(room.intersection(rect(30, 40, 10, 10)) == rect(30, 40, 10, 10))""",
     ),
     "color": (
-        "RGBA values for drawing, tinting and authored UI themes.",
+        "RGBA values for drawing, tinting and effects.",
         "RGB and alpha channels are whole numbers from 0 through 255. "
         "`color.from_hsv` takes hue in degrees and saturation and value from 0 through 1. "
         "An instance can convert back to HSV with `to_hsv`, which returns an owned dictionary. "
-        "`lighten` and `darken` preserve alpha.",
-        """green := color.from_hsv(120, 1, 1, alpha = 200)
+        "Pass one channel for grayscale, with an optional second channel for alpha. "
+        "`lighten`, `darken` and `invert` preserve alpha. Use `with_alpha` to change alpha.",
+        """assert(color(128, 200) == color.GRAY.with_alpha(200))
+assert(color.RED.invert() == color.CYAN)
+green := color.from_hsv(120, 1, 1, alpha = 200)
 assert(green == #00ff00c8)
 components := color.to_hsv(green)
 assert(components.hue == 120 and components.alpha == 200)
@@ -53,8 +58,8 @@ free(components)""",
     "ninepatch": (
         "Keep the corners of a panel or button crisp while its center grows.",
         "The source rectangle and four border widths are given in whole pixels. "
-        "A patch stores the geometry and fill rules. Draw it with the matching texture, "
-        "or attach it to a UI skin. Use the `patch` constants to select stretch or tile fills.",
+        "A patch stores the geometry and fill rules. Draw it with the matching texture. "
+        "Use the `patch` constants to select stretch or tile fills.",
         """import patch
 frame := ninepatch(rect(0, 0, 12, 12), rect(3, 3, 3, 3), center = patch.fill.TILE)
 assert(frame.source.width == 12 and frame.borders.x == 3)""",
@@ -75,10 +80,19 @@ def tools():
          banner("Tools", "Build, inspect and publish a game.")
          + f"""<article class="reading tool-intro"><h2>From source to a standalone game</h2>
          <p>Write game logic in Blit, check it with the compiler and publish a standalone game.
-         The {SDK_NAME} includes BlitUI for building menus and HUDs in your game project.</p></article>"""
+         Preview texture fonts and use the SDK tools to inspect your game.</p></article>"""
          + f'<div class="samples tool-cards">{cards}</div>', "/tools/", "toolbox", "tools")
 
-    blitui.pages()
+    title, summary = TOOLS["texture-font-editor"]
+    url = "/tools/texture-font-editor/"
+    guide = (BASE.parent / "reference/texture-font-editor.md").read_text().split("\n", 1)[1]
+    guide = guide.replace("(library.md#fonts-and-text)", f"({DOC}interfaces/fonts-and-text/)")
+    picture = ('<figure><img src="/assets/texture-font-editor.webp" width="896" height="692" '
+               'alt="Texture Font Editor displaying detected glyphs, their assignments and sample text."></figure>')
+    body = (banner(title, summary) + '<article class="reading tool-guide">' + picture
+            + md(guide) + button("/downloads/", "Download the SDK") + tool_links("texture-font-editor")
+            + "</article>")
+    page(url, title, summary, body, url, "toolbox", "tools")
 
     detail = {
         "debugger": ("Set a breakpoint in an update or signal handler. Inspect local bindings, stack frames and the current scene. "
@@ -89,8 +103,8 @@ def tools():
                      "blitprof --output profile.json main.bl", DOC + "tools/profiling/"),
         "formatter": ("Run the formatter on changed scripts before review. The editor can apply the same formatting to an open document.",
                       "blitfmt --check main.bl\nblitfmt --write main.bl", DOC + "tools/formatting/"),
-        "blitls": ("Follow a typed field into a built-in API or find a receiver method's declaration. Inspect a named UI control's "
-                   "signals from the saved blueprint. The server reads open editor buffers as well as project files.",
+        "blitls": ("Follow a typed field into a built-in API or find a receiver method's declaration. "
+                   "The server reads open editor buffers as well as project files.",
                    "blitls --builtin vec2", DOC + "tools/language-server/"),
         "editors": ("Open the game folder in VS Code or VSCodium with the matching Blit extension. Start the debugger, use the SDK "
                     "formatter and get property and enum suggestions while editing blit.project.",
@@ -111,6 +125,8 @@ def tools():
 def type_signature(_, name, kind, result, *params):
     if kind == "field":
         return f"{name} : {result}"
+    if kind == "constant":
+        return f"{name} = {result}"
     arguments = ", ".join(param.removeprefix("?") + ("?" if param.startswith("?") else "") for param in params)
     return f"{name}({arguments}) -> {result}"
 
@@ -119,7 +135,7 @@ def types():
     extras = {"array": "Typed and resizable sequences", "dict": "Keyed collections and named records",
               "string": "Immutable Unicode text", "enum": "Named values and conversions", "date": "Calendar dates",
               "timer": "Scheduled timing", "signal": "Callbacks and event payloads", "random_generator": "Independent random streams",
-              "checked_binary": "Typed binary reads and writes", "ui_node": "Retained interface controls",
+              "checked_binary": "Typed binary reads and writes",
               "tile_room": "Streamed level instances"}
     introduction = (f'<p class="type-edition">{version_label(VERSION)} SDK reference.</p>'
                     '<p>Call constructors directly and instance methods on a value. A static function '
@@ -136,12 +152,13 @@ def types():
     for name, (summary, description, example) in TYPE_GUIDES.items():
         constructor = [row for row in CATALOG if row[0] == "core" and row[1] == name]
         module = [row for row in CATALOG if row[0] == name]
+        constants = [row for row in module if row[2] == "constant"]
         static = [row for row in module if row[2] == "static"]
         props = [row for row in module if row[2] == "field"]
         methods = [row for row in module if row[2] == "method"]
         body = (banner(name, summary) + '<article class="reading tool-guide">'
                 + f'<p class="type-edition">{version_label(VERSION)} SDK reference.</p>' + md(description))
-        for heading, entries in (("Constructor", constructor), ("Properties", props),
+        for heading, entries in (("Constructor", constructor), ("Constants", constants), ("Properties", props),
                                  ("Static functions", static), ("Instance methods", methods)):
             if not entries:
                 continue
@@ -149,7 +166,7 @@ def types():
             for row in entries:
                 href = LIB + row[0] + "/#" + slug(row[1])
                 label = type_signature(*row)
-                if row[2] == "static":
+                if row[2] in {"static", "constant"}:
                     label = name + "." + label
                 body += "<li>" + link(href, f"<code>{esc(label)}</code>") + "</li>"
             body += "</ul>"

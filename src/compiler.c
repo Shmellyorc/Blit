@@ -1,10 +1,8 @@
 #include "program.h"
 #include "asset_paths.h"
-#include "blueprint_analysis.h"
 #include "game_value.h"
 #include "date.h"
 #include "file_system.h"
-#include "ui_registry.h"
 
 #include <limits.h>
 #include <stdarg.h>
@@ -19,8 +17,7 @@ typedef struct Local {
     Type type;
     uint32_t reg;
     bool constant;
-    bool assigned;
-    BlueprintBinding *blueprint;
+    Text literal;
     struct Local *next;
 } Local;
 
@@ -58,18 +55,13 @@ typedef struct {
 typedef struct {
     Type type;
     Type call_result;
-    unsigned ui_kind;
     uint32_t callable;
     uint32_t receiver;
     bool bound_receiver;
-    bool native_receiver;
     bool native;
     bool constant;
     bool allocates_root;
-    bool property_qualifier;
-    bool property_snapshot;
     Value value;
-    BlueprintOrigin blueprint;
     Text literal;
 } Expr;
 
@@ -84,8 +76,7 @@ typedef struct {
     const Source *source;
     Span declaration;
     bool exported;
-    const BlueprintBinding *blueprint;
-    bool *assigned;
+    Text literal;
 } Binding;
 
 typedef enum {
@@ -94,7 +85,6 @@ typedef enum {
 
 static Expr compile_expression(Compiler *c, const Node *node, uint32_t result);
 static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called);
-static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bool called, bool allow_qualifier);
 static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Type expected);
 static bool compile_statements(Compiler *c, const Node *node, bool module_scope);
 static const Symbol *nominal_receiver(Compiler *c, const Node *node);
@@ -198,8 +188,7 @@ static Type resolve_type_symbol(Program *program, const Module *module, Diagnost
                              key_kind == TYPE_TILEMAP || key_kind == TYPE_TILE_COLLISION || key_kind == TYPE_TILE_WORLD ||
                              key_kind == TYPE_ROOM_STREAM || key_kind == TYPE_TILE_ROOM ||
                              key_kind == TYPE_PATH_GRID || key_kind == TYPE_PARTICLE_EMITTER ||
-                             key_kind == TYPE_UI_NODE || key_kind == TYPE_UI_THEME || key_kind == TYPE_UI_BLUEPRINT ||
-                             key_kind == TYPE_UI_REFS || key_kind == TYPE_SCENE ||
+                             key_kind == TYPE_SCENE ||
                              key_kind == TYPE_NET_HOST || key_kind == TYPE_NET_PEER || key_kind == TYPE_SOCKET ||
                              key_kind == TYPE_HTTP_REQUEST || key_kind == TYPE_WEBSOCKET ||
                              key_kind == TYPE_ARRAY || key_kind == TYPE_DICT)) {
@@ -410,8 +399,7 @@ static Binding global_binding(const Compiler *c, Symbol *symbol)
     return (Binding){.name = symbol->name, .type = symbol->type, .slot = symbol->global,
         .callable = symbol->function, .global = true, .constant = symbol->constant,
         .source = &symbol->module->source, .declaration = symbol->span, .exported = symbol->exported,
-        .blueprint = local_to_program ? symbol->blueprint : NULL,
-        .assigned = local_to_program ? &symbol->assigned : NULL};
+        .literal = local_to_program ? symbol->literal : (Text){0}};
 }
 
 static Local *captured_local(Compiler *parent, Span declaration)
@@ -429,7 +417,7 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
         if (text_equal(local->name, name)) {
             *binding = (Binding){.name = name, .type = local->type, .slot = local->reg,
                 .callable = NO_INDEX, .constant = local->constant, .source = &c->fn->module->source,
-                .declaration = local->declaration, .blueprint = local->blueprint, .assigned = &local->assigned};
+                .declaration = local->declaration, .literal = local->literal};
             return true;
         }
     }
@@ -441,7 +429,7 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
             *binding = (Binding){.name = name, .type = capture.type, .slot = (uint32_t)i,
                 .callable = NO_INDEX, .constant = capture.constant, .captured = true,
                 .source = &c->fn->module->source, .declaration = capture.declaration,
-                .blueprint = local ? local->blueprint : NULL, .assigned = local ? &local->assigned : NULL};
+                .literal = local ? local->literal : (Text){0}};
             return true;
         }
     }
@@ -458,7 +446,7 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
     *binding = (Binding){.name = name, .type = capture.type, .slot = index,
         .callable = NO_INDEX, .constant = capture.constant, .captured = true,
         .source = &c->fn->module->source, .declaration = capture.declaration,
-        .blueprint = outer.blueprint, .assigned = outer.assigned};
+        .literal = outer.literal};
     return true;
 }
 
@@ -549,20 +537,14 @@ static bool find_binding(Compiler *c, const Node *node, Binding *binding, bool w
     return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
         .span = span, .target = binding->source, .target_span = binding->declaration, .name = binding->name,
         .type = binding->type, .kind = binding->type == TYPE_FN ? SEMANTIC_FUNCTION : SEMANTIC_VALUE,
-        .callable = binding->callable, .native = !binding->source, .exported = binding->exported,
-        .blueprint = binding->blueprint ? binding->blueprint->origin : (BlueprintOrigin){0}});
+        .callable = binding->callable, .native = !binding->source, .exported = binding->exported});
 }
 
 static Expr emit_load(Compiler *c, Span span, uint32_t dst, Binding binding)
 {
     Expr result = expression_type(binding.type == TYPE_INFER ? TYPE_ANY : binding.type);
     result.callable = binding.callable;
-    if (binding.blueprint) {
-        result.blueprint = binding.blueprint->origin;
-        result.literal = binding.blueprint->literal;
-        if (result.blueprint.asset && result.blueprint.data_element == TYPE_INFER)
-            result.ui_kind = (unsigned)blueprint_origin_kind(result.blueprint) + 1;
-    }
+    result.literal = binding.literal;
     if (binding.global) {
         instruction(c, span, OP_GET_GLOBAL, dst, binding.slot, 0);
     } else if (binding.captured) {
@@ -810,12 +792,9 @@ static bool record_key_reference(Compiler *c, Type type, const Node *key)
 
 static bool member_reference(Compiler *c, const Node *node, Expr receiver, Type type)
 {
-    BlueprintOrigin view = type == TYPE_UI_REFS ? receiver.blueprint : (BlueprintOrigin){0};
-    view.named = type == TYPE_UI_REFS && text_equal(node->as.member.name, text_from_cstr("nodes"));
     return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
         .span = node->as.member.name_span, .name = node->as.member.name, .type = type,
-        .receiver_type = receiver.type, .receiver_ui_kind = receiver.ui_kind, .receiver_blueprint = receiver.blueprint,
-        .blueprint = view,
+        .receiver_type = receiver.type,
         .kind = SEMANTIC_MEMBER, .callable = NO_INDEX});
 }
 
@@ -826,7 +805,6 @@ static const char *native_member_error(Type base)
     case TYPE_DATE: return "unknown date component";
     case TYPE_TIMER: return "unknown timer property";
     case TYPE_TILE_ROOM: return "unknown tile room property";
-    case TYPE_UI_NODE: return "unknown UI signal";
     case TYPE_SIGNAL: return "unknown signal method";
     case TYPE_RANDOM_GENERATOR: return "unknown random generator method";
     case TYPE_CHECKED_BINARY: return "unknown checked binary method";
@@ -1071,6 +1049,10 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     const ParameterInfo *parameters = NULL;
     uint32_t required = 0, maximum = NO_INDEX;
+    NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
+    const Native *coordinate_form = native_coordinate_signature(operation);
+    uint32_t coordinate_index = native_coordinate_parameter(operation);
+    const Argument *positional_coordinate = NULL;
     Type result = target.call_result == TYPE_INFER ? TYPE_ANY : target.call_result;
     if (target.callable != NO_INDEX) {
         if (target.native) {
@@ -1079,11 +1061,6 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             maximum = native->parameter_count;
             // The runtime selects the add signature from the evaluated receiver.
             parameters = target.callable == NATIVE_ADD ? NULL : native->parameters;
-            if (target.native_receiver) {
-                if (required) --required;
-                --maximum;
-                ++parameters;
-            }
             result = native->result;
         } else {
             const Function *fn = c->program->functions.data[target.callable];
@@ -1103,7 +1080,27 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         ++count;
     }
-    if (count < required || count > maximum) {
+    if (coordinate_form) {
+        const Argument *first = node->as.call.arguments;
+        const Argument *coordinate = first;
+        for (uint32_t i = 0; i < coordinate_index && coordinate && !coordinate->name.length; ++i) {
+            coordinate = coordinate->next;
+        }
+        if (coordinate && !coordinate->name.length) {
+            positional_coordinate = coordinate;
+        } else {
+            for (const Argument *arg = first; arg; arg = arg->next) {
+                if (text_equal(arg->name, coordinate_form->parameters[coordinate_index].name)) {
+                    parameters = coordinate_form->parameters;
+                    required = coordinate_form->minimum_arguments;
+                    maximum = coordinate_form->parameter_count;
+                    break;
+                }
+            }
+        }
+    }
+    uint32_t minimum = positional_coordinate ? coordinate_form->minimum_arguments : required;
+    if (count < minimum || count > maximum) {
         error(c, node->span, "BL2002", "wrong number of arguments");
         return expression_type(TYPE_INFER);
     }
@@ -1141,13 +1138,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     uint32_t positional = 0;
     uint32_t i = 0;
-    BlueprintOrigin blueprint = {0};
-    NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
+    unsigned color_channels = 0;
     bool editor = c->program->analyze;
-    bool component_call = editor && mode == CALL_PLAIN &&
-        (operation == NATIVE_UI_GET_PROPERTY || operation == NATIVE_UI_SET_PROPERTY ||
-         operation == NATIVE_UI_ENUM_VALUE || operation == NATIVE_UI_COMPONENT_SIGNAL);
-    BlueprintContractCall contract_call = {.value_type = TYPE_INFER};
     bool analyze_paths = target.native && (editor || c->program->analyze_assets);
     AssetArgument local_assets[4];
     AssetArgument *asset_arguments = NULL;
@@ -1156,13 +1148,6 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             allocate(c, node->span, (size_t)count * sizeof *asset_arguments);
         if (!asset_arguments) return expression_type(TYPE_INFER);
     }
-    bool mounts_assets = editor && (operation == NATIVE_ARCHIVE_MOUNT || operation == NATIVE_XPACK_MOUNT ||
-                         operation == NATIVE_STEAM_WORKSHOP_MOUNT || operation == NATIVE_UI_REBUILD_PROJECT);
-    unsigned output_root = editor && operation == NATIVE_UI_SAVE_BLUEPRINT ? native_asset_path(operation, 0)->root_argument : 0;
-    Text authoring_root = {0};
-    BlueprintStorageChange asset_mutation = {.prefix = mounts_assets};
-    bool writes_asset = false;
-    bool writable_stream = false;
     for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next) {
         if (arg == enum_target) {
             continue;
@@ -1183,7 +1168,15 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 return expression_type(TYPE_INFER);
             }
             expected = parameters[index].type;
+            if (parameters[index].element) {
+                expected = types_array(&c->program->types, parameters[index].element);
+                if (expected == TYPE_INFER) {
+                    error(c, arg->value->span, "BL0001", "cannot allocate argument array type");
+                    return expression_type(TYPE_INFER);
+                }
+            }
             parameter = index;
+            if (operation == NATIVE_COLOR) color_channels |= 1u << index;
             if (c->program->analyze && arg->name.length && !target.native && target.callable != NO_INDEX) {
                 const Function *fn = c->program->functions.data[target.callable];
                 if (!program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
@@ -1195,7 +1188,29 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         uint32_t slot = reg(c, arg->value->span);
         uint32_t first = next_ip(c);
-        Expr value = compile_expected(c, arg->value, slot, expected);
+        Expr value = compile_expected(c, arg->value, slot, arg == positional_coordinate ? TYPE_ANY : expected);
+        if (arg == positional_coordinate && !c->diag->code) {
+            Type coordinate = coordinate_form->parameters[coordinate_index].type;
+            if (value.type == coordinate) {
+                parameters = coordinate_form->parameters;
+                required = coordinate_form->minimum_arguments;
+                maximum = coordinate_form->parameter_count;
+                expected = coordinate;
+            } else if (value.type == TYPE_ANY) {
+                // The evaluated position determines which native parameter list is bound.
+                parameters = NULL;
+                required = minimum;
+                expected = TYPE_ANY;
+            } else if (!static_compatible(expected, value.type)) {
+                error(c, arg->value->span, "BL2001", "expected %s or %s, got %s", type_name(expected),
+                      type_name(coordinate), types_name(&c->program->types, value.type));
+                return expression_type(TYPE_INFER);
+            }
+            if (count < required || count > maximum) {
+                error(c, node->span, "BL2002", "wrong number of arguments");
+                return expression_type(TYPE_INFER);
+            }
+        }
         // Direct resource queries can inspect the identity of a released binding.
         if (target.native && (target.callable == NATIVE_RESOURCE_VALID || target.callable == NATIVE_RESOURCE_INFO ||
                               target.callable == NATIVE_FREE) && next_ip(c) == first + 1) {
@@ -1204,35 +1219,23 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 load->c = LOAD_FOR_INSPECTION;
             }
         }
+        Type alternate = parameters ? parameters[parameter].alternate : TYPE_INFER;
+        if (alternate && !static_compatible(expected, value.type)) {
+            if (!static_compatible(alternate, value.type)) {
+                error(c, arg->value->span, "BL2001", "expected %s or %s, got %s",
+                      type_name(expected), type_name(alternate), types_name(&c->program->types, value.type));
+                return expression_type(TYPE_INFER);
+            }
+            expected = alternate;
+        }
         if (!require_type(c, arg->value->span, expected, value)) {
             return expression_type(TYPE_INFER);
         }
-        if (component_call) {
-            if (parameter == 0) contract_call.origin = value.blueprint;
-            else if (parameter == 1) {
-                contract_call.name = literal_string(value);
-                contract_call.name_span = arg->value->span;
-            } else if (parameter == 2) {
-                contract_call.member = literal_string(value);
-                contract_call.member_span = arg->value->span;
-                contract_call.value_type = value.type;
-                contract_call.value_origin = value.blueprint;
-                contract_call.value_span = arg->value->span;
-            }
-        }
-        if (editor && target.native && mode == CALL_PLAIN) {
-            if (target.callable == NATIVE_UI_LOAD || target.callable == NATIVE_UI_BLUEPRINT) {
-                blueprint = blueprint_asset_origin(c->program, literal_string(value), &c->fn->module->source,
-                                                   arg->value->span, c->diag);
-                if (blueprint.asset && value.constant &&
-                    !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
-                        .span = arg->value->span, .name = blueprint.asset->path, .type = TYPE_UI_BLUEPRINT,
-                        .callable = NO_INDEX, .kind = SEMANTIC_VALUE, .blueprint = blueprint, .blueprint_line = 1})) {
-                    return expression_type(TYPE_INFER);
-                }
-            } else if (target.callable == NATIVE_UI_INSTANTIATE) {
-                blueprint = value.blueprint;
-            }
+        if (native_draw_source_argument(operation, parameter) && value.type != TYPE_ANY &&
+            value.type != TYPE_IMAGE && value.type != TYPE_CANVAS && value.type != TYPE_ANIMATOR) {
+            error(c, arg->value->span, "BL2001", "expected image, canvas or animator, got %s",
+                  types_name(&c->program->types, value.type));
+            return expression_type(TYPE_INFER);
         }
         const NativeAssetPath *asset_path = analyze_paths ? native_asset_path(operation, parameter) : NULL;
         if (asset_arguments) {
@@ -1240,23 +1243,6 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                                                 asset_root_literal(arg->value, value)};
         } else if (asset_path && !record_asset_path(c, asset_path, (Text){0}, arg->value)) {
             return expression_type(TYPE_INFER);
-        }
-        if (editor && asset_path && (asset_path->flags & ASSET_PATH_OUTPUT) && (asset_path->flags & ASSET_PATH_FILE) &&
-            (asset_path->base == ASSET_PATH_PROJECT || asset_path->base == ASSET_PATH_RELATIVE) &&
-            asset_path_extension(asset_path, "asset.ui")) {
-            asset_mutation.path = literal_string(value);
-            writes_asset = true;
-        }
-        if (output_root && parameter == output_root - 1) {
-            authoring_root = asset_root_literal(arg->value, value);
-            asset_mutation.root = &authoring_root;
-        }
-        if (editor && operation == NATIVE_ARCHIVE_MOUNT && parameter == 1) {
-            asset_mutation.path = literal_string(value);
-        } else if (editor && operation == NATIVE_FS_OPEN) {
-            if (parameter == 0) asset_mutation.path = literal_string(value);
-            else writable_stream = !value.constant || value.value.kind != VALUE_ENUM ||
-                                   value.value.as.enumeration.integer != FILE_MODE_READ;
         }
         if (enum_target) {
             Value converted;
@@ -1269,8 +1255,13 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         site.arguments[first_argument + i++] = (CallArgument){arg->name, arg->value->span, slot};
     }
-    if (component_call && !blueprint_contract_diagnose(c->program, operation, contract_call, &c->fn->module->source, c->diag))
-        return expression_type(TYPE_INFER);
+    if (operation == NATIVE_COLOR) {
+        const char *failure = color_constructor_error(color_channels);
+        if (failure) {
+            error(c, node->span, "BL2002", "%s", failure);
+            return expression_type(TYPE_INFER);
+        }
+    }
     if (asset_arguments && !record_rooted_asset_paths(c, asset_arguments, count)) {
         return expression_type(TYPE_INFER);
     }
@@ -1280,9 +1271,6 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         error(c, node->span, "BL2002", "assert requires the condition argument");
         return expression_type(TYPE_INFER);
     }
-    if ((writes_asset || mounts_assets || writable_stream) &&
-        !blueprint_mark_mutable(c->program, asset_mutation, &c->fn->module->source, node->span, c->diag))
-        return expression_type(TYPE_INFER);
     uint32_t index = (uint32_t)c->fn->calls.count;
     if (c->fn->calls.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->calls, site)) {
         error(c, node->span, "BL0001", "cannot allocate another call site");
@@ -1295,16 +1283,6 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     c->next_reg = mark;
     Expr expression = expression_type(result);
-    expression.blueprint = blueprint;
-    if (component_call && operation == NATIVE_UI_GET_PROPERTY)
-        expression.blueprint = blueprint_property_origin(c->program, contract_call.origin, contract_call.name);
-    if (component_call && operation == NATIVE_UI_ENUM_VALUE)
-        expression.blueprint = blueprint_enum_origin(c->program, contract_call.origin, contract_call.name, contract_call.member);
-    if (target.native && result == TYPE_UI_NODE) {
-        UiKind kind = blueprint.asset ? blueprint_origin_kind(blueprint) :
-                                         ui_control_from_constructor((NativeId)target.callable);
-        if (kind != UI_CONTROL_COUNT) expression.ui_kind = (unsigned)kind + 1;
-    }
     expression.allocates_root = target.native &&
         (target.callable == NATIVE_COPY || target.callable == NATIVE_CREATE);
     return expression;
@@ -1389,148 +1367,10 @@ static Expr compile_enum_method(Compiler *c, const Node *node, uint32_t dst, Typ
     return result;
 }
 
-static Expr blueprint_member(Compiler *c, Expr object, Expr position, Span span)
-{
-    BlueprintOrigin origin = object.blueprint;
-    Text name = literal_string(position);
-    Expr result = expression_type(TYPE_UI_NODE);
-    if (!origin.asset || !name.data) return result;
-    const UiBlueprint *index = &origin.asset->index;
-    bool ambiguous = false;
-    const UiBlueprintReference *reference = origin.named ? ui_blueprint_named_node(index, origin.node, name, &ambiguous) :
-                                                           ui_blueprint_reference(index, origin.node, name);
-    uint32_t line = 0;
-    if (reference) {
-        result.blueprint = (BlueprintOrigin){.asset = origin.asset, .guard = origin.guard, .node = reference->node};
-        result.ui_kind = (unsigned)blueprint_origin_kind(result.blueprint) + 1;
-        line = origin.named ? (uint32_t)(reference - index->names) + index->ref_count + 6 :
-                             (uint32_t)(reference - index->refs) + 3;
-    }
-    if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
-        .source = &c->fn->module->source, .span = span, .name = name,
-        .type = TYPE_UI_NODE, .receiver_type = TYPE_UI_REFS, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX,
-        .blueprint = result.blueprint, .receiver_blueprint = origin, .blueprint_line = line})) {
-        return expression_type(TYPE_INFER);
-    }
-    return result;
-}
-
-static bool property_qualifier(const Node *node)
-{
-    return node->kind == AST_MEMBER && text_equal(node->as.member.name, text_from_cstr("properties"));
-}
-
-static bool enum_qualifier(const Node *node)
-{
-    return node->kind == AST_MEMBER && text_equal(node->as.member.name, text_from_cstr("enums"));
-}
-
-static bool component_namespace_reference(Compiler *c, const Node *node, Expr object, BlueprintOrigin scope)
-{
-    if (!c->program->analyze) return true;
-    return program_reference(c->program, c->diag, (SemanticReference){
-        .source = &c->fn->module->source, .span = node->as.member.name_span, .name = node->as.member.name,
-        .type = TYPE_ANY, .receiver_type = TYPE_UI_NODE, .kind = SEMANTIC_MEMBER,
-        .callable = NO_INDEX, .receiver_blueprint = object.blueprint, .blueprint = scope});
-}
-
-static bool component_property_namespace_reference(Compiler *c, const Node *node, Expr object)
-{
-    BlueprintOrigin scope = object.blueprint;
-    scope.property_namespace = true;
-    return component_namespace_reference(c, node, object, scope);
-}
-
-static bool component_property_reference(Compiler *c, const Node *member, Expr object, NativeId operation,
-                                         Expr value, Span value_span, BlueprintOrigin *data)
-{
-    if (!c->program->analyze) return true;
-    Text name = member->as.member.name;
-    const Source *source = &c->fn->module->source;
-    BlueprintContractCall call = {.origin = object.blueprint, .name = name, .name_span = member->as.member.name_span,
-                                  .value_type = value.type, .value_span = value_span, .value_origin = value.blueprint,
-                                  .member = literal_string(value)};
-    if (!blueprint_contract_diagnose(c->program, operation, call, source, c->diag)) return false;
-    *data = blueprint_property_origin(c->program, object.blueprint, name);
-    BlueprintOrigin scope = object.blueprint;
-    scope.property_namespace = true;
-    Type type = data->data_array ? TYPE_ARRAY : data->data_element != TYPE_INFER ? data->data_element : TYPE_ANY;
-    return program_reference(c->program, c->diag, (SemanticReference){.source = source,
-        .span = member->as.member.name_span, .name = name, .type = type, .receiver_type = TYPE_UI_NODE,
-        .receiver_blueprint = scope, .blueprint = *data, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX});
-}
-
-static bool emit_component_call(Compiler *c, const Node *member, NativeId operation,
-                                         uint32_t receiver, uint32_t key, uint32_t value, Span value_span, uint32_t dst)
-{
-    bool enumeration = operation == NATIVE_UI_ENUM_VALUE;
-    bool third = operation != NATIVE_UI_GET_PROPERTY;
-    const Node *selector = member->as.member.object;
-    const Node *namespace = enumeration ? selector->as.member.object : selector;
-    CallSite site = {.count = third ? 3 : 2};
-    site.arguments = allocate(c, member->span, site.count * sizeof *site.arguments);
-    if (!site.arguments) return false;
-    site.arguments[0] = (CallArgument){.span = namespace->as.member.object->span, .reg = receiver};
-    site.arguments[1] = (CallArgument){.span = enumeration ? selector->as.member.name_span : member->as.member.name_span, .reg = key};
-    if (third) site.arguments[2] = (CallArgument){.span = value_span, .reg = value};
-    uint32_t callee = reg(c, member->span);
-    uint32_t call = (uint32_t)c->fn->calls.count;
-    if (c->fn->calls.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->calls, site))
-        return error(c, member->span, "BL0001", "cannot allocate another call site");
-    instruction(c, member->span, OP_NATIVE, callee, operation, 0);
-    instruction(c, member->span, OP_CALL, dst, callee, call);
-    return !c->diag->code;
-}
-
-static Expr compile_component_property_read(Compiler *c, const Node *node, uint32_t dst, Expr object)
-{
-    uint32_t mark = c->next_reg;
-    uint32_t key = reg(c, node->as.member.name_span);
-    emit_constant(c, node->as.member.name_span, key, value_string(node->as.member.name));
-    Expr result = expression_type(TYPE_ANY);
-    if (!component_property_reference(c, node, object, NATIVE_UI_GET_PROPERTY, expression_type(TYPE_INFER), (Span){0}, &result.blueprint) ||
-        !emit_component_call(c, node, NATIVE_UI_GET_PROPERTY, dst, key, NO_INDEX, (Span){0}, dst))
-        return expression_type(TYPE_INFER);
-    result.property_snapshot = true;
-    c->next_reg = mark;
-    return result;
-}
-
-static Expr compile_component_enum_read(Compiler *c, const Node *node, uint32_t dst, Expr object)
-{
-    const Node *selector = node->as.member.object;
-    Text name = object.blueprint.enum_name, member = node->as.member.name;
-    BlueprintOrigin scope = object.blueprint;
-    scope.enum_namespace = false;
-    scope.enum_name = (Text){0};
-    Expr result = expression_type(TYPE_STRING);
-    if (c->program->analyze) {
-        BlueprintContractCall call = {.origin = scope, .name = name, .member = member,
-            .name_span = selector->as.member.name_span, .member_span = node->as.member.name_span};
-        if (!blueprint_contract_diagnose(c->program, NATIVE_UI_ENUM_VALUE, call, &c->fn->module->source, c->diag))
-            return expression_type(TYPE_INFER);
-        result.blueprint = blueprint_enum_origin(c->program, scope, name, member);
-        if (!program_reference(c->program, c->diag, (SemanticReference){
-            .source = &c->fn->module->source, .span = node->as.member.name_span, .name = member,
-            .type = TYPE_STRING, .receiver_type = TYPE_UI_NODE, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX,
-            .receiver_blueprint = object.blueprint, .blueprint = result.blueprint}))
-            return expression_type(TYPE_INFER);
-    }
-    uint32_t mark = c->next_reg;
-    uint32_t key = reg(c, selector->as.member.name_span);
-    uint32_t value = reg(c, node->as.member.name_span);
-    emit_constant(c, selector->as.member.name_span, key, value_string(name));
-    emit_constant(c, node->as.member.name_span, value, value_string(member));
-    if (!emit_component_call(c, node, NATIVE_UI_ENUM_VALUE, dst, key, value, node->as.member.name_span, dst))
-        return expression_type(TYPE_INFER);
-    c->next_reg = mark;
-    return result;
-}
-
 static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bool called,
-                                 Expr object, uint32_t mark, bool allow_qualifier);
+                                 Expr object, uint32_t mark);
 
-static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bool called, bool allow_qualifier)
+static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called)
 {
     bool member = node->kind == AST_MEMBER;
     if (member && imported_member(c, node)) {
@@ -1613,7 +1453,9 @@ static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bo
     Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
     Type static_type = member && source->kind == AST_NAME ? native_static_type(source->as.text) : TYPE_INFER;
     NativeId static_method = static_type != TYPE_INFER ? native_static_method(static_type, node->as.member.name) : NATIVE_COUNT;
-    if (static_method != NATIVE_COUNT) {
+    const NativeConstant *constant = static_type != TYPE_INFER ?
+        native_static_constant(static_type, node->as.member.name) : NULL;
+    if (static_method != NATIVE_COUNT || constant) {
         Binding binding;
         if (!resolve_binding(c, source, &binding, false)) {
             return expression_type(TYPE_INFER);
@@ -1625,10 +1467,12 @@ static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bo
                         .span = identifier_span(origin, source), .name = source->as.text, .type = static_type,
                         .kind = SEMANTIC_TYPE, .callable = NO_INDEX, .native = true}) ||
                     !program_reference(c->program, c->diag, (SemanticReference){.source = origin,
-                        .span = index_span, .name = node->as.member.name, .type = TYPE_FN,
-                        .receiver_type = static_type, .kind = SEMANTIC_FUNCTION, .callable = static_method,
+                        .span = index_span, .name = node->as.member.name, .type = constant ? static_type : TYPE_FN,
+                        .receiver_type = static_type, .kind = constant ? SEMANTIC_VALUE : SEMANTIC_FUNCTION,
+                        .callable = constant ? NO_INDEX : (uint32_t)static_method, .constant = constant,
                         .native = true})) return expression_type(TYPE_INFER);
             }
+            if (constant) return emit_constant(c, node->span, dst, constant->value);
             instruction(c, node->span, OP_NATIVE, dst, static_method, 0);
             Expr result = expression_type(TYPE_FN);
             result.native = true;
@@ -1637,51 +1481,17 @@ static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bo
         }
     }
     uint32_t mark = c->next_reg;
-    bool qualifier = member && (property_qualifier(source) || enum_qualifier(source) ||
-        (source->kind == AST_MEMBER && enum_qualifier(source->as.member.object)));
-    Expr object = qualifier ? compile_access_inner(c, source, dst, false, true) : compile_expression(c, source, dst);
-    return compile_access_value(c, node, dst, called, object, mark, allow_qualifier);
-}
-
-static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called)
-{
-    return compile_access_inner(c, node, dst, called, false);
+    Expr object = compile_expression(c, source, dst);
+    return compile_access_value(c, node, dst, called, object, mark);
 }
 
 static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bool called,
-                                 Expr object, uint32_t mark, bool allow_qualifier)
+                                 Expr object, uint32_t mark)
 {
     bool member = node->kind == AST_MEMBER;
     const Node *source = member ? node->as.member.object : node->as.index.object;
     Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
     if (c->diag->code) return expression_type(TYPE_INFER);
-    if (object.property_qualifier) return compile_component_property_read(c, node, dst, object);
-    if (object.blueprint.enum_namespace && object.blueprint.enum_name.data)
-        return compile_component_enum_read(c, node, dst, object);
-    if (object.blueprint.enum_namespace || (type_base(object.type) == TYPE_UI_NODE && enum_qualifier(node))) {
-        BlueprintOrigin scope = object.blueprint;
-        if (scope.enum_namespace) scope.enum_name = node->as.member.name;
-        else scope.enum_namespace = true;
-        if (!component_namespace_reference(c, node, object, scope)) return expression_type(TYPE_INFER);
-        if (!allow_qualifier) {
-            error(c, index_span, "BL2002", "component enums require a complete enum member; use node.enums.Type.MEMBER or ui.enum_value");
-            return expression_type(TYPE_INFER);
-        }
-        object.blueprint = scope;
-        return object;
-    }
-    if (type_base(object.type) == TYPE_UI_NODE && property_qualifier(node)) {
-        if (!component_property_namespace_reference(c, node, object)) return expression_type(TYPE_INFER);
-        if (!allow_qualifier) {
-            error(c, index_span, "BL2002", "component properties require a property name; use node.properties.name or ui.get_property / ui.set_property");
-            return expression_type(TYPE_INFER);
-        }
-        object.property_qualifier = true;
-        return object;
-    }
-    if (c->program->analyze && object.property_snapshot &&
-        !blueprint_snapshot_diagnose(c->program, object.blueprint, &c->fn->module->source, source->span, c->diag))
-        return expression_type(TYPE_INFER);
     Type base = type_base(object.type);
     NativeId method = member && called ? native_method(base, node->as.member.name) : NATIVE_COUNT;
     const RecordShape *shape = member ? types_shape(&c->program->types, object.type) : NULL;
@@ -1747,38 +1557,6 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
     Expr position = member ? emit_constant(c, index_span, index, value_string(node->as.member.name)) :
                              compile_expression(c, node->as.index.index, index);
     c->next_reg = mark;
-    if (base == TYPE_UI_REFS) {
-        if (!require_type(c, index_span, TYPE_STRING, position)) return expression_type(TYPE_INFER);
-        if (!object.blueprint.asset && member && !member_reference(c, node, object, TYPE_UI_NODE))
-            return expression_type(TYPE_INFER);
-        instruction(c, node->span, OP_INDEX, dst, dst, index);
-        return blueprint_member(c, object, position, index_span);
-    }
-    if (base == TYPE_UI_NODE && member) {
-        UiKind kind = object.ui_kind ? (UiKind)(object.ui_kind - 1) : UI_CONTROL_COUNT;
-        NativeId operation;
-        NativeMember field = ui_node_member(kind, node->as.member.name, &operation);
-        if (operation != NATIVE_COUNT && !field.name.length) {
-            // Only the editor resolves asset control kinds. The VM checks the live control.
-            if (c->program->analyze)
-                error(c, index_span, "BL2002", "this UI control does not expose that member");
-            field = ui_node_member(UI_CONTROL_COUNT, node->as.member.name, &operation);
-        }
-        if (operation != NATIVE_COUNT) {
-            bool callable = field.type == TYPE_FN;
-            if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
-                .source = &c->fn->module->source, .span = index_span, .name = field.name, .type = field.type,
-                .receiver_type = object.type, .receiver_ui_kind = object.ui_kind, .receiver_blueprint = object.blueprint,
-                .kind = SEMANTIC_MEMBER, .native = callable, .callable = callable ? operation : NO_INDEX,
-                .receiver_method = callable})) return expression_type(TYPE_INFER);
-            instruction(c, node->span, OP_INDEX, dst, dst, index);
-            Expr result = expression_type(field.type);
-            result.native = callable;
-            result.native_receiver = callable;
-            result.callable = callable ? operation : NO_INDEX;
-            return result;
-        }
-    }
     if (method != NATIVE_COUNT || (member && called && base == TYPE_ANY)) {
         if (base != TYPE_ANY && c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
             .source = &c->fn->module->source, .span = index_span, .name = node->as.member.name,
@@ -1830,7 +1608,13 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
     if (member && unknown) {
         NativeMember field = find_native_member(base, node->as.member.name);
         element = field.type;
-        if (!member_reference(c, node, object, element)) {
+        if (field.read_only && c->program->analyze) {
+            if (!program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+                    .span = index_span, .name = node->as.member.name, .type = element, .receiver_type = object.type,
+                    .kind = SEMANTIC_MEMBER, .callable = NO_INDEX, .documentation = text_from_cstr("Read-only.")})) {
+                return expression_type(TYPE_INFER);
+            }
+        } else if (!member_reference(c, node, object, element)) {
             return expression_type(TYPE_INFER);
         }
         if (element == TYPE_INFER) {
@@ -1838,38 +1622,13 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
         }
         Expr result = expression_type(type_is_number(element) ? TYPE_NUMBER : element);
         result.call_result = base == TYPE_SIGNAL ? TYPE_INFER : field.call_result;
-        if (element == TYPE_UI_REFS) {
-            result.blueprint = object.blueprint;
-            result.blueprint.named = text_equal(node->as.member.name, text_from_cstr("nodes"));
-        }
         return result;
     } else if (game_value_type(base) || base == TYPE_TIMER || base == TYPE_TILE_ROOM) {
         element = TYPE_ANY;
     } else if (base == TYPE_DATE) {
         element = TYPE_NUMBER;
-    } else if (base == TYPE_UI_NODE) {
-        Text name = literal_string(position);
-        bool named = text_equal(name, text_from_cstr("nodes"));
-        if (named || text_equal(name, text_from_cstr("refs"))) {
-            Expr result = expression_type(TYPE_UI_REFS);
-            result.blueprint = object.blueprint;
-            result.blueprint.named = named;
-            return result;
-        }
-        element = TYPE_ANY;
     }
-    Expr result = expression_type(type_is_number(element) ? TYPE_NUMBER : element);
-    if (c->program->analyze && object.blueprint.data_element != TYPE_INFER) {
-        Text description = {0}, name = literal_string(position);
-        result.blueprint = blueprint_data_child(c->program, object.blueprint, name, type_is_number(position.type), &description);
-        if (member && result.blueprint.data_element != TYPE_INFER &&
-            !program_reference(c->program, c->diag, (SemanticReference){
-                .source = &c->fn->module->source, .span = index_span, .name = name, .documentation = description,
-                .type = result.blueprint.data_array ? TYPE_ARRAY : result.blueprint.data_element,
-                .receiver_type = object.type, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX,
-                .blueprint = result.blueprint, .receiver_blueprint = object.blueprint})) return expression_type(TYPE_INFER);
-    }
-    return result;
+    return expression_type(type_is_number(element) ? TYPE_NUMBER : element);
 }
 
 
@@ -2006,7 +1765,7 @@ static Expr compile_signal(Compiler *c, const Node *node, uint32_t dst)
         if (c->diag->code) {
             return expression_type(TYPE_INFER);
         }
-        parameters[index] = (ParameterInfo){p->name, type, p->span};
+        parameters[index] = (ParameterInfo){.name = p->name, .type = type, .span = p->span};
     }
     SignalInfo info = {node->as.signal.name, parameters, (uint32_t)count};
     index = (uint32_t)c->fn->signals.count;
@@ -2281,15 +2040,11 @@ static bool compile_declaration(Compiler *c, const Node *node, bool module_scope
     if (type == TYPE_INFER && value.type != TYPE_ANY && value.type != TYPE_ARRAY) {
         type = type_is_number(value.type) ? TYPE_NUMBER : value.type;
     }
-    BlueprintBinding **binding;
-    bool *assigned;
-    size_t analysis_index;
+    Text literal = node->as.declaration.constant ? literal_string(value) : (Text){0};
     if (module_scope) {
         Symbol *symbol = module_symbol(c->fn->module, name);
         symbol->type = type;
-        binding = &symbol->blueprint;
-        assigned = &symbol->assigned;
-        analysis_index = symbol->analysis_index;
+        symbol->literal = literal;
         if (c->program->analyze) {
             c->program->references.data[symbol->analysis_index].type = type;
         }
@@ -2300,21 +2055,7 @@ static bool compile_declaration(Compiler *c, const Node *node, bool module_scope
         if (!add_local(c, name, name_span, type, dst, node->as.declaration.constant)) {
             return false;
         }
-        binding = &c->locals->blueprint;
-        assigned = &c->locals->assigned;
-        analysis_index = c->locals->analysis_index;
-    }
-    Text literal = node->as.declaration.constant ? literal_string(value) : (Text){0};
-    if (value.blueprint.asset || literal.data) {
-        BlueprintBinding *blueprint = allocate(c, name_span, sizeof *blueprint);
-        if (!blueprint) return false;
-        *blueprint = (BlueprintBinding){.origin = value.blueprint, .literal = literal};
-        if (value.blueprint.asset && !node->as.declaration.constant) {
-            blueprint->guard = (BlueprintGuard){value.blueprint.guard, assigned};
-            blueprint->origin.guard = &blueprint->guard;
-        }
-        *binding = blueprint;
-        if (c->program->analyze) c->program->references.data[analysis_index].blueprint = blueprint->origin;
+        c->locals->literal = literal;
     }
     return !c->diag->code;
 }
@@ -2344,29 +2085,6 @@ static bool path_member(Compiler *c, const Node *node)
 static const Node *path_receiver(const Node *node)
 {
     return node->kind == AST_MEMBER ? node->as.member.object : node->as.index.object;
-}
-
-static bool compile_component_property_assignment(Compiler *c, const Node *node, Expr object, uint32_t receiver, uint32_t mark)
-{
-    const Node *target = node->as.assignment.target;
-    const Node *rhs = node->as.assignment.value;
-    TokenKind op = non_assignment(node->as.assignment.op);
-    uint32_t key = reg(c, target->as.member.name_span);
-    emit_constant(c, target->as.member.name_span, key, value_string(target->as.member.name));
-    uint32_t dst = reg(c, target->span);
-    if (op != TOK_ERROR && !emit_component_call(c, target, NATIVE_UI_GET_PROPERTY, receiver, key, NO_INDEX, (Span){0}, dst))
-        return false;
-    uint32_t value_reg = op == TOK_ERROR ? dst : reg(c, rhs->span);
-    Expr value = compile_expected(c, rhs, value_reg, TYPE_ANY);
-    if (op != TOK_ERROR)
-        value = emit_binary(c, node->as.assignment.op_span, op, dst, dst, expression_type(TYPE_ANY), value_reg, value, NO_INDEX);
-    if (!require_type(c, rhs->span, TYPE_ANY, value)) return false;
-    BlueprintOrigin data = {0};
-    if (!component_property_reference(c, target, object, NATIVE_UI_SET_PROPERTY, value, rhs->span, &data)) return false;
-    uint32_t result = reg(c, node->span);
-    bool ok = emit_component_call(c, target, NATIVE_UI_SET_PROPERTY, receiver, key, dst, rhs->span, result);
-    c->next_reg = mark;
-    return ok;
 }
 
 static bool compile_index_assignment(Compiler *c, const Node *node)
@@ -2408,31 +2126,11 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
     }
     Type element = TYPE_ANY;
     Type receiver_type = TYPE_ANY;
-    bool ui_traversal = false;
     for (size_t i = 0; i < count && !c->diag->code; ++i) {
         const Node *link = parts[i];
         bool member = link->kind == AST_MEMBER;
         Span key_span = member ? link->as.member.name_span : link->as.index.index->span;
         receiver_type = type_base(object.type);
-        if (receiver_type == TYPE_UI_NODE && enum_qualifier(link))
-            return error(c, key_span, "BL2002", "component enums are read-only; assign a public component property instead");
-        if (receiver_type == TYPE_UI_NODE && property_qualifier(link)) {
-            if (i + 1 == count)
-                return error(c, key_span, "BL2002", "component properties require a property name; use node.properties.name or ui.set_property");
-            if (i + 2 != count || parts[i + 1]->kind != AST_MEMBER)
-                return error(c, target->span, "BL2002", "cannot assign into a component property snapshot; read the property into a variable, modify it, assign the whole property and free the snapshot");
-            if (!component_property_namespace_reference(c, link, object)) return false;
-            return compile_component_property_assignment(c, node, object, receiver, mark);
-        }
-        if (i + 1 < count && (receiver_type == TYPE_UI_REFS ||
-            (receiver_type == TYPE_UI_NODE && member && (text_equal(link->as.member.name, text_from_cstr("nodes")) ||
-                                                        text_equal(link->as.member.name, text_from_cstr("refs")))))) {
-            // Named UI nodes are read-only traversal segments preceding a public property write.
-            ui_traversal = true;
-            object = compile_access_value(c, link, receiver, false, object, c->next_reg, false);
-            continue;
-        }
-        if (ui_traversal) return error(c, key_span, "BL2002", "named UI nodes are read-only; assign a public component property instead");
         if (receiver_type == TYPE_TILE_ROOM && i + 1 == count) {
             return error(c, key_span, "BL2002", "tile room properties are read-only");
         }
@@ -2473,7 +2171,11 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
             element = object.type >= TYPE_BUILTIN_COUNT ?
                 types_element(&c->program->types, object.type) : TYPE_ANY;
             if (member && game_value_type(receiver_type)) {
-                element = game_member_type(receiver_type, link->as.member.name);
+                NativeMember field = find_native_member(receiver_type, link->as.member.name);
+                element = field.type;
+                if (field.read_only) {
+                    return error(c, key_span, "BL2002", "game value property is read-only");
+                }
                 if (element == TYPE_INFER || element == TYPE_FN) {
                     return error(c, key_span, "BL2002", "game value has no writable member with that name");
                 }
@@ -2564,7 +2266,6 @@ static bool compile_assignment(Compiler *c, const Node *node)
         return false;
     }
     Opcode store = binding.global ? OP_SET_GLOBAL : binding.captured ? OP_SET_CAPTURE : OP_SET_LOCAL;
-    if (binding.assigned) *binding.assigned = true;
     instruction(c, node->span, store, binding.slot, dst, 0);
     c->next_reg = mark;
     return !c->diag->code;
@@ -3183,7 +2884,7 @@ static uint32_t add_function(Program *program, Module *module, const Node *node,
             if (diag->code) {
                 return NO_INDEX;
             }
-            fn->parameters[i] = (ParameterInfo){p->name, type, p->span};
+            fn->parameters[i] = (ParameterInfo){.name = p->name, .type = type, .span = p->span};
         }
     }
     uint32_t index = (uint32_t)program->functions.count;

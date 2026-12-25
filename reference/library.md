@@ -11,8 +11,7 @@ hosts with their respective roles.
 Pass the resource as the first argument to queries and setters that act
 on it. Inspection functions such as `fs.info` and `net.stats` return
 dictionary snapshots. Release owned snapshots and handles with `free`.
-Each library documents borrowed handles, including physics bodies
-returned by queries and children attached to a UI tree.
+Each library documents borrowed handles, including physics bodies returned by queries.
 
 Storing a borrowed handle in a dictionary or array preserves its lifetime.
 Only an owning reference can transfer ownership into a collection. A named
@@ -49,7 +48,7 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `window.create(width : int, height : int, title = "Blit", logical_width = width, logical_height = height, scale = window.scale.FIT, hidden = false, resizable = true, high_dpi = true, vsync = true, filter) -> void` | Opens the window and creates its logical surface. Logical dimensions are positive and limited to 16,384 per axis, subject to the GPU's limits. |
 | `window.is_open() -> bool`, `window.close() -> void` | Query or close the window. Closing an absent window is allowed. |
 | `window.poll() -> bool` | Processes native events in a manual loop and returns whether the window is open. During automatic frames it returns the current window state. |
-| `window.present() -> void` | Submits and displays the logical surface in a manual loop. The automatic loop presents after `draw()`. |
+| `window.present() -> void` | Submits and displays the window frame in a manual loop. The automatic loop presents after `draw()`. |
 | `window.size() -> vec2`, `window.pixel_size() -> vec2`, `window.logical_size() -> vec2` | Report OS window units, physical drawable pixels and logical surface pixels, respectively. |
 | `window.viewport() -> rect` | Returns the logical surface rectangle in drawable pixels, including any area clipped by the OS window. |
 | `window.get_scale()`, `window.viewport_scale()` | Return the selected `window.scale` mode and the effective pixels per logical unit on each axis. Both return nil while the window is closed. |
@@ -77,12 +76,41 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `draw.pixel(position : vec2, color : color) -> void` | Fills the logical pixel containing the position. |
 | `draw.line(start : vec2, finish : vec2, color : color, width = 1) -> void` | Draws a centered line of the given logical width with flat ends. Coincident endpoints draw a square. |
 | `draw.rect(bounds : rect, color : color, filled = true, thickness = 1) -> void` | Draws a filled rectangle or an inward outline. |
+| `draw.rounded_rect(bounds : rect, color : color, radius : float, filled = true, thickness = 1) -> void` | Draws rounded corners with an optional inward outline. |
 | `draw.triangle(a : vec2, b : vec2, c : vec2, color : color, filled = true, thickness = 1) -> void` | Draws a filled triangle or an inward outline. Collinear points have no area. |
+| `draw.polygon(points : array[vec2], color : color, filled = true, thickness = 1) -> void` | Draws a filled or outlined simple polygon. The closing edge is implicit. |
 | `draw.circle(center : vec2, radius : float, color : color, filled = true, thickness = 1) -> void` | Draws a filled circle or an inward outline. Zero radius has no area. |
-| `draw.blit(source, position : vec2, region : rect, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0), tint = #ffffffff, linear : bool) -> void` | Draws an image or canvas, with optional scaling, clockwise rotation in degrees, tint and filtering. Omit the region to draw the entire source. The origin is a pivot in region-local pixels and maps to position. A negative scale mirrors that axis. The default filter is nearest on images and the canvas filter on canvases. |
+| `draw.blit(source, position : vec2 or rect, region : rect, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0), tint = #ffffffff) -> void` | Draws an image, canvas or the current frame of an animation instance. Pass a position for the source's natural size or a destination rectangle to size it directly. Omit `region` to sample the entire source. The active drawing target selects nearest or linear sampling. |
 | `draw.target(target) -> void` | Selects a canvas as the drawing target. Pass nil to draw to the logical window surface. |
 
-Coordinates, widths, radii and thicknesses use logical pixels. Width and
+The radius for `draw.rounded_rect` is nonnegative and clamps to half
+the shorter side. A zero radius draws the same shape as `draw.rect`.
+An outline stays inside the bounds. It fills the rounded rectangle once
+its thickness reaches half the shorter side.
+
+For `draw.blit`, a destination rectangle maps the selected source region
+to the rectangle's width and height before applying explicit `scale`.
+Without an origin or rotation, its `x` and `y` are the top-left position
+and either zero dimension produces no draw. The `origin` is measured in
+source pixels relative to the region, or in logical units for a canvas.
+That pivot maps to the destination position and is also the center of
+clockwise `rotation`. Negative explicit scale mirrors around the pivot.
+
+Pass 3 to 128 vertices to `draw.polygon`, in either clockwise or
+counterclockwise order. The function reads the caller's array for the
+duration of the call. A repeated closing point and collinear points
+along a straight edge are accepted. Outlines are centered on the edges,
+with miter joins and bevels at sharp or crowded corners. The stroke can
+overlap where edges run close together. Coordinates must be finite and
+within ±1 billion logical pixels. Self-intersections, touching or
+overlapping nonadjacent edges, folded edges, repeated interior vertices,
+zero area, holes and multiple contours are unsupported. Invalid points
+or geometry raise a runtime error before anything is drawn.
+
+Coordinates, widths, radii and thicknesses use logical pixels. Window drawing
+rasterizes at the drawable's pixel density. A 320×180 logical viewport in a
+1280×720 drawable can move one physical pixel with a 0.25 logical-pixel
+translation. Offscreen canvases use the window density by default. Width and
 outline thickness must be positive. Primitives draw in call order with
 source-over compositing. Colors accept straight RGBA and the GPU composes
 premultiplied RGBA. Low-alpha colors may round when read back as straight bytes.
@@ -99,9 +127,11 @@ the full surface visible), `window.scale.STRETCH` (independent axis scales),
 
 Choose `window.filter.NEAREST` or `window.filter.LINEAR` with any scale.
 When creating a window, omitting the filter selects nearest for any scale.
-The filter stays selected when the viewport or window size changes until a call explicitly
-sets another filter. The filter affects how the logical surface is presented.
-Pointer conversion, viewport bounds and sprite filters use their own settings.
+The filter persists across viewport and window size changes until a call
+explicitly sets another filter. The window uses this policy when sampling
+images, animations or canvases. Offscreen targets inherit the same policy
+unless their filter is explicitly selected. Pointer conversion and viewport
+bounds depend on geometry.
 
 See [the window example](../examples/window.bl) for the automatic loop.
 
@@ -199,27 +229,46 @@ display when SDL and the window system permit positioning.
 
 `import canvas`
 
-Create an offscreen render target with `canvas.create(width : int, height : int,
-linear = false) -> canvas`. A canvas starts transparent, and its nearest or
-linear filter is used by `draw.blit` unless the call supplies a filter. Use
-`canvas.size(canvas) -> vec2`, `canvas.resize(canvas, width : int, height : int)
--> void`, and `canvas.set_filter(canvas, linear : bool) -> void` to inspect and
-configure it. Resizing creates a new transparent surface.
+Create a transparent render target with
+`canvas.create(width : int, height : int, resolution = canvas.resolution.WINDOW_DENSITY, filter) -> canvas`.
 
-Use `draw.target(canvas)` to draw offscreen, then `draw.target(nil)` to restore
-the window target. Sampling the active target raises an error. To feed one
-render pass into another, use two canvases and switch targets between passes.
+| Function | Behavior |
+| --- | --- |
+| `canvas.size(canvas) -> vec2` | Returns the declared logical width and height. |
+| `canvas.pixel_size(canvas) -> vec2` | Returns the current backing width and height in raster pixels. |
+| `canvas.resize(canvas, width : int, height : int) -> void` | Changes the declared size and clears the resized surface and its clips. |
+| `canvas.set_filter(canvas, filter) -> void` | Selects `window.filter.NEAREST` or `window.filter.LINEAR`. Omit the filter to inherit the window setting again. |
+| `canvas.to_image(canvas) -> image` | Synchronizes queued drawing and returns an owned straight RGBA image at backing resolution. |
+
+`canvas.resolution.WINDOW_DENSITY` follows the window's logical-to-drawable
+scale, including independent axis scales. A 320×180 canvas at 4× has a
+1280×720 raster. Coordinates, cameras and composition still use 320×180.
+At non-integer densities the backing dimensions round to whole pixels.
+A drawable density change preserves the image and re-rasterizes its clips.
+A canvas starts at 1× when created before a window and follows the window
+once it opens. An existing canvas retains its last density when the window
+closes. Choose `canvas.resolution.FIXED` for a backing texture with exactly
+the declared pixel dimensions.
+
+A canvas created without a filter inherits the window's current filter.
+Choose a filter at creation or with `canvas.set_filter` to keep an independent
+setting. Sampling a completed canvas uses the destination target's filter.
+Ordinary draws follow the active target. Source-pixel effects, scalable
+font sampling and displacement map sampling use the math required by
+those operations.
+
+Use `draw.target(canvas)` to draw offscreen and `draw.target(nil)` to restore
+the window target. Sample from a different target when composing two passes.
 The caller owns the canvas. Freeing the selected canvas restores the window
-target. A canvas can be created and used without opening a window when the host
-provides an SDL GPU device. Canvases survive window closure.
+target. Canvases work without an open window when the host provides a GPU
+renderer.
 
-`canvas.to_image(canvas) -> image` synchronizes queued drawing and returns an
-owned straight RGBA snapshot. `system.screenshot() -> image` captures the
-logical window surface at the point of the call. Pass the result to
-`image.save(snapshot, "screenshot.png")` to save a PNG, then free the snapshot.
-`system.notify(until_focused =
-false) -> void` requests attention for the native window and reports any
-unsupported window-system operation as a runtime error.
+`system.screenshot() -> image` captures the window at its logical viewport
+dimensions and samples the rendered raster at logical pixel centers. In an
+extreme cropped viewport, regions beyond the retained raster are transparent.
+Use `image.save(snapshot, "screenshot.png")` to save a PNG and free the snapshot
+when finished. `system.notify(until_focused = false) -> void` requests window
+attention when the host provides it.
 
 ## Cameras
 
@@ -238,6 +287,8 @@ drawing on the next draw call.
 | `camera.set_position(camera, position : vec2) -> void`, `camera.set_offset(camera, offset : vec2) -> void` | Set the camera focus immediately or move its center by logical screen pixels. |
 | `camera.set_zoom(camera, zoom : float) -> void`, `camera.set_rotation(camera, degrees : float) -> void` | Set world scale or camera rotation. Positive rotation rotates the view counterclockwise. |
 | `camera.set_bounds(camera, bounds) -> void` | Constrains the centered, rotated view to a world rectangle before applying screen offset and shake. A view larger than the bounds is centered on that axis. Pass nil to remove the constraint. |
+| `camera.bounds(camera)` | Returns the configured world rectangle or nil when the camera has no bounds. |
+| `camera.visible_bounds(camera, size : vec2) -> rect` | Returns the axis-aligned rectangle enclosing the four visible world corners. Omit `size` to use the current drawing target. Includes zoom, rotation, offset, shake and pixel snapping. |
 | `camera.set_pixel_snap(camera, enabled : bool) -> void` | Rounds the final screen translation to the nearest logical pixel. |
 | `camera.set_smoothing(camera, rate : float) -> void`, `camera.follow(camera, position : vec2) -> void` | Set the exponential follow rate in inverse seconds and update the desired world focus. A rate of zero moves immediately. |
 | `camera.shake(camera, strength : float, seconds : float, frequency = 18) -> void` | Starts a decaying shake in logical pixels with frequency in cycles per second. |
@@ -249,6 +300,13 @@ Positive zoom ranges from 0.000001 to 1,000,000. Smoothing and shake strength or
 duration allow zero through 1,000,000. Shake frequency is positive and at most
 1,000. All drawing uses the selected camera's transform for the destination
 size, so the same camera can be applied to differently sized targets.
+When the camera has bounds, each update clamps the desired focus before
+applying the same frame-rate-independent exponential follow as an unbounded
+camera. A view-size, zoom or bounds change projects the stored focus into
+the new allowed area. Updates use the current logical drawing target when
+one is active. With no target, conversions can still take an explicit size.
+Offset, shake and pixel snapping affect the rendered view after the base
+focus is constrained.
 
 ## Fonts and text
 
@@ -275,17 +333,46 @@ fonts alone. Blit clears unused fonts over time or when the cache fills.
 | `font.add_fallback(font, fallback) -> void` | Appends a fallback face. The font retains that face. A font can hold up to eight fallbacks. |
 | `font.has_glyph(font, character : string) -> bool` | Checks the primary face and its fallbacks for one Unicode scalar. |
 | `font.metrics(font, size = 0) -> dict` | Returns the primary face's `ascent`, `descent` and `line_height` in an owned dictionary. Size zero uses the face's default measurement size. |
-| `font.measure(text, font = nil, size = 0, wrap = 0, align = font.align.LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO) -> vec2` | Measures the same layout that `draw.text` uses. Measurement needs no window or GPU. A positive wrap width defines the minimum layout width. |
+| `font.measure(text, bounds : vec2 or rect, font = nil, size = 0, align = font.align.TOP_LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO) -> vec2` | Returns the longest laid-out line width and the full text block height in logical pixels. Measurement needs no window or GPU. |
 
-`draw.text(text, position, color = #ffffffff, font = nil, size = 0, wrap = 0,
-align = font.align.LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO, outline = 0,
+`draw.text(text, bounds : vec2 or rect, color = #ffffffff, font = nil, size = 0,
+align = font.align.TOP_LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO, outline = 0,
 outline_color = #000000ff, shadow = vec2(0, 0), shadow_color = #0000009f,
-visible, sdf = false)` draws at the logical upper-left position. Use
-`font.align.LEFT`, `font.align.CENTER` or `font.align.RIGHT` for alignment.
+visible, sdf = false)` draws using the same layout as `font.measure`.
+
+| Vertical placement | Left | Center | Right |
+| --- | --- | --- | --- |
+| Top | `TOP_LEFT` | `TOP_CENTER` | `TOP_RIGHT` |
+| Center | `CENTER_LEFT` | `CENTER` | `CENTER_RIGHT` |
+| Bottom | `BOTTOM_LEFT` | `BOTTOM_CENTER` | `BOTTOM_RIGHT` |
+
+With a `rect`, the width sets where text wraps. Each line aligns
+horizontally and the whole block aligns vertically. With a `vec2`,
+explicit line breaks still apply and the supplied point anchors the
+chosen alignment. For example, `TOP_RIGHT` puts the right edge of every
+line at the point's x coordinate and the top of the block at its y
+coordinate. `CENTER` centers each line and puts the vertical center of
+the block at the point.
+
+The returned size includes character spacing and spacing between lines.
+It excludes outline, shadow and the extra room in the rectangle.
+Compare the measured height with the rectangle height to detect overflow.
+Top-aligned overflow extends below the rectangle, centered overflow extends
+above and below, and bottom-aligned overflow extends above it. Use
+`blit.push_rect` and `blit.pop_clip` when you want to clip the result.
+A rectangle must have a nonnegative width and height. An individual glyph
+may exceed the available width.
+
 For paragraph direction use `font.direction.AUTO`, `font.direction.LTR` or
 `font.direction.RTL`. Size zero uses 16 pixels for scalable faces and the
-native cell height for texture fonts. Wrapping and spacing use logical pixels.
-`sdf` uses FreeType signed distance fields for scalable glyphs.
+native cell height for texture fonts. The font size is independent of the
+available area. Wrapping and spacing use logical pixels. `sdf` uses FreeType
+signed distance fields for scalable glyphs.
+
+Texture font outlines use hard pixel edges with nearest filtering and
+smooth coverage with linear filtering. Scalable font outlines remain
+smooth. A texture font shadow uses the glyph's own alpha, multiplied by
+the alpha in `shadow_color`, and follows the destination's sampling filter.
 
 Text can be a string or an array of strings and dictionaries containing
 `text` and an optional `color`. HarfBuzz shapes each font and script run.
@@ -335,15 +422,14 @@ For example, `font.create("assets/hud.png", font.charset.RAYLIB, spacing = 0)`
 loads a sheet with all 95 cells. A sheet with only a space, a lowercase i, and
 a period can use `font.from_image(sheet, " i.", spacing = 0)`.
 
-BlitUI can create a reusable texture font resource with its Texture Font Editor.
+Use the standalone [Texture Font Editor](texture-font-editor.md) to create a reusable texture font resource.
 Texture-font glyphs are drawn at whole-pixel positions to keep nearest-filtered
 glyphs crisp when alignment places text between pixels. This affects drawing
-only. Font size, text measurement and control layout retain their precision.
+only. Font size, measurement and alignment still use logical coordinates.
 
 A `.texturefont` resource is a UTF-8 JSON object containing a PNG source path relative
 to the definition, the complete `characters` string, `spacing` and `line_spacing`.
-Blueprint font properties and theme font rules accept this path wherever they
-accept a scalable font file. Publishing includes the referenced PNG automatically.
+Load it with `font.load`. Publishing includes the referenced PNG automatically.
 
 ## Clips and masks
 
@@ -352,14 +438,14 @@ accept a scalable font file. Publishing includes the referenced PNG automaticall
 Each render target has its own clip stack. Drawing uses the combined coverage
 of the stack. Geometry uses target-local logical coordinates and stays fixed
 when the camera moves. Clearing a target clears every pixel and preserves the
-stack. Resizing a target resets its stack.
+stack. Drawable density changes re-rasterize the logical clips. An explicit canvas size change resets its clip stack.
 
 | Function | Behavior |
 | --- | --- |
 | `blit.push_rect(bounds, feather = 0, subtract = false)` | Intersects the active clip with a rectangle. |
 | `blit.push_circle(center, radius, feather = 0, subtract = false)` | Intersects with a circle. |
 | `blit.push_polygon(points, feather = 0, subtract = false)` | Intersects with a polygon of 3 through 512 points. The even-odd fill rule supports concave polygons. |
-| `blit.push_mask(source, position, scale = vec2(1, 1), rotation = 0, mode = blit.mask_mode.ALPHA, opacity = 1, key = #ffffffff, subtract = false, linear = true)` | Intersects with a snapshot of an image or canvas. Position anchors the source's top-left corner and rotation turns clockwise in degrees around that anchor. Scale can reflect either axis. |
+| `blit.push_mask(source, position, scale = vec2(1, 1), rotation = 0, mode = blit.mask_mode.ALPHA, opacity = 1, key = #ffffffff, subtract = false)` | Intersects with a snapshot of an image or canvas. Position anchors the source's top-left corner and rotation turns clockwise in degrees around that anchor. Scale can reflect either axis. |
 | `blit.pop_clip()` | Removes the top layer and restores the previous coverage. An empty stack raises an error. |
 | `blit.clear_clips()` | Removes all layers from the active target. |
 
@@ -369,7 +455,7 @@ previous layer. Use `blit.mask_mode.ALPHA` for fractional alpha,
 `blit.mask_mode.INVERSE` for one minus alpha, `blit.mask_mode.STENCIL` for an
 alpha threshold of 0.5, and `blit.mask_mode.COLOR` for exact RGBA matches to
 `key`. Color masks sample the nearest pixel. Other modes
-support optional bilinear sampling. Set opacity to a value from zero through
+sample using the active target filter. Set opacity to a value from zero through
 one to scale coverage. Canvas snapshots include all drawing submitted before
 the push. Both kinds of snapshot survive changes to or release of the source.
 
@@ -416,13 +502,14 @@ on the GPU to sample the destination in order. [Compositing and Blending](https:
 ## Texture mapping
 
 These `blit` functions draw on the active target with its camera, clip and
-blend mode. Sources can be images or canvases. An active drawing target
+blend mode. Sources can be images, canvases or animation instances. An
+instance supplies its current frame, including when used as a displacement
+map. The destination selects the texture filter. An active drawing target
 cannot also be a source. Source slices keep their own sampling boundaries.
-Texture mapping uses dedicated source textures outside the sprite atlas.
+Repeating regions can sample an existing unrotated atlas placement. Mapping operations that require a dedicated source texture use one automatically.
 
 Blit packs small sprites and slices into shared textures called atlases.
-You can draw the same sprite with nearest or linear filtering without packing
-it twice. If a slice fits inside a region already in the atlas, Blit can use
+Both sampling modes share the same atlas placement. If a slice fits inside a region already in the atlas, Blit can use
 that region too. Each draw samples only the pixels you asked for.
 
 Large images and images you edit often get their own textures. Blit adds
@@ -433,34 +520,33 @@ reclaims space in small batches.
 | Function | Behavior |
 | --- | --- |
 | `blit.gradient(bounds, first, second, start = vec2(0, 0), finish = vec2(1, 0))` | Draws a linear gradient between two RGBA colors. Endpoints use normalized positions in the rectangle. |
-| `blit.repeat(source, bounds, scale = vec2(1, 1), offset = vec2(0, 0), linear = false)` | Tiles the source at its original size multiplied by scale. Offset shifts sampling in source pixels. Linear filtering wraps at tile seams. |
-| `blit.ninepatch(source, bounds, left, top, right, bottom, linear = false)` | Stretches the center and edges around fixed borders measured in source pixels. Borders shrink proportionally when the destination is too small. |
-| `blit.patch(source, patch, bounds, tint = #ffffffff, origin = vec2(0, 0), rotation = 0, linear = false)` | Draws a `ninepatch` from an image or canvas. Origin is in destination pixels and rotation is in clockwise degrees. Eligible images use the sprite atlas. |
-| `blit.wave(source, bounds, amplitude, wavelength, phase = 0, linear = true)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
-| `blit.distort(source, bounds, strength, linear = true)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
-| `blit.displace(source, map, bounds, strength, linear = true, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
-| `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0, linear = false)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
-| `blit.quad(source, corners, linear = true, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
-| `blit.perspective(source, corners, linear = true, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
-| `blit.mesh(source, positions, uv, linear = true, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
+| `blit.repeat(source, bounds, scale = vec2(1, 1), offset = vec2(0, 0))` | Tiles the source at its original size multiplied by scale. Offsets use image pixels or the canvas's logical units. Linear filtering wraps at tile seams. |
+| `blit.ninepatch(source, bounds, left, top, right, bottom)` | Stretches the center and edges around fixed borders measured in source pixels. Borders shrink proportionally when the destination is too small. |
+| `blit.patch(source, patch, bounds, tint = #ffffffff, origin = vec2(0, 0), rotation = 0)` | Draws a `ninepatch`. Origin is in destination pixels and rotation is in clockwise degrees. Eligible images and animation frames use the sprite atlas. |
+| `blit.wave(source, bounds, amplitude = vec2(0, 2), wavelength = 32, phase = 0)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
+| `blit.distort(source, bounds, strength)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
+| `blit.displace(source, map, bounds, strength, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
+| `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
+| `blit.quad(source, corners, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
+| `blit.perspective(source, corners, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
+| `blit.mesh(source, positions, uv, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
 
 Samples outside a deformation's source are transparent. The floor projection
 is transparent at and above its horizon. Texture mapping draws consume the
 source as it exists when the draw is recorded. Submitted draws keep their
 sources alive through GPU execution.
 
-Import `patch` for `patch.mode.NINE`, `HORIZONTAL`, and `VERTICAL`, and for `patch.fill.STRETCH`, `TILE`, and `NONE`. The global `ninepatch` constructor defaults to `NINE` with both fills set to `STRETCH`. Its `source` rectangle selects texture pixels. Its `borders` rectangle stores left, top, right, and bottom widths in that order. Three-patch modes ignore the perpendicular borders and stretch the two caps across that axis. `edges` configures the four edge strips of a nine-patch. `center` configures the middle in all modes. Tiling uses source-pixel dimensions along the tiled axes and crops the final partial tile. Omitted regions submit no geometry. If the destination is too small, borders shrink by one common factor. One draw can submit up to 65,536 tiles.
+Import `patch` for `patch.mode.NINE`, `HORIZONTAL`, and `VERTICAL`, and for `patch.fill.STRETCH`, `TILE`, and `NONE`. The global `ninepatch` constructor defaults to `NINE` with both fills set to `STRETCH`. Its `source` rectangle selects image pixels or canvas logical coordinates. Its `borders` rectangle stores left, top, right, and bottom widths in that order. Three-patch modes ignore the perpendicular borders and stretch the two caps across that axis. `edges` configures the four edge strips of a nine-patch. `center` configures the middle in all modes. Tiling uses source-pixel dimensions along the tiled axes and crops the final partial tile. Omitted regions submit no geometry. If the destination is too small, borders shrink by one common factor. One draw can submit up to 65,536 tiles.
 
 ## Image effects
 
 Like texture mappings, these `blit` operations draw to the selected target and
-accept either images or canvases. Bounds define the source's displayed
-rectangle. Effects use source pixel coordinates even when bounds scale the
-source.
+accept images, canvases and animation instances. Bounds define the source's displayed
+rectangle. Source-pixel effects use the backing texture's raster coordinates even when the destination scales it.
 
 | Function | Behavior |
 | --- | --- |
-| `blit.pixelate(source, bounds, block = vec2(2, 2), linear = false)` | Samples the center of each source-pixel block. |
+| `blit.pixelate(source, bounds, block = vec2(2, 2))` | Samples the center of each source-pixel block. |
 | `blit.dissolve(source, bounds, amount, seed = 0, edge = 0, edge_color = #ffcc66)` | Uses stable seeded thresholds per source pixel. Amount zero draws every pixel and one dissolves every pixel. Edge width and color optionally tint the remaining border. |
 | `blit.dither(source, bounds, levels = 2, strength = 1)` | Quantizes each RGB channel to 2 through 256 levels with 4×4 ordered dithering. Strength ranges from zero through one. |
 | `blit.brightness(source, bounds, amount)`, `blit.contrast(source, bounds, amount)`, `blit.saturation(source, bounds, amount)` | Multiply brightness, contrast about midpoint gray, or saturation relative to luminance. One preserves the original setting. Allowed multipliers range from zero through 64. |
@@ -493,14 +579,15 @@ decoded. Blit clears unused images over time or when it needs the space.
 | Function | Behavior |
 | --- | --- |
 | `image.create(width : int, height : int, color = #00000000) -> image` | Creates an image filled with a color. |
-| `image.load(path : string) -> image`, `image.decode(bytes : array[byte]) -> image` | Decode PNG, JPEG, BMP or WebP. Loading uses the project VFS and accepts files inside mounted archives. |
+| `image.load(path : string) -> image`, `image.decode(bytes : array[byte]) -> image` | Decode PNG, JPEG, BMP, WebP or SVG. Loading uses the project VFS and accepts files inside mounted archives. |
 | `image.save(image, path : string, quality = 90, lossless = true) -> void`, `image.encode(image, format : image.format, quality = 90, lossless = true) -> array[byte]` | Encode using `image.format.PNG`, `image.format.JPEG`, `image.format.BMP` or `image.format.WEBP`. Saving selects the codec from the extension and replaces the file after successful encoding. Quality is 1 through 100 and applies to JPEG and WebP. The lossless option selects the WebP mode. JPEG stores opaque RGB. |
 | `image.copy(image) -> image`, `image.size(image) -> vec2` | Create an independent editable handle or query its width and height. |
 | `image.from_pixels(width : int, height : int, pixels : array[byte]) -> image`, `image.pixels(image) -> array[byte]` | Copy packed straight RGBA in top-to-bottom row order. The resulting image or byte array owns its data. |
 | `image.get_pixel(image, x : int, y : int) -> color`, `image.set_pixel(image, x : int, y : int, color : color) -> void` | Read or write exactly one zero-based pixel. |
 | `image.fill(image, color : color) -> void`, `image.flood_fill(image, x : int, y : int, color : color) -> int` | Fill the entire image or the four-connected region of exactly matching pixels. Flood fill returns the number of changed pixels. |
 | `image.replace_color(image, from : color, to : color) -> int` | Replaces exact RGBA matches and returns the number changed. |
-| `image.slice(image, x : int, y : int, width : int, height : int) -> image`, `image.crop(image, x : int, y : int, width : int, height : int) -> image` | Choose a rectangle inside the image. A slice shares pixels until an edit. A crop copies them immediately. Free either result when you finish with it. |
+| `image.slice(image, bounds : rect) -> image`, `image.crop(image, bounds : rect) -> image` | Choose an integral pixel rectangle inside the image. Either method also accepts `image, x, y, width, height`. A slice shares pixels until an edit. A crop copies them immediately. Free either result when you finish with it. |
+| `image.alpha_bounds(image) -> rect` | Returns the smallest image-local rectangle covering every pixel with nonzero alpha. A fully transparent image returns `rect(0, 0, 0, 0)`. |
 | `image.resize(image, width : int, height : int, linear = false) -> image` | Returns a scaled image. The optional bilinear mode interpolates premultiplied colors before restoring straight RGBA. |
 | `image.rotate(image, degrees : float, linear = false) -> image` | Returns a new image rotated clockwise around its center, expanding the dimensions to contain the result. Whole quarter turns preserve exact pixels. |
 | `image.flip(image, horizontal = true, vertical = false) -> image` | Returns a horizontally or vertically reflected copy. |
@@ -510,6 +597,14 @@ The maximum width or height is 16,384 pixels, with a maximum of 16,777,216
 pixels per image and 128 MiB per encoded input or output. A VFS archive mount is
 read-only. The caller owns every new image, palette and byte array. Collection
 deep copies of owned images create independently editable image handles.
+
+SVG artwork is rasterized once per decoded asset into ordinary RGBA pixels.
+The raster uses the document's intrinsic dimensions, rounded up to whole
+pixels, with `viewBox` dimensions available when the size is omitted.
+Basic shapes, paths, gradients, transforms and local references are suitable
+for sprites. Convert text to paths before export and ship self-contained
+artwork. SVG pixels work with the normal cache, atlas, drawing and
+publishing paths. Use PNG, JPEG, BMP or WebP to save the raster.
 
 ## Rigid-body physics
 
@@ -744,7 +839,7 @@ effect or its bus is removed. A bus holds up to 16 effects, with a total of
 | --- | --- |
 | `input.key_down(key)`, `input.key_pressed(key, shortcut = false)`, `input.key_released(key)` | Read held state or an edge for a physical key name such as `"Space"`, `"Left Shift"`, or `"A"`. With `shortcut = true`, the latest press of that key must have Ctrl or a GUI modifier held when it occurred. OS key repeats leave the held state unchanged. |
 | `input.mouse_down(button)`, `input.mouse_pressed(button)`, `input.mouse_released(button)` | Read a mouse button by name. Use `"left"`, `"middle"`, `"right"`, `"back"`, or `"forward"`. |
-| `input.mouse_canceled() -> bool` | Reports that the current input sample canceled mouse interaction, such as when the window lost focus. Check it before committing a custom drag on release. Focus loss still produces the usual button release edges. Retained UI handles cancellation automatically. |
+| `input.mouse_canceled() -> bool` | Reports that the current input sample canceled mouse interaction, such as when the window lost focus. Check it before committing a custom drag on release. Focus loss still produces the usual button release edges. |
 | `input.mouse_position()`, `input.mouse_delta()` | Return position and accumulated movement in logical window coordinates. Position requires a window. |
 | `input.mouse_wheel()` | Returns accumulated horizontal and vertical wheel movement as a `vec2`, including fractional scroll values. |
 | `input.dropped_files()` | Returns an owned array of up to 32 UTF-8 desktop file paths delivered to the window in the current input poll. File drops are not captured by input replay. |
@@ -778,8 +873,8 @@ Use `blit --virtual-time --replay-input session.inp main.bl` or
 Use `blitprof --replay-input session.inp main.bl` to profile the same input.
 Automatic virtual frames use recorded durations. In manual or headless
 tests, each `input.poll()` advances one recorded input frame and your test
-controls time. The existing keyboard and mouse queries, binding rules, UI
-and fixed-update edge handling receive the replayed events. Live gameplay
+controls time. Keyboard and mouse queries, action bindings and fixed-update
+edge handling receive the replayed events. Live gameplay
 input is suspended during playback. Window management remains active.
 
 The packaged player accepts `--blit-record-input FILE` and
@@ -838,7 +933,7 @@ leaves the action held if another binding still meets the threshold.
 
 Player zero accepts any gamepad and the keyboard and mouse. Player one accepts
 the keyboard and mouse plus gamepads assigned to player one. Other player
-numbers use their assigned gamepads. Bind UI actions in the `"ui"` context
+numbers use their assigned gamepads. Bind menu actions in their own context
 and enable or disable `"gameplay"` as appropriate for a menu.
 
 #### Saving and rebinding controls
@@ -881,8 +976,7 @@ individual directions `NW_RESIZE`, `N_RESIZE`, `NE_RESIZE`, `E_RESIZE`,
 can use the same image for several shapes.
 
 Native text entry requires a window. Blit requests inline composition from the
-platform input method. Retained text controls draw it automatically. Custom
-editors that call `input.text_start` can draw the provisional text from
+platform input method. Editors that call `input.text_start` can draw the provisional text from
 `input.text_editing()`. To request the platform's own composition display, set
 `SDL_IME_IMPLEMENTED_UI=none` before launching the program.
 
@@ -910,6 +1004,7 @@ finished with it. Existing instances retain their data.
 | `animation.set_clip(definition, clip, frames, fps = 8, loop = true, source)` | Adds or replaces an editable named clip with up to 4,096 ordered frames. Pass image or slice handles, rectangles with a shared `source`, or records containing `image`, optional `region`, `duration` in seconds and `event`. An empty array clears the frames. |
 | `animation.rename_clip(definition, clip, name)`, `animation.duplicate_clip(definition, clip, name)`, `animation.delete_clip(definition, clip)` | Manage editable named clips. Duplicate retains image resources and frame timing. Names are nonempty and unique. |
 | `animation.clip_info(source, clip) -> dict`, `animation.frame_count(source, clip) -> int` | Read an owned snapshot with `fps`, `loop` and ordered `frames`, or read a count. Each snapshot frame holds an image handle, optional duration and event. |
+| `animation.duration(source, clip) -> float` | Returns the sum of the clip's frame durations in seconds. Accepts a definition or instance. An empty clip has duration zero. Playback speed, looping and playback direction leave this duration unchanged. |
 | `animation.grid_regions(image_size, cell_size, offset = vec2(0, 0), spacing = vec2(0, 0)) -> array[rect]` | Returns complete pixel regions in row-major order. Dimensions, offsets and spacing must be integral, and cells must be positive and in bounds. |
 | `animation.definition(instance) -> animation`, `animation.set_definition(instance, definition)` | Returns an owned handle sharing the player's definition, or replaces the definition and stops playback. |
 | `animation.select(instance, clip)`, `animation.speed(instance) -> float` | Selects a clip stopped at its first frame, or queries the current speed multiplier. |
@@ -921,6 +1016,7 @@ finished with it. Existing instances retain their data.
 | `animation.set_speed(instance, speed)`, `animation.set_frame(instance, frame)` | Set a 0.01 through 32 speed multiplier, or seek to a zero-based position within the clip. Frame seeks do not emit events. |
 | `animation.set_progress(instance, progress)` | Seek within the current playback sequence using a fraction from 0 to 1. The seek preserves playback state and does not emit frame or completion events. |
 | `animation.frame(instance)`, `animation.cell(instance)`, `animation.is_playing(instance)`, `animation.is_paused(instance)` | Read the clip frame index, sheet cell index, or playback state. The cell index is nil for a rectangular frame. |
+| `animation.size(instance) -> vec2` | Returns the selected frame's pixel dimensions, or `vec2.ZERO` when no frame is selected. |
 | `animation.update(instance, seconds)` | Advance a manual instance. |
 | `animation.event(instance)`, `animation.finished(instance)` | Return borrowed signals. An event listener receives `tag` and zero-based `frame`. A completion listener takes no arguments. Bind a signal to a variable to await its next emission. |
 
@@ -930,7 +1026,8 @@ Blit releases temporary arrays when the call finishes. You can reuse, edit or
 free named arrays after the call without changing the clip.
 
 An irregular frame rectangle uses sheet pixel coordinates and must fit
-inside the image. Draw the current frame with `draw.blit(instance, position)`.
+inside the image. Draw the current frame with `draw.blit(instance, position)`
+or pass it to `blit.outline`, `blit.repeat` and the other texture effects.
 Draw regions and origins use frame coordinates, and the renderer uses the
 same automatic atlas for all frame shapes.
 
@@ -990,6 +1087,8 @@ tracks to play an independent instance.
 `import tilemap`
 
 Logical cell coordinates are integral and are shared by both projections.
+`in_bounds`, `get`, `set`, `cell` and `solid` accept either one integral
+`vec2` cell or separate `x` and `y` coordinates.
 Orthogonal cells are axis-aligned, and isometric cells are diamonds whose
 width and height are supplied at creation. `tile_to_world` gives an
 orthogonal cell's upper-left corner or an isometric cell's top vertex.
@@ -1005,9 +1104,9 @@ the earliest created layer until you change the order.
 | `tilemap.size(map)`, `tilemap.tile_size(map)`, `tilemap.in_bounds(map, x, y)` | Query map size in cells, cell size in pixels, and supported coordinates. |
 | `tilemap.pixel_size(map)`, `tilemap.world_position(map)` | Query the level's pixel size and its authored placement in the world. |
 | `tilemap.add_layer(map, name, opacity = 1, offset = vec2(0, 0), visible = true) -> int` | Returns a zero-based layer index. `offset` is in world pixels. |
-| `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned layer dictionary with its index, name, type, offset, opacity, visibility and available editor metadata. |
+| `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned layer dictionary with its index, name, type, offset, opacity, tint, visibility and available editor metadata. |
 | `tilemap.layer(map, name)` | Return the zero-based index for an exact, case-sensitive layer name, or nil for a missing name. If names repeat, the first layer in draw order matches. |
-| `tilemap.set_layer(map, layer, visible, opacity, offset)` | Changes only supplied options. |
+| `tilemap.set_layer(map, layer, visible, opacity, offset, tint)` | Changes only supplied options. Tint multiplies the layer artwork's RGBA channels and combines with opacity. |
 | `tilemap.add_tileset(map, sheet, tile_width, tile_height, margin = 0, spacing = 0, offset = vec2(0, 0)) -> int` | Returns the first new tile ID. Omitted tile dimensions take the map's cell size. Complete sheet cells are assigned consecutively in row-major order. The map keeps the original sheet pixels after edits to or release of the source image. |
 | `tilemap.set(map, x, y, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets a cell. Tile zero erases it. Rotation is clockwise in multiples of 90 degrees, applied after flips. |
 | `tilemap.get(map, x, y, layer = 0)`, `tilemap.cell(map, x, y, layer = 0)` | Return a tile ID or an owned dictionary with `tile`, `flip_x`, `flip_y`, and `diagonal`. For the packed transform, transpose first, then flip the indicated output axes. |
@@ -1624,7 +1723,7 @@ usual runtime error before the call.
 | Resource | Snapshot fields |
 | --- | --- |
 | Image | `size` in pixels, `backing_references` from live image handles |
-| Canvas | `size` in pixels, `linear` filter flag |
+| Canvas | `size` in logical pixels, `linear` effective filter flag |
 | Font | `bitmap`, `default_size` in pixels, `fallback_count` |
 | Sound | `duration` in seconds, `streaming`, `backing_references` from live handles and voices |
 | Voice | `playing`, `cursor` in seconds or nil if unavailable, `bus` name |
@@ -1639,8 +1738,6 @@ usual runtime error before the call.
 | Spatial index | Entry `count` and allocated `bytes` |
 | Checked binary buffer | Payload `size` in bytes and layout `runs` |
 | Preload batch | Request counts `total`, `completed` and `failed` |
-| UI node | `control`, `name`, last laid-out `bounds`, `child_count`, `visible` and `enabled` flags set on the node |
-| UI theme | `rule_count` including any wildcard rule |
 
 Snapshots contain independent values and hold no resource references. Free
 each snapshot when finished. Inspection does not open a window or an audio
@@ -1692,1011 +1789,6 @@ previous data usable. The next file change triggers another attempt. Use
 watch without keeping the asset alive. Manual graphical games service watches
 after `window.present()`. Headless games can service them with `input.poll()`.
 
-## Retained UI
-
-`import ui`
-
-Free the root of a menu when you close it. Every control can own child
-controls, including Images, Labels, Buttons and AnimatedImages. Move an
-attached child with `ui.reparent`, which transfers ownership without
-recreating it. Detach a child to own it again. Cycles and duplicate
-attachment are rejected. Ordinary controls let children position themselves
-within their parent using offsets, anchors and alignment. Their children
-leave the parent's intrinsic dimensions unchanged. Containers apply their
-usual layout to direct children. Split panels still provide two panes;
-tooltips and collection templates use their dedicated attachment functions.
-Visibility, clipping, drawing order and input follow the hierarchy.
-
-You can give a new container a single unattached control or an array of
-unattached controls that you own. Blit checks every child before accepting
-any of them. On success, the container takes the children and Blit frees
-the array. If the call fails, you still own your controls and the array.
-
-| Container | Layout |
-| --- | --- |
-| `ui.panel`, `ui.stack`, `ui.padding` | Overlay children in a shared content rectangle. Padding reserves space inside the container. |
-| `ui.stackpanel`, `ui.hbox`, `ui.vbox` | Lay out children in a horizontal or vertical sequence. StackPanel takes `axis`, defaulting to `ui.axis.HORIZONTAL`. Stretch children share extra space on the flow axis. Use the cross-axis child alignment style to set a default for all children. |
-| `ui.flowpanel`, `ui.hflow`, `ui.vflow` | Wrap visible children onto new lines when the layout reaches the available main-axis size. Spacing separates items and lines. FlowPanel takes the same `axis` option as StackPanel. |
-| `ui.aspectratiopanel` | Fits a content rectangle of the requested `ratio` inside its available area. The ratio is width divided by height and defaults to 1. Set the panel's `anchor` to position that rectangle. |
-| `ui.splitpanel`, `ui.hsplit`, `ui.vsplit` | Lay out up to two panes around a draggable divider. Responsive controls measure against their allocated pane. Spacing defines the divider thickness and defaults to 6 pixels. SplitPanel takes `axis`, defaulting to horizontal. All three accept initial `position` from 0 to 1. |
-| `ui.tabpanel(children, spacing, padding, size, name)` | Uses each visible child's name as its tab caption. The first visible enabled child starts selected. Only the active page participates in content layout, drawing, hit testing and focus traversal. |
-| `ui.foldpanel(children, spacing, padding, size, name, title, expanded = true)` | Shows a collapsible header and an overlay body. The caption defaults to the node name. Click or activate the header to toggle the body. |
-| `ui.canvasview(canvas, children, size, padding, name, stretch = false)` | Displays a live canvas behind optional overlay children. The view retains the canvas, fits it proportionally by default, and updates intrinsic size when the canvas is resized. Omit the canvas to bind one later with `ui.set_canvas`. |
-| `ui.grid` | Fills rows using the requested number of columns. Each track holds its largest child and can share surplus space. |
-| `ui.center`, `ui.anchor` | Position children within the content rectangle. The anchor is a fraction of the available space on each axis, with `vec2(0.5, 0.5)` centering the child. |
-| `ui.scroll`, `ui.listview` | Vertical sequences with a scrollable content rectangle. ListView can also display fixed-height logical items through `ui.set_items`. |
-
-Container arguments are `(children, spacing = 0, padding = 0, size = vec2(-1, -1), name = "", columns = 1, anchor = vec2(0.5, 0.5))`.
-Omit children for an empty node. Supply columns to grids and anchor to anchor containers.
-The new panels accept `children`, `spacing`, `padding`, `size`, and `name`, followed by their applicable options above.
-
-A split divider can receive focus while both panes are visible. SplitPanel,
-HSplit, and VSplit expose `.focused` and `.blurred`. Arrow keys or the
-controller D-pad move the focused divider along its axis. Disabling the
-split during a pointer drag releases its capture.
-
-After layout, `ui.canvas_bounds(view)` returns the destination rectangle for
-a CanvasView's image in root coordinates. It accounts for padding and
-proportional fitting. A view with no drawable canvas returns an empty rectangle.
-`ui.set_canvas_transform(view, zoom = 1, pan = vec2(0, 0))` magnifies the
-already fitted image around the view's center and pans it in root-coordinate
-pixels. Zoom ranges from 0.01 to 64. Transformed images clip to the view's
-content area. The transform applies to the source image and preserves its
-intrinsic size and the layout of overlay children.
-
-| Function | Behavior |
-| --- | --- |
-| `ui.label(text, size, name = "", font) -> ui_node` | Creates a shaped label from a string or the same color runs accepted by `draw.text`. Omit font and size to use the applicable theme or inherit from an ancestor. When no positive size is resolved, scalable fonts use 16 pixels and texture fonts use their native height. |
-| `ui.add(parent, child)`, `ui.reparent(parent, child)`, `ui.detach(parent, child)` | Attach an owned child, move a child within or between UI trees, or return ownership of an immediate child. Detach a child from an ordinary array or dictionary before attaching it to a UI node. |
-| `ui.find(node, name)`, `ui.parent(node)`, `ui.child(node, index)` | Return borrowed nodes or nil. Find searches the subtree in insertion order, including the starting node. Child indices are zero-based. |
-| `ui.get_tooltip(node) -> any` | Return the node's borrowed tooltip, or nil. |
-| `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
-| `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Labels accept color runs. Other text controls accept strings. Pass nil to inherit a font again. |
-| `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight, child_horizontal : ui.align, child_vertical : ui.align, text_valign : ui.align, shadow_color, shadow_offset)` | Changes supplied values only. `layer` is a signed integer and defaults to zero. A negative layer puts a child behind an ordinary parent control. Equal sibling layers follow insertion order. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit or use the font’s default if no positive size is inherited. An explicit control size takes precedence over stretch. |
-| `ui.layout(node, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
-| `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
-| `ui.scroll_limit(node) -> vec2` | Read the largest horizontal and vertical pixel offsets allowed by the last layout. Virtualized collections scroll vertically. A control with no scrollable content returns `vec2(0, 0)`. |
-| `ui.layout_info(node, preview_overlay = nil) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, `visible`, `enabled`, `previewable`, and an applicable `anchor` point. Pass a sampled retained overlay in the same tree to inspect the visible bounds from its preview draw. |
-| `ui.visible_bounds(node, preview_overlay = nil) -> rect` | Read the clipped rectangle from the last layout. Returns the same value as the `visible_bounds` field in `ui.layout_info` and uses the same retained overlay option. |
-| `ui.alignment_guides(node, tolerance = vec2(1, 1), preview_overlay = nil) -> array` | Read up to six guide segments for edges and centers shared with visible siblings or the parent's content. Returns an owned array of rectangles in root coordinates, each with a zero width or height. |
-| `ui.pick(root, position, preview_overlay = nil, viewport) -> any` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Pass a retained `preview_overlay` after a preview draw to pick from its sampled layers. Supply the original `viewport` rectangle when picking a preview drawn to another target. Returns nil if no node is available at the point. |
-| `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
-| `ui.set_canvas(node, canvas, stretch)` | Rebinds a CanvasView. Omit stretch to use the authored setting, or false for a view without an authored stretch setting. Pass nil to clear the source. A canvas uses its own filter setting. |
-
-Texture fonts in UI controls use their native cell height when no positive
-font size is resolved. For an eight-pixel font, zero and eight produce the
-same size, four scales by one half and sixteen scales by two. Authored and
-theme size values retain their existing precedence. Measurement, spacing,
-alignment and drawing use the same font layout as `font.measure` and
-`draw.text`.
-
-HBox, VBox, HFlow, VFlow, StackPanel and FlowPanel expose both
-`child_horizontal` and `child_vertical`. Along the flow direction, START,
-CENTER and END position the entire group after allocating space to
-explicitly stretched children. STRETCH also distributes spare space to
-auto-sized children whose own alignment is inherited, using their existing
-stretch weights and maximum sizes. Explicit child alignment controls
-stretch eligibility along the flow direction; children remain in their
-sequential order. Overflow stays start-aligned. Automatic container sizes
-remain natural, and wrapped flow lines align independently.
-
-Across the flow direction, the container sets the default for each child.
-An explicitly set child alignment, including START, takes precedence.
-Leaving the container field unset preserves the existing child layout.
-The container's own horizontal and vertical properties still place it in
-its parent. Previously unused main-axis child alignment on StackPanel and
-FlowPanel takes effect with this behavior.
-
-```blit
-import ui
-
-row := ui.hbox([ui.label("Status"), ui.button("Ready")], size = vec2(220, 40))
-ui.style(row, child_horizontal = ui.align.END, child_vertical = ui.align.CENTER)
-ui.style(ui.child(row, 0), vertical = ui.align.START)
-free(row)
-```
-
-
-To save a styled Label in a blueprint, set its `text_runs` property to
-an array of strings and `{text, color}` records. The saved runs use the
-same shaping and color rules as `ui.label`. A later call to `ui.set_text`
-replaces the caption and its runs. Collection row caption bindings also
-replace the label's contents when assigning the item's text.
-
-The rectangles from `ui.layout_info` use root coordinates. The
-`visible_bounds` field accounts for clipping and hidden branches. A floating
-overlay and its contents use the overlay's own clipping. The `visible` and
-`enabled` fields give the node's local style flags. An inactive page can have
-`visible = true` with empty `visible_bounds`.
-`previewable` identifies a retained overlay whose visible, enabled path
-allows a preview, including paths through closed ancestor windows.
-`alignment` gives the fractional placement point on each axis.
-
-For `ui.alignment_guides`, `tolerance` is the distance in logical coordinates
-on each axis. A zero tolerance matches exact edges and centers. An invisible
-node or a node without a parent returns an empty array. Draw a guide from
-`vec2(line.x, line.y)` to `vec2(line.x + line.width, line.y + line.height)`.
-
-`maximum` and `stretch_weight` are per-axis vectors. A maximum of `-1`
-leaves that axis unbounded. A minimum takes precedence when it exceeds the
-maximum. On a stack or flow line, extra space is distributed in proportion
-to the weights of automatically sized stretch children. The default weight
-is 1. A weight of zero keeps the natural size on the flow axis. Positive
-weights are between 0.000001 and 1,000,000. Space left by a maximum is
-redistributed to other stretch children. Each flow line distributes its own
-surplus.
-
-Flow panels use their explicit size, an applicable parent offer, or an
-axis maximum to choose where to wrap. An unconstrained flow keeps a single
-line. An oversized child occupies one line. Split panels give one visible
-pane the full content area. With two panes, margins contribute to the pane
-minima. If both minima cannot fit, the available pane space is divided in
-proportion to those minima. Set `ui.part.DIVIDER` to skin the divider.
-
-Use the focused tab strip's left and right arrow controls to move between
-visible enabled tabs. Use `ui.value` and `ui.set_value` to read or set a
-zero-based child index. A tab panel without an eligible page returns `-1`.
-Fold panels expose a boolean value. Both emit `changed` when explicitly
-updated by input or script. Skin their headers and page using `ui.part.TAB`,
-`FOLD_HEADER`, and `PAGE`. A collapsed fold hides its page skin while retaining
-its header and the panel's background. Set the background of a canvas view with
-`ui.part.CANVAS`. Display it on a separate drawing target from its source.
-
-Padding and margin accept one number, a `vec2(horizontal, vertical)`, or
-`rect(left, top, right, bottom)`. Hidden children are excluded from
-layout. Each node can have up to 4,096 direct children and a tree may be
-64 nodes deep. Cycles raise an error. Release the owner with `free(root)`
-to release its subtree. Deep copies of UI owners are unsupported.
-
-For a styled label, pass an array of plain strings or dictionaries containing
-`text` and an optional `color`. Labels copy the runs, shape and wrap the
-combined string, and inherit theme color for plain runs. `ui.text(label)`
-returns the combined plain text. Setting text to a string or applying a
-localization replaces the spans.
-
-### Fixed-size collections
-
-| Function | Behavior |
-| --- | --- |
-| `ui.listview(...)`, `ui.gridview(name = "")`, `ui.treeview(name = "")` | Create a list, an automatically flowing grid, or a collapsible tree. Use `ui.set_items` to supply logical items. |
-| `ui.set_items(node, items, item_size = vec2(96, 24), multiple = false, virtualized)` | Replace the logical items. Each dictionary needs a unique nonnegative integer `id`, UTF-8 `text`, and may include `disabled = true`. Collections start with virtualization enabled and keep their current mode when `virtualized` is omitted. |
-| `ui.set_item(node, id, text, disabled)` | Update supplied fields on an existing item. Disabling a selected item removes it from the selection. |
-| `ui.item_selection(node) -> array` | Return an owned array of selected IDs in display order. |
-| `ui.select_item(node, id, selected = true)` | Change an enabled item's selection. Selecting a visible item reveals it. |
-| `ui.set_item_template(node, factory, caption = "caption", bind)` | Use a synchronous factory function or a prepared UI blueprint for rows or tiles. Pass nil to restore caption-only rendering. |
-| `ui.invalidate_item(node, id)` | Run the item's binder again the next time the item is visible. Use this after changing application data that the binder reads. |
-| `ui.item_row(node : ui_node, id, position : vec2) -> any` | Return an owned `{id, node}` dictionary for a materialized template row, or nil. Use an item ID, a position in root coordinates, or neither for the first available row. |
-
-Configure an empty ListView, GridView, or TreeView with up to 1,000,000 logical
-items. ListView and TreeView fill the available row width and use the height
-from `item_size`.
-GridView uses both dimensions and computes the number of columns from its
-viewport. Use `ui.style` to set the viewport size and spacing, and
-`ui.scroll_offset` and `ui.set_scroll` to read and change the pixel offset.
-
-The view clips partial rows and retains caption layouts for a viewport-sized
-pool by default. Pass `virtualized = false` on a list, grid, or tree to keep
-one row hierarchy per logical item when using a row template. The same
-hierarchy follows its item while scrolling, resizing, collapsing branches,
-or reordering within the view. Replacing the item list or transferring items
-between views rebuilds the affected retained rows. Selection and keyboard
-position follow enabled IDs that still exist. The optional retained mode
-uses memory proportional to the item count, so use it for small collections
-that need per-item node state. Use the ordinary ListView child constructor
-for variable-sized retained children.
-
-Query `ui.item_row` after `ui.draw` or `ui.update` has materialized the row
-templates. The dictionary borrows its row node from the collection. Requery
-after layout, scrolling, or changes to the collection. Virtualized nodes may
-be reused for another item. `ui.pick` can select content inside materialized
-rows and respects the same cell clipping as drawing.
-
-Click to select an enabled item. A multiple-selection view toggles the clicked
-item and preserves the rest. Arrow keys and the gamepad D-pad move the active
-item. Home and End move to the first and last enabled item. Space and the
-gamepad west button select or toggle the active item. Enter and the gamepad
-south button activate it. The `changed` signal passes the ID involved in the
-selection change. Query `ui.item_selection` for the current selection.
-The `activated` signal passes the ID of the activated item. Use `ui.part.ITEM`
-with state-specific theme rules to paint rows and tiles. Hover paint follows
-the item under the pointer after scrolling or replacing the item list. The
-pressed paint applies while the pointer is over the item ID that received
-the press, even when keyboard navigation moves the active item.
-
-Tree items can include a `parent` ID and an `expanded` boolean. Omit `parent`
-or use nil for a root item. Parent IDs can appear anywhere in the input
-array. Siblings initially follow input order. A replacement preserves an
-existing branch's expanded state when its `expanded` field is omitted.
-Use Left to collapse or move to a parent and Right to expand or move to a
-child. Click the disclosure indicator to toggle a branch. Collapsing a
-branch keeps its descendants' selected IDs and moves keyboard focus to an
-enabled visible ancestor when needed. `ui.part.EXPANDER` uses the
-`CHECKED` and `UNCHECKED` skin states for open and closed branches.
-`ui.part.CONNECTOR` paints the lines beside child rows. Set a color, image
-or ninepatch for the row's interaction state. Image and ninepatch strokes
-take their width from the source on vertical stems and their height from
-the source on horizontal branches, limited by the available gutter and row.
-A transparent paint hides that state's connectors.
-
-| Function | Behavior |
-| --- | --- |
-| `ui.item_expanded(node, id)` | Read whether the branch is open. A leaf returns false. |
-| `ui.set_item_expanded(node, id, expanded)` | Open or close a branch. A change emits `expansion_changed(id)`. |
-| `ui.tree_drop_target(node, position)` | Read the target of a point in the laid-out tree viewport as an owned dictionary with `id` and `position`. The top and bottom quarters of a row return `"before"` and `"after"`. The middle returns `"inside"`. A point outside visible rows returns nil. |
-| `ui.move_tree_item(node, id, target, position)` | Move an item and its subtree before, after, or inside another item. An inside move inserts it as the first child. The move preserves selection and expansion by ID. |
-
-Tree selection is returned in depth-first display order, including selected
-items inside collapsed branches. Missing parents and parent cycles are
-rejected before replacing the tree or changing its hierarchy.
-
-#### Custom collection rows
-
-The factory is a synchronous `fn() -> ui_node` that returns a new owned
-hierarchy. It runs when the pool needs a row. If `caption` names a label in
-that hierarchy, the view fills it with the item's text. An empty caption
-name leaves all labels under application control.
-
-The optional synchronous binder takes `(row : ui_node, id : int)` and
-returns void. Use the ID to look up application data and style existing
-descendants. The binder runs on reassignment and on text, selection,
-disabled-state or explicit invalidation changes. Initialize every property
-that depends on the ID, since the hierarchy may have displayed another item.
-Build or change the hierarchy in the factory. During a bind, keep edits in
-the supplied row.
-
-The view owns the row nodes and sizes the pool from the clipped viewport.
-Normal collection input continues through the stable-ID `changed` and
-`activated` signals. The row hierarchy presents content, while the
-collection handles pointer and keyboard interaction. Pool rows are private
-to the view. Configure the template after `ui.set_items` and drop the view
-to release its entire pool.
-
-#### Control metadata
-
-| Function | Behavior |
-| --- | --- |
-| `ui.controls() -> array` | Returns an owned array of the retained control kinds that have constructors. Use `ui.control_info` to inspect each kind. |
-| `ui.control_info(control : ui.control) -> dict` | Returns an owned description of a control's constructor, child policy, properties, skin parts and signals. Free the description when finished. |
-| `ui.control_accepts(parent : ui.control, child : ui.control) -> bool` | Checks whether those kinds can form an ordinary authoring parent and child pair. `ui.add` also checks live ownership, capacity and depth. Attach a Tooltip with `ui.set_tooltip`. |
-
-The `floating` flag identifies controls that are displayed as overlays.
-The description's `parameters` list gives constructor argument names, types
-and whether they are required. Each `properties` entry gives a stable ID,
-name, type, inspector group and default. The `domain` describes numeric
-bounds, text byte limits or collection counts. `special` gives an accepted
-value with separate meaning, such as `-1` for automatic size. Enum properties
-include typed `choices`. A `default_rule` identifies a default derived from
-other data. For example, a FoldPanel title defaults to its name. Entries
-marked `runtime_only`, such as the live canvas of a CanvasView, require a
-runtime value.
-
-Skin `parts` carry typed `ui.part` values and lists of `ui.state` values. The
-`signals` list describes the control kind. Collection signals also require
-logical items configured with `ui.set_items`. `ui.control.ALL` describes the
-theme selector and its skin parts.
-
-### Binary UI blueprints
-
-| Function | Behavior |
-| --- | --- |
-| `ui.blueprint(path : string) -> ui_blueprint` | Read a binary blueprint and prepare its assets. Free the owned definition when finished. |
-| `ui.instantiate(definition : ui_blueprint) -> ui_node` | Build an independent retained tree from a prepared definition. Free the returned root or transfer it to a UI owner. |
-| `ui.load(path : string) -> ui_node` | Prepare and instantiate a binary blueprint in one call. |
-| `ui.read_blueprint(path : string, root : string = project) -> dict` | Read the editable tree of a local blueprint. Free the owned result after editing. |
-| `ui.save_blueprint(path : string, tree : dict, root : string = project, expected_revision : string, validate : bool = false, authoring : bool = false, source : string = path) -> string` | Compile a data-only tree, check dependencies, atomically write the local file and return its content revision. Set `validate = true` to also construct a temporary instance using the selected validation mode. In authoring mode, pass the original project-relative blueprint as `source` when saving under a different path so unresolved linked components can reuse its saved layout. |
-| `ui.check_blueprint(path : string, root : string = working directory) -> void` | Check a saved local blueprint, including its dependency graph and runtime construction. An error identifies the file or dependency chain. Used by `blitui check`. |
-| `ui.asset_revision(path : string, root : string = project) -> string` | Return the content revision of a local blueprint, theme or shared definition resource, or an empty string when the file is absent. |
-| `ui.preview_blueprint(path : string, tree : dict, root : string = project, authoring : bool = false) -> ui_node` | Compile a draft and instantiate it through the runtime. Use its intended save path for dependency validation. Authoring mode permits an incomplete resource preview while retaining the draft's references. |
-
-Pass a revision from `ui.asset_revision` as `expected_revision` to guard a
-blueprint or theme save. An empty expected revision requires a new file.
-Omit the argument to save regardless of the current revision.
-
-#### Component contracts
-
-Blueprints with public contracts use binary blueprint version 3. Earlier
-blueprints remain readable. A linked component carries its source's retained
-control layout and immutable contract metadata. Its public property values
-are initialized independently from source defaults and authored overrides.
-
-| Function | Behavior |
-| --- | --- |
-| `ui.get_property(node : ui_node, name : string) -> any` | Get the current public value. Arrays and dictionaries are independent, owned snapshots. Free an owned snapshot after use. |
-| `ui.set_property(node : ui_node, name : string, value : any) -> void` | Validate and copy a value into the component, then update the controls and child properties bound to it. |
-| `ui.enum_value(node : ui_node, type : string, member : string) -> string` | Return the immutable identity of a named enum member in the component's contract. |
-| `ui.component_signal(node : ui_node, name : string) -> signal` | Borrow the component's typed public signal. Use the ordinary signal connect, disconnect and emit methods. |
-| `ui.read_definitions(path : string, root : string = project) -> dict` | Read a local shared enum and dictionary definition resource. Free the owned document. |
-| `ui.save_definitions(path : string, document : dict, root : string = project, expected_revision : string) -> string` | Validate and write a versioned shared definition resource using the same revision guard as blueprint saves. |
-
-Use `node.properties.name` on a `ui_node` receiver to read or assign a
-whole public blueprint property. The compiler emits the same native calls
-as `ui.get_property` and `ui.set_property`. The language server completes the
-names from the blueprint's contract and displays their types and descriptions.
-Dynamic names use the explicit functions. A receiver reached through `nodes`
-can use the same access, for example `hud.nodes.item_card.properties.quantity = 5`.
-
-For component-local and shared enums, `node.enums.EnumName.MEMBER` returns the
-same immutable member identity string as `ui.enum_value(node, "EnumName", "MEMBER")`.
-It can be compared or assigned to a compatible enum property, including one on
-a nested linked component. Reordering members preserves their identities and
-associated image slices. The receiver evaluates once. Enum definitions are
-read-only, and the intermediate qualifiers require a complete member path.
-Use the explicit function for dynamic names.
-
-An inventory card can expose an `item` dictionary, an `apple_type` enum property,
-and an `item_selected` signal:
-
-```blit
-import ui
-
-fn configure_card(card : ui_node)
-    initial := {name := "Apple", quantity := 3}
-    card.properties.item = initial
-    free(initial)
-    card.properties.apple_type = card.enums.AppleType.GOLDEN
-
-    item := card.properties.item
-    item.quantity = 5
-    card.properties.item = item
-    print(item.name)
-    free(item)
-
-    ui.component_signal(card, "item_selected").connect(fn(selected : dict)
-        print(selected.name)
-    end)
-end
-```
-
-Each instantiated component owns its current data. Supplying a dictionary
-or array to a setter leaves the caller's value independent. The component
-validates and copies it. Nested collection values are copied recursively.
-A whole-property assignment copies the caller's value, so free any owned
-snapshot or independently supplied collection when finished. Direct nested
-assignments such as `card.properties.item.quantity = 5` are rejected. Retrieve
-a snapshot, modify it, then replace the whole property. Store owned collection
-reads in a variable before accessing their fields. The `properties` qualifier
-requires a literal member name and cannot be stored as a standalone value.
-The prepared blueprint and associated immutable image metadata remain live
-as long as an instance or prepared definition needs them. A borrowed public
-signal becomes invalid when its owning component is released.
-
-The editable tree returned by `ui.read_blueprint` can contain a root
-`contract` record, a control's `bindings` array, and an instance's
-`overrides` dictionary keyed by property identity. A contract contains
-`properties`, `enums`, `dictionaries` and `signals` arrays. Definitions
-have stable `id` keys, editable `name` values, a type, and an optional
-description. Property definitions have a `default` and may have
-`array := true`. Enum and dictionary types reference their schema by
-`definition`, and enum selections use stable member IDs.
-
-Bindings contain a target `property`, a structured `path` array of
-property IDs, dictionary field IDs and integer array indices, and an
-optional `conversion` of `identity`, `number_text` or `enum_image`.
-An array index outside the current value reports an incompatible update.
-Bindings propagate down the authored hierarchy and never evaluate code.
-Signal forwarding records a named internal control and its event, with
-one argument binding per public parameter.
-
-Shared `.blitdefs` resources are UTF-8 JSON documents with
-`version: 1`, a stable resource `id`, and `enums` and `dictionaries`
-arrays. The schemas use the same IDs and fields as local contracts. A
-blueprint imports shared resources using the `contract.shared` array of
-`{path, id}` records. Resource and definition identities survive renaming
-and reordering. Native geometry and color defaults use tagged JSON
-records, for example `{"$type":"rect","value":[0,0,16,16]}` and
-`{"$type":"color","value":"#FFAA00FF"}`. The designer and
-`ui.save_definitions` handle this encoding.
-
-After changing a shared resource externally or through `ui.save_definitions`,
-call `ui.rebuild_project(project, changed = path, validate = true)` to
-refresh the affected assets. Strict validation and publishing check the
-resource revisions captured by compiled contracts. Published blueprints
-include the shared resources and image dependencies of their authored data.
-The language server completes literal property, enum, member and signal
-names from known blueprint origins and exposes their type and description.
-
-Name a control in the BlitUI hierarchy, save the blueprint, and use
-`root.nodes.caption` to borrow the live control. Use `root.nodes["Quest title"]`
-for names containing spaces or other characters outside a Blit identifier.
-Empty names are omitted. A lookup raises an error if the name is missing or
-matches more than one node in the scope. Rename the affected hierarchy entry
-to make the name unique. When a name changes, update its `.nodes` lookups in
-the script.
-
-The `nodes` view is read-only. It follows a borrowed control through detach
-and reparent operations. Access raises an error after the control is destroyed.
-Freeing the root invalidates its view. A control moved to a different owner
-remains live until that owner releases it.
-
-Named controls expose the same data and operations as the corresponding
-`ui` functions. Read a label with `root.nodes.caption.text` and update it with
-`root.nodes.caption.set_text("Ready")`. A slider exposes `value` and
-`set_value`. Common members include `name`, `bounds`, `position`,
-`parent`, `child_count`, `child(index)` and `find(name)`.
-Use `root.nodes.settings.pressed.connect(open_settings)` to subscribe to
-a button and `root.nodes.settings.activate()` to activate it from code.
-Completion uses the control kind when BlitLS can resolve the blueprint.
-A named control and its bound methods borrow the same live node.
-
-Each linked component and instantiated row template has its own name scope.
-Give a linked component instance its own hierarchy name to reach its controls,
-for example `root.nodes.left.nodes.caption`. The parent sees the linked root,
-and each instance can use the same internal names independently. Ordinary
-descendants within a scope share its names. The language server uses saved
-local blueprints to complete names, show the control kind and navigate to its
-scope. A running game resolves names against the blueprint it loads.
-
-Existing `.refs` lookups still resolve the explicit aliases saved in earlier
-projects. To migrate a script, give the control the desired hierarchy name,
-save the asset and change the lookup to `.nodes`. BlitUI preserves saved
-aliases when editing an older asset.
-
-Each instance keeps its own values, selection, signals and node handles.
-Instances retain the resources they need after you free the definition.
-Prepare a definition once when creating many instances. Blueprint asset paths
-also work in bundled games and mounted expansions. Resource paths within a
-mounted blueprint resolve in that expansion's virtual project.
-
-A collection can use `ui.set_item_template(view, definition, bind = bind_row)`
-with a prepared blueprint. The collection retains the definition and creates
-only the rows needed by its viewport. An embedded item template uses its
-label named `caption` for the logical item text when that label exists.
-
-Authoring functions take a project-relative `path`. Supply `root` to edit
-another local project. A control record has a `control` enum and optional
-`properties`, `children`, `tooltip`, and `item_template` fields. Set `name`
-inside `properties` to make a control available through `nodes`. A linked
-record has a `component` asset path and may set `properties.name` for that
-instance. Saving an opened tree resolves its linked components again and
-keeps the instance name. Older editable records may carry an array of legacy
-aliases in `refs`. The SDK's blueprint format reference describes resource
-descriptors and property value types.
-
-### UI authoring workspaces
-
-| Function | Behavior |
-| --- | --- |
-| `ui.open_project(path : string = ".") -> dict` | Discover `blit.project` from a directory or `.ui` file, or open an explicit `blit.project` or legacy `.uiproject`. Returns the project `root`, `manifest`, `exists`, `canonical` and authoring `settings`; a directory argument also returns its resolved `directory`, and a blueprint adds `selected`. |
-| `ui.save_project(path : string, settings : dict)` | Write the workspace settings view. With an existing `blit.project`, update the `ui` section without modifying publishing properties. Explicit legacy `.uiproject` paths still write version 1 workspace files. |
-| `ui.project_assets(project : dict) -> dict` | Discover project assets, authored dependency links and resource paths. Return an `assets` array and an `issues` array. |
-| `ui.rebuild_project(project : dict, changed = "", revisions = false, validate = false) -> array` | Recompile dependents of a saved blueprint in dependency order. Omit `changed` or pass an empty string to rebuild all linked blueprints in the workspace. Return the paths whose compiled bytes changed. With `revisions`, return records with `path`, `before`, and `after` content revisions. With `validate`, construct temporary instances of the changed outputs before replacing any rebuilt file. BlitUI enables this check. |
-
-Each valid blueprint entry also reports `root_control` as a
-`ui.control` value and `root_floating` as a boolean. Use them with the
-recorded `components` links to offer suitable insertion targets in
-authoring tools.
-
-Workspace launch paths resolve from the process working directory. The owned
-project record contains `root`, `manifest`, `settings`, `exists` and, when
-opening a blueprint, `selected`. Opening a directory without a manifest gives
-an editable project with its directory name and a suggested manifest path.
-Save its `settings` to its `manifest` path to create the file. Use the project's
-`root` with blueprint authoring calls. Free the project, catalog and rebuild
-results after use.
-
-### UI visuals and values
-
-| Function | Behavior |
-| --- | --- |
-| `ui.animatedimage(definition, animation, autoplay = true, speed = 1, name = "", mode = ui.image_mode.STRETCH) -> ui_node` | Creates an AnimatedImage with an owned automatic player. Omit the definition for an empty `default` sequence. Use the optional animation name to choose the initial clip. |
-| `ui.animator(node) -> animator` | Borrows the AnimatedImage player. Access the same player through `node.animator` and its completion signal through `node.animation_finished`. |
-| `ui.image(image, name = "", mode = ui.image_mode.STRETCH)`, `ui.ninepatch(image, borders, name = "")` | Retain an image for display. A `ninepatch` value in the `borders` argument selects the texture region and fill modes. Numeric, vector, and rectangle insets use the stretch-only path. |
-| `ui.button(text, name = "")`, `ui.texturebutton(image, name = "", hover, pressed, disabled, borders, focused, mode = ui.image_mode.STRETCH)` | Create caption or image buttons. Omit the texture button image to use a theme skin. Missing states use the normal image. The display mode applies to all the button's plain state textures. |
-| `ui.checkbox(text, checked = false, name = "")`, `ui.toggleswitch(text = "", checked = false, name = "")` | Create controls with a boolean value. |
-| `ui.toggle(node, enabled = true, group = "")` | Enable boolean toggling on a caption or texture button, or assign a group to a toggle control. |
-| `ui.slider(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed)`, `ui.progressbar(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed)` | Create controls with a numeric value. A positive increment snaps the value. |
-| `ui.hslider(...)`, `ui.vslider(...)` | Create sliders with horizontal and vertical defaults. |
-| `ui.scrollbar(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed, page = 0, arrows = false)`, `ui.hscrollbar(...)`, `ui.vscrollbar(...)` | Create a draggable scrollbar. Use page size to set the proportional thumb length. Enable `arrows` to show step buttons at the ends. |
-| `ui.range_style(node, axis, reversed, page, arrows)` | Update supplied range presentation settings. Page size and arrow buttons apply to scrollbars. |
-| `ui.spinbox(minimum, maximum, value = minimum, increment = min(1, maximum - minimum), name = "")` | Edit a numeric value with a text field and increment and decrement buttons. |
-| `ui.separator(axis = ui.axis.HORIZONTAL, name = "")`, `ui.hseparator(name = "")`, `ui.vseparator(name = "")` | Create a divider along the chosen axis. |
-| `ui.set_image_mode(node, mode)` | Change how a plain display or skin image fits the node. The equivalent blueprint property is `image_mode`. |
-| `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |
-| `ui.optionbutton(options, selected = 0, name = "", dropdown = false)` | Copies 1 to 256 captions and stores the selected zero-based index. Set `dropdown = true` to open a choice list on activation. |
-| `ui.menubutton(text, options, name = "")` | Opens a menu of 1 to 256 commands. Each choice emits its zero-based index through `changed` and keeps the button caption. |
-| `ui.set_choices(node, choices, selected = 0)` | Replace the 1 to 256 captions of an OptionButton or MenuButton in place. OptionButton uses the supplied initial index, or zero when omitted. Omit `selected` for MenuButton. Existing signal connections and dropdown mode are retained. Replacing choices closes an open choice popup and does not emit a selection event. |
-| `ui.colorpicker(value = #ffffff, name = "")` | Edit the red, green, blue and alpha channels using sliders, exact numeric entry, or a six- or eight-digit hexadecimal color. |
-| `ui.colorpickerbutton(text = "", value = #ffffff, name = "")` | Display a swatch and open the same color editor in a popup. |
-| `ui.colorpicker_modes(node)` | Enable the shared four-mode editor on a ColorPicker or ColorPickerButton. |
-| `ui.colorpicker_mode(mode?) -> string` | Get or select the preferred editing representation for enabled pickers in the current application (`rgba255`, `rgba1`, `hsv`, `hsl`). Changing the mode never emits a color change. |
-| `ui.custom(children, ...)` | Creates an overlay container for custom controls. Container layout options apply. |
-| `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a toggle, numeric range, color, text input, option, tab or fold value. |
-| `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
-| `ui.paint(node, tint, background)` | Changes the supplied tint or a single node's background. Tints multiply through the tree. |
-| `ui.skin(node, normal, hover, pressed, disabled, borders, focused)` | Retains replacement skin images for any node. Omit all images to clear the local skin. Borders are optional. |
-| `ui.skin_part(node, part, paint, state = ui.state.NORMAL, patch)` | Sets a local component paint. Use a color or image. An optional `ninepatch` defines the image region and fill behavior. Pass `nil` to clear this part and state override. |
-| `ui.set_variation(node, variation)` | Selects a named theme variation for the node. Pass an empty string to use the base settings. |
-| `ui.typography(node, align : font.align, wrap, spacing, line_spacing, direction : font.direction, valign : ui.align)` | Changes supplied shaping and arrangement options for a caption. Horizontal alignment uses font.align.LEFT, CENTER or RIGHT. Vertical alignment uses ui.align.START (top), CENTER or END (bottom) within the text control. |
-| `ui.set_viewport(width : int, height : int, scale = window.scale.FIT, filter) -> void` | Gives window UI its own logical surface. The window must be open. Dimensions use the same limits as the gameplay viewport. The first configuration defaults to `window.filter.NEAREST`. Subsequent calls keep the current UI filter when omitted. |
-| `ui.reset_viewport() -> void` | Returns window UI to the gameplay surface and releases the separate surface. Also happens when the window closes. |
-| `ui.draw(node, position = vec2(0, 0), size, preview_overlay)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
-
-The Layer property is a signed 32-bit integer with default zero. Negative
-layers paint behind layer zero and positive layers paint in front. Equal layers
-follow sibling insertion order. Pointer hit testing follows the resulting visual
-order, without altering container layout or ancestor clipping.
-
-Dropdown choices in OptionButton and MenuButton track the pointer against
-the current popup layout. Pointer activation requires releasing over the
-choice that received the press.
-
-Hover paint follows the control's current visible bounds. Split dividers and
-color picker channels use the visible bounds of the divider or row. ScrollBar
-and SpinBox arrows show their pressed skin while a held touch remains on
-the arrow.
-
-The UI inherits the gameplay resolution until `ui.set_viewport` is called.
-With a separate viewport, `ui.draw` on the window paints a transparent layer
-above gameplay. `ui.update` uses the UI resolution for layout and converts
-mouse and touch coordinates for hover, clicks, drags, and scrolling.
-`input.mouse_position()`, `window.to_logical()`, and `system.screenshot()` keep
-using the gameplay surface. An explicit `draw.target(canvas)` still directs
-`ui.draw` to that canvas, including canvases used by `ui.canvasview`.
-
-Both viewports use `window.scale.FIT`, `STRETCH`, `PIXEL_PERFECT`, `NONE`, and
-`FILL`. Each uses the current drawable size and can have its own filter. Use
-`PIXEL_PERFECT` with `NEAREST` for integer-scaled pixel art. Transparent parts
-of the UI layer and its margins show the world or the window's letterbox color.
-UI that extends over the gameplay letterbox can still receive pointer input.
-When the window crops a separate UI viewport, popups, tooltips and floating
-windows fit within the visible portion. The ordinary UI tree still lays out
-at its full logical resolution.
-The [independent viewport example](../examples/ui_viewport.bl) draws a 640×360
-HUD over a 160×90 world in a 1280×720 window and switches resolution at runtime.
-
-Labels accept `shadow_color` (RGBA, default `#00000000`) and `shadow_offset`
-(`vec2(1, 1)`) through `ui.style` or `ui.theme_style`. A transparent shadow
-skips painting. Offset components are signed logical pixels. The shadow
-uses the same glyph shaping, wrapping and clipping as the text, with both
-texture and scalable fonts. Its offset and color leave layout measurements
-unchanged.
-An explicit zero offset is preserved in authored documents and theme rules.
-
-AnimatedImage uses the same shared layout and image modes as Image. Its
-natural dimensions are the maximum frame width and height across the entire
-animation definition, so playback and clip selection leave layout stable.
-An authored size overrides this natural size. Empty definitions have zero
-intrinsic image size. The control owns its automatic player; borrow it for
-playback and free the control (or its owning root) for cleanup. Independent
-controls can share an editable definition. A completed one-shot emits
-`animation_finished()` once. A completed frame stays visible until stopped,
-seeked or restarted. The [AnimatedImage example](../examples/ui_animatedimage.bl)
-creates a shared definition and a shadowed Label child entirely in code.
-
-Image, AnimatedImage and TextureButton use the same `ui.image_mode` values. `STRETCH` fills
-the draw bounds and remains the default. `CENTER` keeps the texture's
-original logical dimensions and clips it if it is larger than the draw
-bounds. `FIT` preserves the aspect ratio and fits the whole image. `COVER`
-preserves the aspect ratio and crops the image to fill the bounds. `TILE`
-repeats the source at its original size and clips partial tiles. A slice's
-own dimensions and pixels are used in every mode.
-
-The image mode affects painting. The button's layout and clickable area
-stay fixed when state images of different sizes switch. `ui.set_image_mode`
-also applies to plain node skin images, including a captioned Button with a
-skin from `ui.skin`, a theme or an image-backed background paint. Ninepatch
-and legacy borders have their own sizing rules. CanvasView retains its
-canvas sizing and transform options.
-
-Use the optional `preview_overlay` with a separate retained sample tree.
-Pass a closed popup, an enabled popup button, or a tooltip attached to a
-sample control. The draw uses the normal overlay placement and skinning.
-The live input stack and focus stay in place. Open and close signals belong
-to live overlays. The preview opens any retained ancestor popups for the
-draw and closes the sample stack before returning. An attached tooltip uses
-the visible part of its owner for placement.
-
-Horizontal ranges increase from left to right. Vertical sliders and progress
-bars increase from bottom to top. Vertical scrollbars increase from top to
-bottom. Set `reversed` to flip the direction. A positive scrollbar page sizes
-the thumb relative to the page plus the scrollable span.
-
-The channel sliders in ColorPicker and ColorPickerButton use the same skin
-states as ordinary sliders. `ui.part.FILL` follows the track state, and the
-thumb has its own hover and press states. A held drag keeps the original
-channel and part captured even when the pointer moves over another channel.
-
-Scrollbar buttons step by the configured increment or one twentieth of
-the range when the increment is zero. Keyboard navigation uses the same
-step. Reversing the bar swaps the locations of its decrement and increment
-buttons. Skin them with `ui.part.DECREMENT` and `ui.part.INCREMENT`. A
-blueprint's `arrows` property sets their initial visibility.
-
-Sliders and scrollbars resolve hover and press separately for the thumb and
-track. The fill uses the track's state. A drag keeps the part it started on
-and updates the value at the release position. Scrollbar arrows step once
-on press and keep their own hover and press paints.
-
-TreeView expanders apply hover and press paints within the expander's hit
-area. Press and release on the same expander to toggle its branch. Tabs
-and fold headers show the press paint while the pointer stays over the
-captured header. A tab keeps its capture when the header layout changes
-and activates only when released over that same enabled tab.
-
-A nonempty toggle group limits selection to one member among siblings with
-the same parent and group name. Selecting another member emits the previous
-member's boolean change before the new member's change.
-
-SpinBox exposes the committed number through `ui.value` and the editable draft
-through `ui.text`. Enter or leaving the field commits a valid draft and restores
-the committed value when the draft is invalid. The arrow keys and step buttons
-adjust the value. Changes emit the committed numeric value.
-
-Image mode `STRETCH` fills the bounds. `FIT` preserves aspect ratio within
-the bounds and `COVER` preserves aspect ratio while filling the bounds.
-`CENTER` centers the original image size and `TILE` repeats the original
-image across the bounds.
-
-Images, skin states and custom fonts retain their source data independently
-of the source owners. UI drawing uses screen space and restores the draw
-camera. Layout and typography queries can be exercised before opening a GPU.
-
-### Reusable themes
-
-| Function | Behavior |
-| --- | --- |
-| `ui.theme_create() -> ui_theme` | Creates a theme that can be shared by several UI trees. |
-| `ui.load_theme(path : string) -> ui_theme` | Loads a binary `.uitheme` asset and prepares its referenced fonts and images. |
-| `ui.read_theme(path : string, root : string = project) -> dict` | Reads the editable data of a local theme asset. |
-| `ui.save_theme(path : string, document : dict, root : string = project, expected_revision : string, authoring : bool = false) -> string` | Validates a theme document and its resources, writes a portable `.uitheme` asset, and returns its content revision. Authoring mode validates the document structure and defers media checks. |
-| `ui.preview_theme(document : dict, root : string = project, repair_from : dict, authoring : bool = false) -> ui_theme` | Prepares a draft as a retained theme. Use `repair_from` with ordinary validation to preview a repair while tolerating still-missing references from the previous document. Authoring mode previews the available media while preserving unresolved references in the draft. |
-| `ui.theme_info() -> dict` | Returns owned metadata for the editable style fields and palette names in a binary theme rule. Free the result after use. |
-| `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "", child_horizontal : ui.align, child_vertical : ui.align, text_valign : ui.align, shadow_color, shadow_offset)` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
-| `ui.theme_colors(theme, control, text, surface, hover, pressed, disabled, accent, focus, background, variation = "")` | Sets supplied palette colors. Surface and interaction colors apply to built-in controls. Accent colors apply to indicators and focus colors apply to the focus outline. Use background for a flat fill on any node. |
-| `ui.theme_skin(theme, control, normal, hover, pressed, disabled, borders, focused)` | Replaces the rule's complete skin. Missing states use normal. Omit all images to clear the rule's skin. Optional borders apply ninepatch to every supplied image and must fit each one. |
-| `ui.theme_skin_part(theme, control, part, paint, state = ui.state.NORMAL, patch, variation = "")` | Sets or clears a component paint for a control and state. Use `ui.control.ALL` for a general rule or supply a variation name for a named rule. |
-| `ui.set_theme(node, theme)` | Applies the theme to a subtree, including the node itself. Pass nil to remove the attachment and use the remaining ancestor themes. |
-
-Use a `.uitheme` asset with `ui.load_theme` in code or set a blueprint node's
-`theme` property to the asset path. Both paths apply the same retained theme
-rules. Prepared blueprints retain the theme and its media for repeated
-instantiation. Free a theme handle after attaching it to a node. Free the
-editable document returned by `ui.read_theme` when finished. The SDK's theme
-format reference describes the rule records and binary layout.
-
-Editing an attached theme updates matching controls in every tree that uses
-it. Layout changes remeasure the matching controls and the containers that
-lay them out. Palette and component paint changes keep cached layout.
-
-Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
-`HBOX`, `VBOX`, `GRID`, `ANCHOR`, `CENTER`, `PADDING`, `SCROLL`,
-`LISTVIEW`, `LABEL`, `IMAGE`, `BUTTON`, `TEXTUREBUTTON`, `CHECKBOX`,
-`SLIDER`, `PROGRESSBAR`, `TEXTBOX`, `TEXTAREA`, `OPTIONBUTTON`,
-`NINEPATCH`, `CUSTOM`, `TOGGLESWITCH`, `HSLIDER`, `VSLIDER`,
-`SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
-`VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, `COLORPICKERBUTTON`,
-`GRIDVIEW`, `TREEVIEW`, `POPUP`, `DIALOG`, `UIWINDOW`, `POPUPMENU`, `MENUBAR`,
-`MENUITEM`, `FILEDIALOG`, or `TOOLTIP` for individual control kinds.
-
-```blit
-import font
-import ui
-
-theme := ui.theme_create()
-ui.theme_style(theme, ui.control.ALL, font_size = 18)
-ui.theme_style(theme, ui.control.BUTTON, padding = vec2(12, 8), text_align = font.align.CENTER)
-ui.theme_colors(theme, ui.control.BUTTON, surface = #304561, hover = #456481, text = #f0f4fa)
-root := ui.vbox([ui.button("Continue"), ui.button("Options")], spacing = 6)
-ui.set_theme(root, theme)
-free(theme)
-```
-
-Each setting resolves from the nearest attached theme, using its
-control-specific rule before its `ALL` rule. Missing settings fall back
-through ancestor themes. An explicit constructor argument, `ui.style`,
-`ui.set_font`, or `ui.typography` overrides the corresponding theme setting
-on the node. The inherited palette from `ui.theme(node, ...)` can override
-theme colors. A local skin takes precedence over a local painted background,
-which in turn takes precedence over the theme skin. Skin selection checks
-disabled, pressed, hover, focused, and normal in that order. A skin can supply
-the track background for sliders and progress bars. Locale font and direction
-settings keep their priority on localized controls.
-
-`ui.theme_style` and `ui.theme_colors` also accept a final `variation` argument.
-Within each theme, the matching named control and `ALL` style and color
-settings take precedence over base settings. Local overrides still apply.
-
-The `ui.part` enum names the independently painted regions. Existing controls
-use `BACKGROUND` and `FOCUS`, checkbox uses `INDICATOR`, slider and progress
-bar use `TRACK` and `FILL`, sliders and scrollbars use `THUMB`, and option
-button uses `ARROW`. Toggle switches use `TRACK` and `THUMB`, separators use
-`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. SplitPanel,
-HSplit, and VSplit use `DIVIDER` for the full drag area and `HANDLE` for its
-centered grip. Theme the grip separately or use a transparent paint to hide
-it while keeping the drag area. A custom divider without a grip rule paints
-the full divider. SpinBox and ScrollBar buttons resolve hover and press for
-each button.
-
-On a separator, an image or ninepatch `DIVIDER` takes its thickness from
-the image or patch source across the separator's axis. It centers inside
-the content bounds and fits within them. Set the separator's size or
-minimum to make room for thicker art. Solid dividers use a one-pixel stroke.
-
-Popup buttons use `POPUP` for the overlay surface. It uses the pressed state
-during pointer capture, hover while the pointer is inside, and focus while
-the opener has keyboard focus. The disabled opener has no popup surface.
-Retained windows, menus, and dialogs use their focused surface while a
-control in that overlay owns keyboard focus. Title bars can follow the same
-focus, while close and resize controls have their own pointer states. On
-release after a window drag or resize, the hover paint uses the final
-position of the part. Menus and color editors use `ITEM` for rows. Each color
-channel resolves hover and pointer capture on its own row. Color editors use
-`TRACK`, `FILL` and `THUMB` for channel sliders. `SWATCH` paints beneath the
-chosen color in the button and editor, where it shows through according to
-alpha. Text entry uses
-`SELECTION`, `CARET`, and `COMPOSITION` for the selection, insertion caret,
-and composition underline respectively. An image or ninepatch supplies the
-caret's width or the underline's height from its source. Selection and
-composition artwork spans each continuous highlighted region on a visual
-line. Wrapped lines and gaps in bidirectional text start separate regions.
-Selected hard line breaks paint a short span at the visual end of the line,
-including blank lines. This uses the selection skin and also applies to
-line breaks in an active composition.
-Solid carets and underlines are one pixel thick. TextBox, TextArea, and SpinBox
-lay out provisional IME text with the surrounding caption. The IME's
-caret and selected clause use the same skin parts. Committing text updates
-the TextBox or TextArea value and the SpinBox draft. SpinBox updates its
-numeric value through submission, stepping, or focus loss. Changing focus
-discards the provisional text.
-
-The shared editor keeps extended grapheme clusters together during
-selection and deletion. Left and Right move through the caret positions
-of the shaped line, including right-to-left runs. Home and End follow
-the line's paragraph direction. In TextArea, Up and Down retain the
-preferred horizontal position across hard and soft line breaks. Text
-values keep their original UTF-8 encoding.
-Use `ui.control_info(control).parts` to inspect each part's rendered states.
-`ui.control.ALL` lists the union across controls. Live component paints and
-binary themes also accept selectors allowed by earlier SDKs, including those
-that had no rendered state on the chosen part.
-Component paint takes precedence over legacy background skins and built-in
-geometry. Use a transparent color to omit a component or `nil` to restore
-fallback behavior. Images are retained by the skin. Use a zero-border
-`ninepatch` to select an image region without fixed edges.
-
-Each component first checks the node's local rules, then attached themes
-from nearest to farthest. Within each theme, component paints follow the
-same order as style and palette fields. Named control and named `ALL` rules
-precede base control and base `ALL` rules. The active interaction state
-precedes the checkbox's checked or unchecked fallback, then `NORMAL`.
-Focus outlines and editing markers use their own focused or selected states.
-
-Nodes retain attached themes. Themes retain images and fonts independently of
-their source handles. Edits to a theme update every attached subtree. Deep
-copies of collections retain the same theme resource through a separate handle.
-
-### UI interaction
-
-| Function | Behavior |
-| --- | --- |
-| `ui.update(node, position = vec2(0, 0), size) -> bool` | Lays out the tree, handles the current input batch, updates hover and focus, and emits signals. It returns true if the UI consumed input. Supply the same position and size to update and draw. |
-| `ui.focus(node = nil)`, `ui.focused() -> ui_node` | Focus an enabled, visible control, clear focus with nil, or read a borrow of the currently focused control. Invisible and disabled ancestors exclude their descendants. Focusing a laid-out control scrolls it into view. |
-| `ui.select_on_focus(node, enabled = true)` | Opt a TextBox or SpinBox into selecting its contents when it receives focus. Later clicks in an already focused field place the caret normally. |
-| `ui.activate(node)` | Activates a visible, enabled control. For popup buttons, focuses the button and opens or closes its popup. |
-
-Call `ui.update` once per input poll, ordinarily in `update(delta)` before
-`ui.draw` in `draw()`. Repeated calls in the same input batch skip input
-dispatch. A manual loop can call `input.poll()` before updating. A program
-with several panels can update one common root to share focus. Headless input
-tests can supply an explicit size.
-
-Focus paint follows the control's current visibility, enabled ancestors and
-modal scope. Layout or hierarchy changes between input and drawing can hide
-an ineligible focus skin immediately. Interaction updates dispatch focus
-and blur signals.
-
-The topmost eligible control under the pointer receives the press. Pointer
-hit testing uses logical window coordinates and respects ancestor clipping.
-Buttons activate on release over the captured control. A captured slider
-continues tracking outside its original bounds. Touch uses the first finger
-for pointer interaction. Wheel input scrolls the nearest scroll container
-under the pointer.
-
-Tab, Shift+Tab, and the gamepad shoulder buttons cycle focus in tree order. Arrows and the gamepad D-pad
-navigate or change the focused slider or choice, and Enter, Space, or the
-gamepad south button activate a focused control as appropriate. Text editors
-accept native Unicode composition and edit in UTF-8 code points. Shift extends
-selection, and Ctrl or Command with A, C, X or V selects all, copies, cuts or
-pastes. Return submits a textbox. In a textarea Return inserts a newline and
-Ctrl+Return or Command+Return submits. The editor scrolls to keep the caret
-in view.
-
-By default an OptionButton cycles through its choices. In dropdown mode,
-activation or Down opens the list above or below the button, whichever has
-room. Up and Down move the active row. Enter, Space, the gamepad south button,
-or a press and release in the same row selects it. The mouse wheel scrolls a
-list that exceeds the viewport. Escape, the gamepad east button, or a press
-outside dismisses it. Tab dismisses the list and moves focus. The overlay
-draws above its UI tree and is constrained to the draw target.
-
-MenuButton uses the same navigation. Its `ui.value` is -1 before any
-selection and records the last chosen index afterward. Choosing a command
-again emits the index again. OptionButton emits `changed` when the selected
-index changes.
-
-ColorPicker and ColorPickerButton expose a `color` value and emit it through
-`changed` as the user edits. Drag a channel slider, or focus the editor and
-use Up and Down to choose a channel. Left and Right change the selected
-channel by one. Home and End set it to 0 or 255. The color popup keeps the
-current value when dismissed with Escape, Tab, or a press outside. Activating
-the focused button also closes its open popup.
-
-#### Retained popups, dialogs and windows
-
-| Function | Behavior |
-| --- | --- |
-| `ui.popup(children = nil, size = vec2(-1, -1), name = "", modal = false, dismiss_outside = true)` | Owns floating content anchored to the parent's content origin plus its style offset. |
-| `ui.dialog(children = nil, title = "", size = vec2(-1, -1), name = "", dismiss_outside = false)` | Owns a centered modal surface with a title bar and a close control. |
-| `ui.window(children = nil, title = "", size = vec2(-1, -1), name = "", modal = false, resizable = true)` | Owns an in-game floating window with a draggable title bar, close control and optional resize handle. |
-| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open or close a Popup, PopupMenu, Dialog, UIWindow or FileDialog. `ui.popup_open` also reports whether a Tooltip is visible. |
-
-Attach the overlay to the UI tree before opening it. It stays out of its
-parent's layout and draws over the ordinary UI. Use `-1` on either size axis
-to measure it from its content. Overlay bounds are constrained to the viewport.
-Dropdowns and button-opened color editors join the same layer order. Escape or
-the gamepad east button dismisses the top layer first. A press outside closes
-the top layer when `dismiss_outside` is true.
-
-A modal overlay blocks input to the underlying controls and confines focus to
-its own content. Closing it restores the previous focus when that control
-is still eligible. Each overlay emits `.changed(bool)` when opened or closed.
-
-Click a nonmodal window to raise it and bring focus back into it. Drag its
-title to move it or drag its lower-right handle to resize it. `ui.style`
-sets the offset from the parent's content origin and the minimum and maximum
-dimensions. Closing a nonmodal UIWindow also closes overlays it owns.
-Closing a Popup, Dialog or modal UIWindow closes the layers above it.
-
-Theme the overlay surface with `ui.part.POPUP` and the backdrop with
-`ui.part.BACKDROP`. Use `ui.part.TITLE_BAR` and `ui.part.CLOSE` on Dialog
-and UIWindow, and `ui.part.RESIZE` on resizable UIWindow controls.
-
-Run `blit examples/ui_windows.bl` from the source checkout for an audio mixer
-window, nested preset menus, and a modal reset dialog.
-
-#### Tooltips
-
-| Function | Behavior |
-| --- | --- |
-| `ui.tooltip(children = nil, size = vec2(-1, -1), name = "") -> ui_node` | Creates a floating surface that owns a UI node or an array of nodes. Use `ui.label(...)` for plain text. `-1` measures an axis from its content. |
-| `ui.set_tooltip(node, tooltip = nil, delay = 0.5)` | Attaches a Tooltip to a retained node, transferring ownership. Pass nil to remove it. Replacing or clearing a Tooltip frees its content. Passing the same Tooltip updates its delay. |
-
-A Tooltip opens after mouse hover for `delay` seconds of unscaled time. It
-follows the pointer and fits within the viewport. Leaving the owner, clicking,
-scrolling, or navigating dismisses it. The owner may be a passive node such as
-a label. Tooltip content is display-only, so focus and input stay with the
-underlying UI. Use `ui.control.TOOLTIP` and `ui.part.POPUP` to skin the surface.
-
-#### Drag and drop
-
-| Function | Behavior |
-| --- | --- |
-| `ui.drag_source(node, get_data = nil, preview = nil, show_preview = true)` | Register a source. `get_data(source, item)` returns a payload or nil to decline. `item` is the stable row ID for a virtualized collection and nil for an ordinary node. Passing nil removes the registration. |
-| `ui.drop_target(node, can_drop = nil, on_drop = nil, expand_delay)` | Register a destination. `can_drop(target, payload, position)` returns bool. With nil, the target accepts any payload. `on_drop(target, payload, position)` performs the operation and returns void. Both callbacks can take optional fourth and fifth arguments for the target item and placement. Omit `expand_delay` to leave TreeView branches closed on hover. Pass nil for both callbacks to remove the destination. |
-| `ui.start_drag(node, item = nil) -> bool` | Pick up a registered source programmatically. For a collection item, pass its stable ID. Keyboard and controller navigation can then move focus to a drop target. |
-| `ui.drop_at(node, position) -> bool` | Attempt a drop at a logical UI coordinate. With no position, use the visible center of the active collection item or the node. The attempt ends the drag and returns whether the drop succeeded. |
-| `ui.cancel_drag()`, `ui.dragging() -> bool` | Cancel the current drag or check whether a payload is active. |
-| `ui.collection_drop_target(node, position) -> any` | Read an owned `{id, position}` record for a point in the visible part of a laid-out collection. A nil ID with `"after"` appends at the root. A point outside the collection returns nil. Free the record after use. |
-| `ui.can_move_item(source, id, destination, target = nil, position = "after") -> bool` | Check whether the stable item ID can move to the requested placement. A nil target appends at the root. |
-| `ui.move_item(source, id, destination, target = nil, position = "after")` | Reorder or transfer a logical item. Tree branches transfer together between trees, preserving IDs and expansion. Invalid moves, parent cycles, and ID collisions leave both collections intact. |
-
-Drag callbacks are synchronous. A managed payload such as an array or record
-must be owned by `get_data`. Return a new value or an owned copy. The drag
-owns it until the operation ends, and the preview and destination callbacks
-receive borrowed references. Copy data you need after the callback returns.
-Ordinary values such as numbers, colors and strings can be returned directly.
-
-The default preview draws the source using the retained renderer. In a
-virtualized collection it draws the dragged item by ID, using its caption and
-cell skin if its custom row has scrolled out of the pool. A
-`preview(source, payload)` callback can return a new owned UI subtree or nil
-to hide the preview. The drag owns and frees a custom preview. Set
-`show_preview = false` to skip preview construction and drawing. A preview
-draws above the UI and leaves hit testing with the underlying tree.
-
-A pointer drag starts after six logical pixels of movement. Release to drop.
-Escape, the gamepad east button, or loss of window focus cancels a drag.
-During a programmatic drag, press Enter or the gamepad south button to drop
-on the focused target.
-Starting a drag dismisses any active IME composition. Text editing resumes
-when the drag ends.
-Active modals and clipping limit eligible destinations. Programmatic drops
-and collection placement queries use the visible UI viewport of the active
-window or canvas. Collection queries also respect template cell clipping and
-closed overlays. `position` is in the same logical coordinate space as
-`ui.bounds`. Use `ui.part.DROP_INDICATOR` with `ui.state.DRAG_ACCEPTED` and
-`ui.state.DRAG_REJECTED` to skin the destination feedback. The indicator
-paints over the focused destination, including a collection insertion line.
-Use transparent paint to leave the focus skin visible in that state.
-An open PopupMenu takes input priority and prevents drag interactions.
-
-For a collection destination, five-argument callbacks receive `item` and
-`placement` after `position`. `placement` is `"before"`, `"after"`, or, in a
-TreeView, `"inside"`. A nil item with `"after"` appends at the root. Ordinary
-nodes supply nil for both arguments. Use those values with `ui.can_move_item`
-and `ui.move_item`. A visible line shows an insertion boundary, and an inside
-drop highlights the tree row. Hold the pointer near a visible collection edge
-to scroll. Set `expand_delay` on a TreeView target to expand an accepted
-collapsed branch after that many unscaled seconds of hovering inside it.
-
-The source emits `.drag_started` and `.drag_ended(success)`. A destination
-emits `.drag_entered` when it comes under consideration and `.drag_exited`
-when it loses the drag, including at completion. Run
-`blit examples/ui_drag_drop.bl` to move a retained card between two docks.
-Run `blit examples/ui_collection_drag.bl` to reorder or transfer assets among
-a virtualized list, grid, and tree.
-
-#### Menus and commands
-
-| Function | Behavior |
-| --- | --- |
-| `ui.popupmenu(children = nil, size = vec2(-1, -1), name = "") -> ui_node` | Owns MenuItem and HSeparator rows. The popup scrolls when its rows exceed the viewport. |
-| `ui.menuitem(text, submenu = nil, name = "", enabled = true) -> ui_node` | Creates a command, or owns a PopupMenu that opens when the item is activated. A command emits `.pressed` and closes its menu branch. |
-| `ui.menubar(children = nil, spacing, padding, size, name = "") -> ui_node` | Arranges MenuItem controls on a horizontal bar. |
-
-A PopupMenu owned by an item in a MenuBar opens above or below that item.
-Nested submenus open to the right or left of their parent menu. A standalone
-PopupMenu uses its parent's content origin and style offset, so it can serve
-as a context menu opened with `ui.open_popup`. Menus share the retained
-overlay stack and emit `.changed(bool)` when opened and closed.
-
-Up, Down, Home, and End move between enabled commands. Right opens a
-submenu, and Left or Escape closes it and returns focus to its opener.
-Left and Right also navigate the MenuBar. Enter, Space, or the gamepad south
-button activates the current item. Use the equivalent D-pad directions to
-navigate. A mouse can open submenus and switch MenuBar menus by moving over
-their items once the first menu is open. Touch can tap to open and select.
-A press outside the menu chain dismisses it. Closing a PopupMenu also closes
-its nested submenus. Tab dismisses the chain and moves focus through the
-containing tree. A pointer selection requires a release over the captured
-command within the visible UI viewport. The pressed paint ends on release,
-including when keyboard navigation shares the same input frame.
-
-Skin the bar with `ui.part.BACKGROUND`, the popup with `ui.part.POPUP`, its
-rows with `ui.part.ITEM`, submenu indicators with `ui.part.SUBMENU`, and
-HSeparator lines with `ui.part.DIVIDER`. The open submenu's item uses the
-`SELECTED` paint as its fallback.
-
-#### Local file and folder selection
-
-| Function | Behavior |
-| --- | --- |
-| `ui.filedialog(location = ".", directories = false, extension = "", title, size, name = "") -> ui_node` | Creates a retained modal picker for an existing local file or folder. The initial location is resolved from the project root. |
-| `ui.file_dialog_location(node) -> string` | Returns the picker's current absolute folder. |
-| `ui.set_file_dialog_location(node, location)` | Navigates to a folder. Relative paths are resolved from the folder currently shown. An unavailable folder raises an error and preserves the current listing. |
-
-Attach the picker to the UI tree and open it with `ui.open_popup`. The picker
-refreshes its current folder on each open. File mode lists folders and
-matching regular files. `extension` accepts a single suffix with or without
-a leading dot and compares ASCII letters case-insensitively. Folder mode
-lists folders. Listings come from the local filesystem and use the
-virtualized ListView.
-
-Use Up to navigate to the parent folder. Enter or Go in the location field
-opens a typed folder or accepts an existing matching file. Enter on a list
-row opens a folder or accepts a file. The confirmation button selects the
-highlighted file or folder. In folder mode it chooses the current folder
-when no row is selected. Escape, Cancel, and the title-bar close control
-dismiss the picker without submitting a selection.
-
-`.submitted` emits the selected absolute path. `ui.value` returns that path
-until the picker reopens, when it resets to nil. `.changed` reports whether
-the picker opened or closed. The composed parts are private, and
-`ui.focused` reports the picker when an internal field or button has focus.
-Style the frame with `ui.control.FILEDIALOG` and the same parts as Dialog.
-Internal controls use theme variations such as `file_dialog.location`,
-`file_dialog.entries`, `file_dialog.cancel`, and `file_dialog.confirm`.
-
-Run `blit examples/ui_file_dialog.bl` for a local JSON-file and folder picker.
-
-Connect a node's signal with `node.pressed.connect(callback)`. Buttons,
-texture buttons and custom nodes expose `.pressed`. Focusable controls
-expose `.focused` and `.blurred`. The `.changed` signal passes the new
-checkbox boolean, slider/progress float, option index, color or text string. Assigning
-the same value emits no change. Text controls expose `.submitted`, which
-passes the current string. All signals belong to the node and are released
-with it.
-
 ## Layered scenes
 
 `import scene`
@@ -2730,8 +1822,7 @@ synchronously. They may start ordinary coroutines. The runtime dispatches each
 phase by ascending layer with insertion order breaking ties. The active flag
 controls update callbacks, pending scene coroutines and subscriptions. The
 visible flag independently controls drawing. The input flag suppresses input
-events, text, action values, pointer readings and UI interaction in that
-instance. Input device management and binding configuration remain
+events, text, action values and pointer readings in that instance. Input device management and binding configuration remain
 program-wide. Adding an instance leaves other layers active.
 
 Coroutines retain their launching scene contexts even when they invoke a
@@ -2751,7 +1842,7 @@ development run. Compilation caches previously loaded files for that run.
 
 ### Canvas transitions
 
-`scene.transition(from, to, progress, style = scene.transition_type.CROSSFADE, bounds, direction = scene.direction.LEFT, fade_color = #000000ff, block_size = 24, seed = 0, linear = true, effect)`
+`scene.transition(from, to, progress, style = scene.transition_type.CROSSFADE, bounds, direction = scene.direction.LEFT, fade_color = #000000ff, block_size = 24, seed = 0, linear, effect)`
 composes two canvases onto the current drawing surface. Progress ranges from
 zero to one. Omit bounds to cover the target. Use `scene.transition_type`
 members `CROSSFADE`, `FADE`, `CIRCLE`, `WIPE`, `SLIDE`, `PIXELATE` or
@@ -2760,7 +1851,7 @@ members `CROSSFADE`, `FADE`, `CIRCLE`, `WIPE`, `SLIDE`, `PIXELATE` or
 through the supplied color. Pixelate uses a maximum block size in target
 pixels, and dissolve is repeatable for the same seed and bounds.
 
-Inputs use premultiplied alpha. Built-in transitions use screen coordinates
+Inputs use premultiplied alpha. Omit the filter override to use the active target's sampling policy. Built-in transitions use screen coordinates
 and the target's current blend and clipping settings. A custom `effect` is a
 synchronous function receiving the two canvases, a float progress and a
 destination rectangle. It can use ordinary drawing and blit calls. The
@@ -2797,7 +1888,6 @@ catalog for the same tag replaces its messages.
 | `locale.plural(count, language) -> locale.plural_form` | Reads the CLDR cardinal category as `ZERO`, `ONE`, `TWO`, `FEW`, `MANY` or `OTHER`. Omitted language uses the active tag. |
 | `locale.direction(language) -> font.direction` | Returns the resolved text direction, either `font.direction.LTR` or `font.direction.RTL`. Omitted language uses the active tag. |
 | `locale.set_font(language, font)`, `locale.font(language)` | Store a font for a loaded catalog or obtain an owned copy of the selected font. Omit the font to clear an association. Font lookup tries the selected language, its parents and the fallback chain. |
-| `locale.bind(node, key, parameters, count)`, `locale.unbind(node)` | Localize a retained text control. The node owns the binding and a snapshot of its parameters. Unbinding preserves the displayed caption and restores the node's ordinary font and direction. |
 
 Message lookup tries the active tag, its parent tags, the fallback tag and its
 parents. A missing key returns the key itself and warns once per active
@@ -3127,12 +2217,22 @@ Numeric conversion targets are `number`, `byte`, `short`, `int` and `float`. The
 | `asin(value)`, `acos(value)`, `atan(value)`, `atan2(y, x)` | Return degrees. `asin` and `acos` accept `[-1, 1]`. |
 | `min(left, right)`, `max(left, right)` | Compare numeric values exactly and return the selected original value. Equal arguments select the first. |
 | `abs(value)`, `sign(value)` | Return the absolute value or the sign as −1, 0, or 1. The absolute value of the minimum signed integer raises an overflow error. |
-| `floor(value)`, `ceil(value)`, `round(value)`, `trunc(value)` | Round down, up, to the nearest whole number with ties away from zero, or toward zero. Preserve integer arguments. |
+| `math.floor(value, digits = 0)` | Rounds toward negative infinity. |
+| `math.ceil(value, digits = 0)` | Rounds toward positive infinity. |
+| `math.round(value, digits = 0)` | Rounds to the nearest value at the requested precision, with ties away from zero. |
+| `math.trunc(value, digits = 0)` | Rounds toward zero. |
 | `sqrt(value)`, `pow(base, exponent)`, `exp(value)` | Compute square roots, powers, and the natural exponential. Invalid real domains and nonfinite results raise errors. |
 | `log(value)`, `log2(value)`, `log10(value)` | Compute logarithms of positive inputs in bases e, 2, or 10. |
 | `approximately(left, right, epsilon = 1e-9)` | Compare the absolute difference to the tolerance scaled by the greater of 1 and the operands' magnitudes. A zero tolerance uses exact float equality. |
 | `deg_to_rad(angle)`, `rad_to_deg(angle)` | Convert between degrees and radians. |
 | `lerp_angle(start, finish, amount)`, `move_toward_angle(value, target, delta)` | Follow the shortest arc in degrees. A half-turn follows the negative direction. The result remains relative to the starting angle and can lie outside `[0, 360)`. |
+
+Rounding accepts whole-number `digits` from 0 through 15. Omitting it
+rounds to whole units. Integer arguments retain their exact values.
+For floating-point inputs the result is a binary64 approximation of the
+rounded decimal value. A decimal boundary uses its nearest binary64
+representation. When the decimal step is smaller than the available
+binary64 spacing, a sufficiently large value is returned unchanged.
 
 Operations that use binary64 require exact conversion of integer arguments and reject nonfinite results.
 `math.PI`, `math.TAU` and `math.E` are binary64 constants.
@@ -3140,6 +2240,9 @@ Operations that use binary64 require exact conversion of integer arguments and r
 ```blit
 import math
 assert(math.div(-10, 4) == -2)
+assert(math.round(1004.23543, 2) == 1004.24)
+assert(math.floor(-1004.23543, 2) == -1004.24)
+assert(math.trunc(-1004.23543, 2) == -1004.23)
 ```
 
 ## Text

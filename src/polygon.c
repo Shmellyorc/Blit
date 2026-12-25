@@ -45,8 +45,7 @@ static bool is_ear(const Vec2 *polygon, const unsigned *indices, size_t count, s
     return true;
 }
 
-PolygonStatus polygon_partition(const Vec2 *points, size_t length, double coordinate_limit, size_t max_vertices,
-                                PolygonPart parts[POLYGON_PART_LIMIT], size_t *part_count)
+PolygonStatus polygon_contour(const Vec2 *points, size_t length, double coordinate_limit, PolygonContour *contour)
 {
     if (length < 3 || length > POLYGON_POINT_LIMIT) {
         return POLYGON_INVALID_POINTS;
@@ -62,22 +61,33 @@ PolygonStatus polygon_partition(const Vec2 *points, size_t length, double coordi
             }
         }
     }
-    unsigned indices[POLYGON_POINT_LIMIT];
-    size_t count = 0;
+    contour->count = 0;
     double twice_area = 0;
     for (size_t i = 0; i < length; ++i) {
         Vec2 previous = points[(i + length - 1) % length], point = points[i], next = points[(i + 1) % length];
         twice_area += cross(points[0], point, next);
         if (cross(previous, point, next) != 0) {
-            indices[count++] = (unsigned)i;
+            contour->indices[contour->count++] = (unsigned)i;
         } else if (!point_in_box(point, previous, next)) {
             return POLYGON_FOLDED_EDGE;
         }
     }
-    if (twice_area == 0 || count < 3) {
+    if (twice_area == 0 || contour->count < 3) {
         return POLYGON_NO_AREA;
     }
-    double sign = twice_area > 0 ? 1 : -1;
+    contour->winding = twice_area > 0 ? 1 : -1;
+    return POLYGON_OK;
+}
+
+PolygonStatus polygon_partition(const Vec2 *points, size_t length, double coordinate_limit, size_t max_vertices,
+                                PolygonPart parts[POLYGON_PART_LIMIT], size_t *part_count)
+{
+    PolygonContour contour;
+    PolygonStatus status = polygon_contour(points, length, coordinate_limit, &contour);
+    if (status != POLYGON_OK) return status;
+    unsigned *indices = contour.indices;
+    size_t count = contour.count;
+    int sign = contour.winding;
     *part_count = 0;
     if (max_vertices > 3) {
         size_t i = 0;

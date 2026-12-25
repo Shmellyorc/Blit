@@ -170,17 +170,10 @@ path segment, `?` matches one Unicode character, and a full `**` segment spans
 zero or more segments. The compiled program and notices are included
 independently of those lists.
 
-Selected UI blueprints bring their referenced images, fonts and theme files
-into the package, including assets outside the include patterns. An explicit
-exclude that matches a required resource raises an error naming the blueprint
-and resource. Publishing validates nested blueprint dependencies before it
-packs the flattened asset. `blit.project` and legacy `.uiproject` and
-`publish.json` files stay in the authoring project.
-
-Selected `.uitheme` assets bring their own referenced images and fonts into
-the package. This also applies to a theme brought in by a blueprint. An
-excluded theme resource raises a build error with the theme and resource
-paths. A theme in a mounted expansion resolves its media in that expansion.
+Selected `.texturefont` descriptors bring the PNG sheets they reference into the
+package, including sheets outside the include patterns. Publishing reports an
+error when the required sheet is missing or explicitly excluded. Source project
+manifests stay in the development project.
 
 Reachable imports compile with the entry. The build also compiles the `.bl`
 scripts found by the scan, excluding `.test.bl` files and snippets under

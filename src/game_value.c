@@ -72,18 +72,25 @@ typedef struct {
     const char *name;
     Type type;
     Type call_result;
+    bool read_only;
 } Member;
 
 static const Member vector_members[] = {
     {.name = "x", .type = TYPE_NUMBER}, {.name = "y", .type = TYPE_NUMBER},
-    {"length", TYPE_FN, TYPE_NUMBER}, {"normalized", TYPE_FN, TYPE_VEC2},
-    {"angle", TYPE_FN, TYPE_NUMBER}, {"dot", TYPE_FN, TYPE_NUMBER}, {"rotated", TYPE_FN, TYPE_VEC2},
+    {"length", TYPE_FN, TYPE_NUMBER, false}, {"normalized", TYPE_FN, TYPE_VEC2, false},
+    {"angle", TYPE_FN, TYPE_NUMBER, false}, {"dot", TYPE_FN, TYPE_NUMBER, false}, {"rotated", TYPE_FN, TYPE_VEC2, false},
 };
 
+enum { RECT_X, RECT_Y, RECT_WIDTH, RECT_HEIGHT, RECT_POSITION, RECT_SIZE, RECT_LEFT, RECT_RIGHT, RECT_TOP, RECT_BOTTOM };
+
 static const Member rect_members[] = {
-    {.name = "x", .type = TYPE_NUMBER}, {.name = "y", .type = TYPE_NUMBER},
-    {.name = "width", .type = TYPE_NUMBER}, {.name = "height", .type = TYPE_NUMBER},
-    {.name = "position", .type = TYPE_VEC2}, {.name = "size", .type = TYPE_VEC2},
+    [RECT_X] = {.name = "x", .type = TYPE_NUMBER}, [RECT_Y] = {.name = "y", .type = TYPE_NUMBER},
+    [RECT_WIDTH] = {.name = "width", .type = TYPE_NUMBER}, [RECT_HEIGHT] = {.name = "height", .type = TYPE_NUMBER},
+    [RECT_POSITION] = {.name = "position", .type = TYPE_VEC2}, [RECT_SIZE] = {.name = "size", .type = TYPE_VEC2},
+    [RECT_LEFT] = {.name = "left", .type = TYPE_NUMBER, .read_only = true},
+    [RECT_RIGHT] = {.name = "right", .type = TYPE_NUMBER, .read_only = true},
+    [RECT_TOP] = {.name = "top", .type = TYPE_NUMBER, .read_only = true},
+    [RECT_BOTTOM] = {.name = "bottom", .type = TYPE_NUMBER, .read_only = true},
 };
 
 static const Member color_members[] = {
@@ -111,6 +118,16 @@ Value value_color(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     return (Value){VALUE_COLOR, {.color = (uint32_t)r << 24 | (uint32_t)g << 16 |
                                         (uint32_t)b << 8 | a}};
+}
+
+const char *color_constructor_error(unsigned channels)
+{
+    bool red = (channels & 1u) != 0, green = (channels & 2u) != 0;
+    bool blue = (channels & 4u) != 0, alpha = (channels & 8u) != 0;
+    if (!red) return "color requires a red or grayscale channel";
+    if (blue && !green) return "RGB color requires a green channel";
+    if (!blue && green && alpha) return "grayscale color alpha was supplied twice";
+    return NULL;
 }
 
 Value color_literal(Text text)
@@ -145,7 +162,8 @@ NativeMember game_member_at(Type type, size_t index)
         game_vector_parameter((VectorMethod)(index - 2)) : NULL;
     return (NativeMember){.name = text_from_cstr(member->name), .type = member->type,
                           .call_result = member->call_result, .parameters = parameter,
-                          .parameter_count = parameter ? 1 : 0, .minimum_arguments = parameter ? 1 : 0};
+                          .parameter_count = parameter ? 1 : 0, .minimum_arguments = parameter ? 1 : 0,
+                          .read_only = member->read_only};
 }
 
 const ParameterInfo *game_vector_parameter(VectorMethod method)
@@ -173,13 +191,6 @@ static const Member *find_member(Type type, Text name, size_t *index)
         }
     }
     return NULL;
-}
-
-Type game_member_type(Type type, Text name)
-{
-    size_t index;
-    const Member *member = find_member(type, name, &index);
-    return member ? member->type : TYPE_INFER;
 }
 
 static Value decimal(double value)
@@ -212,12 +223,19 @@ const char *game_member(Value receiver, Text name, Value *result)
     } else if (receiver.kind == VALUE_RECT) {
         Rect rect = receiver.as.rect;
         switch (index) {
-        case 0: *result = decimal(rect.x); break;
-        case 1: *result = decimal(rect.y); break;
-        case 2: *result = decimal(rect.width); break;
-        case 3: *result = decimal(rect.height); break;
-        case 4: *result = value_vec2(rect.x, rect.y); break;
-        default: *result = value_vec2(rect.width, rect.height); break;
+        case RECT_X: case RECT_LEFT: *result = decimal(rect.x); break;
+        case RECT_Y: case RECT_TOP: *result = decimal(rect.y); break;
+        case RECT_WIDTH: *result = decimal(rect.width); break;
+        case RECT_HEIGHT: *result = decimal(rect.height); break;
+        case RECT_POSITION: *result = value_vec2(rect.x, rect.y); break;
+        case RECT_SIZE: *result = value_vec2(rect.width, rect.height); break;
+        case RECT_RIGHT: case RECT_BOTTOM: {
+            double edge = index == RECT_RIGHT ? rect.x + rect.width : rect.y + rect.height;
+            if (!isfinite(edge)) return "rectangle edge is outside the finite binary64 range";
+            *result = decimal(edge);
+            break;
+        }
+        default: return "unknown rectangle property";
         }
     } else {
         *result = value_integer((receiver.as.color >> (24 - (unsigned)index * 8)) & UINT32_C(255));
@@ -232,6 +250,7 @@ const char *game_member_set(Value receiver, Text name, Value input, Value *resul
     if (!member || member->type == TYPE_FN) {
         return "game value has no writable member with that name";
     }
+    if (member->read_only) return "game value property is read-only";
     *result = receiver;
     Value cast;
     if (receiver.kind == VALUE_NINEPATCH) {
@@ -272,12 +291,13 @@ const char *game_member_set(Value receiver, Text name, Value input, Value *resul
         return NULL;
     }
     switch (index) {
-    case 0: result->as.rect.x = cast.as.decimal; break;
-    case 1: result->as.rect.y = cast.as.decimal; break;
-    case 2: result->as.rect.width = cast.as.decimal; break;
-    case 3: result->as.rect.height = cast.as.decimal; break;
-    case 4: result->as.rect.x = cast.as.vec2.x; result->as.rect.y = cast.as.vec2.y; break;
-    default: result->as.rect.width = cast.as.vec2.x; result->as.rect.height = cast.as.vec2.y; break;
+    case RECT_X: result->as.rect.x = cast.as.decimal; break;
+    case RECT_Y: result->as.rect.y = cast.as.decimal; break;
+    case RECT_WIDTH: result->as.rect.width = cast.as.decimal; break;
+    case RECT_HEIGHT: result->as.rect.height = cast.as.decimal; break;
+    case RECT_POSITION: result->as.rect.x = cast.as.vec2.x; result->as.rect.y = cast.as.vec2.y; break;
+    case RECT_SIZE: result->as.rect.width = cast.as.vec2.x; result->as.rect.height = cast.as.vec2.y; break;
+    default: return "game value property is read-only";
     }
     return result->as.rect.width < 0 || result->as.rect.height < 0 ?
         "rectangle dimensions must be nonnegative" : NULL;

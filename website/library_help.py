@@ -64,9 +64,8 @@ def parameters(row, forms):
     cells = []
     for arg in args:
         key, _, kind = arg.lstrip("?").partition(" : ")
-        group = "ui" if mod == "ui_node" else mod
-        help_text = (PARAMETERS.get(f"{group}.{name}.{key}")
-                     or PARAMETERS.get(f"{group}.{key}") or PARAMETERS.get(key))
+        help_text = (PARAMETERS.get(f"{mod}.{name}.{key}")
+                     or PARAMETERS.get(f"{mod}.{key}") or PARAMETERS.get(key))
         if not help_text:
             raise ValueError(f"Describe the parameter {mod}.{name}.{key}")
         optional = ""
@@ -74,9 +73,8 @@ def parameters(row, forms):
             values = {value for form in forms for value in re.findall(
                 rf'\b{re.escape(key)}(?: : [\w.\[\]]+)? = ("[^"]*"|\w+\([^()]*\)|[^,) ]+)', form)}
             fallback = (DEFAULTS.get(f"{mod}.{name}.{key}")
-                        or DEFAULTS.get(f"{group}.{name}.{key}")
-                        or DEFAULTS.get(f"{group}.{name}.*")
-                        or DEFAULTS.get(f"{group}.{key}"))
+                        or DEFAULTS.get(f"{mod}.{name}.*")
+                        or DEFAULTS.get(f"{mod}.{key}"))
             if len(values) == 1 and values != {"omitted"}:
                 value = values.pop()
                 optional = f'Default <code>{esc(value)}</code>.'
@@ -94,7 +92,7 @@ OWNED_RESOURCES = set("""
     animation animator archive camera canvas checked_binary file font http_request image
     net_host particle_emitter path_grid physics_body physics_joint physics_world preload_batch
     random_generator room_stream socket_handle sound spatial_index tile_collision tile_world
-    tilemap timer tween ui_blueprint ui_theme websocket
+    tilemap timer tween websocket
 """.split())
 
 OPTIONAL_RESOURCES = {
@@ -103,7 +101,6 @@ OPTIONAL_RESOURCES = {
     ("physics", "raycast"), ("resource", "take_preloaded"), ("steam", "cloud_read"),
     ("system", "battery"), ("tcp", "accept"), ("tcp", "receive"),
     ("tilemap", "background_image"), ("tilemap", "raycast"), ("udp", "receive"),
-    ("ui", "collection_drop_target"), ("ui", "item_row"), ("ui", "tree_drop_target"),
     ("ws", "receive"),
 }
 
@@ -126,8 +123,6 @@ ANY_RESULTS = {
     ("steam", "result"): "The completed ticket value, or nil while pending. Free any returned owned dictionary or array.",
     ("resource", "info"): "An owned inspection dictionary, or nil if unavailable. Free the dictionary when finished.",
     ("tilemap", "instantiate"): "The result of the registered factory, or nil if no factory matches. Manage any returned owned resource in your game.",
-    ("ui", "get_property"): "The current property value. Dictionary and array values are owned snapshots that must be freed.",
-    ("ui", "item_row"): "An owned dictionary containing the item ID and a borrowed row node, or nil. Free the dictionary without freeing the row.",
 }
 
 
@@ -151,20 +146,12 @@ def result_help(row):
         text = "Playback ends on completion or stop. The voice then expires."
     elif result == "tile_room":
         text = "The stream owns the room. Use it only while it is loaded."
-    elif result == "ui_node":
-        text = "Free an independent node when finished. Once attached, its parent owns it."
     elif result == "scene_instance" or (mod == "scene" and name in {"current", "get"}):
         text = "The scene manager owns the instance. Use <code>scene.remove()</code> to unload it."
     elif result == "net_peer":
         text = "The connection owns this handle. It expires on disconnect."
-    elif result == "any" and mod in ("ui", "ui_node") and name in {
-        "find", "child", "parent", "focused", "get_tooltip", "pick"
-    }:
-        text = "If a node is found, it belongs to the interface. Do not free it separately."
     elif result == "any" and (mod, name) in OPTIONAL_RESOURCES:
         text = "If the result is not <code>nil</code>, call <code>free()</code> when finished."
-    elif mod == "ui" and name == "animator":
-        text = "The AnimatedImage owns the player. Use the borrowed handle while the control is alive."
     elif result in OWNED_RESOURCES:
         text = "Call <code>free()</code> on this resource when you finish using it."
     elif result in ("array", "dict"):

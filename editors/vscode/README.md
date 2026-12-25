@@ -6,10 +6,6 @@ Use **Go to Definition** on a built-in type such as `vec2` to read its local
 API reference. Completion and signature help show the arguments to supply
 for instance methods and supported static calls.
 
-Completion includes hierarchy names from known local UI blueprints. Use
-**Go to Definition** on a named node to inspect the saved asset's scoped
-reference listing.
-
 Install the Blit SDK and place its `bin` directory on `PATH`. For an SDK in a
 different location, set `blit.languageServer.path` and `blit.debugger.path`
 to the corresponding executables.

@@ -1,4 +1,4 @@
-#include "ui_asset.h"
+#include "texture_font_asset.h"
 #include "vm.h"
 #include "jit.h"
 #include "crash_report.h"
@@ -38,6 +38,7 @@
 #include "platform.h"
 #include "graphics.h"
 #include "draw_geometry.h"
+#include "polygon.h"
 #include "debug_draw.h"
 #include "image.h"
 #include "camera.h"
@@ -55,16 +56,6 @@
 #include "tile_world.h"
 #include "pathfinding.h"
 #include "particles.h"
-#include "ui_registry.h"
-#include "ui_blueprint_runtime.h"
-#include "ui_contract.h"
-#include "blit_defs.h"
-#include "ui_blueprint_author.h"
-#include "ui_blueprint_project.h"
-#include "ui_workspace.h"
-#include "ui_theme_document.h"
-#include "ui_file_dialog.h"
-#include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
 #include "localization.h"
 #endif
@@ -318,9 +309,6 @@ struct Vm {
     AssetWatches watches;
 #ifdef BLIT_ENABLE_LOCALE
     Localization localization;
-    ObjectHandle *localized_nodes;
-    size_t localized_count;
-    size_t localized_capacity;
 #endif
     uint64_t last_frame;
     uint64_t last_scope;
@@ -376,13 +364,6 @@ struct Vm {
     AnimationSystem animations;
     TweenSystem tweens;
     ParticleSystem particles;
-    UiInteraction ui;
-    UiPickerMode color_picker_mode;
-    Fiber ui_drag_fiber;
-    bool ui_drag_callback;
-    bool ui_row_building;
-    ObjectHandle ui_binding_row;
-    HeapMutationGuard *ui_binding_guard;
     SoundCache sounds;
     Audio *audio;
     Frame test_origin;
@@ -419,8 +400,8 @@ static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSi
                           uint32_t destination, const Value *captured);
 static Cell *frame_capture(const Frame *frame, uint32_t index);
 static bool own_image(Vm *vm, const Frame *frame, Image *image, Value *result);
+static bool draw_source(Vm *vm, const Frame *frame, Value value, TextureSource *source, const char *type_error);
 static bool valid_utf8(Text text);
-static bool ui_node_member_value(Vm *vm, const Frame *frame, Value node, Value member, Value *result);
 static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
                                  Value *result, bool awaited, const Value *receiver);
 static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
@@ -926,7 +907,17 @@ static bool bind_arguments(Vm *vm, const Frame *caller, CallSite site, const Par
             heap_note_temporary_borrow(&vm->heap, argument, caller->id,
                                        (AllocationSite){&caller->fn->module->source, arg.span});
         }
-        if (!initialize_slot(vm, caller, arg.span, &destination[index], params[index].type,
+        Type type = params[index].type;
+        Type alternate = params[index].alternate;
+        if (alternate) {
+            Type actual = value_type(argument);
+            if (actual != type && actual != alternate) {
+                return vm_error(vm, caller, arg.span, "BL5001", "expected %s or %s, got %s",
+                                type_name(type), type_name(alternate), type_name(actual));
+            }
+            type = actual;
+        }
+        if (!initialize_slot(vm, caller, arg.span, &destination[index], type,
                              access == ARGUMENT_BORROW ? heap_borrow(argument) : argument, NULL)) {
             return false;
         }
@@ -1150,35 +1141,6 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
         }
         return true;
     }
-    if (value.kind == VALUE_UI_NODE) {
-        Text key = value_type(index) == TYPE_STRING ? value_string_text(index) : (Text){0};
-        bool named = text_equal(key, text_from_cstr("nodes"));
-        if (named || text_equal(key, text_from_cstr("refs"))) {
-            if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) return false;
-            *result = (Value){.kind = named ? VALUE_UI_NODES : VALUE_UI_REFS, .as.object.handle = value.as.object.handle};
-            return true;
-        }
-        return ui_node_member_value(vm, frame, value, index, result);
-    }
-    if (value.kind == VALUE_UI_REFS || value.kind == VALUE_UI_NODES) {
-        if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) return false;
-        bool named = value.kind == VALUE_UI_NODES;
-        if (value_type(index) != TYPE_STRING)
-            return runtime_error(vm, frame, named ? "UI node names must be strings" : "UI reference names must be strings");
-        UiNode *node = heap_ui_node(&vm->heap, value.as.object.handle);
-        ObjectHandle handle;
-        Text name = value_string_text(index);
-        bool ambiguous = false;
-        bool found = named ? ui_blueprint_node_named(node, name, &handle, &ambiguous) :
-                             ui_blueprint_node_ref(node, name, &handle);
-        if (!found && named)
-            return vm_error(vm, frame, span, "BL5001", ambiguous ? "ambiguous UI blueprint node '%.*s'" :
-                            "unknown UI blueprint node '%.*s'", (int)name.length, name.data);
-        if (!found)
-            return vm_error(vm, frame, span, "BL5001", "unknown UI reference '%.*s'", (int)name.length, name.data);
-        *result = (Value){.kind = VALUE_UI_NODE, .as.object.handle = handle};
-        return check_heap(vm, frame, span, heap_check(&vm->heap, *result));
-    }
     if (value_type(value) != TYPE_STRING) {
         return runtime_error(vm, frame, "indexing requires a collection or string");
     }
@@ -1194,8 +1156,9 @@ static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, V
         NativeId method = native_method(type, value_string_text(index));
         if (method != NATIVE_COUNT) {
             if (type == TYPE_VEC2) {
-                unsigned offset = (unsigned)(method - NATIVE_VEC2_LENGTH_SQUARED);
-                VectorMethod vector = (VectorMethod)(VECTOR_LENGTH_SQUARED + offset);
+                VectorMethod vector = method >= NATIVE_VEC2_ABS ?
+                    (VectorMethod)(VECTOR_ABS + (unsigned)(method - NATIVE_VEC2_ABS)) :
+                    (VectorMethod)(VECTOR_LENGTH_SQUARED + (unsigned)(method - NATIVE_VEC2_LENGTH_SQUARED));
                 *result = (Value){VALUE_VECTOR_METHOD, {.vector_method = {value.as.vec2, vector}}};
             } else if (type == TYPE_RECT) {
                 unsigned offset = (unsigned)(method - NATIVE_RECT_CENTER);
@@ -1704,7 +1667,7 @@ static bool file_operation_error(Vm *vm, const Frame *frame, NativeId operation,
                          operation == NATIVE_CHECKED_SAVE ? "binary" :
                          operation == NATIVE_INPUT_SAVE_BINDINGS || operation == NATIVE_INPUT_LOAD_BINDINGS ? "input" :
                          operation >= NATIVE_IMAGE_CREATE && operation <= NATIVE_IMAGE_PALETTE ? "image" :
-                         operation >= NATIVE_FONT_DEFAULT && operation <= NATIVE_FONT_MEASURE ? "font" : "archive";
+                         operation >= NATIVE_FONT_DEFAULT && operation <= NATIVE_LEGACY_FONT_MEASURE ? "font" : "archive";
     if (path) {
         return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s '%s': %s",
                         module, natives[operation].name.data, path, message);
@@ -3429,10 +3392,6 @@ static bool window_create(Vm *vm, const Frame *frame, const Slot *args, bool ver
         .has_filter = args[10].bound,
         .filter = args[10].bound ? (ViewportFilter)args[10].value.as.enumeration.integer : VIEWPORT_FILTER_NEAREST,
     };
-    if (version_3 && !config.has_filter && config.mode != VIEWPORT_V3_PIXEL_PERFECT && config.mode != VIEWPORT_NONE) {
-        config.has_filter = true;
-        config.filter = VIEWPORT_FILTER_LINEAR;
-    }
     if (!nonnegative_int_pair(args, &config.width, &config.height) ||
         !nonnegative_int_pair((Slot[]){args[3].bound ? args[3] : args[0], args[4].bound ? args[4] : args[1]},
                           &config.logical_width, &config.logical_height)) {
@@ -3763,6 +3722,21 @@ static bool apply_draw_camera(Vm *vm, const Frame *frame)
     return !failure || runtime_error(vm, frame, failure);
 }
 
+static bool draw_polygon_points(Vm *vm, const Frame *frame, Value array, Vec2 *points, size_t *count)
+{
+    Span span = active_span(frame);
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, array, count))) return false;
+    if (*count < 3 || *count > POLYGON_POINT_LIMIT + 1)
+        return runtime_error(vm, frame, "draw.polygon: polygon needs 3..128 distinct points");
+    for (size_t i = 0; i < *count; ++i) {
+        Value point;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, array, i, &point))) return false;
+        if (point.kind != VALUE_VEC2) return runtime_error(vm, frame, "draw.polygon: polygon points must be vec2");
+        points[i] = point.as.vec2;
+    }
+    return true;
+}
+
 static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
 {
     if (!apply_draw_camera(vm, frame)) {
@@ -3786,46 +3760,55 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
                                 !args[4].bound || args[4].value.as.boolean,
                                 args[5].bound ? args[5].value.as.decimal : 1, args[3].value.as.color);
         break;
+    case NATIVE_DRAW_ROUNDED_RECT:
+        failure = draw_rounded_rect(graphics, args[0].value.as.rect, args[2].value.as.decimal,
+                                    !args[3].bound || args[3].value.as.boolean,
+                                    args[4].bound ? args[4].value.as.decimal : 1, args[1].value.as.color);
+        break;
+    case NATIVE_DRAW_POLYGON: {
+        Vec2 points[POLYGON_POINT_LIMIT + 1];
+        size_t count;
+        if (!draw_polygon_points(vm, frame, args[0].value, points, &count)) return false;
+        failure = draw_polygon(graphics, points, count, !args[2].bound || args[2].value.as.boolean,
+                               args[3].bound ? args[3].value.as.decimal : 1, args[1].value.as.color);
+        break;
+    }
     case NATIVE_DRAW_CIRCLE:
         failure = draw_circle(graphics, args[0].value.as.vec2, args[1].value.as.decimal,
                               !args[3].bound || args[3].value.as.boolean,
                               args[4].bound ? args[4].value.as.decimal : 1, args[2].value.as.color);
         break;
     case NATIVE_DRAW_BLIT: {
+        TextureSource source = {0};
+        if (!draw_source(vm, frame, args[0].value, &source, "draw.blit expects an image, canvas or animation instance")) {
+            return false;
+        }
+        if (!source.image && !source.canvas) return true;
         SpriteDraw options = {
-            .position = args[1].value.as.vec2,
             .has_region = args[2].bound,
             .region = args[2].bound ? args[2].value.as.rect : (Rect){0},
             .scale = args[3].bound ? args[3].value.as.vec2 : (Vec2){1, 1},
             .rotation = args[4].bound ? args[4].value.as.decimal : 0,
             .origin = args[5].bound ? args[5].value.as.vec2 : (Vec2){0, 0},
             .tint = args[6].bound ? args[6].value.as.color : UINT32_MAX,
-            .linear = args[7].bound && args[7].value.as.boolean,
-            .has_filter = args[7].bound,
         };
-        if (args[0].value.kind == VALUE_CANVAS) {
-            Canvas *canvas;
-            if (!check_heap(vm, frame, active_span(frame), heap_get_canvas(&vm->heap, args[0].value, &canvas))) {
-                return false;
+        if (args[1].value.kind == VALUE_RECT) {
+            Rect destination = args[1].value.as.rect;
+            if (!(destination.width >= 0 && destination.height >= 0 &&
+                  isfinite(destination.width) && isfinite(destination.height))) {
+                return runtime_error(vm, frame, "draw.blit destination dimensions must be finite and nonnegative");
             }
-            failure = graphics_blit_canvas(graphics, canvas, &options);
-        } else if (args[0].value.kind == VALUE_IMAGE) {
-            Image *image;
-            if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &image))) {
-                return false;
+            options.position = (Vec2){destination.x, destination.y};
+            Vec2 size = options.has_region ? (Vec2){options.region.width, options.region.height} : graphics_source_size(source);
+            if (size.x > 0 && size.y > 0) {
+                options.scale.x *= destination.width / size.x;
+                options.scale.y *= destination.height / size.y;
             }
-            failure = graphics_blit_image(graphics, image, &options);
-        } else if (args[0].value.kind == VALUE_ANIMATOR) {
-            Animator *player;
-            if (!check_heap(vm, frame, active_span(frame), heap_get_animator(&vm->heap, args[0].value, &player))) {
-                return false;
-            }
-            Image *image = animation_image(player);
-            failure = image ? graphics_blit_image(graphics, image, &options) :
-                      animation_editable(animation_definition(player)) ? NULL : "animation instance has no selected clip";
         } else {
-            return runtime_error(vm, frame, "draw.blit expects an image, canvas or animation instance");
+            options.position = args[1].value.as.vec2;
         }
+        failure = source.canvas ? graphics_blit_canvas(graphics, source.canvas, &options) :
+                                  graphics_blit_image(graphics, source.image, &options);
         break;
     }
     case NATIVE_DRAW_TARGET: {
@@ -3854,7 +3837,7 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
         }
         vm->active_camera = args[0].value.as.object.handle;
         return true;
-    case NATIVE_DRAW_TEXT: return native_text(vm, frame, operation, args, NULL);
+    case NATIVE_LEGACY_DRAW_TEXT: case NATIVE_DRAW_TEXT: return native_text(vm, frame, operation, args, NULL);
     default: return runtime_error(vm, frame, "invalid drawing operation");
     }
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "draw.%s: %s",
@@ -4020,6 +4003,9 @@ static bool native_image(Vm *vm, const Frame *frame, NativeId operation, const S
         *result = value_vec2(view.width, view.height);
         return true;
     }
+    case NATIVE_IMAGE_ALPHA_BOUNDS:
+        *result = (Value){VALUE_RECT, {.rect = image_alpha_bounds(image)}};
+        return true;
     case NATIVE_IMAGE_PIXELS: {
         FileBytes bytes;
         failure = image_copy_pixels(image, &bytes);
@@ -4052,20 +4038,33 @@ static bool native_image(Vm *vm, const Frame *frame, NativeId operation, const S
         *result = value_integer((int64_t)count);
         break;
     }
-    case NATIVE_IMAGE_SLICE: case NATIVE_IMAGE_CROP: case NATIVE_IMAGE_RESIZE: {
-        bool resize = operation == NATIVE_IMAGE_RESIZE;
-        int x, y, width, height;
-        if (!nonnegative_int_pair(args + (resize ? 1 : 3), &width, &height) ||
-            (!resize && !nonnegative_int_pair(args + 1, &x, &y))) {
+    case NATIVE_IMAGE_RESIZE: {
+        int width, height;
+        if (!nonnegative_int_pair(args + 1, &width, &height)) {
             return image_failure(vm, frame, operation, "image region exceeds the supported range");
         }
-        if (resize) {
-            failure = image_resize(image, width, height, args[3].bound && args[3].value.as.boolean, &transformed);
-        } else if (operation == NATIVE_IMAGE_SLICE) {
-            failure = image_slice(image, x, y, width, height, &transformed);
-        } else {
-            failure = image_crop(image, x, y, width, height, &transformed);
+        failure = image_resize(image, width, height, args[3].bound && args[3].value.as.boolean, &transformed);
+        break;
+    }
+    case NATIVE_IMAGE_SLICE: case NATIVE_IMAGE_CROP: {
+        int region[4];
+        if (args[1].value.kind == VALUE_RECT) {
+            Rect bounds = args[1].value.as.rect;
+            const double values[] = {bounds.x, bounds.y, bounds.width, bounds.height};
+            for (size_t i = 0; i < sizeof values / sizeof *values; ++i) {
+                double value = values[i];
+                if (!(value >= 0 && value <= INT_MAX && trunc(value) == value)) {
+                    return image_failure(vm, frame, operation, "image rectangle requires nonnegative integer pixel coordinates and dimensions");
+                }
+                region[i] = (int)value;
+            }
+        } else if (!nonnegative_int_pair(args + 1, region, region + 1) ||
+                   !nonnegative_int_pair(args + 3, region + 2, region + 3)) {
+            return image_failure(vm, frame, operation, "image region exceeds the supported range");
         }
+        failure = operation == NATIVE_IMAGE_SLICE ?
+            image_slice(image, region[0], region[1], region[2], region[3], &transformed) :
+            image_crop(image, region[0], region[1], region[2], region[3], &transformed);
         break;
     }
     case NATIVE_IMAGE_ROTATE:
@@ -4094,8 +4093,11 @@ static bool native_canvas(Vm *vm, const Frame *frame, NativeId operation, const 
             return runtime_error(vm, frame, "canvas dimensions exceed the supported range");
         }
         char error[256];
-        if (!canvas_create(&vm->graphics, width, height, args[2].bound && args[2].value.as.boolean,
-                           &canvas, error, sizeof error)) {
+        CanvasResolution resolution = args[2].bound ? (CanvasResolution)args[2].value.as.enumeration.integer :
+                                                     CANVAS_WINDOW_DENSITY;
+        ViewportFilter filter = args[3].bound ? (ViewportFilter)args[3].value.as.enumeration.integer :
+                                              VIEWPORT_FILTER_COUNT;
+        if (!canvas_create(&vm->graphics, width, height, resolution, filter, &canvas, error, sizeof error)) {
             return vm_error(vm, frame, span, "BL5001", "canvas.create: %s", error);
         }
         graphics_render_metrics(vm->graphics, vm->stats.enabled ? &vm->stats.render : NULL);
@@ -4116,6 +4118,14 @@ static bool native_canvas(Vm *vm, const Frame *frame, NativeId operation, const 
         *result = value_vec2(size.x, size.y);
         return true;
     }
+    case NATIVE_CANVAS_PIXEL_SIZE: {
+        Vec2 size;
+        failure = canvas_pixel_size(canvas, &size);
+        if (!failure) {
+            *result = value_vec2(size.x, size.y);
+        }
+        break;
+    }
     case NATIVE_CANVAS_RESIZE: {
         int width, height;
         if (!nonnegative_int_pair(args + 1, &width, &height)) {
@@ -4125,7 +4135,8 @@ static bool native_canvas(Vm *vm, const Frame *frame, NativeId operation, const 
         break;
     }
     case NATIVE_CANVAS_SET_FILTER:
-        canvas_set_filter(canvas, args[1].value.as.boolean);
+        canvas_set_filter(canvas, args[1].bound ? (ViewportFilter)args[1].value.as.enumeration.integer :
+                                                VIEWPORT_FILTER_COUNT);
         return true;
     case NATIVE_CANVAS_TO_IMAGE: {
         Image *image;
@@ -4206,6 +4217,23 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
     case NATIVE_CAMERA_OFFSET: *result = value_vec2(camera->offset.x, camera->offset.y); return true;
     case NATIVE_CAMERA_ZOOM: *result = (Value){VALUE_FLOAT, {.decimal = camera->zoom}}; return true;
     case NATIVE_CAMERA_ROTATION: *result = (Value){VALUE_FLOAT, {.decimal = camera->rotation}}; return true;
+    case NATIVE_CAMERA_BOUNDS:
+        *result = camera->bounded ? (Value){VALUE_RECT, {.rect = camera->bounds}} : (Value){.kind = VALUE_NIL};
+        return true;
+    case NATIVE_CAMERA_VISIBLE_BOUNDS: {
+        Vec2 size;
+        if (args[1].bound) {
+            size = args[1].value.as.vec2;
+        } else if (!graphics_target_size(vm->graphics, &size)) {
+            return runtime_error(vm, frame, "camera.visible_bounds requires a target size or an active drawing surface");
+        }
+        CameraTransform transform;
+        if (!camera_transform(camera, size, &transform)) {
+            return runtime_error(vm, frame, "invalid camera target size");
+        }
+        *result = (Value){VALUE_RECT, {.rect = camera_world_bounds(&transform, size)}};
+        return true;
+    }
     case NATIVE_CAMERA_SET_POSITION: ok = camera_set_position(camera, args[1].value.as.vec2); break;
     case NATIVE_CAMERA_SET_OFFSET: ok = camera_set_offset(camera, args[1].value.as.vec2); break;
     case NATIVE_CAMERA_SET_ZOOM: ok = camera_set_zoom(camera, args[1].value.as.decimal); break;
@@ -4214,7 +4242,8 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
     case NATIVE_CAMERA_SET_PIXEL_SNAP: camera->pixel_snap = args[1].value.as.boolean; return true;
     case NATIVE_CAMERA_SET_BOUNDS:
         if (!args[1].bound || args[1].value.kind == VALUE_NIL) {
-            return camera_set_bounds(camera, NULL);
+            ok = camera_set_bounds(camera, NULL);
+            break;
         }
         if (args[1].value.kind != VALUE_RECT) {
             return runtime_error(vm, frame, "camera bounds require a rectangle or nil");
@@ -4226,10 +4255,21 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
         ok = camera_shake(camera, args[1].value.as.decimal, args[2].value.as.decimal,
                           args[3].bound ? args[3].value.as.decimal : 18);
         break;
-    case NATIVE_CAMERA_UPDATE: ok = camera_update(camera, args[1].value.as.decimal); break;
+    case NATIVE_CAMERA_UPDATE: {
+        Vec2 size = {0};
+        if (camera->bounded) graphics_target_size(vm->graphics, &size);
+        ok = camera_update(camera, args[1].value.as.decimal, size);
+        break;
+    }
     case NATIVE_CAMERA_WORLD_TO_SCREEN: case NATIVE_CAMERA_SCREEN_TO_WORLD: case NATIVE_CAMERA_MOUSE:
         return native_camera_map(vm, frame, operation, camera, args, result);
     default: return runtime_error(vm, frame, "invalid camera operation");
+    }
+    if (ok && ((operation >= NATIVE_CAMERA_SET_POSITION && operation <= NATIVE_CAMERA_SET_SMOOTHING &&
+                operation != NATIVE_CAMERA_SET_OFFSET) || operation == NATIVE_CAMERA_FOLLOW)) {
+        Vec2 size = {0};
+        if (camera->bounded) graphics_target_size(vm->graphics, &size);
+        camera_constrain(camera, size);
     }
     return ok || vm_error(vm, frame, span, "BL5001", "camera.%s received a value outside the supported range",
                           natives[operation].name.data);
@@ -4321,25 +4361,44 @@ static bool styled_text(Vm *vm, const Frame *frame, Value input, StyledText *res
 
 static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    bool drawing = operation == NATIVE_DRAW_TEXT;
-    const Slot *layout_args = args + (drawing ? 3 : 1);
+    bool legacy = operation == NATIVE_LEGACY_DRAW_TEXT || operation == NATIVE_LEGACY_FONT_MEASURE;
+    bool drawing = operation == NATIVE_DRAW_TEXT || operation == NATIVE_LEGACY_DRAW_TEXT;
+    const Slot *font_args = args + (drawing ? 3 : legacy ? 1 : 2);
+    const Slot *layout_args = font_args + (legacy ? 3 : 2);
+    Vec2 origin = {0};
+    Rect bounds = {0};
+    bool bounded = false;
+    if (legacy) {
+        if (drawing) origin = args[1].value.as.vec2;
+        bounds.width = font_args[2].bound ? font_args[2].value.as.decimal : 0;
+        bounded = bounds.width > 0;
+    } else if (args[1].value.kind == VALUE_RECT) {
+        bounds = args[1].value.as.rect;
+        origin = (Vec2){bounds.x, bounds.y};
+        bounded = true;
+    } else {
+        origin = args[1].value.as.vec2;
+    }
     const char *operation_name = drawing ? "draw.text" : "font.measure";
     Font *font;
     const char *failure = NULL;
-    if (!layout_args[0].bound || layout_args[0].value.kind == VALUE_NIL) {
+    if (!font_args[0].bound || font_args[0].value.kind == VALUE_NIL) {
         failure = font_builtin(&vm->fonts, &font);
-    } else if (layout_args[0].value.kind != VALUE_FONT) {
+    } else if (font_args[0].value.kind != VALUE_FONT) {
         failure = "font option requires a font or nil";
-    } else if (!check_heap(vm, frame, active_span(frame), heap_get_font(&vm->heap, layout_args[0].value, &font))) {
+    } else if (!check_heap(vm, frame, active_span(frame), heap_get_font(&vm->heap, font_args[0].value, &font))) {
         return false;
     }
     TextLayoutOptions options = {
-        .size = layout_args[1].bound ? layout_args[1].value.as.decimal : 0,
-        .wrap = layout_args[2].bound ? layout_args[2].value.as.decimal : 0,
-        .align = layout_args[3].bound ? (TextAlign)layout_args[3].value.as.enumeration.integer : TEXT_ALIGN_LEFT,
-        .spacing = layout_args[4].bound ? layout_args[4].value.as.decimal : 0,
-        .line_spacing = layout_args[5].bound ? layout_args[5].value.as.decimal : 0,
-        .direction = layout_args[6].bound ? (TextDirection)layout_args[6].value.as.enumeration.integer : TEXT_DIRECTION_AUTO,
+        .size = font_args[1].bound ? font_args[1].value.as.decimal : 0,
+        .width = bounds.width,
+        .height = bounds.height,
+        .bounded = bounded,
+        .legacy = legacy,
+        .align = layout_args[0].bound ? (TextAlign)layout_args[0].value.as.enumeration.integer : TEXT_ALIGN_TOP_LEFT,
+        .spacing = layout_args[1].bound ? layout_args[1].value.as.decimal : 0,
+        .line_spacing = layout_args[2].bound ? layout_args[2].value.as.decimal : 0,
+        .direction = layout_args[3].bound ? (TextDirection)layout_args[3].value.as.enumeration.integer : TEXT_DIRECTION_AUTO,
     };
     uint32_t color = drawing && args[2].bound ? args[2].value.as.color : UINT32_MAX;
     StyledText styled = {0};
@@ -4352,13 +4411,15 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
         failure = text_layout(font, styled.text, &options, &layout);
     }
     if (!failure && drawing) {
-        double outline = args[10].bound ? args[10].value.as.decimal : 0;
-        uint32_t outline_color = args[11].bound ? args[11].value.as.color : UINT32_C(0x000000ff);
-        Vec2 shadow = args[12].bound ? args[12].value.as.vec2 : (Vec2){0, 0};
-        uint32_t shadow_color = args[13].bound ? args[13].value.as.color : UINT32_C(0x0000009f);
-        int64_t visible = args[14].bound ? args[14].value.as.integer : INT64_MAX;
-        bool sdf = args[15].bound && args[15].value.as.boolean;
-        Vec2 origin = args[1].value.as.vec2, target;
+        const Slot *effects = layout_args + 4;
+        double outline = effects[0].bound ? effects[0].value.as.decimal : 0;
+        uint32_t outline_color = effects[1].bound ? effects[1].value.as.color : UINT32_C(0x000000ff);
+        Vec2 shadow = effects[2].bound ? effects[2].value.as.vec2 : (Vec2){0, 0};
+        uint32_t shadow_color = effects[3].bound ? effects[3].value.as.color : UINT32_C(0x0000009f);
+        int64_t visible = effects[4].bound ? effects[4].value.as.integer : INT64_MAX;
+        bool sdf = effects[5].bound && effects[5].value.as.boolean;
+        origin.y += layout.offset_y;
+        Vec2 target;
         if (!graphics_target_size(vm->graphics, &target)) {
             failure = "no window or canvas is available";
         } else if (!(outline >= 0 && outline <= 16 && fabs(shadow.x) <= 1e6 && fabs(shadow.y) <= 1e6 && visible >= 0)) {
@@ -4403,7 +4464,7 @@ static const char *append_font_cell(void *context, Rect bounds, int band_top, in
 
 static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    if (operation == NATIVE_FONT_MEASURE) {
+    if (operation == NATIVE_FONT_MEASURE || operation == NATIVE_LEGACY_FONT_MEASURE) {
         return native_text(vm, frame, operation, args, result);
     }
     Span span = active_span(frame);
@@ -4437,10 +4498,10 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
         } else {
             char *path;
             failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
-            if (!failure && operation == NATIVE_FONT_LOAD && ui_texture_font_path(text_from_cstr(path))) {
+            if (!failure && operation == NATIVE_FONT_LOAD && texture_font_asset_path(text_from_cstr(path))) {
                 int64_t index = args[1].bound ? args[1].value.as.integer : 0;
                 failure = index ? "texture font has only one face" :
-                    ui_texture_font_load((UiAssets){&vm->vfs, &vm->images, &vm->fonts}, path, NULL, &produced);
+                    texture_font_asset_load(&vm->vfs, &vm->images, &vm->fonts, path, NULL, &produced);
                 free(path);
             } else if (!failure) {
                 FileBytes bytes = {0};
@@ -4584,24 +4645,26 @@ static bool native_blit(Vm *vm, const Frame *frame, NativeId operation, const Sl
         spec.opacity = args[5].bound ? args[5].value.as.decimal : 1;
         spec.key = args[6].bound ? args[6].value.as.color : UINT32_MAX;
         spec.subtract = args[7].bound && args[7].value.as.boolean;
-        spec.linear = !args[8].bound || args[8].value.as.boolean;
-        Image *source;
-        if (args[0].value.kind == VALUE_IMAGE) {
-            if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &source))) {
-                return false;
+        TextureSource source = {0};
+        if (!draw_source(vm, frame, args[0].value, &source,
+                         "blit.push_mask expects an image, canvas or animation instance")) {
+            return false;
+        }
+        if (source.canvas) {
+            failure = canvas_to_image(source.canvas, &snapshot);
+            if (!failure) {
+                Vec2 logical = canvas_size(source.canvas);
+                ImageView pixels = image_view(snapshot);
+                spec.scale.x *= logical.x / pixels.width;
+                spec.scale.y *= logical.y / pixels.height;
             }
-        } else if (args[0].value.kind == VALUE_CANVAS) {
-            Canvas *canvas;
-            if (!check_heap(vm, frame, active_span(frame), heap_get_canvas(&vm->heap, args[0].value, &canvas))) {
-                return false;
-            }
-            failure = canvas_to_image(canvas, &snapshot);
-            source = snapshot;
-        } else {
-            return runtime_error(vm, frame, "blit.push_mask expects an image or canvas");
+            source.image = snapshot;
         }
         if (!failure) {
-            spec.image = image_view(source);
+            static const uint8_t transparent[4] = {0};
+            spec.image = source.image ? image_view(source.image) : (ImageView){transparent, 4, 1, 1};
+            if (!source.image) spec.opacity = 0;
+            spec.linear = graphics_target_linear(graphics);
         }
         break;
     }
@@ -4710,7 +4773,7 @@ static bool native_palette(Vm *vm, const Frame *frame, NativeId operation, const
                      own_image(vm, frame, output, result);
 }
 
-static bool texture_source(Vm *vm, const Frame *frame, Value value, TextureSource *source)
+static bool texture_source(Vm *vm, const Frame *frame, Value value, TextureSource *source, const char *type_error)
 {
     Span span = active_span(frame);
     if (value.kind == VALUE_IMAGE) {
@@ -4719,8 +4782,24 @@ static bool texture_source(Vm *vm, const Frame *frame, Value value, TextureSourc
     if (value.kind == VALUE_CANVAS) {
         return check_heap(vm, frame, span, heap_get_canvas(&vm->heap, value, &source->canvas));
     }
-    return runtime_error(vm, frame, "effect source must be an image or canvas");
+    return runtime_error(vm, frame, type_error);
 }
+
+static bool draw_source(Vm *vm, const Frame *frame, Value value, TextureSource *source, const char *type_error)
+{
+    if (value.kind != VALUE_ANIMATOR) {
+        return texture_source(vm, frame, value, source, type_error);
+    }
+    Animator *player;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_animator(&vm->heap, value, &player))) {
+        return false;
+    }
+    source->image = animation_image(player);
+    return source->image || animation_editable(animation_definition(player)) ||
+           runtime_error(vm, frame, "animation instance has no selected clip");
+}
+
+static const char *texture_source_type = "effect source must be an image, canvas or animation instance";
 
 static bool texture_point(Vm *vm, const Frame *frame, Value array, size_t index, Vec2 *point)
 {
@@ -4750,12 +4829,10 @@ static bool texture_geometry(Vm *vm, const Frame *frame, NativeId operation, con
         return false;
     }
     bool mesh = operation == NATIVE_BLIT_MESH;
-    TextureDraw options = {.mode = TEXTURE_PLAIN, .tint = UINT32_MAX};
+    const Slot *tint = &args[mesh ? 3 : 2];
+    TextureDraw options = {.mode = TEXTURE_PLAIN, .tint = tint->bound ? tint->value.as.color : UINT32_MAX,
+                           .linear = graphics_target_linear(vm->graphics)};
     size_t limit = mesh ? 32766 : 4;
-    options.linear = !args[mesh ? 3 : 2].bound || args[mesh ? 3 : 2].value.as.boolean;
-    if (args[mesh ? 4 : 3].bound) {
-        options.tint = args[mesh ? 4 : 3].value.as.color;
-    }
     TexturePoint quad[6];
     TexturePoint *vertices = NULL;
     if (mesh) {
@@ -4823,13 +4900,14 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         return false;
     }
     TextureSource source = {0}, map = {0};
-    if (operation != NATIVE_BLIT_GRADIENT && !texture_source(vm, frame, args[0].value, &source)) {
-        return false;
+    if (operation != NATIVE_BLIT_GRADIENT) {
+        if (!draw_source(vm, frame, args[0].value, &source, texture_source_type)) return false;
+        if (!source.image && !source.canvas) return true;
     }
     if (operation >= NATIVE_BLIT_QUAD && operation <= NATIVE_BLIT_MESH) {
         return texture_geometry(vm, frame, operation, args, source);
     }
-    TextureDraw options = {.tint = UINT32_MAX};
+    TextureDraw options = {.tint = UINT32_MAX, .linear = graphics_target_linear(vm->graphics)};
     size_t bounds_index = operation == NATIVE_BLIT_GRADIENT ? 0 : operation == NATIVE_BLIT_DISPLACE ? 2 : 1;
     options.bounds = args[bounds_index].value.as.rect;
     float *a = options.parameters[0], *b = options.parameters[1];
@@ -4854,7 +4932,6 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
             return texture_failure(vm, frame, operation, "repeat requires a finite, nonzero scale and finite offset");
         }
         options.mode = TEXTURE_REPEAT;
-        options.linear = args[4].bound && args[4].value.as.boolean;
         a[0] = (float)scale.x; a[1] = (float)scale.y; a[2] = (float)offset.x; a[3] = (float)offset.y;
         break;
     }
@@ -4867,20 +4944,19 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
             }
             borders[i] = (double)border;
         }
-        PatchDraw draw = {.bounds = options.bounds, .tint = options.tint, .linear = args[6].bound && args[6].value.as.boolean};
+        PatchDraw draw = {.bounds = options.bounds, .tint = options.tint};
         const char *failure = graphics_draw_legacy_ninepatch(vm->graphics, source,
             (Rect){borders[0], borders[1], borders[2], borders[3]}, &draw);
         return texture_failure(vm, frame, operation, failure);
     }
     case NATIVE_BLIT_WAVE: {
-        Vec2 amplitude = args[2].value.as.vec2;
-        double wavelength = args[3].value.as.decimal;
+        Vec2 amplitude = args[2].bound ? args[2].value.as.vec2 : (Vec2){0, 2};
+        double wavelength = args[3].bound ? args[3].value.as.decimal : 32;
         double phase = args[4].bound ? args[4].value.as.decimal : 0;
         if (!texture_vector(amplitude) || !(wavelength >= 1e-5 && wavelength <= 1e6) || !isfinite(phase)) {
             return texture_failure(vm, frame, operation, "wave requires finite amplitude and phase and positive wavelength");
         }
         options.mode = TEXTURE_WAVE;
-        options.linear = !args[5].bound || args[5].value.as.boolean;
         a[0] = (float)amplitude.x; a[1] = (float)amplitude.y;
         a[2] = (float)wavelength; a[3] = (float)fmod(phase, 1);
         break;
@@ -4888,17 +4964,16 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
     case NATIVE_BLIT_DISTORT:
     case NATIVE_BLIT_DISPLACE: {
         bool mapped = operation == NATIVE_BLIT_DISPLACE;
-        if (mapped && !texture_source(vm, frame, args[1].value, &map)) {
-            return false;
+        if (mapped) {
+            if (!draw_source(vm, frame, args[1].value, &map, texture_source_type)) return false;
+            if (!map.image && !map.canvas) return true;
         }
         Vec2 strength = args[mapped ? 3 : 2].value.as.vec2;
         if (!texture_vector(strength)) {
             return texture_failure(vm, frame, operation, "invalid distortion strength");
         }
-        const Slot *filter = &args[mapped ? 4 : 3];
         options.mode = mapped ? TEXTURE_DISPLACE : TEXTURE_DISTORT;
-        options.linear = !filter->bound || filter->value.as.boolean;
-        options.map_linear = !mapped || !args[5].bound || args[5].value.as.boolean;
+        options.map_linear = mapped && (!args[4].bound || args[4].value.as.boolean);
         a[0] = (float)strength.x; a[1] = (float)strength.y;
         break;
     }
@@ -4914,7 +4989,6 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         }
         double radians = fmod(angle, 360) * (3.14159265358979323846 / 180);
         options.mode = TEXTURE_MODE7;
-        options.linear = args[7].bound && args[7].value.as.boolean;
         a[0] = (float)origin.x; a[1] = (float)origin.y; a[2] = (float)height; a[3] = (float)horizon;
         b[0] = (float)(focal > 0 ? focal : fmax(0.001, options.bounds.height * 0.5));
         b[1] = (float)cos(radians); b[2] = (float)sin(radians);
@@ -4928,7 +5002,6 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
 static bool configure_tone(Vm *vm, const Frame *frame, NativeId operation, Value value, TextureDraw *options)
 {
     options->mode = TEXTURE_TONE;
-    options->linear = true;
     for (size_t i = 0; i < 4; ++i) {
         options->parameters[0][i] = 1;
         options->parameters[1][i] = 1;
@@ -4964,11 +5037,14 @@ static bool native_texture_filter(Vm *vm, const Frame *frame, NativeId operation
         return false;
     }
     TextureSource source = {0};
-    if (!texture_source(vm, frame, args[0].value, &source)) {
+    if (!draw_source(vm, frame, args[0].value, &source, texture_source_type)) {
         return false;
     }
+    if (!source.image && !source.canvas) return true;
     Rect bounds = args[1].value.as.rect;
-    TextureDraw options = {.bounds = bounds, .tint = UINT32_MAX};
+    TextureDraw options = {
+        .bounds = bounds, .tint = UINT32_MAX, .linear = graphics_target_linear(vm->graphics),
+    };
     float *a = options.parameters[0];
     switch (operation) {
     case NATIVE_BLIT_PIXELATE: {
@@ -4977,7 +5053,6 @@ static bool native_texture_filter(Vm *vm, const Frame *frame, NativeId operation
             return texture_failure(vm, frame, operation, "pixel block dimensions must be in 1..16384");
         }
         options.mode = TEXTURE_PIXELATE;
-        options.linear = args[3].bound && args[3].value.as.boolean;
         a[0] = (float)block.x;
         a[1] = (float)block.y;
         break;
@@ -6233,11 +6308,11 @@ static bool native_input_window(Vm *vm, const Frame *frame, NativeId operation, 
             area = &option->value.as.rect;
         }
         failure = confine ? graphics_mouse_confine(vm->graphics, args[0].value.as.boolean, area) :
-                  graphics_text_input(vm->graphics, true, area, args[1].bound ? args[1].value.as.decimal : 0, false);
+                  graphics_text_input(vm->graphics, true, area, args[1].bound ? args[1].value.as.decimal : 0);
         break;
     }
     case NATIVE_INPUT_TEXT_STOP:
-        failure = graphics_text_input(vm->graphics, false, NULL, 0, false);
+        failure = graphics_text_input(vm->graphics, false, NULL, 0);
         if (!failure) {
             input_clear_editing(vm->input);
         }
@@ -6614,10 +6689,11 @@ static bool read_sequence_frame(Vm *vm, const Frame *frame, Value input, const I
         region = input;
         image.kind = VALUE_NIL;
     } else if (input.kind == VALUE_DICT) {
-        image = ui_contract_field(&vm->heap, input, "image");
-        region = ui_contract_field(&vm->heap, input, "region");
-        duration = ui_contract_field(&vm->heap, input, "duration");
-        event = ui_contract_field(&vm->heap, input, "event");
+        image.kind = VALUE_NIL;
+        heap_dict_get(&vm->heap, input, value_string(text_from_cstr("image")), &image);
+        heap_dict_get(&vm->heap, input, value_string(text_from_cstr("region")), &region);
+        heap_dict_get(&vm->heap, input, value_string(text_from_cstr("duration")), &duration);
+        heap_dict_get(&vm->heap, input, value_string(text_from_cstr("event")), &event);
     }
     if (image.kind != VALUE_NIL) {
         Image *handle;
@@ -6760,6 +6836,15 @@ static bool native_animation_edit(Vm *vm, const Frame *frame, NativeId operation
         return check_heap(vm, frame, span, status);
     }
     if (operation == NATIVE_ANIMATION_GRID_REGIONS) return native_animation_grid(vm, frame, args, result);
+    if (operation == NATIVE_ANIMATION_DURATION) {
+        if (!edit_animation_definition(vm, frame, args[0].value, &definition)) return false;
+        double seconds;
+        if (!animation_clip_duration(definition, value_string_text(args[1].value), &seconds)) {
+            return animation_failure(vm, frame, operation, "animation clip does not exist");
+        }
+        *result = (Value){VALUE_FLOAT, {.decimal = seconds}};
+        return true;
+    }
     if (operation == NATIVE_ANIMATION_CLIP_INFO || operation == NATIVE_ANIMATION_FRAME_COUNT) {
         return edit_animation_definition(vm, frame, args[0].value, &definition) &&
                native_sequence_clip_info(vm, frame, definition, operation, value_string_text(args[1].value), result);
@@ -6767,6 +6852,12 @@ static bool native_animation_edit(Vm *vm, const Frame *frame, NativeId operation
     if (operation >= NATIVE_ANIMATION_SELECT) {
         Animator *player;
         if (!check_heap(vm, frame, span, heap_get_animator(&vm->heap, args[0].value, &player))) return false;
+        if (operation == NATIVE_ANIMATION_SIZE) {
+            Image *image = animation_image(player);
+            ImageView view = image ? image_view(image) : (ImageView){0};
+            *result = value_vec2(view.width, view.height);
+            return true;
+        }
         if (operation == NATIVE_ANIMATION_DEFINITION) {
             definition = animation_definition(player);
             animation_retain(definition);
@@ -7326,6 +7417,7 @@ static bool tilemap_layer_record(Vm *vm, const Frame *frame, const Tilemap *map,
     const TilemapField fields[] = {
         {"name", tilemap_text(info.name)}, {"index", value_integer(index)},
         {"offset", value_vec2(info.offset.x, info.offset.y)}, {"opacity", {VALUE_FLOAT, {.decimal = info.opacity}}},
+        {"tint", {VALUE_COLOR, {.color = tilemap_layer_tint(map, index)}}},
         {"visible", value_bool(info.visible)}, {"type", type}, {"kind", type},
         {"id", source->id ? value_integer(source->id) : nil}, {"iid", tilemap_text(source->iid)},
         {"definition_uid", source->definition_uid >= 0 ? value_integer(source->definition_uid) : nil},
@@ -7368,7 +7460,9 @@ static bool native_tilemap_layer(Vm *vm, const Frame *frame, NativeId operation,
         if (args[4].bound) {
             info.offset = args[4].value.as.vec2;
         }
-        return tilemap_failure(vm, frame, operation, tilemap_set_layer(map, index, info));
+        failure = tilemap_set_layer(map, index, info);
+        if (!failure && args[5].bound) tilemap_set_layer_tint(map, index, args[5].value.as.color);
+        return tilemap_failure(vm, frame, operation, failure);
     }
     return tilemap_layer_record(vm, frame, map, index, info, result);
 }
@@ -7408,22 +7502,43 @@ static bool pack_tilemap_cell(Vm *vm, const Frame *frame, NativeId operation, in
         tilemap_failure(vm, frame, operation, "expected a tile ID and a rotation in multiples of 90 degrees");
 }
 
+static bool tilemap_cell_coordinates(Vm *vm, const Frame *frame, NativeId operation, const Slot *args,
+                                     int64_t *x, int64_t *y, const Slot **rest)
+{
+    if (args[0].value.kind == VALUE_VEC2) {
+        Vec2 cell = args[0].value.as.vec2;
+        if (!value_as_integer((Value){VALUE_FLOAT, {.decimal = cell.x}}, x) ||
+            !value_as_integer((Value){VALUE_FLOAT, {.decimal = cell.y}}, y)) {
+            tilemap_failure(vm, frame, operation, "cell coordinates must be integers in range");
+            return false;
+        }
+        *rest = args + 1;
+    } else {
+        *x = args[0].value.as.integer;
+        *y = args[1].value.as.integer;
+        *rest = args + 2;
+    }
+    return true;
+}
+
 static bool native_tilemap_cells(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map,
                                  const Slot *args, Value *result)
 {
-    int64_t x = args[1].value.as.integer, y = args[2].value.as.integer;
+    int64_t x, y;
+    const Slot *rest;
+    if (!tilemap_cell_coordinates(vm, frame, operation, args + 1, &x, &y, &rest)) return false;
     if (operation == NATIVE_TILEMAP_IN_BOUNDS) {
         *result = value_bool(tilemap_in_bounds(map, x, y));
         return true;
     }
     int64_t layer;
-    const Slot *selector = args + (operation == NATIVE_TILEMAP_SET ? 4 : 3);
+    const Slot *selector = rest + (operation == NATIVE_TILEMAP_SET ? 1 : 0);
     if (!tilemap_resolve_layer(vm, frame, operation, map, selector, 0, &layer)) {
         return false;
     }
     uint32_t cell;
     if (operation == NATIVE_TILEMAP_SET) {
-        return pack_tilemap_cell(vm, frame, operation, args[3].value.as.integer, args + 5, &cell) &&
+        return pack_tilemap_cell(vm, frame, operation, rest[0].value.as.integer, rest + 2, &cell) &&
             tilemap_failure(vm, frame, operation, tilemap_set_cell(map, layer, x, y, cell));
     }
     const char *failure = tilemap_get_cell(map, layer, x, y, &cell);
@@ -7616,12 +7731,15 @@ static bool native_tilemap_collision(Vm *vm, const Frame *frame, NativeId operat
     }
     bool hit;
     int64_t layer;
-    const Slot *selector = args + (operation == NATIVE_TILEMAP_SOLID ? 3 : 2);
+    int64_t x = 0, y = 0;
+    const Slot *selector = args + 2;
+    if (operation == NATIVE_TILEMAP_SOLID &&
+        !tilemap_cell_coordinates(vm, frame, operation, args + 1, &x, &y, &selector)) return false;
     if (!tilemap_resolve_layer(vm, frame, operation, map, selector, -1, &layer)) {
         return false;
     }
     if (operation == NATIVE_TILEMAP_SOLID) {
-        failure = tilemap_solid(map, layer, args[1].value.as.integer, args[2].value.as.integer, &hit);
+        failure = tilemap_solid(map, layer, x, y, &hit);
     } else {
         failure = tilemap_hit(map, layer, args[1].value.as.vec2, &hit);
     }
@@ -8916,2642 +9034,6 @@ static bool native_particles(Vm *vm, const Frame *frame, NativeId operation, con
     return particles_failure(vm, frame, operation, failure);
 }
 
-static bool ui_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
-{
-    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "ui.%s: %s", natives[operation].name.data, failure);
-}
-
-static bool ui_author_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure, Text context)
-{
-    if (!failure) return true;
-    StringBuilder message = {0};
-    bool complete = string_builder_append(&message, text_from_cstr("ui.")) &&
-                    string_builder_append(&message, natives[operation].name) &&
-                    string_builder_append(&message, text_from_cstr(": ")) &&
-                    string_builder_append(&message, text_from_cstr(failure)) &&
-                    string_builder_append(&message, text_from_cstr(" [")) &&
-                    string_builder_append(&message, context) &&
-                    string_builder_append(&message, text_from_cstr("]"));
-    if (!complete) {
-        string_builder_destroy(&message);
-        return vm_error(vm, frame, active_span(frame), "BL0001", "out of memory reporting UI authoring error");
-    }
-    Value text = string_builder_finish(&message);
-    bool ok = raise_string(vm, frame, text);
-    value_release(text);
-    return ok;
-}
-
-static const char *ui_author_root(const char *project, const Slot *root_arg, char **resolved)
-{
-    if (!root_arg->bound) return NULL;
-    char *directory = NULL;
-    const char *failure = path_project(project, value_string_text(root_arg->value), &directory);
-    if (!failure) {
-        *resolved = path_real(directory, true);
-        if (!*resolved) failure = "cannot resolve UI authoring project directory";
-    }
-    free(directory);
-    return failure;
-}
-
-static bool native_ui_asset_revision(Vm *vm, const Frame *frame, const Slot *args, Value *result)
-{
-    Text path = value_string_text(args[0].value);
-    char *directory = NULL;
-    char revision[UI_ASSET_REVISION_SIZE];
-    const char *failure = ui_author_root(vm->program->root, &args[1], &directory);
-    if (!failure && !ui_blueprint_path(path) && !ui_theme_path(path) && !blit_defs_path(path))
-        failure = "expected a project-relative .ui, .uitheme or .blitdefs asset path";
-    if (!failure)
-        failure = ui_asset_revision(directory ? directory : vm->program->root, path, revision);
-    free(directory);
-    if (failure) return ui_author_failure(vm, frame, NATIVE_UI_ASSET_REVISION, failure, path);
-    return owned_string(vm, frame, text_from_cstr(revision), result);
-}
-
-static const char *ui_author_write(const char *root, Text path, const FileBytes *bytes, const Slot *expected_arg,
-                                   char revision[UI_ASSET_REVISION_SIZE])
-{
-    Text expected = expected_arg->bound ? value_string_text(expected_arg->value) : (Text){0};
-    const char *failure = ui_asset_write_project(root, path, bytes, expected_arg->bound ? &expected : NULL);
-    if (!failure) ui_asset_revision_bytes(bytes, revision);
-    return failure;
-}
-
-static const char *ui_author_instance(Vm *vm, UiBlueprintInstanceContext context, const char *root, Text path,
-                                      const FileBytes *compiled, bool authoring, Value *preview,
-                                      char issue[UI_BLUEPRINT_ERROR_BYTES])
-{
-    Vfs workspace = {0};
-    const char *failure = vfs_init(&workspace, root);
-    if (!failure) {
-        UiAssets assets = {&workspace, &vm->images, &vm->fonts};
-        failure = ui_blueprint_author_instance(assets, context, path, compiled, authoring, preview, issue);
-    }
-    vfs_destroy(&workspace);
-    return failure;
-}
-
-static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    Span span = active_span(frame);
-    AllocationSite site = {&frame->fn->module->source, span};
-    Text path = value_string_text(args[0].value);
-    bool open = operation == NATIVE_UI_READ_BLUEPRINT;
-    bool check = operation == NATIVE_UI_CHECK_BLUEPRINT;
-    char *resolved = NULL;
-    const char *failure;
-    if (check) {
-        char *directory = NULL;
-        failure = path_normalize(args[1].bound ? value_string_text(args[1].value) : text_from_cstr("."), &directory);
-        if (!failure && !(resolved = path_real(directory, true))) failure = "cannot resolve UI authoring project directory";
-        free(directory);
-    } else {
-        failure = ui_author_root(vm->program->root, &args[open ? 1 : 2], &resolved);
-    }
-    const char *root = resolved ? resolved : vm->program->root;
-    bool save = operation == NATIVE_UI_SAVE_BLUEPRINT;
-
-    StringBuilder detail = {0};
-    char issue[UI_BLUEPRINT_ERROR_BYTES];
-    char revision[UI_ASSET_REVISION_SIZE];
-    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site, &vm->animations, &vm->game_clock};
-    if (!failure && open) {
-        failure = ui_blueprint_open_tree(&vm->heap, frame->id, site, root, path, result);
-    } else if (!failure && check) {
-        failure = ui_blueprint_check_asset(root, path, NULL, &detail);
-        if (!failure) failure = ui_author_instance(vm, context, root, path, NULL, false, NULL, issue);
-    } else if (!failure) {
-        FileBytes compiled = {0};
-        const Slot *mode = &args[save ? 5 : 3];
-        bool authoring = mode->bound && mode->value.as.boolean;
-        Text source = save && args[6].bound ? value_string_text(args[6].value) : path;
-        failure = authoring ? ui_blueprint_compile_draft(&vm->heap, args[1].value, root, path, source, &compiled, &detail) :
-                              ui_blueprint_compile_tree(&vm->heap, args[1].value, root, path, &compiled, &detail);
-        if (!failure && (!save || (args[4].bound && args[4].value.as.boolean))) {
-            failure = ui_author_instance(vm, context, root, path, &compiled, authoring, save ? NULL : result, issue);
-        }
-        if (!failure && save) {
-            failure = ui_author_write(root, path, &compiled, &args[3], revision);
-        }
-        free(compiled.data);
-    }
-    free(resolved);
-    bool ok = ui_author_failure(vm, frame, operation, failure, detail.string ? string_text(detail.string) : path);
-    string_builder_destroy(&detail);
-    return ok && (failure || !save || owned_string(vm, frame, text_from_cstr(revision), result));
-}
-
-static bool native_ui_workspace(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    StringBuilder detail = {0};
-    UiWorkspaceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, active_span(frame)}, &detail};
-    Text path = text_from_cstr(".");
-    char issue[UI_BLUEPRINT_ERROR_BYTES];
-    const char *failure;
-    switch (operation) {
-    case NATIVE_UI_OPEN_PROJECT:
-        if (args[0].bound) path = value_string_text(args[0].value);
-        failure = ui_workspace_open(context, path, result);
-        break;
-    case NATIVE_UI_SAVE_PROJECT:
-        path = value_string_text(args[0].value);
-        failure = ui_workspace_save(context, path, args[1].value);
-        break;
-    case NATIVE_UI_PROJECT_ASSETS:
-        failure = ui_workspace_assets(context, args[0].value, result);
-        break;
-    case NATIVE_UI_REBUILD_PROJECT: {
-        Text changed = args[1].bound ? value_string_text(args[1].value) : (Text){0};
-        if (changed.length) path = changed;
-        UiAssets assets = {.images = &vm->images, .fonts = &vm->fonts};
-        failure = ui_workspace_rebuild(context, args[0].value, changed, args[2].bound && args[2].value.as.boolean,
-                                       args[3].bound && args[3].value.as.boolean ? &assets : NULL, result, issue);
-        break;
-    }
-    default:
-        failure = "invalid UI workspace operation";
-        break;
-    }
-    bool ok = ui_author_failure(vm, frame, operation, failure, detail.string ? string_text(detail.string) : path);
-    string_builder_destroy(&detail);
-    return ok;
-}
-
-static bool native_ui_definitions(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    bool save = operation == NATIVE_UI_SAVE_DEFINITIONS;
-    Text path = value_string_text(args[0].value);
-    char *directory = NULL;
-    const char *failure = ui_author_root(vm->program->root, args + (save ? 2 : 1), &directory);
-    const char *root = directory ? directory : vm->program->root;
-    char revision[UI_ASSET_REVISION_SIZE];
-    if (!failure && !blit_defs_path(path)) failure = "expected a project-relative .blitdefs resource";
-    if (!failure && save) {
-        Value json;
-        failure = blit_defs_encode(&vm->heap, args[1].value, &json);
-        if (!failure) {
-            Text text = value_string_text(json);
-            FileBytes bytes = {.data = (uint8_t *)text.data, .count = text.length};
-            failure = ui_author_write(root, path, &bytes, &args[3], revision);
-            value_release(json);
-        }
-    } else if (!failure) {
-        Span span = active_span(frame);
-        failure = blit_defs_read(root, path, &vm->heap, frame->id, (AllocationSite){&frame->fn->module->source, span}, result);
-    }
-    free(directory);
-    bool ok = ui_author_failure(vm, frame, operation, failure, path);
-    return ok && (failure || !save || owned_string(vm, frame, text_from_cstr(revision), result));
-}
-
-static bool native_ui_theme_asset(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    Span span = active_span(frame);
-    AllocationSite site = {&frame->fn->module->source, span};
-    char issue[UI_THEME_ASSET_ERROR_BYTES];
-    UiThemeResource *theme = NULL;
-    StringBuilder detail = {0};
-    bool preview = operation == NATIVE_UI_PREVIEW_THEME;
-    Text path = preview ? text_from_cstr("theme draft") : value_string_text(args[0].value);
-    const char *failure;
-    char revision[UI_ASSET_REVISION_SIZE];
-    if (operation == NATIVE_UI_LOAD_THEME) {
-        UiAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
-        failure = ui_theme_load(assets, vm->vfs.root, path, &theme, issue);
-    } else {
-        char *directory = NULL;
-        bool save = operation == NATIVE_UI_SAVE_THEME;
-        failure = ui_author_root(vm->program->root, args + (save ? 2 : 1), &directory);
-        const char *root = directory ? directory : vm->program->root;
-        UiThemeDefinition definition = {0}, repair_base = {0};
-        FileBytes bytes = {0};
-        if (!failure && operation == NATIVE_UI_READ_THEME) {
-            failure = ui_theme_read_project(root, path, &bytes, &definition);
-            if (!failure) failure = ui_theme_open_document(&vm->heap, frame->id, site, &definition, result);
-        } else if (!failure) {
-            if (save && !ui_theme_path(path)) failure = "expected a project-relative .uitheme asset";
-            if (!failure) failure = ui_theme_compile_document(&vm->heap, args[save ? 1 : 0].value, &definition, &detail);
-            if (!failure) failure = ui_theme_encode(&definition, &bytes);
-            bool repair = preview && args[2].bound;
-            const Slot *mode = &args[save ? 4 : 3];
-            bool authoring = mode->bound && mode->value.as.boolean;
-            if (!failure && repair) failure = ui_theme_compile_document(&vm->heap, args[2].value, &repair_base, &detail);
-            if (!failure && !(save && authoring)) {
-                Vfs workspace = {0};
-                failure = vfs_init(&workspace, root);
-                if (!failure) {
-                    UiAssets assets = {&workspace, &vm->images, &vm->fonts};
-                    failure = authoring ? ui_theme_prepare_draft(assets, &definition, &theme, issue) :
-                                          ui_theme_prepare(assets, &definition, &theme, repair ? &repair_base : NULL, &detail, issue);
-                }
-                vfs_destroy(&workspace);
-            }
-            if (!failure && save) failure = ui_author_write(root, path, &bytes, &args[3], revision);
-        }
-        arena_destroy(&definition.arena);
-        arena_destroy(&repair_base.arena);
-        free(bytes.data);
-        free(directory);
-    }
-    if (failure || operation == NATIVE_UI_SAVE_THEME) {
-        ui_theme_release(theme);
-        bool ok = ui_author_failure(vm, frame, operation, failure, detail.string ? string_text(detail.string) : path);
-        string_builder_destroy(&detail);
-        return ok && (failure || owned_string(vm, frame, text_from_cstr(revision), result));
-    }
-    string_builder_destroy(&detail);
-    if (!theme) return true;
-    HeapStatus status = heap_make_ui_theme(&vm->heap, theme, frame->id, site, result);
-    if (status != HEAP_OK) ui_theme_release(theme);
-    return check_heap(vm, frame, span, status);
-}
-
-static bool native_ui_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    Span span = active_span(frame);
-    AllocationSite site = {&frame->fn->module->source, span};
-    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site, &vm->animations, &vm->game_clock};
-    UiPreparedBlueprint *prepared;
-    char detail[UI_BLUEPRINT_ERROR_BYTES];
-    if (operation == NATIVE_UI_INSTANTIATE) {
-        if (!check_heap(vm, frame, span, heap_get_ui_blueprint(&vm->heap, args[0].value, &prepared))) return false;
-        return ui_failure(vm, frame, operation, ui_blueprint_instantiate(prepared, context, result, detail));
-    }
-
-    Text path = value_string_text(args[0].value);
-    UiAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
-    const char *failure = ui_blueprint_prepare(assets, path, &prepared, detail);
-    if (failure)
-        return vm_error(vm, frame, span, "BL5001", "ui.%s: %.*s: %s",
-                        natives[operation].name.data, (int)path.length, path.data, failure);
-    if (operation == NATIVE_UI_BLUEPRINT) {
-        HeapStatus status = heap_make_ui_blueprint(&vm->heap, prepared, frame->id, site, result);
-        if (status != HEAP_OK) ui_blueprint_release(prepared);
-        return check_heap(vm, frame, span, status);
-    }
-    failure = ui_blueprint_instantiate(prepared, context, result, detail);
-    ui_blueprint_release(prepared);
-    return ui_failure(vm, frame, operation, failure);
-}
-
-static bool ui_info_array(Vm *vm, const Frame *frame, Value owner, const char *field, Type element, Value *array)
-{
-    Span span = active_span(frame);
-    AllocationSite site = {&frame->fn->module->source, span};
-    HeapStatus status = heap_make_array(&vm->heap, element, 0, frame->id, site, array);
-    if (status == HEAP_OK) {
-        status = heap_dict_insert(&vm->heap, owner, value_string(text_from_cstr(field)), *array, TYPE_INFER, true);
-        if (status != HEAP_OK) heap_free(&vm->heap, *array);
-    }
-    return check_heap(vm, frame, span, status);
-}
-
-static bool ui_info_adopt(Vm *vm, const Frame *frame, Value array, Value entry)
-{
-    HeapStatus status = heap_array_add(&vm->heap, array, entry, true);
-    if (status != HEAP_OK) heap_free(&vm->heap, entry);
-    return check_heap(vm, frame, active_span(frame), status);
-}
-
-static Value ui_info_limit(const UiPropertySpec *spec, double number)
-{
-    if (spec->type == TYPE_INT || spec->domain == UI_DOMAIN_COUNT || spec->domain == UI_DOMAIN_BYTES)
-        return value_integer((int64_t)number);
-    return (Value){.kind = VALUE_FLOAT, .as.decimal = number};
-}
-
-static bool ui_info_property(Vm *vm, const Frame *frame, UiKind kind, UiPropertyId id, Value array)
-{
-    const UiPropertySpec *spec = &ui_property_specs[id];
-    static const char *const domains[] = {"none", "number", "number", "bytes", "count"};
-    Value nil = {.kind = VALUE_NIL};
-    Text rule = ui_property_default_rule(kind, id);
-    Vec2 minimum = ui_property_component_minimum(kind, id);
-    Value lower = spec->type == TYPE_VEC2 && minimum.x != minimum.y ? (Value){.kind = VALUE_VEC2, .as.vec2 = minimum} :
-                                                                   ui_info_limit(spec, minimum.y);
-    const char *fields[] = {"id", "name", "type", "group", "default", "default_rule", "domain",
-                            "minimum", "maximum", "special", "runtime_only", "instance_override"};
-    Value values[] = {value_integer(id), value_string(spec->name), value_string(text_from_cstr(type_name(spec->type))),
-        value_string(ui_property_group_name(spec->group)), ui_property_default(kind, id), rule.length ? value_string(rule) : nil,
-        value_string(text_from_cstr(domains[spec->domain])), spec->domain != UI_DOMAIN_NONE ? lower : nil,
-        spec->domain != UI_DOMAIN_NONE ? ui_info_limit(spec, spec->maximum) : nil,
-        spec->domain == UI_DOMAIN_SENTINEL ? ui_info_limit(spec, spec->sentinel) : nil,
-        value_bool(spec->runtime_only), value_bool(ui_property_link_override(id))};
-    Value entry;
-    if (!named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, &entry)) return false;
-    const NativeEnum *enumeration = native_enum(spec->type);
-    if (enumeration) {
-        Value choices;
-        if (!ui_info_array(vm, frame, entry, "choices", enumeration->type, &choices)) {
-            heap_free(&vm->heap, entry);
-            return false;
-        }
-        for (size_t i = 0; i < ui_property_enum_count(id); ++i) {
-            Value choice = {.kind = VALUE_ENUM, .as.enumeration = {enumeration->type, (int64_t)i}};
-            HeapStatus status = heap_array_add(&vm->heap, choices, choice, false);
-            if (status != HEAP_OK) {
-                heap_free(&vm->heap, entry);
-                return check_heap(vm, frame, active_span(frame), status);
-            }
-        }
-    }
-    return ui_info_adopt(vm, frame, array, entry);
-}
-
-static bool ui_info_part(Vm *vm, const Frame *frame, Value array, UiPart part, unsigned mask)
-{
-    const char *fields[] = {"part", "name"};
-    Value values[] = {{.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_PART, part}}, value_string(ui_part_names[part])};
-    Value entry, states;
-    if (!named_values(vm, frame, fields, values, 2, &entry)) return false;
-    if (!ui_info_array(vm, frame, entry, "states", TYPE_UI_PART_STATE, &states)) {
-        heap_free(&vm->heap, entry);
-        return false;
-    }
-    for (unsigned i = 0; i < UI_PART_STATE_COUNT; ++i) {
-        if (!(mask & (1u << i))) continue;
-        HeapStatus status = heap_array_add(&vm->heap, states, (Value){.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_PART_STATE, i}}, false);
-        if (status != HEAP_OK) {
-            heap_free(&vm->heap, entry);
-            return check_heap(vm, frame, active_span(frame), status);
-        }
-    }
-    return ui_info_adopt(vm, frame, array, entry);
-}
-
-static bool native_ui_control_info(Vm *vm, const Frame *frame, const Slot *args, Value *result)
-{
-    int64_t control = args[0].value.as.enumeration.integer;
-    if (control < 0 || control >= UI_CONTROL_COUNT) return ui_failure(vm, frame, NATIVE_UI_CONTROL_INFO, "unknown UI control");
-    UiKind kind = (UiKind)control;
-    const UiControlSpec *spec = &ui_control_specs[kind];
-    const Native *ctor = spec->constructor == NATIVE_COUNT ? NULL : &natives[spec->constructor];
-    size_t child_limit = ui_child_policy_limit(spec->children);
-    const char *fields[] = {"id", "control", "name", "constructor", "child_policy", "child_limit", "collection", "tooltip",
-                             "floating"};
-    Value values[] = {value_integer(control), args[0].value, value_string(ui_control_names[kind]),
-        ctor ? value_string(ctor->name) : (Value){.kind = VALUE_NIL}, value_string(ui_child_policy_name(spec->children)),
-        value_integer((int64_t)child_limit), value_bool(ui_control_has(kind, UI_CONTROL_COLLECTION)), value_bool(kind == UI_TOOLTIP),
-        value_bool(ui_overlay_kind(kind))};
-    if (!named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result)) return false;
-    Value properties, parameters, parts, signals;
-    if (!ui_info_array(vm, frame, *result, "properties", TYPE_DICT, &properties) ||
-        !ui_info_array(vm, frame, *result, "parameters", TYPE_DICT, &parameters) ||
-        !ui_info_array(vm, frame, *result, "parts", TYPE_DICT, &parts) ||
-        !ui_info_array(vm, frame, *result, "signals", TYPE_STRING, &signals)) goto fail;
-    for (unsigned i = 0; i < UI_PROPERTY_COUNT; ++i) {
-        if (ui_property_applies(kind, (UiPropertyId)i) && !ui_info_property(vm, frame, kind, (UiPropertyId)i, properties)) goto fail;
-    }
-    for (unsigned i = 0; ctor && i < ctor->parameter_count; ++i) {
-        const ParameterInfo *parameter = &ctor->parameters[i];
-        UiPropertyId property = ui_property_lookup(parameter->name);
-        if ((property == UI_PROP_COLUMNS || property == UI_PROP_ANCHOR) && !ui_property_applies(kind, property)) continue;
-        const char *names[] = {"name", "type", "required"};
-        Value parameter_values[] = {value_string(parameter->name), value_string(text_from_cstr(type_name(parameter->type))),
-                                    value_bool(i < ctor->minimum_arguments)};
-        Value entry;
-        if (!named_values(vm, frame, names, parameter_values, 3, &entry) || !ui_info_adopt(vm, frame, parameters, entry)) goto fail;
-    }
-    for (unsigned i = 0; i < UI_PART_COUNT; ++i) {
-        unsigned states = ui_control_part_states(kind, (UiPart)i);
-        if (states && !ui_info_part(vm, frame, parts, (UiPart)i, states)) goto fail;
-    }
-    for (unsigned i = 0; ctor && i < UI_EVENT_COUNT; ++i) {
-        if (!ui_event_supported(kind, (UiEvent)i)) continue;
-        HeapStatus status = heap_array_add(&vm->heap, signals, value_string(ui_event_name(i)), false);
-        if (!check_heap(vm, frame, active_span(frame), status)) goto fail;
-    }
-    return true;
-
-fail:
-    heap_free(&vm->heap, *result);
-    return false;
-}
-
-static bool native_ui_controls(Vm *vm, const Frame *frame, Value *result)
-{
-    Span span = active_span(frame);
-    AllocationSite site = {&frame->fn->module->source, span};
-    HeapStatus status = heap_make_array(&vm->heap, TYPE_UI_CONTROL, 0, frame->id, site, result);
-    if (status != HEAP_OK) return check_heap(vm, frame, span, status);
-    for (unsigned i = 0; status == HEAP_OK && i < UI_CONTROL_COUNT; ++i) {
-        if (ui_control_specs[i].constructor == NATIVE_COUNT) continue;
-        Value value = {.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_CONTROL, i}};
-        status = heap_array_add(&vm->heap, *result, value, false);
-    }
-    if (status != HEAP_OK) heap_free(&vm->heap, *result);
-    return check_heap(vm, frame, span, status);
-}
-
-static bool native_ui_theme_info(Vm *vm, const Frame *frame, Value *result)
-{
-    if (!named_values(vm, frame, NULL, NULL, 0, result)) return false;
-    Value style, colors;
-    if (!ui_info_array(vm, frame, *result, "style", TYPE_DICT, &style) ||
-        !ui_info_array(vm, frame, *result, "colors", TYPE_STRING, &colors)) goto fail;
-    for (unsigned i = 0; i < UI_PROPERTY_COUNT; ++i) {
-        if (ui_theme_style_property((UiPropertyId)i) && !ui_info_property(vm, frame, UI_ALL, (UiPropertyId)i, style))
-            goto fail;
-    }
-    for (unsigned i = 0; i < UI_COLOR_COUNT; ++i) {
-        HeapStatus status = heap_array_add(&vm->heap, colors, value_string(ui_theme_color_names[i]), false);
-        if (!check_heap(vm, frame, active_span(frame), status)) goto fail;
-    }
-    return true;
-
-fail:
-    heap_free(&vm->heap, *result);
-    return false;
-}
-
-static bool ui_node_member_value(Vm *vm, const Frame *frame, Value value, Value member, Value *result)
-{
-    Span span = active_span(frame);
-    UiNode *node;
-    if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, value, &node))) {
-        return false;
-    }
-    UiEvent event;
-    Text name = value_type(member) == TYPE_STRING ? value_string_text(member) : (Text){0};
-    if (!ui_event(name, &event)) {
-        NativeId operation;
-        NativeMember field = ui_node_member(ui_kind(node), name, &operation);
-        if (operation == NATIVE_COUNT) return runtime_error(vm, frame, "unknown UI signal");
-        if (!field.name.length) return runtime_error(vm, frame, "this UI node does not expose that member");
-        if (field.type == TYPE_FN) {
-            *result = bind_object_method(value, operation);
-            return true;
-        }
-        Slot argument = {.bound = true, .value = value};
-        return execute_fixed_native(vm, frame, operation, &argument, result, false, NULL);
-    }
-    bool available = ui_event_supported(ui_kind(node), event);
-    if (event < UI_EVENT_DRAG_STARTED && ui_is_collection_kind(ui_kind(node))) available &= ui_has_items(node);
-    if (!available) {
-        return runtime_error(vm, frame, "this UI node does not expose that signal");
-    }
-    const SignalInfo *definition = ui_event_definition(ui_kind(node), event);
-    if (!definition) {
-        return runtime_error(vm, frame, "this UI node does not expose that signal");
-    }
-    AllocationSite site = {&frame->fn->module->source, span};
-    return check_heap(vm, frame, span, heap_ui_signal(&vm->heap, value, event, definition, frame->id, site, result));
-}
-
-static bool dispatch_ui_notices(Vm *vm, const Frame *frame, UiNotices *notices)
-{
-    bool ok = true;
-    Fiber *origin = vm->fiber;
-    Frame caller = *frame;
-    const UiNotice *items = ui_notice_items(notices);
-    for (size_t i = 0; i < notices->count && ok && !vm->exit_requested; ++i) {
-        UiNotice notice = items[i];
-        if (heap_signal(&vm->heap, notice.signal)) {
-            CallArgument parameter = {.span = active_span(&caller)};
-            CallSite site = {&parameter, notice.argument.kind != VALUE_VOID ? 1u : 0u};
-            ok = dispatch_native_signal(vm, origin, caller, notice.signal, site, site.count ? &notice.argument : NULL);
-        }
-    }
-    ui_discard_notices(notices);
-    return ok;
-}
-
-static bool set_label_text(Vm *vm, const Frame *frame, NativeId operation, UiNode *node, Value input)
-{
-    StyledText styled = {0};
-    bool ok = styled_text(vm, frame, input, &styled);
-    if (ok) {
-        const char *failure = valid_utf8(styled.text) ? ui_set_styled_text(node, styled.text, styled.data, styled.count) :
-                              "UI text must be valid UTF-8";
-        if (!failure) {
-            styled.data = NULL;
-        }
-        ok = ui_failure(vm, frame, operation, failure);
-    }
-    destroy_styled_text(&styled);
-    return ok;
-}
-
-static bool native_ui_filedialog(Vm *vm, const Frame *frame, const Slot *args, Value *result)
-{
-    bool directories = args[1].bound && args[1].value.as.boolean;
-    UiFileDialogOptions options = {
-        .root = vm->program->root,
-        .location = args[0].bound ? value_string_text(args[0].value) : text_from_cstr("."),
-        .directories = directories,
-        .extension = args[2].bound ? value_string_text(args[2].value) : (Text){0},
-        .title = args[3].bound ? value_string_text(args[3].value) : ui_default_title(UI_FILEDIALOG, (Text){0}, directories),
-        .size = args[4].bound ? args[4].value.as.vec2 : (Vec2){0},
-        .has_size = args[4].bound,
-        .name = args[5].bound ? value_string_text(args[5].value) : (Text){0},
-    };
-    if (!valid_utf8(options.title) || !valid_utf8(options.name))
-        return ui_failure(vm, frame, NATIVE_UI_FILEDIALOG, "UI names and text must be valid UTF-8");
-    AllocationSite site = {&frame->fn->module->source, active_span(frame)};
-    return ui_failure(vm, frame, NATIVE_UI_FILEDIALOG, ui_make_file_dialog(&vm->heap, frame->id, site, options, result));
-}
-
-static bool native_ui_animatedimage(Vm *vm, const Frame *frame, const Slot *args, Value *result)
-{
-    Span span = active_span(frame);
-    AllocationSite site = {&frame->fn->module->source, span};
-    AnimationDef *definition = NULL;
-    if (args[0].bound && !check_heap(vm, frame, span, heap_get_animation(&vm->heap, args[0].value, &definition)))
-        return false;
-    Text initial = args[1].bound ? value_string_text(args[1].value) : (Text){0};
-    Text name = args[4].bound ? value_string_text(args[4].value) : (Text){0};
-    if (!valid_utf8(name) || !valid_utf8(initial))
-        return ui_failure(vm, frame, NATIVE_UI_ANIMATEDIMAGE, "UI names and animation names must be valid UTF-8");
-    uint64_t now;
-    if (!scheduler_now(vm, &now)) return ui_failure(vm, frame, NATIVE_UI_ANIMATEDIMAGE, "cannot read animation clock");
-    UiNode *node = NULL;
-    const char *failure = ui_create(UI_ANIMATEDIMAGE, name, (Text){0}, ui_default_style(UI_ANIMATEDIMAGE), 0, &node);
-    if (!failure && args[5].bound) failure = ui_set_image_mode(node, (UiImageMode)args[5].value.as.enumeration.integer);
-    if (failure) {
-        ui_destroy(node);
-        return ui_failure(vm, frame, NATIVE_UI_ANIMATEDIMAGE, failure);
-    }
-    HeapStatus status = heap_make_ui(&vm->heap, node, frame->id, site, result);
-    if (status != HEAP_OK) {
-        ui_destroy(node);
-        return check_heap(vm, frame, span, status);
-    }
-    failure = heap_ui_animate(&vm->heap, *result, &vm->animations, &vm->game_clock, definition, initial,
-                              !args[2].bound || args[2].value.as.boolean,
-                              args[3].bound ? args[3].value.as.decimal : 1, frame->id, site);
-    if (failure) heap_free(&vm->heap, *result);
-    return ui_failure(vm, frame, NATIVE_UI_ANIMATEDIMAGE, failure);
-}
-
-static bool native_ui_get_animator(Vm *vm, const Frame *frame, const Slot *args, Value *result)
-{
-    UiNode *node;
-    if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-    ObjectHandle handle = ui_animator_handle(node);
-    if (!handle.generation) return ui_failure(vm, frame, NATIVE_UI_ANIMATOR, "expected an AnimatedImage");
-    *result = (Value){.kind = VALUE_ANIMATOR, .as.object.handle = handle};
-    return true;
-}
-
-static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    UiKind kind = ui_control_from_constructor(operation);
-    bool overlay = ui_overlay_kind(kind);
-    bool new_container = (kind >= UI_STACKPANEL && kind <= UI_CANVASVIEW) || kind == UI_MENUBAR;
-    UiStyle style = ui_default_style(kind);
-    unsigned fields = 0;
-    Text name = {0}, title = {0};
-    Value children = {.kind = VALUE_NIL};
-    Font *font = NULL;
-    Canvas *canvas = NULL;
-    Span span = active_span(frame);
-    if (overlay) {
-        bool titled = kind == UI_DIALOG || kind == UI_WINDOW;
-        size_t size_arg = titled ? 2 : 1;
-        size_t name_arg = size_arg + 1;
-        if (args[0].bound) children = args[0].value;
-        if (titled && args[1].bound) title = value_string_text(args[1].value);
-        if (args[size_arg].bound) {
-            style.size = args[size_arg].value.as.vec2;
-            fields |= UI_STYLE_SIZE;
-        }
-        if (args[name_arg].bound) name = value_string_text(args[name_arg].value);
-    } else if (kind == UI_MENUITEM) {
-        title = value_string_text(args[0].value);
-        if (args[1].bound && args[1].value.kind != VALUE_NIL) {
-            UiNode *submenu;
-            if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[1].value, &submenu))) return false;
-            if (ui_kind(submenu) != UI_POPUPMENU) return ui_failure(vm, frame, operation, "submenu must be a PopupMenu");
-            children = args[1].value;
-        }
-        if (args[2].bound) name = value_string_text(args[2].value);
-        style.enabled = !args[3].bound || args[3].value.as.boolean;
-    } else if (kind == UI_CANVASVIEW) {
-        if (args[0].bound && !check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[0].value, &canvas))) return false;
-        if (args[1].bound) children = args[1].value;
-        if (args[2].bound) { style.size = args[2].value.as.vec2; fields |= UI_STYLE_SIZE; }
-        if (args[3].bound) {
-            if (!ui_read_insets(args[3].value, &style.padding)) return ui_failure(vm, frame, operation, "invalid canvas view padding");
-            fields |= UI_STYLE_PADDING;
-        }
-        if (args[4].bound) name = value_string_text(args[4].value);
-    } else if (kind == UI_LABEL) {
-        style.font_size = args[1].bound ? args[1].value.as.decimal : 0;
-        fields = args[1].bound ? UI_STYLE_FONT_SIZE : 0;
-        if (args[2].bound) {
-            name = value_string_text(args[2].value);
-        }
-        if (args[3].bound && !check_heap(vm, frame, span, heap_get_font(&vm->heap, args[3].value, &font))) {
-            return false;
-        }
-    } else {
-        if (args[0].bound) {
-            children = args[0].value;
-        }
-        if (args[1].bound) style.spacing = args[1].value.as.decimal;
-        if (args[2].bound && !ui_read_insets(args[2].value, &style.padding)) {
-            return ui_failure(vm, frame, operation, "padding requires a number, vec2 or rect");
-        }
-        if (args[3].bound) {
-            style.size = args[3].value.as.vec2;
-        }
-        fields = (args[1].bound ? UI_STYLE_SPACING : 0) | (args[2].bound ? UI_STYLE_PADDING : 0) |
-                 (args[3].bound ? UI_STYLE_SIZE : 0);
-        if (args[4].bound) {
-            name = value_string_text(args[4].value);
-        }
-        if (!new_container && args[5].bound) {
-            int64_t columns = args[5].value.as.integer;
-            if (!ui_property_applies(kind, UI_PROP_COLUMNS) || !ui_property_number_valid(UI_PROP_COLUMNS, (double)columns)) {
-                return ui_failure(vm, frame, operation, "columns apply to grids and must be in 1..256");
-            }
-            style.columns = (int)columns;
-        }
-        if (!new_container && args[6].bound) {
-            if (!ui_property_applies(kind, UI_PROP_ANCHOR)) {
-                return ui_failure(vm, frame, operation, "anchor applies to anchor containers");
-            }
-            style.anchor = args[6].value.as.vec2;
-        }
-    }
-    if (children.kind != VALUE_ARRAY && children.kind != VALUE_UI_NODE && children.kind != VALUE_NIL) {
-        return ui_failure(vm, frame, operation, "children must be an owned node or array of owned nodes");
-    }
-    if (kind == UI_FOLDPANEL) title = args[5].bound ? value_string_text(args[5].value) : ui_default_title(kind, name, false);
-    if (!valid_utf8(name) || !valid_utf8(title)) {
-        return ui_failure(vm, frame, operation, "UI names and text must be valid UTF-8");
-    }
-    UiNode *node = NULL;
-    const char *failure = ui_create(kind, name, title, style, fields, &node);
-    if (!failure && overlay && kind != UI_POPUPMENU && kind != UI_TOOLTIP) {
-        if (kind == UI_WINDOW) {
-            failure = ui_configure_overlay(node, args[4].bound && args[4].value.as.boolean, false);
-            ui_set_window_resizable(node, !args[5].bound || args[5].value.as.boolean);
-        } else {
-            bool modal = kind == UI_DIALOG || (args[3].bound && args[3].value.as.boolean);
-            bool dismiss = args[4].bound ? args[4].value.as.boolean : kind == UI_POPUP;
-            failure = ui_configure_overlay(node, modal, dismiss);
-        }
-    }
-    if (!failure && canvas) failure = ui_set_canvas(node, canvas, args[5].bound && args[5].value.as.boolean);
-    if (!failure && kind == UI_FOLDPANEL && args[6].bound) ui_set_expanded(node, args[6].value.as.boolean);
-    if (!failure && ui_is_split(node)) {
-        UiLayoutOptions options = ui_layout_options(node);
-        if (args[5].bound) options.split = args[5].value.as.decimal;
-        if (kind == UI_SPLITPANEL && args[6].bound) options.axis = (UiAxis)args[6].value.as.enumeration.integer;
-        failure = ui_configure_layout(node, style, fields, options);
-    } else if (!failure && (kind == UI_STACKPANEL || kind == UI_FLOWPANEL || kind == UI_ASPECTRATIOPANEL) && args[5].bound) {
-        UiLayoutOptions options = ui_layout_options(node);
-        if (kind == UI_ASPECTRATIOPANEL) {
-            options.ratio = args[5].value.as.decimal;
-        } else {
-            options.axis = (UiAxis)args[5].value.as.enumeration.integer;
-        }
-        failure = ui_configure_layout(node, style, fields, options);
-    }
-    if (!failure && font) {
-        failure = ui_set_font(node, font);
-    }
-    if (failure) {
-        ui_destroy(node);
-        return ui_failure(vm, frame, operation, failure);
-    }
-    if (kind == UI_LABEL && !set_label_text(vm, frame, operation, node, args[0].value)) {
-        ui_destroy(node);
-        return false;
-    }
-    AllocationSite site = {&frame->fn->module->source, span};
-    HeapStatus status = heap_make_ui(&vm->heap, node, frame->id, site, result);
-    if (status != HEAP_OK) {
-        ui_destroy(node);
-        return check_heap(vm, frame, span, status);
-    }
-    if (children.kind == VALUE_ARRAY) {
-        status = heap_ui_adopt_children(&vm->heap, *result, children);
-    } else if (children.kind == VALUE_UI_NODE) {
-        status = heap_ui_add(&vm->heap, *result, children, false);
-    }
-    if (status != HEAP_OK) {
-        heap_free(&vm->heap, *result);
-    }
-    return check_heap(vm, frame, span, status);
-}
-
-static const char *native_ui_style(UiNode *node, const Slot *args)
-{
-    UiStyle style = ui_authored_style(node);
-    bool layout = args[UI_PROP_MAXIMUM + 1].bound || args[UI_PROP_WEIGHT + 1].bound;
-    UiLayoutOptions options = layout ? ui_layout_options(node) : (UiLayoutOptions){0};
-    unsigned fields = 0;
-    for (unsigned i = 0; i <= UI_PROP_STYLE_LAST; ++i) {
-        if (!args[i + 1].bound) continue;
-        const char *failure = ui_style_property(ui_kind(node), (UiPropertyId)i, args[i + 1].value, &style, &options, &fields);
-        if (failure) return failure;
-    }
-    return layout ? ui_configure_layout(node, style, fields, options) : ui_set_style(node, style, fields);
-}
-
-static bool read_ui_image(Vm *vm, const Frame *frame, const Slot *slot, const Image **result)
-{
-    if (!slot->bound || slot->value.kind == VALUE_NIL) {
-        *result = NULL;
-        return true;
-    }
-    Image *image;
-    if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, slot->value, &image))) {
-        return false;
-    }
-    *result = image;
-    return true;
-}
-
-static bool read_skin_borders(const Slot *slot, UiSkinSpec *skin)
-{
-    if (slot->value.kind == VALUE_NINEPATCH) {
-        skin->patch = &slot->value.as.ninepatch;
-        return true;
-    }
-    return ui_read_insets(slot->value, &skin->borders);
-}
-
-static bool read_ui_choices(Vm *vm, const Frame *frame, NativeId operation, Value options,
-                            Text choices[UI_CHOICE_LIMIT], size_t *count)
-{
-    Span span = active_span(frame);
-    if (!check_heap(vm, frame, span, heap_count(&vm->heap, options, count))) return false;
-    if (*count > UI_CHOICE_LIMIT)
-        return ui_failure(vm, frame, operation, "optionbutton supports up to 256 choices");
-    for (size_t i = 0; i < *count; ++i) {
-        Value item;
-        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, options, i, &item))) return false;
-        if (value_type(item) != TYPE_STRING || !valid_utf8(value_string_text(item)))
-            return ui_failure(vm, frame, operation, "optionbutton choices must be valid UTF-8 strings");
-        choices[i] = value_string_text(item);
-    }
-    return true;
-}
-
-static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    UiKind kind = ui_control_from_constructor(operation);
-    UiStyle style = ui_default_style(kind);
-    Text name = {0}, text = {0};
-    UiSkinSpec skin = {0};
-    UiRange range = {0};
-    Text choices[UI_CHOICE_LIMIT];
-    size_t count = 0;
-    int64_t selected = 0;
-    Span span = active_span(frame);
-    size_t name_slot = 1;
-    const char *failure = NULL;
-    if (kind == UI_IMAGE || kind == UI_TEXTUREBUTTON || kind == UI_NINEPATCH) {
-        if (!read_ui_image(vm, frame, args, &skin.images[UI_NORMAL])) {
-            return false;
-        }
-        if (kind == UI_TEXTUREBUTTON) {
-            for (size_t i = UI_HOVERED; i < UI_FOCUSED; ++i) {
-                if (!read_ui_image(vm, frame, args + i + 1, skin.images + i)) {
-                    return false;
-                }
-            }
-            if (!read_ui_image(vm, frame, args + 6, skin.images + UI_FOCUSED)) {
-                return false;
-            }
-            if (args[5].bound && !read_skin_borders(args + 5, &skin)) {
-                failure = "invalid texturebutton skin borders";
-            }
-        } else if (kind == UI_NINEPATCH) {
-            name_slot = 2;
-            if (!read_skin_borders(args + 1, &skin)) {
-                failure = "invalid ninepatch borders";
-            }
-        }
-    } else if (ui_range_kind(kind)) {
-        name_slot = 4;
-        if (kind != UI_SPINBOX && args[5].bound) {
-            double along = fmax(style.minimum.x, style.minimum.y);
-            double cross = fmin(style.minimum.x, style.minimum.y);
-            style.minimum = args[5].value.as.enumeration.integer == UI_AXIS_VERTICAL ?
-                (Vec2){cross, along} : (Vec2){along, cross};
-        }
-        range = ui_default_range(kind, args[0].value.as.decimal, args[1].value.as.decimal);
-        if (args[2].bound) range.value = args[2].value.as.decimal;
-        if (args[3].bound) range.step = args[3].value.as.decimal;
-    } else if (kind == UI_GRIDVIEW || kind == UI_TREEVIEW) {
-        name_slot = 0;
-    } else if (kind == UI_COLORPICKER || kind == UI_COLORPICKERBUTTON) {
-        if (kind == UI_COLORPICKERBUTTON) {
-            text = args[0].bound ? value_string_text(args[0].value) : (Text){0};
-            name_slot = 2;
-        }
-    } else if (kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON) {
-        name_slot = 2;
-        bool menu = kind == UI_MENUBUTTON;
-        if (menu) text = value_string_text(args[0].value);
-        selected = menu ? -1 : args[1].bound ? args[1].value.as.integer : 0;
-        Value options = args[menu ? 1 : 0].value;
-        if (!read_ui_choices(vm, frame, operation, options, choices, &count)) return false;
-    } else if (ui_separator_kind(kind)) {
-        name_slot = kind == UI_SEPARATOR ? 1 : 0;
-        if (kind == UI_SEPARATOR && args[0].bound && args[0].value.as.enumeration.integer == UI_AXIS_VERTICAL) {
-            style.horizontal = UI_START;
-            style.vertical = UI_STRETCH;
-        }
-    } else {
-        text = args[0].bound ? value_string_text(args[0].value) : (Text){0};
-        if (ui_boolean_kind(kind)) {
-            name_slot = 2;
-        }
-    }
-    if (args[name_slot].bound) {
-        name = value_string_text(args[name_slot].value);
-    }
-    if (!failure && (!valid_utf8(name) || !valid_utf8(text))) {
-        failure = "UI names and text must be valid UTF-8";
-    }
-    UiNode *node = NULL;
-    if (!failure) {
-        failure = ui_create(kind, name, text, style, 0, &node);
-    }
-    if (!failure && (kind == UI_IMAGE || kind == UI_TEXTUREBUTTON || kind == UI_NINEPATCH)) {
-        failure = ui_set_skin(node, &skin);
-        size_t mode_slot = kind == UI_IMAGE ? 2 : 7;
-        if (!failure && kind != UI_NINEPATCH && args[mode_slot].bound) {
-            failure = ui_set_image_mode(node, (UiImageMode)args[mode_slot].value.as.enumeration.integer);
-        }
-    }
-    if (!failure) {
-        if (ui_range_kind(kind)) {
-            failure = ui_set_range(node, range);
-            if (!failure && kind != UI_SPINBOX) {
-                UiRangeStyle range_style = ui_range_style(node);
-                if (args[5].bound) range_style.axis = (UiAxis)args[5].value.as.enumeration.integer;
-                if (args[6].bound) range_style.reversed = args[6].value.as.boolean;
-                if (ui_scrollbar_kind(kind) && args[7].bound) range_style.page = args[7].value.as.decimal;
-                if (ui_scrollbar_kind(kind) && args[8].bound) range_style.arrows = args[8].value.as.boolean;
-                failure = ui_set_range_style(node, range_style);
-            }
-        } else if (kind == UI_SEPARATOR && args[0].bound) {
-            UiRangeStyle range_style = {.axis = (UiAxis)args[0].value.as.enumeration.integer};
-            failure = ui_set_range_style(node, range_style);
-        } else if (ui_boolean_kind(kind)) {
-            failure = ui_set_checked(node, args[1].bound && args[1].value.as.boolean);
-        } else if (kind == UI_COLORPICKER || kind == UI_COLORPICKERBUTTON) {
-            size_t slot = kind == UI_COLORPICKER ? 0 : 1;
-            if (args[slot].bound) failure = ui_set_color(node, args[slot].value.as.color);
-        } else if (kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON) {
-            failure = ui_set_options(node, choices, count, selected);
-            if (!failure && kind == UI_OPTIONBUTTON && args[3].bound && args[3].value.as.boolean)
-                failure = ui_enable_dropdown(node);
-        }
-    }
-    if (failure) {
-        ui_destroy(node);
-        return ui_failure(vm, frame, operation, failure);
-    }
-    AllocationSite site = {&frame->fn->module->source, span};
-    HeapStatus status = heap_make_ui(&vm->heap, node, frame->id, site, result);
-    if (status != HEAP_OK) {
-        ui_destroy(node);
-    }
-    return check_heap(vm, frame, span, status);
-}
-
-static bool read_ui_skin(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, UiSkinSpec *skin)
-{
-    for (size_t i = 0; i < UI_FOCUSED; ++i) {
-        if (!read_ui_image(vm, frame, args + i, skin->images + i)) {
-            return false;
-        }
-    }
-    if (args[4].bound && !read_skin_borders(args + 4, skin)) {
-        return ui_failure(vm, frame, operation, "skin borders require a number, vec2, rect or ninepatch");
-    }
-    return read_ui_image(vm, frame, args + 5, skin->images + UI_FOCUSED);
-}
-
-static const char *native_ui_typography(UiNode *node, const Slot *args)
-{
-    TextLayoutOptions options = ui_text_style(node);
-    unsigned fields = 0;
-    if (args[1].bound) { options.align = (TextAlign)args[1].value.as.enumeration.integer; }
-    if (args[2].bound) { options.wrap = args[2].value.as.decimal; }
-    if (args[3].bound) { options.spacing = args[3].value.as.decimal; }
-    if (args[4].bound) { options.line_spacing = args[4].value.as.decimal; }
-    if (args[5].bound) { options.direction = (TextDirection)args[5].value.as.enumeration.integer; }
-    if (!ui_property_number_valid(UI_PROP_TEXT_WRAP, options.wrap) ||
-        !ui_property_number_valid(UI_PROP_LETTER_SPACING, options.spacing) ||
-        !ui_property_number_valid(UI_PROP_LINE_SPACING, options.line_spacing)) {
-        return "UI wrap and spacing exceed the supported range";
-    }
-    if (args[1].bound) fields |= UI_TEXT_ALIGN;
-    if (args[2].bound) fields |= UI_TEXT_WRAP;
-    if (args[3].bound) fields |= UI_TEXT_SPACING;
-    if (args[4].bound) fields |= UI_TEXT_LINE_SPACING;
-    if (args[5].bound) fields |= UI_TEXT_DIRECTION;
-    if (args[6].bound) {
-        UiStyle style = ui_authored_style(node);
-        UiLayoutOptions layout = {0};
-        unsigned style_fields = 0;
-        const char *failure = ui_style_property(ui_kind(node), UI_PROP_TEXT_VALIGN, args[6].value, &style, &layout, &style_fields);
-        if (failure) return failure;
-        failure = ui_set_style(node, style, style_fields);
-        if (failure) return failure;
-    }
-    if (fields) ui_set_text_layout(node, options, fields);
-    return NULL;
-}
-
-static UiTheme read_ui_colors(const Slot *args, unsigned count)
-{
-    UiTheme palette = {0};
-    for (unsigned i = 0; i < count; ++i) {
-        if (args[i].bound) {
-            palette.colors[i] = args[i].value.as.color;
-            palette.defined |= 1u << i;
-        }
-    }
-    return palette;
-}
-
-static bool native_ui_theme_style(Vm *vm, const Frame *frame, UiThemeResource *theme, UiKind kind, const Slot *args)
-{
-    UiThemeStyle style = {.style = ui_default_style(UI_ALL)};
-    if (args[2].bound) { style.style.size = args[2].value.as.vec2; style.fields |= UI_STYLE_SIZE; }
-    if (args[3].bound) { style.style.minimum = args[3].value.as.vec2; style.fields |= UI_STYLE_MINIMUM; }
-    if ((args[4].bound && !ui_read_insets(args[4].value, &style.style.padding)) ||
-        (args[5].bound && !ui_read_insets(args[5].value, &style.style.margin))) {
-        return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE, "padding and margin require a number, vec2 or rect");
-    }
-    if (args[4].bound) { style.fields |= UI_STYLE_PADDING; }
-    if (args[5].bound) { style.fields |= UI_STYLE_MARGIN; }
-    if (args[6].bound) { style.style.spacing = args[6].value.as.decimal; style.fields |= UI_STYLE_SPACING; }
-    if (args[7].bound) {
-        style.style.horizontal = (UiAlign)args[7].value.as.enumeration.integer;
-        style.fields |= UI_STYLE_HORIZONTAL;
-    }
-    if (args[8].bound) {
-        style.style.vertical = (UiAlign)args[8].value.as.enumeration.integer;
-        style.fields |= UI_STYLE_VERTICAL;
-    }
-    if (args[9].bound) {
-        Font *font = NULL;
-        if (args[9].value.kind != VALUE_NIL &&
-            !check_heap(vm, frame, active_span(frame), heap_get_font(&vm->heap, args[9].value, &font))) {
-            return false;
-        }
-        style.set_font = true;
-        style.font = font;
-    }
-    if (args[10].bound) { style.style.font_size = args[10].value.as.decimal; style.fields |= UI_STYLE_FONT_SIZE; }
-    if (args[11].bound) {
-        style.text_fields |= UI_TEXT_ALIGN;
-        style.text.align = (TextAlign)args[11].value.as.enumeration.integer;
-    }
-    UiKind style_kind = kind == UI_ALL ? UI_STACKPANEL : kind;
-    UiLayoutOptions layout = {0};
-    const UiPropertyId extensions[] = {UI_PROP_CHILD_HORIZONTAL, UI_PROP_CHILD_VERTICAL, UI_PROP_TEXT_VALIGN,
-                                       UI_PROP_SHADOW_COLOR, UI_PROP_SHADOW_OFFSET};
-    for (unsigned i = 0; i < sizeof extensions / sizeof *extensions; ++i) {
-        if (!args[i + 13].bound) continue;
-        UiPropertyId property = extensions[i];
-        UiKind property_kind = kind == UI_ALL && property >= UI_PROP_SHADOW_COLOR ? UI_LABEL : style_kind;
-        const char *failure = ui_style_property(property_kind, property, args[i + 13].value, &style.style, &layout, &style.fields);
-        if (failure) return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE, failure);
-    }
-    Text variation = args[12].bound ? value_string_text(args[12].value) : (Text){0};
-    return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE,
-                      valid_utf8(variation) ? ui_theme_set_style(theme, kind, variation, &style) : "UI variation must be UTF-8");
-}
-
-static bool native_ui_component_skin(Vm *vm, const Frame *frame, NativeId id, const Slot *args)
-{
-    Span span = active_span(frame);
-    if (id == NATIVE_UI_SET_VARIATION) {
-        UiNode *node;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) {
-            return false;
-        }
-        Text name = value_string_text(args[1].value);
-        return ui_failure(vm, frame, id, valid_utf8(name) ? ui_set_variation(node, name) : "UI variation must be UTF-8");
-    }
-    bool themed = id == NATIVE_UI_THEME_SKIN_PART;
-    const Slot *options = args + (themed ? 2 : 1);
-    UiPart part = (UiPart)options[0].value.as.enumeration.integer;
-    UiPartState state = options[2].bound ? (UiPartState)options[2].value.as.enumeration.integer : UI_PART_NORMAL;
-    Value value = options[1].value;
-    UiPartPaint paint = {.color = UINT32_MAX};
-    if (value.kind == VALUE_COLOR) {
-        paint.color = value.as.color;
-    } else if (!read_ui_image(vm, frame, options + 1, &paint.image)) {
-        return false;
-    }
-    if (options[3].bound) {
-        if (!paint.image) {
-            return ui_failure(vm, frame, id, "a UI component ninepatch requires an image");
-        }
-        paint.patch = &options[3].value.as.ninepatch;
-    }
-    const UiPartPaint *replacement = value.kind == VALUE_NIL ? NULL : &paint;
-    const char *failure;
-    if (themed) {
-        UiThemeResource *theme;
-        if (!check_heap(vm, frame, span, heap_get_ui_theme(&vm->heap, args[0].value, &theme))) {
-            return false;
-        }
-        Text variation = options[4].bound ? value_string_text(options[4].value) : (Text){0};
-        UiKind kind = (UiKind)args[1].value.as.enumeration.integer;
-        failure = valid_utf8(variation) ? ui_theme_set_part(theme, kind, part, state, variation, replacement) :
-                                        "UI variation must be UTF-8";
-    } else {
-        UiNode *node;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) {
-            return false;
-        }
-        failure = ui_set_part(node, part, state, replacement);
-    }
-    return ui_failure(vm, frame, id, failure);
-}
-
-static bool native_ui_theme_resource(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    Span span = active_span(frame);
-    if (operation == NATIVE_UI_THEME_CREATE) {
-        UiThemeResource *theme = ui_theme_create();
-        if (!theme) {
-            return check_heap(vm, frame, span, HEAP_NO_MEMORY);
-        }
-        AllocationSite site = {&frame->fn->module->source, span};
-        HeapStatus status = heap_make_ui_theme(&vm->heap, theme, frame->id, site, result);
-        if (status != HEAP_OK) {
-            ui_theme_release(theme);
-        }
-        return check_heap(vm, frame, span, status);
-    }
-    UiThemeResource *theme;
-    if (!check_heap(vm, frame, span, heap_get_ui_theme(&vm->heap, args[0].value, &theme))) {
-        return false;
-    }
-    int64_t control = args[1].value.as.enumeration.integer;
-    if (control < 0 || control >= UI_CONTROL_COUNT) {
-        return ui_failure(vm, frame, operation, "invalid UI theme control");
-    }
-    UiKind kind = (UiKind)control;
-    if (operation == NATIVE_UI_THEME_STYLE) {
-        return native_ui_theme_style(vm, frame, theme, kind, args);
-    }
-    if (operation == NATIVE_UI_THEME_COLORS) {
-        UiTheme colors = read_ui_colors(args + 2, UI_COLOR_COUNT);
-        Text variation = args[10].bound ? value_string_text(args[10].value) : (Text){0};
-        return ui_failure(vm, frame, operation,
-                          valid_utf8(variation) ? ui_theme_set_colors(theme, kind, variation, &colors) : "UI variation must be UTF-8");
-    }
-    UiSkinSpec skin = {0};
-    return read_ui_skin(vm, frame, operation, args + 2, &skin) &&
-           ui_failure(vm, frame, operation, ui_theme_set_skin(theme, kind, &skin));
-}
-
-static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNode *node, const Slot *args, Value *result)
-{
-    bool set = operation == NATIVE_UI_SET_VALUE;
-    const char *failure = NULL;
-    bool changed = false;
-    if (ui_toggleable(node)) {
-        if (!set) {
-            *result = value_bool(ui_checked(node));
-            return true;
-        }
-        if (args[1].value.kind != VALUE_BOOL) {
-            return ui_failure(vm, frame, operation,
-                              ui_kind(node) == UI_CHECKBOX ? "checkbox needs a boolean" : "toggle needs a boolean");
-        }
-        UiNotices notices = {0};
-        failure = ui_set_toggle_value(node, args[1].value.as.boolean, &notices);
-        if (failure) {
-            ui_discard_notices(&notices);
-            return ui_failure(vm, frame, operation, failure);
-        }
-        return dispatch_ui_notices(vm, frame, &notices);
-    }
-    switch (ui_kind(node)) {
-    case UI_TABPANEL: {
-        int64_t next;
-        int64_t previous = ui_tab_index(node);
-        if (set) {
-            failure = value_as_integer(args[1].value, &next) ? ui_select_tab(node, next) : "tab panel needs a child index";
-            changed = !failure && previous != next;
-        } else {
-            *result = value_integer(previous);
-        }
-        break;
-    }
-    case UI_FOLDPANEL:
-        if (set) {
-            if (args[1].value.kind != VALUE_BOOL) {
-                failure = "fold panel needs a boolean";
-            } else {
-                changed = ui_expanded(node) != args[1].value.as.boolean;
-                ui_set_expanded(node, args[1].value.as.boolean);
-            }
-        } else {
-            *result = value_bool(ui_expanded(node));
-        }
-        break;
-    case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
-    case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: {
-        UiRange range = ui_range(node);
-        if (set) {
-            Value decimal;
-            if (value_coerce(args[1].value, TYPE_FLOAT, &decimal)) {
-                failure = ui_kind(node) == UI_SLIDER || ui_kind(node) == UI_PROGRESSBAR ?
-                    "slider or progressbar needs a numeric value" : "range control needs a numeric value";
-            } else {
-                range.value = decimal.as.decimal;
-                double previous = ui_range(node).value;
-                failure = ui_set_range(node, range);
-                changed = ui_range(node).value != previous;
-            }
-        } else {
-            *result = (Value){VALUE_FLOAT, {.decimal = range.value}};
-        }
-        break;
-    }
-    case UI_COLORPICKER: case UI_COLORPICKERBUTTON:
-        if (!set) {
-            *result = (Value){VALUE_COLOR, {.color = ui_color(node)}};
-        } else if (args[1].value.kind != VALUE_COLOR) {
-            failure = "color picker needs a color value";
-        } else {
-            uint32_t color = args[1].value.as.color;
-            changed = ui_color(node) != color;
-            failure = ui_set_color(node, color);
-        }
-        break;
-    case UI_OPTIONBUTTON: case UI_MENUBUTTON:
-        if (set) {
-            int64_t selected = -1;
-            int64_t previous = ui_selected(node);
-            failure = value_as_integer(args[1].value, &selected) ? ui_select(node, selected) : "optionbutton needs a choice index";
-            changed = previous != selected;
-        } else {
-            *result = value_integer(ui_selected(node));
-        }
-        break;
-    case UI_TEXTBOX: case UI_TEXTAREA:
-        if (!set) {
-            return owned_string(vm, frame, ui_text(node), result);
-        }
-        if (value_type(args[1].value) == TYPE_STRING && valid_utf8(value_string_text(args[1].value))) {
-            Text text = value_string_text(args[1].value);
-            changed = !text_equal(ui_text(node), text);
-            failure = ui_set_text(node, text);
-        } else {
-            failure = "text control needs valid UTF-8 text";
-        }
-        break;
-    case UI_FILEDIALOG: {
-        if (set) return ui_failure(vm, frame, operation, "file dialog selection is read-only");
-        Text path = ui_file_dialog_result(node);
-        if (path.length) return owned_string(vm, frame, path, result);
-        *result = (Value){.kind = VALUE_NIL};
-        return true;
-    }
-    default:
-        if (set) {
-            failure = "this UI node has no editable value";
-        } else {
-            *result = (Value){.kind = VALUE_NIL};
-        }
-        break;
-    }
-    UiNotices notices = {0};
-    if (!failure && changed) {
-        failure = ui_emit_value(node, UI_EVENT_CHANGED, &notices);
-    }
-    if (failure) {
-        ui_discard_notices(&notices);
-        return ui_failure(vm, frame, operation, failure);
-    }
-    return dispatch_ui_notices(vm, frame, &notices);
-}
-
-static UiNode *resolve_ui_node(void *context, ObjectHandle handle)
-{
-    return heap_ui_node(context, handle);
-}
-
-static UiNode *ui_custom_drag_preview(Heap *heap, const UiInteraction *interaction, const UiNode *root)
-{
-    const UiDrag *drag = &interaction->drag;
-    if (!drag->active || drag->preview.kind != VALUE_UI_NODE || !object_handle_equal(drag->root, ui_handle(root))) return NULL;
-    return heap_ui_node(heap, drag->preview.as.object.handle);
-}
-
-static Rect ui_target_bounds(const Vm *vm, const UiNode *root)
-{
-    Vec2 target;
-    return graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(root);
-}
-
-static Rect visible_ui_viewport(const Vm *vm, const UiNode *root)
-{
-    return graphics_ui_visible_area(vm->graphics, ui_target_bounds(vm, root));
-}
-
-static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawing, UiInteraction *interaction)
-{
-    Font *font;
-    const char *failure = font_builtin(&vm->fonts, &font);
-    if (failure) {
-        return failure;
-    }
-    Vec2 pos = args[1].bound ? args[1].value.as.vec2 : (Vec2){0, 0};
-    Vec2 size = args[2].bound ? args[2].value.as.vec2 : (Vec2){-1, -1};
-    if (drawing && !args[2].bound) {
-        Vec2 target;
-        if (!graphics_ui_target_size(vm->graphics, &target)) {
-            return "UI needs an active drawing surface or a supplied layout size";
-        }
-        UiStyle style = ui_style(node);
-        size = (Vec2){style.size.x < 0 ? target.x : style.size.x, style.size.y < 0 ? target.y : style.size.y};
-    }
-    failure = ui_layout(node, font, pos, size);
-    if (!failure && (interaction->overlay_count || interaction->tooltip.shown) &&
-        object_handle_equal(interaction->root, ui_handle(node))) {
-        Rect viewport = visible_ui_viewport(vm, node);
-        for (size_t i = 0; i < interaction->overlay_count && !failure; ++i) {
-            UiOverlayEntry *entry = &interaction->overlays[i];
-            UiNode *layer = heap_ui_node(&vm->heap, entry->node);
-            if (!ui_overlay_visible(layer, node)) continue;
-            failure = ui_layout_overlay(layer, font, viewport);
-            if (!failure && entry->reveal_focus) {
-                ui_reveal_focus(heap_ui_node(&vm->heap, entry->last_focus));
-                failure = ui_layout_overlay(layer, font, viewport);
-                if (!failure) entry->reveal_focus = false;
-            }
-        }
-        UiNode *tip = ui_shown_tooltip(interaction, node, resolve_ui_node, &vm->heap);
-        if (!failure && tip) failure = ui_layout_tooltip(tip, font, viewport, interaction->pointer);
-    }
-    UiNode *preview = ui_custom_drag_preview(&vm->heap, interaction, node);
-    if (!failure && preview) failure = ui_layout(preview, font, (Vec2){0}, (Vec2){-1, -1});
-    return failure;
-}
-
-static bool call_ui_row(Vm *vm, const Frame *frame, Value owner, Value view, Value callable,
-                        UiNode *binding_row, int64_t id, NativeId operation)
-{
-    HeapMutationGuard guard;
-    Span span = active_span(frame);
-    if (!check_heap(vm, frame, span, heap_guard_ui(&vm->heap, owner, &guard))) return false;
-    HeapRootJournal journal;
-    heap_begin_root_journal(&vm->heap, &journal, vm->last_frame, vm->last_scope);
-    Fiber row = {0};
-    Fiber *origin = vm->fiber;
-    record_fiber_origin(&row, origin);
-    vm->fiber = &row;
-    vm->ui_row_building = true;
-    vm->ui_binding_row = binding_row ? ui_handle(binding_row) : (ObjectHandle){0};
-    vm->ui_binding_guard = binding_row ? &guard : NULL;
-    ++vm->collection_callback_depth;
-    Value args[] = {heap_ui_ref(binding_row), value_integer(id)};
-    CallArgument positions[] = {{.span = span}, {.span = span}};
-    CallSite call = {.arguments = positions, .count = binding_row ? 2 : 0};
-    bool ok = invoke(vm, *frame, callable, call, NO_INDEX, args, false) && execute_guarded(vm, 0, 0, false);
-    if (ok && !vm->exit_requested && binding_row && row.result.kind != VALUE_VOID) {
-        ok = ui_failure(vm, frame, operation, "row binder must return void");
-    } else if (ok && !vm->exit_requested && !binding_row) {
-        if (row.result.kind != VALUE_UI_NODE) {
-            ok = ui_failure(vm, frame, operation, "row factory must return a new owned UI node");
-        } else {
-            ok = check_heap(vm, frame, span, heap_ui_adopt_row(&vm->heap, view, row.result, row.result_frame));
-        }
-    }
-    if (row.result_frame) heap_unwind(&vm->heap, row.result_frame);
-    Failure failure = dispose_fiber(vm, &row);
-    heap_end_root_journal(&vm->heap, &journal);
-    --vm->collection_callback_depth;
-    vm->ui_row_building = false;
-    vm->ui_binding_row = (ObjectHandle){0};
-    vm->ui_binding_guard = NULL;
-    vm->fiber = origin;
-    heap_unguard_collection(&vm->heap, &guard);
-    restore_failure(vm, failure);
-    return ok && !failure.diag.code && !vm->exit_requested;
-}
-
-static bool make_blueprint_row(Vm *vm, const Frame *frame, Value view, const UiItemTemplate *template, NativeId operation)
-{
-    Span span = active_span(frame);
-    UiBlueprintInstanceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, span},
-                                          &vm->animations, &vm->game_clock};
-    Value row;
-    char detail[UI_BLUEPRINT_ERROR_BYTES];
-    const char *failure = ui_blueprint_create_row(template, context, &row, detail);
-    if (failure) return ui_failure(vm, frame, operation, failure);
-    HeapStatus status = heap_ui_adopt_row(&vm->heap, view, row, frame->id);
-    if (status != HEAP_OK) heap_free(&vm->heap, row);
-    return check_heap(vm, frame, span, status);
-}
-
-static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *node, Rect clip, NativeId operation)
-{
-    if (!ui_has_item_templates(node)) return true;
-    clip = ui_child_viewport(node, clip);
-    Value factory = ui_item_factory(node);
-    bool collection = ui_has_items(node);
-    const UiItemTemplate *template = ui_item_template(node);
-    if (template) {
-        Value view = heap_ui_ref(node);
-        if (ui_item_rows_need_reset(node)) {
-            while (ui_private_child_count(node)) {
-                if (!check_heap(vm, frame, active_span(frame), heap_ui_discard_row(&vm->heap, view, frame->id))) return false;
-            }
-        }
-        size_t capacity = ui_prepare_item_rows(node, clip);
-        while (ui_private_child_count(node) > capacity) {
-            if (!check_heap(vm, frame, active_span(frame), heap_ui_discard_row(&vm->heap, view, frame->id))) return false;
-        }
-        while (ui_private_child_count(node) < capacity) {
-            bool ok = factory.kind == VALUE_NIL ? make_blueprint_row(vm, frame, view, template, operation) :
-                                                call_ui_row(vm, frame, owner, view, factory, NULL, 0, operation);
-            if (!ok) return false;
-        }
-        Value binder = ui_item_binder(node);
-        if (capacity && binder.kind != VALUE_NIL) {
-            for (size_t position = ui_next_item_row(node, SIZE_MAX); position != SIZE_MAX;
-                 position = ui_next_item_row(node, position)) {
-                int64_t id;
-                if (!ui_needs_item_binding(node, position, &id)) continue;
-                UiNode *row = ui_item_row_node(node, position);
-                if (!call_ui_row(vm, frame, owner, view, binder, row, id, operation) ||
-                    !ui_failure(vm, frame, operation, ui_record_item_binding(node, position))) return false;
-            }
-        }
-        if (!ui_failure(vm, frame, operation, ui_layout_item_rows(node))) return false;
-    }
-    if (!ui_has_item_template_children(node)) return true;
-    for (size_t i = 0; i < ui_child_count(node); ++i) {
-        UiNode *child = ui_child(node, i);
-        if (!ui_has_item_templates(child) || ui_overlay_kind(ui_kind(child))) continue;
-        Rect child_clip = clip;
-        if (collection && ui_is_private_child(child)) {
-            Rect row = ui_bounds(child);
-            double x = fmax(clip.x, row.x), y = fmax(clip.y, row.y);
-            child_clip = (Rect){x, y, fmax(0, fmin(clip.x + clip.width, row.x + row.width) - x),
-                                     fmax(0, fmin(clip.y + clip.height, row.y + row.height) - y)};
-        }
-        if (!sync_ui_item_rows(vm, frame, owner, child, child_clip, operation)) return false;
-    }
-    return true;
-}
-
-static bool sync_ui_templates(Vm *vm, const Frame *frame, UiNode *root, Rect clip, NativeId operation,
-                              const UiInteraction *interaction)
-{
-    Value owner = heap_ui_ref(root);
-    if (ui_has_item_templates(root)) {
-        if (!ui_overlay_kind(ui_kind(root)) && !sync_ui_item_rows(vm, frame, owner, root, clip, operation)) return false;
-        if (object_handle_equal(interaction->root, ui_handle(root))) {
-            for (size_t i = 0; i < interaction->overlay_count; ++i) {
-                UiNode *layer = heap_ui_node(&vm->heap, interaction->overlays[i].node);
-                if (!ui_overlay_visible(layer, root)) continue;
-                if (!sync_ui_item_rows(vm, frame, owner, layer, clip, operation)) return false;
-            }
-        }
-    }
-    UiNode *tip = ui_shown_tooltip(interaction, root, resolve_ui_node, &vm->heap);
-    if (tip && !sync_ui_item_rows(vm, frame, owner, tip, clip, operation)) return false;
-    UiNode *preview = ui_custom_drag_preview(&vm->heap, interaction, root);
-    if (!preview || !ui_has_item_templates(preview)) return true;
-    Rect bounds = ui_bounds(preview);
-    bounds.width = fmin(bounds.width, clip.width);
-    bounds.height = fmin(bounds.height, clip.height);
-    return sync_ui_item_rows(vm, frame, heap_ui_ref(preview), preview, bounds, operation);
-}
-
-static const char *const tree_placements[] = {
-    [UI_TREE_BEFORE] = "before", [UI_TREE_AFTER] = "after", [UI_TREE_INSIDE] = "inside",
-};
-
-static bool parse_item_placement(Text text, UiTreePlacement *placement)
-{
-    for (size_t i = 0; i < sizeof tree_placements / sizeof *tree_placements; ++i) {
-        if (text_equal(text, text_from_cstr(tree_placements[i]))) {
-            *placement = (UiTreePlacement)i;
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    Span span = active_span(frame);
-    UiNode *node;
-    if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-    if (vm->ui_row_building && heap_mutation_blocked(&vm->heap, args[0].value))
-        return ui_failure(vm, frame, operation, "a row factory cannot change its layout tree");
-    if (operation == NATIVE_UI_ITEM_ROW) {
-        int64_t id, item;
-        bool has_id = args[1].bound && args[1].value.kind != VALUE_NIL;
-        const Vec2 *point = args[2].bound ? &args[2].value.as.vec2 : NULL;
-        if (has_id && (point || args[1].value.kind < VALUE_BYTE || args[1].value.kind > VALUE_INT ||
-                       !value_as_integer(args[1].value, &id) || id < 0))
-            return ui_failure(vm, frame, operation, "use a nonnegative integer ID or a position to find a materialized row");
-        UiNode *row = ui_visible_item_row(node, has_id ? &id : NULL, point, &item);
-        if (!row) {
-            *result = (Value){.kind = VALUE_NIL};
-            return true;
-        }
-        const char *fields[] = {"id", "node"};
-        Value values[] = {value_integer(item), heap_ui_ref(row)};
-        return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
-    }
-    if (operation == NATIVE_UI_INVALIDATE_ITEM)
-        return ui_failure(vm, frame, operation, ui_invalidate_item(node, args[1].value.as.integer));
-    if (operation == NATIVE_UI_SET_ITEM_TEMPLATE) {
-        Value factory = args[1].value;
-        Value binder = args[3].bound ? args[3].value : (Value){.kind = VALUE_NIL};
-        if (!ui_has_items(node)) return ui_failure(vm, frame, operation, "a row template requires a configured collection");
-        UiPreparedBlueprint *blueprint = NULL;
-        if (factory.kind == VALUE_UI_BLUEPRINT) {
-            if (!check_heap(vm, frame, span, heap_get_ui_blueprint(&vm->heap, factory, &blueprint))) return false;
-        } else if (factory.kind != VALUE_NIL) {
-            if (factory.kind != VALUE_FN && factory.kind != VALUE_CLOSURE)
-                return ui_failure(vm, frame, operation, "row factory must be a synchronous function with no parameters");
-            const Function *fn = vm->program->functions.data[value_script_function(factory)];
-            if (fn->may_await || fn->parameter_count ||
-                (!fn->implicit_result && fn->result != TYPE_UI_NODE && fn->result != TYPE_ANY))
-                return ui_failure(vm, frame, operation, "row factory must be synchronous, take no parameters and return a UI node");
-        }
-        if (binder.kind != VALUE_NIL) {
-            if (factory.kind == VALUE_NIL || (binder.kind != VALUE_FN && binder.kind != VALUE_CLOSURE))
-                return ui_failure(vm, frame, operation, "a row binder requires a row factory and a synchronous function");
-            const Function *fn = vm->program->functions.data[value_script_function(binder)];
-            if (fn->may_await || fn->parameter_count != 2 ||
-                (!fn->implicit_result && fn->result != TYPE_VOID && fn->result != TYPE_ANY))
-                return ui_failure(vm, frame, operation, "row binder must be synchronous, take the row and item ID and return void");
-        }
-        Text caption = args[2].bound ? value_string_text(args[2].value) : text_from_cstr("caption");
-        if (caption.length > 128 || !valid_utf8(caption))
-            return ui_failure(vm, frame, operation, "row caption name must be UTF-8 and at most 128 bytes");
-        while (ui_private_child_count(node)) {
-            HeapStatus status = heap_ui_discard_row(&vm->heap, args[0].value, frame->id);
-            if (status != HEAP_OK) return check_heap(vm, frame, span, status);
-        }
-        const char *failure = blueprint ? ui_use_blueprint_item_template(node, blueprint, binder, caption) :
-                                          ui_set_item_template(node, factory, binder, caption);
-        return ui_failure(vm, frame, operation, failure);
-    }
-    if (operation == NATIVE_UI_ITEM_SELECTION) {
-        if (!ui_has_items(node)) return ui_failure(vm, frame, operation, "expected a configured collection");
-        AllocationSite site = {&frame->fn->module->source, span};
-        HeapStatus status = heap_make_array(&vm->heap, TYPE_INT, 0, frame->id, site, result);
-        if (status != HEAP_OK) return check_heap(vm, frame, span, status);
-        for (size_t i = ui_next_item(node, SIZE_MAX); status == HEAP_OK && i != SIZE_MAX; i = ui_next_item(node, i)) {
-            if (ui_item_selected(node, i)) status = heap_array_add(&vm->heap, *result, value_integer(ui_item_id(node, i)), false);
-        }
-        if (status != HEAP_OK) heap_free(&vm->heap, *result);
-        return check_heap(vm, frame, span, status);
-    }
-    if (operation == NATIVE_UI_ITEM_EXPANDED) {
-        bool expanded;
-        const char *failure = ui_item_expanded(node, args[1].value.as.integer, &expanded);
-        if (failure) return ui_failure(vm, frame, operation, failure);
-        *result = value_bool(expanded);
-        return true;
-    }
-    if (operation == NATIVE_UI_TREE_DROP_TARGET || operation == NATIVE_UI_COLLECTION_DROP_TARGET) {
-        UiDropLocation location = {.has_item = true};
-        Vec2 point = args[1].value.as.vec2;
-        Rect viewport = visible_ui_viewport(vm, ui_root(node));
-        bool found = operation == NATIVE_UI_TREE_DROP_TARGET ?
-                     ui_tree_drop_target(node, viewport, point, &location.id, &location.placement) :
-                     ui_collection_drop_target(node, viewport, point, &location);
-        if (!found) {
-            *result = (Value){.kind = VALUE_NIL};
-            return true;
-        }
-        const char *fields[] = {"id", "position"};
-        Value values[] = {location.has_item ? value_integer(location.id) : (Value){.kind = VALUE_NIL},
-                          value_string(text_from_cstr(tree_placements[location.placement]))};
-        return named_values(vm, frame, fields, values, 2, result);
-    }
-    if (operation == NATIVE_UI_MOVE_TREE_ITEM) {
-        UiTreePlacement placement;
-        if (!parse_item_placement(value_string_text(args[3].value), &placement))
-            return ui_failure(vm, frame, operation, "tree move position must be before, after or inside");
-        return ui_failure(vm, frame, operation,
-                          ui_move_tree_item(node, args[1].value.as.integer, args[2].value.as.integer, placement));
-    }
-    if (operation == NATIVE_UI_CAN_MOVE_ITEM || operation == NATIVE_UI_MOVE_ITEM) {
-        UiNode *destination;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[2].value, &destination))) return false;
-        UiDropLocation location = {.placement = UI_TREE_AFTER, .has_item = args[3].bound && args[3].value.kind != VALUE_NIL};
-        if (location.has_item && !value_as_integer(args[3].value, &location.id))
-            return ui_failure(vm, frame, operation, "target must be a collection item ID or nil");
-        if (args[4].bound && !parse_item_placement(value_string_text(args[4].value), &location.placement))
-            return ui_failure(vm, frame, operation, "move position must be before, after or inside");
-        int64_t id = args[1].value.as.integer;
-        if (operation == NATIVE_UI_CAN_MOVE_ITEM) {
-            *result = value_bool(ui_collection_can_move(node, id, destination, location));
-            return true;
-        }
-        if (heap_mutation_blocked(&vm->heap, args[0].value) || heap_mutation_blocked(&vm->heap, args[2].value))
-            return ui_failure(vm, frame, operation, "cannot move an item in a collection callback");
-        return ui_failure(vm, frame, operation, ui_collection_move(node, id, destination, location));
-    }
-    if (operation == NATIVE_UI_SELECT_ITEM || operation == NATIVE_UI_SET_ITEM || operation == NATIVE_UI_SET_ITEM_EXPANDED) {
-        UiNotices notices = {0};
-        int64_t id = args[1].value.as.integer;
-        const char *failure;
-        if (operation == NATIVE_UI_SET_ITEM_EXPANDED) {
-            failure = ui_change_item_expansion(node, id, args[2].value.as.boolean, &notices);
-        } else if (operation == NATIVE_UI_SELECT_ITEM) {
-            failure = ui_change_item_selection(node, id, !args[2].bound || args[2].value.as.boolean, &notices);
-        } else {
-            Text caption = args[2].bound ? value_string_text(args[2].value) : (Text){0};
-            bool disabled = args[3].bound && args[3].value.as.boolean;
-            bool changed;
-            if (args[2].bound && !valid_utf8(caption)) return ui_failure(vm, frame, operation, "collection caption must be UTF-8");
-            failure = ui_set_item(node, id, args[2].bound ? &caption : NULL, args[3].bound ? &disabled : NULL, &changed);
-            if (!failure && changed) failure = ui_emit_item_change(node, id, &notices);
-        }
-        if (!failure) return dispatch_ui_notices(vm, frame, &notices);
-        ui_discard_notices(&notices);
-        return ui_failure(vm, frame, operation, failure);
-    }
-
-    size_t count;
-    if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[1].value, &count))) return false;
-    if (count > UI_ITEM_LIMIT) return ui_failure(vm, frame, operation, "collection exceeds the item limit");
-    UiItemSpec *items = count ? calloc(count, sizeof *items) : NULL;
-    if (count && !items) return ui_failure(vm, frame, operation, "out of memory reading collection items");
-    Value id_key = value_string(text_from_cstr("id")), text_key = value_string(text_from_cstr("text"));
-    Value disabled_key = value_string(text_from_cstr("disabled"));
-    Value parent_key = value_string(text_from_cstr("parent")), expanded_key = value_string(text_from_cstr("expanded"));
-    Value enabled = value_bool(false), none = {.kind = VALUE_NIL};
-    bool tree = ui_kind(node) == UI_TREEVIEW;
-    const char *failure = NULL;
-    HeapStatus status = HEAP_OK;
-    for (size_t i = 0; i < count && !failure; ++i) {
-        Value row, id, text, disabled;
-        status = heap_array_get(&vm->heap, args[1].value, i, &row);
-        if (status != HEAP_OK) break;
-        if (value_type(row) != TYPE_DICT) {
-            failure = "collection items must be dictionaries";
-            break;
-        }
-        status = heap_dict_get(&vm->heap, row, id_key, &id);
-        if (status == HEAP_OK) status = heap_dict_get(&vm->heap, row, text_key, &text);
-        if (status == HEAP_OK) status = heap_dict_get_or(&vm->heap, row, disabled_key, &enabled, &disabled);
-        if (status != HEAP_OK) break;
-        int64_t identity;
-        if (id.kind < VALUE_BYTE || id.kind > VALUE_INT || !value_as_integer(id, &identity) ||
-            value_type(text) != TYPE_STRING || !valid_utf8(value_string_text(text)) || disabled.kind != VALUE_BOOL) {
-            failure = "collection items need an integer id, UTF-8 text, and optional boolean disabled";
-        } else {
-            items[i] = (UiItemSpec){.id = identity, .text = value_string_text(text), .disabled = disabled.as.boolean};
-            if (tree) {
-                Value parent, expanded;
-                status = heap_dict_get_or(&vm->heap, row, parent_key, &none, &parent);
-                if (status == HEAP_OK) status = heap_dict_get_or(&vm->heap, row, expanded_key, &none, &expanded);
-                if (status != HEAP_OK) break;
-                items[i].has_parent = parent.kind != VALUE_NIL;
-                items[i].has_expanded = expanded.kind != VALUE_NIL;
-                if (items[i].has_parent && (parent.kind < VALUE_BYTE || parent.kind > VALUE_INT ||
-                    !value_as_integer(parent, &items[i].parent))) failure = "tree parent must be an integer item ID or nil";
-                if (items[i].has_expanded && expanded.kind != VALUE_BOOL) failure = "tree expanded state must be a boolean or nil";
-                items[i].expanded = items[i].has_expanded && expanded.kind == VALUE_BOOL && expanded.as.boolean;
-            }
-        }
-    }
-    if (!failure && status == HEAP_OK) {
-        Vec2 size = args[2].bound ? args[2].value.as.vec2 : (Vec2){96, 24};
-        bool virtualized = args[4].bound ? args[4].value.as.boolean : ui_items_virtualized(node);
-        failure = ui_set_items_mode(node, items, count, size, args[3].bound && args[3].value.as.boolean, virtualized);
-    }
-    free(items);
-    return check_heap(vm, frame, span, status) && ui_failure(vm, frame, operation, failure);
-}
-
-static bool ui_scene_accepts_input(const Vm *vm)
-{
-    const Scene *scene = find_scene(vm, vm->ui.scene);
-    return !vm->ui.scene || (scene && scene->input_enabled && !scene->retiring);
-}
-
-static bool ui_drag_callback_type(const Vm *vm, Value callback, size_t parameters, Type result)
-{
-    if (callback.kind != VALUE_FN && callback.kind != VALUE_CLOSURE) return false;
-    const Function *fn = vm->program->functions.data[value_script_function(callback)];
-    if (fn->may_await || fn->parameter_count != parameters) return false;
-    if (fn->implicit_result || fn->result == TYPE_ANY) return true;
-    return result == TYPE_ANY ? fn->result != TYPE_VOID : fn->result == result;
-}
-
-static bool call_ui_drag(Vm *vm, const Frame *frame, NativeId operation, Value callback, const Value *arguments,
-                         uint32_t count, Type expected, Value *result)
-{
-    Fiber *fiber = &vm->ui_drag_fiber;
-    Fiber *origin = vm->fiber;
-    record_fiber_origin(fiber, origin);
-    HeapRootJournal journal;
-    heap_begin_root_journal(&vm->heap, &journal, vm->last_frame, vm->last_scope);
-    vm->fiber = fiber;
-    vm->ui_drag_callback = true;
-    value_retain(callback);
-    Span span = active_span(frame);
-    CallArgument positions[5];
-    for (uint32_t i = 0; i < count; ++i) positions[i] = (CallArgument){.span = span};
-    CallSite site = {.arguments = positions, .count = count};
-    bool ok = invoke(vm, *frame, callback, site, NO_INDEX, arguments, false) && execute_guarded(vm, 0, 0, false);
-    ok = ok && !vm->exit_requested;
-    Value value = fiber->result;
-    bool capture = expected == TYPE_ANY || expected == TYPE_UI_NODE;
-    if (ok && capture) {
-        if (expected == TYPE_UI_NODE && value.kind != VALUE_UI_NODE && value.kind != VALUE_NIL) {
-            ok = ui_failure(vm, frame, operation, "drag preview must return a new UI node or nil");
-        } else if (value.kind == VALUE_VOID) {
-            ok = ui_failure(vm, frame, operation, "drag source must return a payload or nil");
-        } else if (value_is_managed(value)) {
-            if (vm->last_frame == UINT64_MAX) ok = ui_failure(vm, frame, operation, "frame identity limit exceeded");
-            else ok = check_heap(vm, frame, span, heap_return(&vm->heap, fiber->result_frame, ++vm->last_frame, value, &value));
-            if (ok && !value.as.object.claim)
-                ok = ui_failure(vm, frame, operation, expected == TYPE_UI_NODE ? "a drag preview must be owned by its callback" :
-                                "a managed drag payload must be owned by the source callback");
-        }
-    } else if (ok && value_type(value) != expected) {
-        ok = ui_failure(vm, frame, operation, expected == TYPE_BOOL ? "can_drop must return bool" : "on_drop must return void");
-    }
-    if (fiber->result_frame) heap_unwind(&vm->heap, fiber->result_frame);
-    if (ok && result) {
-        value_retain(value);
-        *result = value;
-    }
-    Failure failure = {0};
-    if (ok) {
-        value_release(fiber->result);
-        fiber->result = (Value){0};
-        fiber->result_frame = 0;
-    } else {
-        failure = dispose_fiber(vm, fiber);
-    }
-    value_release(callback);
-    vm->ui_drag_callback = false;
-    vm->fiber = origin;
-    heap_end_root_journal(&vm->heap, &journal);
-    if (!ok) restore_failure(vm, failure);
-    return ok;
-}
-
-static void release_ui_drag(Vm *vm)
-{
-    UiDrag *drag = &vm->ui.drag;
-    if (value_is_managed(drag->payload)) heap_free(&vm->heap, drag->payload);
-    if (value_is_managed(drag->preview)) heap_free(&vm->heap, drag->preview);
-    value_release(drag->payload);
-    value_release(drag->preview);
-    *drag = (UiDrag){0};
-}
-
-static bool finish_ui_drag(Vm *vm, const Frame *frame, NativeId operation, bool success, UiNotices *notices)
-{
-    UiDrag *drag = &vm->ui.drag;
-    const char *failure = NULL;
-    if (drag->active) {
-        failure = ui_drag_notice(heap_ui_node(&vm->heap, drag->target), UI_EVENT_DRAG_EXITED, false, notices);
-        if (!failure) failure = ui_drag_notice(heap_ui_node(&vm->heap, drag->source), UI_EVENT_DRAG_ENDED, success, notices);
-    }
-    release_ui_drag(vm);
-    return ui_failure(vm, frame, operation, failure);
-}
-
-static bool begin_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNotices *notices)
-{
-    UiDrag *drag = &vm->ui.drag;
-    UiNode *source = heap_ui_node(&vm->heap, drag->source);
-    drag->begin = false;
-    if (!ui_drag_source_available(&vm->ui, source, resolve_ui_node, &vm->heap)) {
-        release_ui_drag(vm);
-        return true;
-    }
-    Value arguments[] = {heap_ui_ref(source), drag->has_item ? value_integer(drag->item) : (Value){.kind = VALUE_NIL}};
-    if (!call_ui_drag(vm, frame, operation, ui_drag_callbacks(source).get_data, arguments, 2, TYPE_ANY, &drag->payload)) {
-        release_ui_drag(vm);
-        return false;
-    }
-    source = heap_ui_node(&vm->heap, drag->source);
-    if (drag->payload.kind == VALUE_NIL || !ui_drag_source_available(&vm->ui, source, resolve_ui_node, &vm->heap)) {
-        release_ui_drag(vm);
-        return true;
-    }
-    UiDragCallbacks callbacks = ui_drag_callbacks(source);
-    drag->hide_preview = callbacks.hide_preview;
-    if (!drag->hide_preview && callbacks.preview.kind != VALUE_NIL) {
-        Value preview_arguments[] = {heap_ui_ref(source), heap_borrow(drag->payload)};
-        if (!call_ui_drag(vm, frame, operation, callbacks.preview, preview_arguments, 2, TYPE_UI_NODE, &drag->preview)) return false;
-        if (drag->preview.kind == VALUE_NIL) drag->hide_preview = true;
-        else {
-            UiNode *preview = heap_ui_node(&vm->heap, drag->preview.as.object.handle);
-            if (!preview || ui_parent(preview) || ui_overlay_kind(ui_kind(preview)))
-                return ui_failure(vm, frame, operation, "drag preview requires a standalone UI subtree");
-        }
-        source = heap_ui_node(&vm->heap, drag->source);
-        if (!ui_drag_source_available(&vm->ui, source, resolve_ui_node, &vm->heap)) {
-            release_ui_drag(vm);
-            return true;
-        }
-    }
-    drag->active = true;
-    return ui_failure(vm, frame, operation, ui_drag_notice(source, UI_EVENT_DRAG_STARTED, false, notices));
-}
-
-static bool ui_drag_target_location(Vm *vm, UiNode *target, Rect viewport, UiDropLocation *location, bool *has_location)
-{
-    *has_location = ui_has_items(target);
-    Vec2 position = vm->ui.drag.position;
-    return ui_drag_registered(target, false) && ui_drag_allowed(&vm->ui, target, resolve_ui_node, &vm->heap) &&
-           ui_drag_drop_point(target, viewport, &position, true) &&
-           (!*has_location || ui_collection_drop_target(target, viewport, position, location));
-}
-
-static bool same_drop_location(bool first_present, UiDropLocation first, bool second_present, UiDropLocation second)
-{
-    return first_present == second_present && (!first_present ||
-           (first.placement == second.placement && first.has_item == second.has_item && (!first.has_item || first.id == second.id)));
-}
-
-static bool call_ui_drop_target(Vm *vm, const Frame *frame, NativeId operation, UiNode *target, Value callback,
-                                bool has_location, UiDropLocation location, Type expected, Value *result)
-{
-    const Function *fn = vm->program->functions.data[value_script_function(callback)];
-    Value nil = {.kind = VALUE_NIL};
-    Value arguments[] = {heap_ui_ref(target), heap_borrow(vm->ui.drag.payload),
-        {.kind = VALUE_VEC2, .as.vec2 = vm->ui.drag.position},
-        has_location && location.has_item ? value_integer(location.id) : nil,
-        has_location ? value_string(text_from_cstr(tree_placements[location.placement])) : nil};
-    return call_ui_drag(vm, frame, operation, callback, arguments, fn->parameter_count, expected, result);
-}
-
-static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, Rect viewport, UiNotices *notices, bool *dropped)
-{
-    UiDrag *drag = &vm->ui.drag;
-    *dropped = false;
-    if (drag->begin && !begin_ui_drag(vm, frame, operation, notices)) {
-        release_ui_drag(vm);
-        return false;
-    }
-    if (!drag->active) return true;
-    if (drag->cancel || !ui_scene_accepts_input(vm) ||
-        !ui_drag_source_available(&vm->ui, heap_ui_node(&vm->heap, drag->source), resolve_ui_node, &vm->heap)) {
-        return finish_ui_drag(vm, frame, operation, false, notices);
-    }
-    if (!drag->from_pointer && !drag->release) {
-        UiNode *focus = heap_ui_node(&vm->heap, vm->ui.focused);
-        bool target = ui_drag_registered(focus, false) && ui_drag_drop_point(focus, viewport, &drag->position, false);
-        drag->candidate = target ? ui_handle(focus) : (ObjectHandle){0};
-    }
-    UiNode *target = heap_ui_node(&vm->heap, drag->candidate);
-    UiDropLocation location = {0};
-    bool has_location;
-    bool eligible = ui_drag_target_location(vm, target, viewport, &location, &has_location);
-    Value accepted = value_bool(false);
-    if (eligible) {
-        Value can_drop = ui_drag_callbacks(target).can_drop;
-        if (can_drop.kind == VALUE_NIL) accepted = value_bool(true);
-        else if (!call_ui_drop_target(vm, frame, operation, target, can_drop, has_location, location, TYPE_BOOL, &accepted)) {
-            release_ui_drag(vm);
-            return false;
-        }
-        target = heap_ui_node(&vm->heap, drag->candidate);
-        UiDropLocation refreshed = {0};
-        bool refreshed_present;
-        eligible = ui_drag_target_location(vm, target, viewport, &refreshed, &refreshed_present);
-        if (!same_drop_location(has_location, location, refreshed_present, refreshed)) accepted = value_bool(false);
-        location = refreshed;
-        has_location = refreshed_present;
-    }
-    if (!ui_drag_source_available(&vm->ui, heap_ui_node(&vm->heap, drag->source), resolve_ui_node, &vm->heap)) {
-        return finish_ui_drag(vm, frame, operation, false, notices);
-    }
-    ObjectHandle next = eligible ? drag->candidate : (ObjectHandle){0};
-    has_location &= eligible;
-    bool changed_target = !object_handle_equal(next, drag->target);
-    if (changed_target || !same_drop_location(drag->has_location, drag->location, has_location, location) ||
-        !drag->accepted || !accepted.as.boolean) drag->hover_since = drag->pointer_time;
-    const char *failure = NULL;
-    if (changed_target) {
-        failure = ui_drag_notice(heap_ui_node(&vm->heap, drag->target), UI_EVENT_DRAG_EXITED, false, notices);
-        if (!failure && eligible) failure = ui_drag_notice(target, UI_EVENT_DRAG_ENTERED, false, notices);
-        drag->target = next;
-    }
-    if (failure) {
-        release_ui_drag(vm);
-        return ui_failure(vm, frame, operation, failure);
-    }
-    drag->location = location;
-    drag->has_location = has_location;
-    drag->accepted = eligible && accepted.as.boolean;
-    if (!drag->release) {
-        if (drag->from_pointer && drag->accepted && has_location && location.has_item && location.placement == UI_TREE_INSIDE) {
-            UiDragCallbacks callbacks = ui_drag_callbacks(target);
-            if (callbacks.expand_on_hover && drag->pointer_time - drag->hover_since >= callbacks.expand_delay &&
-                ui_collection_can_expand(target, location.id)) {
-                failure = ui_change_item_expansion(target, location.id, true, notices);
-                if (failure) {
-                    release_ui_drag(vm);
-                    return ui_failure(vm, frame, operation, failure);
-                }
-            }
-        }
-        return true;
-    }
-    if (drag->accepted) {
-        Value drop = ui_drag_callbacks(target).on_drop;
-        if (!call_ui_drop_target(vm, frame, operation, target, drop, has_location, location, TYPE_VOID, NULL)) {
-            release_ui_drag(vm);
-            return false;
-        }
-        *dropped = true;
-    }
-    return finish_ui_drag(vm, frame, operation, *dropped, notices);
-}
-
-static bool draw_ui_tree(Vm *vm, const Frame *frame, UiNode *node, const Slot *args, UiInteraction *interaction)
-{
-    const char *failure = layout_ui(vm, node, args, true, interaction);
-    if (!failure && (ui_has_item_templates(node) || interaction->tooltip.shown ||
-                     ui_custom_drag_preview(&vm->heap, interaction, node))) {
-        if (!sync_ui_templates(vm, frame, node, ui_target_bounds(vm, node), NATIVE_UI_DRAW, interaction)) return false;
-    }
-    if (failure) return ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
-    bool separate;
-    failure = graphics_begin_ui(vm->graphics, &separate);
-    if (failure) return ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
-    failure = graphics_set_camera(vm->graphics, NULL);
-    if (!failure) failure = ui_draw_interaction(node, vm->graphics, interaction, resolve_ui_node, &vm->heap);
-    bool drawn = ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
-    const char *end = separate ? graphics_end_ui(vm->graphics) : NULL;
-    bool ended = drawn && ui_failure(vm, frame, NATIVE_UI_DRAW, end);
-    const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
-    return ended && ui_failure(vm, frame, NATIVE_UI_DRAW, restore);
-}
-
-static const char *open_sample_layers(UiInteraction *preview, UiNode *node, Heap *heap, UiNotices *notices)
-{
-    UiNode *layers[UI_DEPTH_LIMIT];
-    size_t count = 0;
-    for (UiNode *ancestor = node; ancestor; ancestor = (UiNode *)ui_parent(ancestor)) {
-        UiKind kind = ui_kind(ancestor);
-        if (!ui_overlay_kind(kind)) continue;
-        if (kind == UI_TOOLTIP || ui_overlay_open(ancestor))
-            return "preview overlay must have closed retained ancestors";
-        if (count == UI_DEPTH_LIMIT) return "preview overlay exceeds the UI depth limit";
-        layers[count++] = ancestor;
-    }
-    const char *failure = NULL;
-    while (count && !failure) failure = ui_open_overlay(preview, layers[--count], resolve_ui_node, heap, notices);
-    return failure;
-}
-
-static bool native_ui_draw_preview(Vm *vm, const Frame *frame, UiNode *root, const Slot *args)
-{
-    UiNode *layer;
-    if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[3].value, &layer))) return false;
-    ObjectHandle handle = ui_handle(root);
-    if (ui_root(layer) != root || object_handle_equal(vm->ui.root, handle)) {
-        return ui_failure(vm, frame, NATIVE_UI_DRAW, "preview overlay requires a separate UI tree containing the overlay");
-    }
-    UiInteraction preview = {.root = handle};
-    UiNotices notices = {0};
-    UiKind kind = ui_kind(layer);
-    bool retained = ui_overlay_kind(kind) && kind != UI_TOOLTIP;
-    bool tooltip = kind == UI_TOOLTIP && ui_overlay_previewable(layer);
-    bool popup_button = ui_has_popup(layer) && ui_focusable(layer);
-    if (!retained && !tooltip && !popup_button)
-        return ui_failure(vm, frame, NATIVE_UI_DRAW, "preview overlay requires a popup, an enabled popup control, or an attached tooltip");
-    UiNode *first = retained ? layer : (UiNode *)ui_parent(layer);
-    const char *failure = open_sample_layers(&preview, first, &vm->heap, &notices);
-    if (!failure && popup_button) {
-        failure = ui_change_focus(&preview, layer, resolve_ui_node, &vm->heap, &notices);
-        if (!failure) failure = ui_trigger(&preview, layer, resolve_ui_node, &vm->heap, &notices);
-    } else if (!failure && tooltip) {
-        failure = layout_ui(vm, root, args, true, &preview);
-        if (!failure) {
-            Rect viewport = visible_ui_viewport(vm, root);
-            Rect anchor = ui_tooltip_anchor(ui_parent(layer), &viewport);
-            if (anchor.width > 0 && anchor.height > 0) {
-                preview.pointer = (Vec2){anchor.x + anchor.width * 0.5, anchor.y + anchor.height * 0.5};
-                preview.pointer_present = true;
-                preview.tooltip = (UiTooltipHover){.node = ui_handle(layer), .shown = true};
-            }
-        }
-    }
-    bool ok = failure ? ui_failure(vm, frame, NATIVE_UI_DRAW, failure) :
-                        draw_ui_tree(vm, frame, root, args, &preview);
-    // The preview never dispatches input or notices to the application's tree.
-    if (preview.overlay_count && !preview.overlays[0].transient) {
-        UiNode *outer = resolve_ui_node(&vm->heap, preview.overlays[0].node);
-        const char *closed = ui_close_overlay(&preview, outer, resolve_ui_node, &vm->heap, &notices);
-        if (ok && closed) ok = ui_failure(vm, frame, NATIVE_UI_DRAW, closed);
-    }
-    ui_discard_notices(&notices);
-    ui_dispose_interaction(&preview);
-    return ok;
-}
-
-static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
-{
-    if (args[3].bound) return native_ui_draw_preview(vm, frame, node, args);
-    if (vm->ui.tooltip.node.generation && !ui_scene_accepts_input(vm)) {
-        vm->ui.tooltip = (UiTooltipHover){0};
-    }
-    return draw_ui_tree(vm, frame, node, args, &vm->ui);
-}
-
-static const char *stop_ui_ime(Vm *vm)
-{
-    if (!vm->ui.editor.generation) return NULL;
-    const char *failure = graphics_text_active(vm->graphics) ? graphics_text_input(vm->graphics, false, NULL, 0, true) : NULL;
-    if (failure) return failure;
-    ui_clear_composition(heap_ui_node(&vm->heap, vm->ui.editor));
-    vm->ui.editor = (ObjectHandle){0};
-    input_track_edits(vm->input, false);
-    input_clear_editing(vm->input);
-    return NULL;
-}
-
-static const char *update_ui_ime(Vm *vm)
-{
-    UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
-    bool picker = ui_picker_editing(focused);
-    if (picker && ui_kind(focused) == UI_COLORPICKERBUTTON) {
-        const UiOverlayEntry *popup = vm->ui.overlay_count ? &vm->ui.overlays[vm->ui.overlay_count - 1] : NULL;
-        if (!popup || !popup->transient || !object_handle_equal(popup->node, vm->ui.focused)) {
-            ui_picker_clear_entry(focused);
-            picker = false;
-        }
-    }
-    bool editable = !vm->ui.drag.active && (picker || ui_editable(focused)) && ui_focusable(focused) && ui_scene_accepts_input(vm);
-    bool window = graphics_is_open(vm->graphics);
-    if (!editable || (!window && vm->input_trace.mode != INPUT_TRACE_REPLAY)) return stop_ui_ime(vm);
-    if (!object_handle_equal(vm->ui.editor, vm->ui.focused)) {
-        const char *failure = stop_ui_ime(vm);
-        if (failure) return failure;
-    }
-    if (!input_create(&vm->input)) return "out of memory initializing UI text input";
-    double caret;
-    Rect box;
-    if (picker) {
-        Rect surface = ui_target_bounds(vm, ui_root(focused));
-        box = ui_picker_editing_area(focused, graphics_ui_visible_area(vm->graphics, surface), &caret);
-    } else box = ui_editing_area(focused, &caret);
-    if (window && !(box.width > 0 && box.height > 0)) return NULL;
-    const char *failure = window ? graphics_text_input(vm->graphics, true, &box, caret, true) : NULL;
-    if (!failure) {
-        vm->ui.editor = vm->ui.focused;
-        input_track_edits(vm->input, true);
-    }
-    return failure;
-}
-
-static bool ui_key(const Input *input, const char *name, InputQuery query)
-{
-    bool value = false;
-    input_key(input, text_from_cstr(name), query, &value);
-    return value;
-}
-
-static bool ui_pad(const Input *input, int64_t pad, const char *name)
-{
-    bool value = false;
-    input_gamepad_button(input, pad, text_from_cstr(name), INPUT_PRESSED, &value);
-    return value;
-}
-
-static void ui_pointer(Vm *vm, UiInputFrame *frame)
-{
-    bool replay = vm->input_trace.mode == INPUT_TRACE_REPLAY;
-    if (graphics_is_open(vm->graphics) || vm->input_trace.has_position) {
-        frame->pointer_present = replay ? vm->input_trace.has_position : graphics_is_open(vm->graphics);
-        frame->pointer_outside = !replay && !graphics_has_mouse_focus(vm->graphics);
-        if (replay) frame->pointer = vm->input_trace.position;
-        frame->pointer_present = frame->pointer_present &&
-            !graphics_ui_pointer(vm->graphics, &frame->pointer, &frame->pointer_outside, NULL, replay);
-        Text left = text_from_cstr("left");
-        input_mouse_button(vm->input, left, INPUT_DOWN, &frame->pointer_down);
-        input_mouse_button(vm->input, left, INPUT_PRESSED, &frame->pointer_pressed);
-        input_mouse_button(vm->input, left, INPUT_RELEASED, &frame->pointer_released);
-        frame->wheel = input_mouse_wheel(vm->input);
-    }
-    int64_t touch = vm->ui.touch;
-    Vec2 normalized = {0};
-    bool touch_active = touch != 0;
-    if (touch_active) {
-        frame->pointer_pressed = frame->pointer_released = frame->pointer_down = false;
-        frame->pointer_present = false;
-        frame->wheel = (Vec2){0, 0};
-    }
-    size_t count;
-    const InputTouch *events = input_touch_changes(vm->input, &count);
-    for (size_t i = 0; i < count; ++i) {
-        const InputTouch *event = events + i;
-        if (!touch && !touch_active && event->kind == INPUT_TOUCH_DOWN) {
-            touch = event->id;
-            touch_active = true;
-            frame->pointer_pressed = true;
-            frame->pointer_released = false;
-            frame->wheel = (Vec2){0, 0};
-        }
-        if (touch && event->id == touch) {
-            frame->pointer = event->position;
-            normalized = event->normalized;
-            frame->pointer_present = true;
-            if (event->kind == INPUT_TOUCH_UP || event->kind == INPUT_TOUCH_CANCEL) {
-                frame->pointer_released = true;
-                frame->pointer_canceled = event->kind == INPUT_TOUCH_CANCEL;
-                touch = 0;
-            }
-        }
-    }
-    if (touch) {
-        for (size_t i = 0; i < input_touch_count(vm->input); ++i) {
-            InputTouch current = input_touch_at(vm->input, i);
-            if (current.id == touch) {
-                frame->pointer = current.position;
-                normalized = current.normalized;
-                frame->pointer_present = true;
-                break;
-            }
-        }
-    }
-    if (touch_active) {
-        frame->pointer_down = touch != 0;
-        frame->pointer_outside = false;
-        if (frame->pointer_present &&
-            graphics_ui_pointer(vm->graphics, &frame->pointer, &frame->pointer_outside, &normalized, false))
-            frame->pointer_present = false;
-    }
-    frame->pointer_canceled |= input_pointer_canceled(vm->input);
-    if (frame->pointer_canceled) {
-        frame->pointer_pressed = false;
-        frame->pointer_down = false;
-    }
-    frame->pointer_touch = touch_active;
-    vm->ui.touch = touch;
-}
-
-static void read_ui_input(Vm *vm, UiInputFrame *frame)
-{
-    const Input *input = vm->input;
-    ui_pointer(vm, frame);
-    UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
-    bool editing = !vm->ui.drag.active && (ui_editable(focused) || ui_picker_editing(focused));
-    bool collection = ui_has_items(focused);
-    if (!editing || !input_composing(input)) {
-        bool tab = ui_key(input, "Tab", INPUT_PRESSED);
-        frame->previous = input_key_chord(input, text_from_cstr("Tab"), SDL_KMOD_SHIFT);
-        frame->next = tab && !frame->previous;
-        frame->left = ui_key(input, "Left", INPUT_PRESSED);
-        frame->right = ui_key(input, "Right", INPUT_PRESSED);
-        frame->up = ui_key(input, "Up", INPUT_PRESSED);
-        frame->down = ui_key(input, "Down", INPUT_PRESSED);
-        frame->cancel = ui_key(input, "Escape", INPUT_PRESSED) && !(editing && ui_edit_cancel_first(focused));
-        frame->home = ui_key(input, "Home", INPUT_PRESSED);
-        frame->end = ui_key(input, "End", INPUT_PRESSED);
-    }
-    bool space = !editing && ui_key(input, "Space", INPUT_PRESSED);
-    frame->toggle_item = collection && space;
-    frame->activate = !editing && (ui_key(input, "Return", INPUT_PRESSED) ||
-                      ui_key(input, "Keypad Enter", INPUT_PRESSED) || (!collection && space));
-    for (size_t i = 0; i < input_gamepad_count(input); ++i) {
-        int64_t pad = input_gamepad_id(input, i);
-        frame->previous |= ui_pad(input, pad, "leftshoulder");
-        frame->next |= ui_pad(input, pad, "rightshoulder");
-        frame->left |= ui_pad(input, pad, "dpleft");
-        frame->right |= ui_pad(input, pad, "dpright");
-        frame->up |= ui_pad(input, pad, "dpup");
-        frame->down |= ui_pad(input, pad, "dpdown");
-        frame->cancel |= ui_pad(input, pad, "east");
-        frame->activate |= !editing && ui_pad(input, pad, "south");
-        frame->toggle_item |= collection && ui_pad(input, pad, "west");
-    }
-}
-
-static const char *apply_ui_edit_batch(Vm *vm, UiNode *root, const Slot *args, UiNode *editor,
-                                       UiNotices *notices, bool *consumed)
-{
-    bool picker = ui_picker_editing(editor);
-    bool file_path = ui_file_dialog_owner(editor) != NULL;
-    Text committed;
-    size_t count;
-    const InputEditEvent *events = input_edit_events(vm->input, &count, &committed);
-    for (size_t i = 0; i < count; ++i) {
-        InputEditEvent event = events[i];
-        SDL_Scancode key = event.key;
-        bool enter = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER;
-        bool control = (event.modifiers & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
-        UiEditInput input = {
-            .left = key == SDL_SCANCODE_LEFT, .right = key == SDL_SCANCODE_RIGHT,
-            .up = key == SDL_SCANCODE_UP, .down = key == SDL_SCANCODE_DOWN,
-            .shift = (event.modifiers & SDL_KMOD_SHIFT) != 0,
-            .home = key == SDL_SCANCODE_HOME, .end = key == SDL_SCANCODE_END,
-            .backspace = key == SDL_SCANCODE_BACKSPACE, .delete_key = key == SDL_SCANCODE_DELETE,
-            .activate = enter, .submit = enter && control, .cancel = key == SDL_SCANCODE_ESCAPE,
-            .select_all = key == SDL_SCANCODE_A,
-            .cut = key == SDL_SCANCODE_X,
-        };
-        FileBytes paste = {0};
-        if (event.length) {
-            input.text = (Text){committed.data + event.offset, event.length};
-        } else if (key == SDL_SCANCODE_X || key == SDL_SCANCODE_C) {
-            Text selection = picker ? ui_picker_selection(editor) : ui_selection(editor);
-            if (selection.length && platform_clipboard_write(selection)) {
-                *consumed = true;
-                continue;
-            }
-        } else if (key == SDL_SCANCODE_V) {
-            bool has_text = false;
-            int error = platform_clipboard_read(&paste, &has_text);
-            Text text = {(const char *)paste.data, paste.count};
-            if (error || (has_text && !valid_utf8(text))) {
-                free(paste.data);
-                *consumed = true;
-                continue;
-            }
-            if (has_text) {
-                input.text = text;
-            }
-        }
-        const char *failure = NULL;
-        if (!picker && (input.left || input.right || input.home || input.end || input.up || input.down) &&
-            ui_editing_layout_stale(editor)) {
-            failure = layout_ui(vm, root, args, true, &vm->ui);
-        }
-        if (!failure) {
-            if (!valid_utf8(input.text)) failure = "UI input needs valid UTF-8";
-            else if (picker) failure = ui_apply_picker_edit(editor, &input, notices, consumed);
-            else failure = ui_apply_edit(editor, &input, notices, consumed);
-        }
-        free(paste.data);
-        if (failure) {
-            return failure;
-        }
-        if (picker && !ui_picker_editing(editor)) return NULL;
-        if (file_path && enter) {
-            failure = ui_trigger(&vm->ui, editor, resolve_ui_node, &vm->heap, notices);
-            if (failure || !ui_focusable(editor)) return failure;
-        }
-    }
-    int64_t start, length;
-    Text composition = input_text_editing(vm->input, &start, &length);
-    *consumed |= input_composition_input(vm->input);
-    if (picker) return NULL;
-    return valid_utf8(composition) ? ui_set_composition(editor, composition, start, length) : "UI input needs valid UTF-8";
-}
-
-static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slot *args, Value *result)
-{
-    const char *failure = layout_ui(vm, node, args, true, &vm->ui);
-    if (failure) {
-        return ui_failure(vm, frame, NATIVE_UI_UPDATE, failure);
-    }
-    if (!scene_input_enabled(frame)) {
-        if (object_handle_equal(vm->ui.root, ui_handle(node))) {
-            vm->ui.tooltip = (UiTooltipHover){0};
-        }
-        *result = value_bool(false);
-        if (object_handle_equal(vm->ui.drag.root, ui_handle(node))) {
-            UiNotices notices = {0};
-            if (!finish_ui_drag(vm, frame, NATIVE_UI_UPDATE, false, &notices)) {
-                ui_discard_notices(&notices);
-                return false;
-            }
-            return dispatch_ui_notices(vm, frame, &notices);
-        }
-        return true;
-    }
-    if (!input_create(&vm->input)) {
-        return ui_failure(vm, frame, NATIVE_UI_UPDATE, "out of memory initializing UI input");
-    }
-    uint64_t epoch = input_epoch(vm->input);
-    if (vm->ui.processed && vm->ui.epoch == epoch) {
-        *result = value_bool(false);
-        return true;
-    }
-    if (graphics_is_open(vm->graphics) && !input_gamepads_started(vm->input)) {
-        failure = input_start_gamepads(vm->input);
-    }
-    Rect surface = ui_target_bounds(vm, node);
-    UiInputFrame input = {.viewport = graphics_ui_visible_area(vm->graphics, surface)};
-    ObjectHandle focused = vm->ui.focused;
-    bool composing = ui_composing(heap_ui_node(&vm->heap, focused));
-    if (!failure) {
-        read_ui_input(vm, &input);
-        if (input.pointer_present && !input.pointer_outside) {
-            if (vm->automatic_frames) input.now = vm->game_clock.frame_now;
-            else if (!scheduler_now(vm, &input.now)) failure = "could not read the UI pointer clock";
-        }
-    }
-    UiNotices notices = {0};
-    bool consumed = false;
-    ObjectHandle root = ui_handle(node);
-    if (!failure) {
-        vm->ui.epoch = epoch;
-        vm->ui.processed = true;
-        vm->ui.scene = frame->scene ? frame->scene->id : 0;
-        failure = ui_update(&vm->ui, node, input, resolve_ui_node, &vm->heap, &notices, &consumed);
-    }
-    if (!failure && vm->ui.drag.scrolled) {
-        vm->ui.drag.scrolled = false;
-        failure = layout_ui(vm, node, args, true, &vm->ui);
-    }
-    bool drag_input = vm->ui.drag.active || vm->ui.drag.begin;
-    if (!failure && drag_input) {
-        bool dropped;
-        if (!update_ui_drag(vm, frame, NATIVE_UI_UPDATE, input.viewport, &notices, &dropped)) {
-            ui_discard_notices(&notices);
-            return false;
-        }
-        node = heap_ui_node(&vm->heap, root);
-    }
-    if (!failure && !drag_input && node && object_handle_equal(focused, vm->ui.focused)) {
-        UiNode *editor = heap_ui_node(&vm->heap, focused);
-        if (ui_editable(editor) || ui_picker_editing(editor)) {
-            failure = composing && !ui_composing(editor) ? stop_ui_ime(vm) :
-                      apply_ui_edit_batch(vm, node, args, editor, &notices, &consumed);
-        }
-    }
-    if (!failure && node) {
-        failure = layout_ui(vm, node, args, true, &vm->ui);
-    }
-    if (!failure && node && !sync_ui_templates(vm, frame, node, surface, NATIVE_UI_UPDATE, &vm->ui)) {
-        ui_discard_notices(&notices);
-        return false;
-    }
-    if (!failure) {
-        if (drag_input) input_clear_editing(vm->input);
-        failure = update_ui_ime(vm);
-    }
-    if (failure) {
-        ui_discard_notices(&notices);
-        return ui_failure(vm, frame, NATIVE_UI_UPDATE, failure);
-    }
-    *result = value_bool(consumed);
-    return dispatch_ui_notices(vm, frame, &notices);
-}
-
-static bool native_ui_drag(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    UiDrag *drag = &vm->ui.drag;
-    if (operation == NATIVE_UI_DRAGGING) {
-        *result = value_bool(drag->active);
-        return true;
-    }
-    if (vm->ui_drag_callback || vm->ui_row_building)
-        return ui_failure(vm, frame, operation, "cannot change drag state during a UI callback");
-    UiNode *node = NULL;
-    if (operation != NATIVE_UI_CANCEL_DRAG &&
-        !check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-    if (operation == NATIVE_UI_DRAG_SOURCE || operation == NATIVE_UI_DROP_TARGET) {
-        UiDragCallbacks callbacks = ui_drag_callbacks(node);
-        Value first = args[1].bound ? args[1].value : (Value){.kind = VALUE_NIL};
-        if (operation == NATIVE_UI_DRAG_SOURCE) {
-            if (first.kind != VALUE_NIL && !ui_drag_callback_type(vm, first, 2, TYPE_ANY)) {
-                return ui_failure(vm, frame, operation, "get_data must be synchronous, take the source and item ID, and return a payload");
-            }
-            callbacks.get_data = first;
-            Value preview = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
-            if (preview.kind != VALUE_NIL && (first.kind == VALUE_NIL || !ui_drag_callback_type(vm, preview, 2, TYPE_UI_NODE)))
-                return ui_failure(vm, frame, operation, "preview requires get_data and must synchronously take the source and payload and return a UI node");
-            callbacks.preview = preview;
-            callbacks.hide_preview = args[3].bound && !args[3].value.as.boolean;
-        } else {
-            Value drop = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
-            if (first.kind != VALUE_NIL && (drop.kind == VALUE_NIL ||
-                (!ui_drag_callback_type(vm, first, 3, TYPE_BOOL) && !ui_drag_callback_type(vm, first, 5, TYPE_BOOL)))) {
-                return ui_failure(vm, frame, operation, "can_drop requires on_drop and must synchronously take three or five arguments and return bool");
-            }
-            if (drop.kind != VALUE_NIL && !ui_drag_callback_type(vm, drop, 3, TYPE_VOID) &&
-                !ui_drag_callback_type(vm, drop, 5, TYPE_VOID)) {
-                return ui_failure(vm, frame, operation, "on_drop must be synchronous, take three or five arguments, and return void");
-            }
-            callbacks.can_drop = first;
-            callbacks.on_drop = drop;
-            callbacks.expand_on_hover = args[3].bound;
-            if (callbacks.expand_on_hover && (ui_kind(node) != UI_TREEVIEW || drop.kind == VALUE_NIL ||
-                !game_clock_duration(args[3].value.as.decimal, &callbacks.expand_delay))) {
-                return ui_failure(vm, frame, operation, "expand_delay requires a TreeView drop target and a finite nonnegative duration");
-            }
-        }
-        return ui_failure(vm, frame, operation, ui_set_drag_callbacks(node, callbacks));
-    }
-    UiNotices notices = {0};
-    bool ok = true;
-    if (operation == NATIVE_UI_START_DRAG) {
-        if (drag->active || !scene_input_enabled(frame) || !ui_drag_registered(node, true)) {
-            *result = value_bool(false);
-            return true;
-        }
-        int64_t item = 0;
-        bool has_item = args[1].bound && args[1].value.kind != VALUE_NIL;
-        if (has_item && !value_as_integer(args[1].value, &item))
-            return ui_failure(vm, frame, operation, "item must be an integer ID or nil");
-        if (!ui_focus_allowed(&vm->ui, node, resolve_ui_node, &vm->heap)) {
-            *result = value_bool(false);
-            return true;
-        }
-        const UiNode *root_node = ui_root(node);
-        ObjectHandle root = ui_handle(root_node);
-        Vec2 position = {0};
-        ui_drag_drop_point(node, visible_ui_viewport(vm, root_node), &position, false);
-        *drag = (UiDrag){.root = root, .source = ui_handle(node), .has_item = has_item, .item = item,
-                        .origin = position, .position = position};
-        vm->ui.scene = frame->scene ? frame->scene->id : 0;
-        vm->ui.tooltip = (UiTooltipHover){0};
-        vm->ui.pressed = (ObjectHandle){0};
-        ok = begin_ui_drag(vm, frame, operation, &notices);
-        if (!ok) release_ui_drag(vm);
-        if (ok && drag->active) vm->ui.root = root;
-        *result = value_bool(drag->active);
-    } else if (operation == NATIVE_UI_DROP_AT) {
-        *result = value_bool(false);
-        if (!drag->active) return true;
-        Vec2 position = args[1].bound ? args[1].value.as.vec2 : (Vec2){0};
-        Rect viewport = visible_ui_viewport(vm, ui_root(node));
-        bool inside = ui_drag_drop_point(node, viewport, &position, args[1].bound);
-        drag->candidate = inside ? ui_handle(node) : (ObjectHandle){0};
-        drag->position = position;
-        drag->release = true;
-        bool dropped;
-        ok = update_ui_drag(vm, frame, operation, viewport, &notices, &dropped);
-        *result = value_bool(dropped);
-    } else {
-        if (drag->armed) vm->ui.pressed = (ObjectHandle){0};
-        ok = finish_ui_drag(vm, frame, operation, false, &notices);
-    }
-    if (ok) {
-        const char *failure = update_ui_ime(vm);
-        if (!failure) return dispatch_ui_notices(vm, frame, &notices);
-        release_ui_drag(vm);
-        ui_failure(vm, frame, operation, failure);
-    }
-    ui_discard_notices(&notices);
-    return false;
-}
-
-static bool native_ui_focus(Vm *vm, const Frame *frame, const Slot *args)
-{
-    UiNode *node = NULL;
-    if (args[0].bound && args[0].value.kind != VALUE_NIL) {
-        if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) {
-            return false;
-        }
-        if (!ui_focusable(node)) {
-            return ui_failure(vm, frame, NATIVE_UI_FOCUS, "only enabled and visible controls can receive focus");
-        }
-        if (!ui_focus_allowed(&vm->ui, node, resolve_ui_node, &vm->heap))
-            return ui_failure(vm, frame, NATIVE_UI_FOCUS, "focus is restricted to the active modal overlay");
-        vm->ui.root = ui_handle(ui_root(node));
-    }
-    UiNotices notices = {0};
-    vm->ui.scene = frame->scene ? frame->scene->id : 0;
-    const char *failure = ui_change_focus(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
-    if (!failure) {
-        ui_reveal_focus(node);
-        failure = update_ui_ime(vm);
-    }
-    if (failure) {
-        ui_discard_notices(&notices);
-        return ui_failure(vm, frame, NATIVE_UI_FOCUS, failure);
-    }
-    return dispatch_ui_notices(vm, frame, &notices);
-}
-
-static bool native_ui_overlay(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    UiNode *node;
-    if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-    if (!ui_overlay_kind(ui_kind(node))) return ui_failure(vm, frame, operation, "expected a retained UI overlay");
-    if (operation == NATIVE_UI_POPUP_OPEN) {
-        const UiNode *root = ui_root(node);
-        bool open = ui_kind(node) == UI_TOOLTIP ?
-            ui_scene_accepts_input(vm) && ui_shown_tooltip(&vm->ui, root, resolve_ui_node, &vm->heap) == node :
-            ui_overlay_visible(node, root);
-        *result = value_bool(open);
-        return true;
-    }
-    if (vm->ui_row_building)
-        return ui_failure(vm, frame, operation, "a row factory cannot open or close UI overlays");
-    UiNotices notices = {0};
-    vm->ui.scene = frame->scene ? frame->scene->id : 0;
-    const char *failure = operation == NATIVE_UI_OPEN_POPUP ?
-        ui_open_overlay(&vm->ui, node, resolve_ui_node, &vm->heap, &notices) :
-        ui_close_overlay(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
-    if (!failure) failure = update_ui_ime(vm);
-    if (!failure) return dispatch_ui_notices(vm, frame, &notices);
-    ui_discard_notices(&notices);
-    return ui_failure(vm, frame, operation, failure);
-}
-
-static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
-{
-    if (vm->ui_drag_callback && (operation == NATIVE_UI_UPDATE || operation == NATIVE_UI_DRAW))
-        return ui_failure(vm, frame, operation, "cannot update or draw UI during a drag callback");
-    if (vm->ui_row_building && (operation == NATIVE_UI_LAYOUT || operation == NATIVE_UI_DRAW ||
-        operation == NATIVE_UI_UPDATE || operation == NATIVE_UI_FOCUS))
-        return ui_failure(vm, frame, operation, "a row factory cannot run UI layout, rendering or input");
-    if (operation == NATIVE_UI_FOCUS) {
-        return native_ui_focus(vm, frame, args);
-    }
-    if (operation == NATIVE_UI_FOCUSED) {
-        UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
-        UiNode *dialog = ui_file_dialog_owner(focused);
-        *result = heap_ui_ref(ui_focusable(focused) ? (dialog ? dialog : focused) : NULL);
-        return true;
-    }
-    if (operation >= NATIVE_UI_THEME_CREATE && operation <= NATIVE_UI_THEME_SKIN) {
-        return native_ui_theme_resource(vm, frame, operation, args, result);
-    }
-    Span span = active_span(frame);
-    UiNode *node;
-    if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) {
-        return false;
-    }
-    const char *failure = NULL;
-    Value parent = args[0].value;
-    if (vm->ui_row_building && heap_mutation_blocked(&vm->heap, parent) &&
-        !ui_inside_tree(node, heap_ui_node(&vm->heap, vm->ui_binding_row)))
-        return ui_failure(vm, frame, operation, "a row callback cannot access the rest of its layout tree");
-    switch (operation) {
-    case NATIVE_UI_GET_PROPERTY: case NATIVE_UI_SET_PROPERTY: case NATIVE_UI_ENUM_VALUE: case NATIVE_UI_COMPONENT_SIGNAL: {
-        UiBlueprintInstanceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, span},
-                                          &vm->animations, &vm->game_clock};
-        Text name = value_string_text(args[1].value);
-        if (operation == NATIVE_UI_GET_PROPERTY) failure = ui_component_get(context, node, name, result);
-        else if (operation == NATIVE_UI_SET_PROPERTY) {
-            UiAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
-            // A row binder may update its retained row's component values and bound controls.
-            // Limit the exemption to this synchronous native call and its own row guard.
-            HeapMutationGuard *guard = vm->ui_binding_guard;
-            if (guard && ui_inside_tree(node, heap_ui_node(&vm->heap, vm->ui_binding_row)))
-                guard->exempt_subtree = vm->ui_binding_row;
-            failure = ui_component_set(context, assets, node, name, args[2].value);
-            if (guard) guard->exempt_subtree = (ObjectHandle){0};
-        } else if (operation == NATIVE_UI_ENUM_VALUE) failure = ui_component_enum(node, name, value_string_text(args[2].value), result);
-        else failure = ui_component_signal(node, name, result);
-        break;
-    }
-    case NATIVE_UI_SET_CHOICES: {
-        UiKind kind = ui_kind(node);
-        if (kind != UI_OPTIONBUTTON && kind != UI_MENUBUTTON)
-            return ui_failure(vm, frame, operation, "choices require an optionbutton or menubutton");
-        if (kind == UI_MENUBUTTON && args[2].bound)
-            return ui_failure(vm, frame, operation, "initial selection requires an optionbutton");
-        Text choices[UI_CHOICE_LIMIT];
-        size_t count;
-        if (!read_ui_choices(vm, frame, operation, args[1].value, choices, &count)) return false;
-        int64_t selected = kind == UI_MENUBUTTON ? -1 : args[2].bound ? args[2].value.as.integer : 0;
-        failure = ui_set_options(node, choices, count, selected);
-        if (!failure) ui_close_choice_popup(&vm->ui, node);
-        break;
-    }
-    case NATIVE_UI_SELECT_ON_FOCUS:
-        failure = ui_set_select_on_focus(node, !args[1].bound || args[1].value.as.boolean);
-        break;
-    case NATIVE_UI_ADD: case NATIVE_UI_REPARENT:
-        return check_heap(vm, frame, span, heap_ui_add(&vm->heap, parent, args[1].value, operation == NATIVE_UI_REPARENT));
-    case NATIVE_UI_SET_TOOLTIP: {
-        uint64_t delay;
-        if (!game_clock_duration(args[2].bound ? args[2].value.as.decimal : 0.5, &delay))
-            return ui_failure(vm, frame, operation, "tooltip delay must be finite, nonnegative and representable");
-        Value tooltip = args[1].bound ? args[1].value : (Value){.kind = VALUE_NIL};
-        return check_heap(vm, frame, span, heap_ui_set_tooltip(&vm->heap, parent, tooltip, delay));
-    }
-    case NATIVE_UI_DETACH:
-        return check_heap(vm, frame, span, heap_ui_detach(&vm->heap, parent, args[1].value, frame->id, result));
-    case NATIVE_UI_GET_TOOLTIP: *result = heap_ui_ref(ui_tooltip(node)); return true;
-    case NATIVE_UI_FIND: *result = heap_ui_ref(ui_find(node, value_string_text(args[1].value))); return true;
-    case NATIVE_UI_PARENT: *result = heap_ui_ref(ui_parent(node)); return true;
-    case NATIVE_UI_CHILD: {
-        int64_t index = args[1].value.as.integer;
-        *result = heap_ui_ref(index >= 0 && (uint64_t)index < ui_public_child_count(node) ?
-                              ui_public_child(node, (size_t)index) : NULL);
-        return true;
-    }
-    case NATIVE_UI_CHILD_COUNT:
-        *result = value_integer((int64_t)ui_public_child_count(node));
-        return true;
-    case NATIVE_UI_FILE_DIALOG_LOCATION:
-    case NATIVE_UI_SET_FILE_DIALOG_LOCATION:
-        if (ui_kind(node) != UI_FILEDIALOG) return ui_failure(vm, frame, operation, "expected a FileDialog");
-        if (operation == NATIVE_UI_FILE_DIALOG_LOCATION) return owned_string(vm, frame, ui_file_dialog_location(node), result);
-        return ui_failure(vm, frame, operation, ui_set_file_dialog_location(node, value_string_text(args[1].value)));
-    case NATIVE_UI_NAME: case NATIVE_UI_TEXT:
-        return owned_string(vm, frame, operation == NATIVE_UI_NAME ? ui_name(node) : ui_text(node), result);
-    case NATIVE_UI_SET_TEXT: {
-        if (ui_kind(node) == UI_LABEL) {
-            return set_label_text(vm, frame, operation, node, args[1].value);
-        }
-        if (value_type(args[1].value) != TYPE_STRING) {
-            return ui_failure(vm, frame, operation, "this control requires plain text");
-        }
-        if (ui_kind(node) == UI_TEXTBOX || ui_kind(node) == UI_TEXTAREA) {
-            return native_ui_value(vm, frame, NATIVE_UI_SET_VALUE, node, args, result);
-        }
-        Text text = value_string_text(args[1].value);
-        failure = !ui_is_text_control(node) && ui_kind(node) != UI_FOLDPANEL ? "expected a text control" :
-            valid_utf8(text) ? ui_set_text(node, text) : "UI text must be valid UTF-8";
-        break;
-    }
-    case NATIVE_UI_SET_FONT: {
-        Font *font = NULL;
-        if (args[1].value.kind != VALUE_NIL && !check_heap(vm, frame, span, heap_get_font(&vm->heap, args[1].value, &font))) {
-            return false;
-        }
-        failure = ui_set_font(node, font);
-        break;
-    }
-    case NATIVE_UI_STYLE: failure = native_ui_style(node, args); break;
-    case NATIVE_UI_LAYOUT: {
-        failure = layout_ui(vm, node, args, false, &vm->ui);
-        if (failure) {
-            break;
-        }
-        Rect bounds = ui_bounds(node);
-        if (!sync_ui_templates(vm, frame, node, bounds, operation, &vm->ui)) return false;
-        *result = (Value){VALUE_RECT, {.rect = bounds}};
-        return true;
-    }
-    case NATIVE_UI_BOUNDS: *result = (Value){VALUE_RECT, {.rect = ui_bounds(node)}}; return true;
-    case NATIVE_UI_POSITION: case NATIVE_UI_SCROLL_OFFSET: {
-        Vec2 position = operation == NATIVE_UI_POSITION ? ui_local_position(node) : ui_scroll(node);
-        *result = value_vec2(position.x, position.y);
-        return true;
-    }
-    case NATIVE_UI_SCROLL_LIMIT: {
-        Vec2 limit = ui_scroll_limit(node);
-        *result = value_vec2(limit.x, limit.y);
-        return true;
-    }
-    case NATIVE_UI_SET_SCROLL: failure = ui_set_scroll(node, args[1].value.as.vec2); break;
-    case NATIVE_UI_THEME: {
-        UiTheme theme = read_ui_colors(args + 1, UI_BACKGROUND_COLOR);
-        ui_set_theme(node, &theme);
-        break;
-    }
-    case NATIVE_UI_SET_THEME: {
-        UiThemeResource *theme = NULL;
-        if (args[1].value.kind != VALUE_NIL &&
-            !check_heap(vm, frame, span, heap_get_ui_theme(&vm->heap, args[1].value, &theme))) {
-            return false;
-        }
-        ui_set_theme_resource(node, theme);
-        break;
-    }
-    case NATIVE_UI_PAINT:
-        ui_set_paint(node, args[1].bound ? &args[1].value.as.color : NULL, args[2].bound ? &args[2].value.as.color : NULL);
-        break;
-    case NATIVE_UI_SKIN: {
-        UiSkinSpec skin = {0};
-        return read_ui_skin(vm, frame, operation, args + 1, &skin) &&
-               ui_failure(vm, frame, operation, ui_set_skin(node, &skin));
-    }
-    case NATIVE_UI_TYPOGRAPHY: failure = native_ui_typography(node, args); break;
-    case NATIVE_UI_VALUE: case NATIVE_UI_SET_VALUE: return native_ui_value(vm, frame, operation, node, args, result);
-    case NATIVE_UI_DRAW: return native_ui_draw(vm, frame, node, args);
-    case NATIVE_UI_UPDATE: return native_ui_update(vm, frame, node, args, result);
-    case NATIVE_UI_ACTIVATE: {
-        if (!ui_focus_allowed(&vm->ui, node, resolve_ui_node, &vm->heap))
-            return ui_failure(vm, frame, operation, "activation is restricted to the active modal overlay");
-        bool affects_focus = ui_has_popup(node) || ui_kind(node) == UI_MENUITEM || ui_kind(node) == UI_FILEDIALOG;
-        if (vm->ui_row_building && affects_focus)
-            return ui_failure(vm, frame, operation, "a row factory cannot activate a menu or popup control");
-        UiNotices notices = {0};
-        if (affects_focus) vm->ui.scene = frame->scene ? frame->scene->id : 0;
-        if (ui_has_popup(node) && ui_focusable(node)) {
-            failure = ui_change_focus(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
-        }
-        if (!failure) failure = ui_trigger(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
-        if (!failure && affects_focus) {
-            if (ui_has_popup(node)) ui_reveal_focus(node);
-            failure = update_ui_ime(vm);
-        }
-        if (!failure) {
-            return dispatch_ui_notices(vm, frame, &notices);
-        }
-        ui_discard_notices(&notices);
-        break;
-    }
-    default: return runtime_error(vm, frame, "invalid UI operation");
-    }
-    return ui_failure(vm, frame, operation, failure);
-}
-
 static bool register_test(Vm *vm, const Frame *frame, const Slot *args)
 {
     VmTest *test = vm->options->test;
@@ -11668,117 +9150,6 @@ static void warn_missing_translation(Vm *vm, const Frame *frame, const LocaleTag
     }
 }
 
-typedef struct {
-    UiNode *node;
-    UiLocaleUpdate update;
-    bool missing;
-} LocalizedNodeUpdate;
-
-static void prune_localized_nodes(Vm *vm)
-{
-    size_t count = 0;
-    for (size_t i = 0; i < vm->localized_count; ++i) {
-        ObjectHandle handle = vm->localized_nodes[i];
-        UiNode *node = heap_ui_node(&vm->heap, handle);
-        if (node && ui_localization(node)) {
-            vm->localized_nodes[count++] = handle;
-        }
-    }
-    vm->localized_count = count;
-}
-
-static const char *prepare_localized_node(const Localization *store, const LocaleTag *language, const LocaleTag *fallback,
-                                          UiNode *node, const LocaleBinding *binding, LocalizedNodeUpdate *change)
-{
-    Value text;
-    const LocaleTag *resolved;
-    const char *failure = localization_text(store, language, fallback, value_string_text(binding->key),
-                                            &binding->parameters, binding->count, &text, &resolved, &change->missing);
-    change->node = node;
-    if (!failure) {
-        const Font *font = localization_font(store, resolved, fallback);
-        TextDirection direction = localization_direction(store, resolved);
-        failure = ui_prepare_locale(node, value_string_text(text), font, direction, &change->update);
-        value_release(text);
-    }
-    return failure;
-}
-
-static const char *update_localized_nodes(Vm *vm, const Frame *frame, const LocaleTag *language, const LocaleTag *fallback)
-{
-    prune_localized_nodes(vm);
-    if (!vm->localized_count) {
-        return NULL;
-    }
-    LocalizedNodeUpdate *changes = calloc(vm->localized_count, sizeof *changes);
-    if (!changes) {
-        return "out of memory updating localized UI";
-    }
-    const char *failure = NULL;
-    for (size_t i = 0; !failure && i < vm->localized_count; ++i) {
-        UiNode *node = heap_ui_node(&vm->heap, vm->localized_nodes[i]);
-        failure = prepare_localized_node(&vm->localization, language, fallback, node, ui_localization(node), &changes[i]);
-    }
-    for (size_t i = 0; i < vm->localized_count; ++i) {
-        LocalizedNodeUpdate *change = &changes[i];
-        if (!failure) {
-            ui_commit_locale(change->node, &change->update);
-            if (change->missing) {
-                Text key = value_string_text(ui_localization(change->node)->key);
-                warn_missing_translation(vm, frame, language, key);
-            }
-        } else {
-            ui_discard_locale(&change->update);
-        }
-    }
-    free(changes);
-    return failure;
-}
-
-static bool bind_localized_node(Vm *vm, const Frame *frame, const Slot *args)
-{
-    UiNode *node;
-    if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) {
-        return false;
-    }
-    if (!ui_is_text_control(node)) {
-        return locale_error(vm, frame, NATIVE_LOCALE_BIND, "node needs a text caption");
-    }
-    bool replacing = ui_localization(node) != NULL;
-    prune_localized_nodes(vm);
-    if (!replacing && (vm->localized_count >= 16384 ||
-        !reserve(&vm->localized_nodes, &vm->localized_capacity, vm->localized_count + 1, sizeof *vm->localized_nodes))) {
-        return locale_error(vm, frame, NATIVE_LOCALE_BIND, "cannot track another localized UI node");
-    }
-    LocaleBinding *binding = calloc(1, sizeof *binding);
-    if (!binding) {
-        return locale_error(vm, frame, NATIVE_LOCALE_BIND, "out of memory binding localized UI text");
-    }
-    binding->key = args[1].value;
-    value_retain(binding->key);
-    binding->count = args[3].bound ? args[3].value : (Value){.kind = VALUE_NIL};
-    const char *failure = args[2].bound ? localization_parameters(&vm->heap, args[2].value, &binding->parameters) : NULL;
-    const Localization *store = &vm->localization;
-    LocalizedNodeUpdate change = {0};
-    if (!failure) {
-        failure = prepare_localized_node(store, &store->current, &store->fallback, node, binding, &change);
-    }
-    if (failure) {
-        ui_discard_locale(&change.update);
-        localization_destroy_binding(binding);
-        return locale_error(vm, frame, NATIVE_LOCALE_BIND, failure);
-    }
-    ui_set_localization(node, binding);
-    ui_commit_locale(node, &change.update);
-    if (!replacing) {
-        vm->localized_nodes[vm->localized_count++] = ui_handle(node);
-    }
-    if (change.missing) {
-        warn_missing_translation(vm, frame, &store->current, value_string_text(binding->key));
-    }
-    return true;
-}
-
 static bool native_locale_languages(Vm *vm, const Frame *frame, Value *result)
 {
     Span span = active_span(frame);
@@ -11827,26 +9198,12 @@ static bool native_locale(Vm *vm, const Frame *frame, NativeId operation, const 
             LocaleTag candidate;
             failure = localization_tag(value_string_text(args[0].value), &candidate);
             if (!failure) {
-                failure = update_localized_nodes(vm, frame, current ? &candidate : &store->current,
-                                                current ? &store->fallback : &candidate);
-            }
-            if (!failure) {
                 *target = candidate;
             }
         }
         if (!failure && !current) {
             return owned_string(vm, frame, text_from_cstr(target->tag), result);
         }
-        break;
-    }
-    case NATIVE_LOCALE_BIND: return bind_localized_node(vm, frame, args);
-    case NATIVE_LOCALE_UNBIND: {
-        UiNode *node;
-        if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) {
-            return false;
-        }
-        ui_set_localization(node, NULL);
-        prune_localized_nodes(vm);
         break;
     }
     case NATIVE_LOCALE_SET_FONT: {
@@ -13421,6 +10778,25 @@ static bool native_game_method(Vm *vm, const Frame *frame, NativeId operation, c
         const char *failure = vector_method_with_args(method, receiver->as.vec2, arguments, result);
         return !failure || runtime_error(vm, frame, failure);
     }
+    if (operation >= NATIVE_VEC2_ABS && operation <= NATIVE_VEC2_PERPENDICULAR) {
+        Vec2 vector = receiver->as.vec2;
+        if (operation == NATIVE_VEC2_ABS) {
+            *result = value_vec2(fabs(vector.x), fabs(vector.y));
+        } else if (operation == NATIVE_VEC2_PERPENDICULAR) {
+            *result = value_vec2(-vector.y, vector.x);
+        } else {
+            static const NativeId rounding[] = {
+                NATIVE_MATH_FLOOR, NATIVE_MATH_CEIL, NATIVE_MATH_ROUND, NATIVE_MATH_TRUNC,
+            };
+            unsigned digits = 0;
+            const char *failure = args[0].bound ? math_round_digits(args[0].value, &digits) : NULL;
+            if (failure) return runtime_error(vm, frame, failure);
+            NativeId scalar = rounding[operation - NATIVE_VEC2_FLOOR];
+            *result = value_vec2(math_round_decimal(scalar, vector.x, digits),
+                                 math_round_decimal(scalar, vector.y, digits));
+        }
+        return true;
+    }
     if (operation >= NATIVE_RECT_CENTER && operation <= NATIVE_RECT_GROW) {
         unsigned offset = (unsigned)(operation - NATIVE_RECT_CENTER);
         ValueKind kind = (ValueKind)(VALUE_RECT_CENTER_METHOD + offset);
@@ -13441,6 +10817,11 @@ static bool native_game_method(Vm *vm, const Frame *frame, NativeId operation, c
         *result = (Value){VALUE_COLOR, {.color = color_lerp(color, args[0].value.as.color, args[1].value.as.decimal)}};
         return true;
     }
+    if (operation == NATIVE_COLOR_INVERT || operation == NATIVE_COLOR_WITH_ALPHA) {
+        *result = (Value){VALUE_COLOR, {.color = operation == NATIVE_COLOR_INVERT ?
+            color ^ UINT32_C(0xffffff00) : (color & UINT32_C(0xffffff00)) | args[0].value.as.byte}};
+        return true;
+    }
     double amount = args[0].value.as.decimal;
     if (amount < 0 || amount > 1) {
         return runtime_error(vm, frame, "color amount must be in 0..1");
@@ -13459,6 +10840,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         Value arguments[5];
         for (uint32_t i = 0; i < natives[id].parameter_count; ++i) {
             arguments[i] = args[i].value;
+        }
+        if (id >= NATIVE_MATH_FLOOR && id <= NATIVE_MATH_TRUNC && !args[1].bound) {
+            arguments[1] = value_integer(0);
         }
         if (id == NATIVE_MATH_APPROXIMATELY && !args[2].bound) {
             arguments[2] = (Value){VALUE_FLOAT, {.decimal = 1.0e-9}};
@@ -13512,7 +10896,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_ENUM_NAME && id <= NATIVE_ENUM_CONTAINS) {
         return native_enum_method(vm, frame, id, receiver, args, result);
     }
-    if (id >= NATIVE_VEC2_LENGTH_SQUARED && id <= NATIVE_COLOR_FROM_HSV) {
+    if ((id >= NATIVE_VEC2_LENGTH_SQUARED && id <= NATIVE_COLOR_FROM_HSV) ||
+        (id >= NATIVE_VEC2_ABS && id <= NATIVE_COLOR_WITH_ALPHA)) {
         return native_game_method(vm, frame, id, receiver, args, result);
     }
     if (id >= NATIVE_STATIC_VEC2_LENGTH && id <= NATIVE_STATIC_VEC2_ROTATED) {
@@ -13522,7 +10907,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         const char *failure = vector_method(method, argument, result);
         return !failure || runtime_error(vm, frame, failure);
     }
-    if (id >= NATIVE_STATIC_VEC2_LENGTH_SQUARED && id <= NATIVE_STATIC_COLOR_DARKEN) {
+    if ((id >= NATIVE_STATIC_VEC2_LENGTH_SQUARED && id <= NATIVE_STATIC_COLOR_DARKEN) ||
+        (id >= NATIVE_STATIC_VEC2_ABS && id <= NATIVE_STATIC_COLOR_WITH_ALPHA)) {
         return native_game_method(vm, frame, native_static_method_target(id), &args[0].value, args + 1, result);
     }
     if (id >= NATIVE_ARRAY_REVERSE && id <= NATIVE_ARRAY_SORT) {
@@ -13647,19 +11033,21 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_MONITOR_COUNT && id <= NATIVE_MONITOR_EVENTS) {
         return native_monitor(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_DRAW_CLEAR && id <= NATIVE_DRAW_TEXT) {
+    if ((id >= NATIVE_DRAW_CLEAR && id <= NATIVE_LEGACY_DRAW_TEXT) || id == NATIVE_DRAW_TEXT ||
+        id == NATIVE_DRAW_POLYGON || id == NATIVE_DRAW_ROUNDED_RECT) {
         return native_draw(vm, frame, id, args);
     }
-    if (id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) {
+    if ((id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) || id == NATIVE_IMAGE_ALPHA_BOUNDS) {
         return native_image(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_CANVAS_CREATE && id <= NATIVE_CANVAS_TO_IMAGE) {
+    if ((id >= NATIVE_CANVAS_CREATE && id <= NATIVE_CANVAS_TO_IMAGE) || id == NATIVE_CANVAS_PIXEL_SIZE) {
         return native_canvas(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_CAMERA_CREATE && id <= NATIVE_CAMERA_MOUSE) {
+    if ((id >= NATIVE_CAMERA_CREATE && id <= NATIVE_CAMERA_MOUSE) ||
+        id == NATIVE_CAMERA_BOUNDS || id == NATIVE_CAMERA_VISIBLE_BOUNDS) {
         return native_camera(vm, frame, id, args, result);
     }
-    if ((id >= NATIVE_FONT_DEFAULT && id <= NATIVE_FONT_MEASURE) ||
+    if ((id >= NATIVE_FONT_DEFAULT && id <= NATIVE_LEGACY_FONT_MEASURE) || id == NATIVE_FONT_MEASURE ||
         id == NATIVE_FONT_HAS_GLYPH || id == NATIVE_FONT_METRICS ||
         id == NATIVE_FONT_CREATE || id == NATIVE_FONT_FROM_IMAGE || id == NATIVE_FONT_TEXTURE_CELLS) {
         return native_font(vm, frame, id, args, result);
@@ -13746,7 +11134,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_ANIMATION_CREATE && id <= NATIVE_ANIMATION_SET_PROGRESS) {
         return native_animation(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_ANIMATION_SEQUENCE && id <= NATIVE_ANIMATION_SPEED) {
+    if ((id >= NATIVE_ANIMATION_SEQUENCE && id <= NATIVE_ANIMATION_SPEED) ||
+        id == NATIVE_ANIMATION_SIZE || id == NATIVE_ANIMATION_DURATION) {
         return native_animation_edit(vm, frame, id, args, result);
     }
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
@@ -13764,41 +11153,6 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {
         return native_particles(vm, frame, id, args, result);
     }
-    if (id == NATIVE_UI_ANIMATEDIMAGE) return native_ui_animatedimage(vm, frame, args, result);
-    if (id == NATIVE_UI_ANIMATOR) return native_ui_get_animator(vm, frame, args, result);
-    if (id == NATIVE_UI_COLORPICKER_MODES) {
-        UiNode *node;
-        if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-        const char *failure = ui_enable_color_picker_modes(node, &vm->color_picker_mode);
-        return !failure || ui_failure(vm, frame, id, failure);
-    }
-    if (id == NATIVE_UI_COLORPICKER_MODE) {
-        static const char *const names[] = {"rgba255", "rgba1", "hsv", "hsl"};
-        if (args[0].bound) {
-            unsigned mode = 0;
-            Text name = value_string_text(args[0].value);
-            while (mode < UI_PICKER_MODE_COUNT && !text_equal(name, text_from_cstr(names[mode]))) ++mode;
-            if (mode == UI_PICKER_MODE_COUNT) return ui_failure(vm, frame, id, "expected rgba255, rgba1, hsv or hsl");
-            vm->color_picker_mode = (UiPickerMode)mode;
-        }
-        *result = value_string(text_from_cstr(names[vm->color_picker_mode]));
-        return true;
-    }
-    if (natives[id].result == TYPE_UI_NODE) {
-        UiKind control = ui_control_from_constructor(id);
-        if (control == UI_FILEDIALOG) return native_ui_filedialog(vm, frame, args, result);
-        if (control != UI_CONTROL_COUNT) {
-            if (control == UI_LABEL || ui_control_specs[control].children != UI_CHILD_FREE)
-                return native_ui_create(vm, frame, id, args, result);
-            return native_ui_control(vm, frame, id, args, result);
-        }
-    }
-    if (id >= NATIVE_UI_PANEL && id <= NATIVE_UI_SET_THEME) {
-        return native_ui(vm, frame, id, args, result);
-    }
-    if (id == NATIVE_V3_UI_SET_TEXT) {
-        return native_ui(vm, frame, NATIVE_UI_SET_TEXT, args, result);
-    }
     if ((id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) || id == NATIVE_SCENE_GET) {
         return native_scene(vm, frame, id, args, result);
     }
@@ -13810,7 +11164,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_steam(vm, frame, id, args, result);
     }
 #ifdef BLIT_ENABLE_LOCALE
-    if ((id >= NATIVE_LOCALE_LOAD && id <= NATIVE_LOCALE_UNBIND) ||
+    if ((id >= NATIVE_LOCALE_LOAD && id <= NATIVE_LOCALE_SET_FONT) ||
         id == NATIVE_LOCALE_LANGUAGES || id == NATIVE_LOCALE_HAS_TEXT) {
         return native_locale(vm, frame, id, args, result);
     }
@@ -13905,12 +11259,6 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         if (!check_heap(vm, frame, span, heap_free(&vm->heap, args[0].value))) {
             return false;
         }
-        if (vm->ui.editor.generation && !heap_ui_node(&vm->heap, vm->ui.editor)) {
-            const char *failure = update_ui_ime(vm);
-            if (failure) {
-                return runtime_error(vm, frame, failure);
-            }
-        }
         return true;
     case NATIVE_FIND:
         if (args[1].bound == args[2].bound) {
@@ -13947,177 +11295,24 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return !failure || runtime_error(vm, frame, failure);
     }
     case NATIVE_CREATE: return native_create(vm, frame, args, result);
-    case NATIVE_COLOR:
-        *result = value_color(args[0].value.as.byte, args[1].value.as.byte, args[2].value.as.byte,
-                              args[3].bound ? args[3].value.as.byte : UINT8_MAX);
+    case NATIVE_COLOR: {
+        unsigned channels = 0;
+        for (unsigned i = 0; i < 4; ++i) {
+            if (args[i].bound) channels |= 1u << i;
+        }
+        const char *failure = color_constructor_error(channels);
+        if (failure) return runtime_error(vm, frame, failure);
+        uint8_t red = args[0].value.as.byte;
+        uint8_t alpha = args[3].bound ? args[3].value.as.byte : UINT8_MAX;
+        if (args[2].bound) {
+            *result = value_color(red, args[1].value.as.byte, args[2].value.as.byte, alpha);
+        } else {
+            if (args[1].bound) alpha = args[1].value.as.byte;
+            *result = value_color(red, red, red, alpha);
+        }
         return true;
+    }
     case NATIVE_INPUT_DROPPED_FILES: return native_dropped_files(vm, frame, result);
-    case NATIVE_UI_SELECT_ON_FOCUS: case NATIVE_UI_SET_CHOICES:
-    case NATIVE_UI_GET_PROPERTY: case NATIVE_UI_SET_PROPERTY: case NATIVE_UI_ENUM_VALUE: case NATIVE_UI_COMPONENT_SIGNAL:
-        return native_ui(vm, frame, id, args, result);
-    case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
-    case NATIVE_UI_CONTROLS: return native_ui_controls(vm, frame, result);
-    case NATIVE_UI_THEME_INFO: return native_ui_theme_info(vm, frame, result);
-    case NATIVE_UI_ASSET_REVISION: return native_ui_asset_revision(vm, frame, args, result);
-    case NATIVE_UI_SET_VIEWPORT: case NATIVE_UI_RESET_VIEWPORT: {
-        if (vm->ui_row_building) return ui_failure(vm, frame, id, "a row factory cannot change the UI viewport");
-        if (id == NATIVE_UI_RESET_VIEWPORT) {
-            graphics_reset_ui_viewport(vm->graphics);
-            return true;
-        }
-        int width, height;
-        if (!nonnegative_int_pair(args, &width, &height))
-            return ui_failure(vm, frame, id, "UI viewport dimensions exceed the supported range");
-        ViewportFilter filter = args[3].bound ? (ViewportFilter)args[3].value.as.enumeration.integer : VIEWPORT_FILTER_NEAREST;
-        return ui_failure(vm, frame, id, graphics_set_ui_viewport(vm->graphics, width, height, window_scale(&args[2], false),
-                                                                  args[3].bound ? &filter : NULL));
-    }
-    case NATIVE_UI_BLUEPRINT: case NATIVE_UI_INSTANTIATE: case NATIVE_UI_LOAD:
-        return native_ui_blueprint(vm, frame, id, args, result);
-    case NATIVE_UI_READ_BLUEPRINT: case NATIVE_UI_SAVE_BLUEPRINT: case NATIVE_UI_PREVIEW_BLUEPRINT: case NATIVE_UI_CHECK_BLUEPRINT:
-        return native_ui_author_blueprint(vm, frame, id, args, result);
-    case NATIVE_UI_OPEN_PROJECT: case NATIVE_UI_SAVE_PROJECT: case NATIVE_UI_PROJECT_ASSETS: case NATIVE_UI_REBUILD_PROJECT:
-        return native_ui_workspace(vm, frame, id, args, result);
-    case NATIVE_UI_READ_DEFINITIONS: case NATIVE_UI_SAVE_DEFINITIONS:
-        return native_ui_definitions(vm, frame, id, args, result);
-    case NATIVE_UI_LOAD_THEME: case NATIVE_UI_READ_THEME: case NATIVE_UI_SAVE_THEME: case NATIVE_UI_PREVIEW_THEME:
-        return native_ui_theme_asset(vm, frame, id, args, result);
-    case NATIVE_UI_CONTROL_ACCEPTS: {
-        int64_t parent = args[0].value.as.enumeration.integer, child = args[1].value.as.enumeration.integer;
-        *result = value_bool(parent >= 0 && parent < UI_CONTROL_COUNT && child >= 0 && child < UI_CONTROL_COUNT &&
-                             ui_controls_accept_child((UiKind)parent, (UiKind)child, true));
-        return true;
-    }
-    case NATIVE_UI_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_TOOLTIP:
-    case NATIVE_UI_SCROLL_LIMIT: case NATIVE_UI_GET_TOOLTIP:
-        return native_ui(vm, frame, id, args, result);
-    case NATIVE_UI_DRAG_SOURCE: case NATIVE_UI_DROP_TARGET: case NATIVE_UI_START_DRAG:
-    case NATIVE_UI_DROP_AT: case NATIVE_UI_CANCEL_DRAG: case NATIVE_UI_DRAGGING:
-        return native_ui_drag(vm, frame, id, args, result);
-    case NATIVE_UI_COLLECTION_DROP_TARGET: case NATIVE_UI_CAN_MOVE_ITEM: case NATIVE_UI_MOVE_ITEM:
-        return native_ui_items(vm, frame, id, args, result);
-    case NATIVE_UI_OPEN_POPUP: case NATIVE_UI_CLOSE_POPUP: case NATIVE_UI_POPUP_OPEN:
-        return native_ui_overlay(vm, frame, id, args, result);
-    case NATIVE_UI_ITEM_ROW:
-    case NATIVE_UI_SET_ITEMS: case NATIVE_UI_ITEM_SELECTION: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM:
-    case NATIVE_UI_ITEM_EXPANDED: case NATIVE_UI_SET_ITEM_EXPANDED: case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_TREE_DROP_TARGET: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:
-        return native_ui_items(vm, frame, id, args, result);
-    case NATIVE_UI_RANGE_STYLE: case NATIVE_UI_TOGGLE: case NATIVE_UI_SET_IMAGE_MODE: {
-        UiNode *node;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-        if (id == NATIVE_UI_SET_IMAGE_MODE) {
-            return ui_failure(vm, frame, id, ui_set_image_mode(node, (UiImageMode)args[1].value.as.enumeration.integer));
-        }
-        if (id == NATIVE_UI_TOGGLE) {
-            Text group = args[2].bound ? value_string_text(args[2].value) : (Text){0};
-            if (!valid_utf8(group)) return ui_failure(vm, frame, id, "toggle group must be UTF-8");
-            return ui_failure(vm, frame, id, ui_configure_toggle(node, !args[1].bound || args[1].value.as.boolean, group));
-        }
-        UiRangeStyle style = ui_range_style(node);
-        if (args[1].bound) style.axis = (UiAxis)args[1].value.as.enumeration.integer;
-        if (args[2].bound) style.reversed = args[2].value.as.boolean;
-        if (args[3].bound) style.page = args[3].value.as.decimal;
-        if (args[4].bound) style.arrows = args[4].value.as.boolean;
-        return ui_failure(vm, frame, id, ui_set_range_style(node, style));
-    }
-    case NATIVE_UI_SET_CANVAS: {
-        UiNode *node;
-        Canvas *canvas = NULL;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-        if (args[1].value.kind != VALUE_NIL &&
-            !check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[1].value, &canvas))) return false;
-        bool stretch = args[2].bound ? args[2].value.as.boolean : ui_canvas_stretch_default(node);
-        return ui_failure(vm, frame, id, ui_set_canvas(node, canvas, stretch));
-    }
-    case NATIVE_UI_CANVAS_BOUNDS: {
-        UiNode *node;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-        if (ui_kind(node) != UI_CANVASVIEW) return ui_failure(vm, frame, id, "canvas bounds require a canvas view");
-        Rect bounds = {0};
-        Vec2 scale;
-        ui_canvas_destination(node, &bounds, &scale);
-        *result = (Value){.kind = VALUE_RECT, .as.rect = bounds};
-        return true;
-    }
-    case NATIVE_UI_SET_CANVAS_TRANSFORM: {
-        UiNode *node;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-        double zoom = args[1].bound ? args[1].value.as.decimal : 1;
-        Vec2 pan = args[2].bound ? args[2].value.as.vec2 : (Vec2){0};
-        return ui_failure(vm, frame, id, ui_set_canvas_transform(node, zoom, pan));
-    }
-    case NATIVE_UI_LAYOUT_INFO: case NATIVE_UI_VISIBLE_BOUNDS: case NATIVE_UI_ALIGNMENT_GUIDES: {
-        UiNode *node, *preview_overlay = NULL;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-        const Slot *sample = &args[id == NATIVE_UI_ALIGNMENT_GUIDES ? 2 : 1];
-        if (sample->bound && sample->value.kind != VALUE_NIL) {
-            if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, sample->value, &preview_overlay))) return false;
-            if (!ui_overlay_kind(ui_kind(preview_overlay)) || ui_root(preview_overlay) != ui_root(node))
-                return ui_failure(vm, frame, id, "preview overlay must be a retained overlay in the same UI tree");
-        }
-        if (id == NATIVE_UI_VISIBLE_BOUNDS) {
-            *result = (Value){VALUE_RECT, {.rect = ui_visible_bounds(node, preview_overlay)}};
-            return true;
-        }
-        if (id == NATIVE_UI_ALIGNMENT_GUIDES) {
-            Vec2 tolerance = args[1].bound ? args[1].value.as.vec2 : (Vec2){1, 1};
-            if (!isfinite(tolerance.x) || !isfinite(tolerance.y) || tolerance.x < 0 || tolerance.y < 0)
-                return ui_failure(vm, frame, id, "alignment tolerance must have finite nonnegative components");
-            Rect guides[UI_ALIGNMENT_GUIDE_LIMIT];
-            size_t count = ui_alignment_guides(node, tolerance, preview_overlay, guides);
-            AllocationSite site = {&frame->fn->module->source, span};
-            HeapStatus status = heap_make_array(&vm->heap, TYPE_RECT, 0, frame->id, site, result);
-            if (status != HEAP_OK) return check_heap(vm, frame, span, status);
-            for (size_t i = 0; i < count && status == HEAP_OK; ++i)
-                status = heap_array_add(&vm->heap, *result, (Value){VALUE_RECT, {.rect = guides[i]}}, false);
-            if (status != HEAP_OK) heap_free(&vm->heap, *result);
-            return check_heap(vm, frame, span, status);
-        }
-        UiLayoutDetails info = ui_layout_details(node, preview_overlay);
-        UiStyle style = ui_style(node);
-        const char *fields[] = {"bounds", "content", "margin_bounds", "visible_bounds", "size", "minimum", "maximum",
-                                "alignment", "anchor", "offset", "independent_position", "visible", "enabled", "previewable"};
-        Value values[] = {{VALUE_RECT, {.rect = info.bounds}}, {VALUE_RECT, {.rect = info.content}},
-                          {VALUE_RECT, {.rect = info.margin_bounds}}, {VALUE_RECT, {.rect = info.visible_bounds}},
-                          value_vec2(info.size.x, info.size.y), value_vec2(info.minimum.x, info.minimum.y),
-                          value_vec2(info.maximum.x, info.maximum.y), value_vec2(info.alignment.x, info.alignment.y),
-                          info.has_anchor ? value_vec2(info.anchor.x, info.anchor.y) : (Value){.kind = VALUE_NIL},
-                          value_vec2(info.offset.x, info.offset.y), value_bool(info.independent_position),
-                          value_bool(style.visible), value_bool(style.enabled), value_bool(ui_overlay_previewable(node))};
-        return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
-    }
-    case NATIVE_UI_PICK: {
-        UiNode *root, *node, *sample = NULL;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &root))) return false;
-        if (args[2].bound && args[2].value.kind != VALUE_NIL) {
-            if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[2].value, &sample))) return false;
-            if (!ui_overlay_kind(ui_kind(sample)) || ui_root(sample) != root)
-                return ui_failure(vm, frame, id, "preview overlay must be a retained overlay in the same UI tree");
-            if (!ui_overlay_previewable(sample)) {
-                *result = (Value){.kind = VALUE_NIL};
-                return true;
-            }
-        }
-        Rect viewport = ui_bounds(root);
-        if (args[3].bound) viewport = args[3].value.as.rect;
-        else if (sample || object_handle_equal(vm->ui.root, ui_handle(root))) viewport = visible_ui_viewport(vm, root);
-        const char *failure = ui_pick(&vm->ui, root, sample, args[1].value.as.vec2, viewport, resolve_ui_node, &vm->heap, &node);
-        if (failure) return ui_failure(vm, frame, id, failure);
-        *result = node ? heap_ui_ref(node) : (Value){.kind = VALUE_NIL};
-        return true;
-    }
-    case NATIVE_UI_SPLIT_POSITION: case NATIVE_UI_SET_SPLIT_POSITION: {
-        UiNode *node;
-        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-        if (id == NATIVE_UI_SET_SPLIT_POSITION) {
-            return ui_failure(vm, frame, id, ui_set_split(node, args[1].value.as.decimal));
-        }
-        if (!ui_is_split(node)) return ui_failure(vm, frame, id, "position requires a split panel");
-        *result = (Value){VALUE_FLOAT, {.decimal = ui_layout_options(node).split}};
-        return true;
-    }
-    case NATIVE_UI_SKIN_PART: case NATIVE_UI_THEME_SKIN_PART: case NATIVE_UI_SET_VARIATION:
-        return native_ui_component_skin(vm, frame, id, args);
     case NATIVE_NINEPATCH: {
         Ninepatch patch = {
             .source = args[0].value.as.rect, .borders = args[1].value.as.rect,
@@ -14130,32 +11325,38 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
     case NATIVE_BLIT_PATCH: {
         TextureSource source = {0};
-        if (!apply_draw_camera(vm, frame) || !texture_source(vm, frame, args[0].value, &source)) {
+        if (!apply_draw_camera(vm, frame) || !draw_source(vm, frame, args[0].value, &source, texture_source_type)) {
             return false;
         }
+        if (!source.image && !source.canvas) return true;
         PatchDraw draw = {
             .bounds = args[2].value.as.rect,
             .tint = args[3].bound ? args[3].value.as.color : UINT32_MAX,
             .origin = args[4].bound ? args[4].value.as.vec2 : (Vec2){0},
             .rotation = args[5].bound ? args[5].value.as.decimal : 0,
-            .linear = args[6].bound && args[6].value.as.boolean,
         };
         Ninepatch patch = ninepatch_geometry(args[1].value.as.ninepatch);
         return texture_failure(vm, frame, id, graphics_draw_ninepatch(vm->graphics, source, patch, &draw));
     }
     case NATIVE_VEC2: case NATIVE_RECT: {
         double coordinates[4];
-        size_t count = id == NATIVE_VEC2 ? 2 : 4;
-        for (size_t i = 0; i < count; ++i) {
-            Value cast;
-            const char *failure = value_coerce(args[i].value, TYPE_FLOAT, &cast);
-            if (failure) {
-                return runtime_error(vm, frame, failure);
+        size_t count = id == NATIVE_VEC2 ? (args[1].bound ? 2 : 1) : 4;
+        if (id == NATIVE_RECT && args[0].value.kind == VALUE_VEC2) {
+            Vec2 position = args[0].value.as.vec2, size = args[1].value.as.vec2;
+            coordinates[0] = position.x;
+            coordinates[1] = position.y;
+            coordinates[2] = size.x;
+            coordinates[3] = size.y;
+        } else {
+            for (size_t i = 0; i < count; ++i) {
+                Value cast;
+                const char *failure = value_coerce(args[i].value, TYPE_FLOAT, &cast);
+                if (failure) return runtime_error(vm, frame, failure);
+                coordinates[i] = cast.as.decimal;
             }
-            coordinates[i] = cast.as.decimal;
         }
         if (id == NATIVE_VEC2) {
-            *result = value_vec2(coordinates[0], coordinates[1]);
+            *result = value_vec2(coordinates[0], count == 2 ? coordinates[1] : coordinates[0]);
         } else {
             if (coordinates[2] < 0.0 || coordinates[3] < 0.0) {
                 return runtime_error(vm, frame, "rectangle dimensions must be nonnegative");
@@ -14209,6 +11410,25 @@ static const Native *add_signature(Vm *vm, const Frame *caller, CallSite site, c
     return &natives[NATIVE_ADD];
 }
 
+static const Native *coordinate_call_signature(Vm *vm, const Frame *caller, NativeId id, CallSite site,
+                                                const Value *captured)
+{
+    const Native *alternative = native_coordinate_signature(id);
+    uint32_t index = native_coordinate_parameter(id);
+    if (alternative && site.count > index) {
+        CallArgument coordinate = site.arguments[index];
+        if (!coordinate.name.length) {
+            Value value = captured ? captured[index] : read_value(vm, caller, coordinate.reg);
+            if (value_type(value) == alternative->parameters[index].type) return alternative;
+        } else {
+            for (uint32_t i = 0; i < site.count; ++i) {
+                if (text_equal(site.arguments[i].name, alternative->parameters[index].name)) return alternative;
+            }
+        }
+    }
+    return &natives[id];
+}
+
 static unsigned native_mutation_arguments(NativeId id)
 {
     if ((id >= NATIVE_BINARY_WRITE_U8 && id <= NATIVE_BINARY_WRITE_F64) ||
@@ -14254,14 +11474,6 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_PARTICLES_STOP: case NATIVE_PARTICLES_CLEAR: case NATIVE_PARTICLES_BURST: case NATIVE_PARTICLES_UPDATE:
     case NATIVE_PARTICLES_STYLE: case NATIVE_PARTICLES_SPRITES: case NATIVE_PARTICLES_CURVE:
     case NATIVE_PARTICLES_COLLISION: case NATIVE_PARTICLES_TRAIL:
-    case NATIVE_UI_DETACH: case NATIVE_UI_SET_TEXT: case NATIVE_V3_UI_SET_TEXT: case NATIVE_UI_SET_FONT: case NATIVE_UI_STYLE:
-    case NATIVE_UI_LAYOUT: case NATIVE_UI_SET_SCROLL: case NATIVE_UI_THEME: case NATIVE_UI_PAINT:
-    case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE: case NATIVE_UI_DRAW:
-    case NATIVE_UI_UPDATE: case NATIVE_UI_FOCUS: case NATIVE_UI_SELECT_ON_FOCUS: case NATIVE_UI_ACTIVATE: case NATIVE_UI_THEME_STYLE:
-    case NATIVE_UI_COLORPICKER_MODES:
-    case NATIVE_UI_THEME_COLORS: case NATIVE_UI_THEME_SKIN: case NATIVE_UI_SET_THEME:
-    case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SET_CHOICES: case NATIVE_UI_SET_PROPERTY: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM: case NATIVE_UI_SET_ITEM_EXPANDED:
-    case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:
     case NATIVE_NET_CONNECT: case NATIVE_NET_SEND: case NATIVE_NET_DISCONNECT: case NATIVE_NET_TIMEOUT:
     case NATIVE_NET_POLL: case NATIVE_NET_FLUSH: case NATIVE_NET_CONNECTED: case NATIVE_NET_DISCONNECTED:
     case NATIVE_NET_RECEIVED: case NATIVE_NET_REJECTED:
@@ -14269,7 +11481,7 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_UDP_SEND: case NATIVE_UDP_RECEIVE: case NATIVE_HTTP_POLL: case NATIVE_HTTP_CANCEL:
     case NATIVE_WS_SEND: case NATIVE_WS_RECEIVE: case NATIVE_WS_CLOSE:
         return 1;
-    case NATIVE_AUDIO_CROSSFADE: case NATIVE_UI_ADD: case NATIVE_UI_REPARENT:
+    case NATIVE_AUDIO_CROSSFADE:
         return 3;
     case NATIVE_PATHFINDING_FIND_INTO:
         return 1u << 3;
@@ -14285,12 +11497,12 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
         return true;
     }
     bool draws = (operation >= NATIVE_DRAW_CLEAR && operation <= NATIVE_DRAW_BLIT) ||
-                 operation == NATIVE_DRAW_TEXT ||
+                 operation == NATIVE_DRAW_TEXT || operation == NATIVE_LEGACY_DRAW_TEXT ||
+                 operation == NATIVE_DRAW_POLYGON || operation == NATIVE_DRAW_ROUNDED_RECT ||
                  (operation >= NATIVE_BLIT_PUSH_RECT && operation <= NATIVE_BLIT_CLEAR_CLIPS) ||
                  (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
                  operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||
-                 operation == NATIVE_UI_DRAW ||
                  (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES) ||
                  operation == NATIVE_DEBUG_DRAW_PERFORMANCE;
     if (draws && heap_canvas_mutation_blocked(&vm->heap, graphics_active_canvas(vm->graphics))) {
@@ -14301,17 +11513,6 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
     bool blocked = receiver && (receiver->kind == VALUE_RANDOM_GENERATOR || checked_write) &&
                    heap_mutation_blocked(&vm->heap, *receiver);
     unsigned mask = native_mutation_arguments(operation);
-    if (vm->ui_binding_row.generation && args[0].bound && args[0].value.kind == VALUE_UI_NODE) {
-        switch (operation) {
-        case NATIVE_UI_SET_TEXT: case NATIVE_UI_SET_FONT: case NATIVE_UI_STYLE: case NATIVE_UI_THEME:
-        case NATIVE_UI_PAINT: case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE:
-        case NATIVE_UI_SET_THEME: case NATIVE_UI_ACTIVATE: case NATIVE_UI_SET_PROPERTY:
-            if (ui_inside_tree(heap_ui_node(&vm->heap, args[0].value.as.object.handle),
-                               heap_ui_node(&vm->heap, vm->ui_binding_row))) mask &= ~1u;
-            break;
-        default: break;
-        }
-    }
     for (size_t i = 0; mask && !blocked; ++i, mask >>= 1) {
         blocked = (mask & 1) && args[i].bound && heap_mutation_blocked(&vm->heap, args[i].value);
     }
@@ -14323,13 +11524,10 @@ static unsigned native_temporary_collections(NativeId operation)
     // Only parameters whose collections and managed children cannot escape the call.
     switch (operation) {
     case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
+    case NATIVE_DRAW_POLYGON:
         return 1;
-    case NATIVE_UI_OPTIONBUTTON:
-        return 1;
-    case NATIVE_INPUT_BIND: case NATIVE_UI_MENUBUTTON: case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SET_CHOICES:
+    case NATIVE_INPUT_BIND:
         return 1u << 1;
-    case NATIVE_UI_SET_PROPERTY:
-        return 1u << 2;
     case NATIVE_RESOURCE_PRELOAD:
         return 3; // image and sound paths
     case NATIVE_ANIMATION_SET_CLIP:
@@ -14377,7 +11575,8 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             return false;
         }
     } else {
-        const Native *native = native_id == NATIVE_ADD ? add_signature(vm, caller, site, captured) : &natives[native_id];
+        const Native *native = native_id == NATIVE_ADD ? add_signature(vm, caller, site, captured) :
+                               coordinate_call_signature(vm, caller, (NativeId)native_id, site, captured);
         if (!native) {
             return false;
         }
@@ -14395,16 +11594,11 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         bool instantiate = native_id == NATIVE_TILEMAP_INSTANTIATE;
         ArgumentAccess access = native_id == NATIVE_FREE ? ARGUMENT_RELEASE :
             native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ? ARGUMENT_INSPECT : ARGUMENT_SHARE;
-        uint32_t prefix = receiver && receiver->kind == VALUE_UI_NODE ? 1 : 0;
         Value extra = native_id == NATIVE_TILEMAP_REGISTER_ENTITY ? registered_arguments(vm, caller, site, captured) :
                                                                   (Value){.kind = VALUE_NIL};
         bool ok = (extra.kind != VALUE_ARRAY || check_heap(vm, caller, active_span(caller),
                     heap_borrow_temporary_arguments(&vm->heap, extra, caller->id, read_live_root, vm))) &&
-                  (!prefix || initialize_slot(vm, caller, active_span(caller), args, native->parameters[0].type,
-                                               *receiver, NULL)) &&
-                  bind_arguments(vm, caller, site, prefix ? native->parameters + prefix : native->parameters,
-                                 required >= prefix ? required - prefix : 0, count - prefix,
-                                 args + prefix, access, captured) &&
+                  bind_arguments(vm, caller, site, native->parameters, required, count, args, access, captured) &&
                   check_native_mutation(vm, caller, (NativeId)native_id, args, receiver);
         if (ok) {
             // A factory call uses the caller's destination and the normal script return path.
@@ -14628,7 +11822,6 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     if (awaited && vm->collection_callback_depth) {
         return runtime_error(vm, &caller, "collection callbacks cannot await");
     }
-    if (awaited && vm->ui_drag_callback) return runtime_error(vm, &caller, "drag callbacks cannot await");
     if (awaited && vm->rpc_callback_depth) {
         return runtime_error(vm, &caller, "RPC handlers cannot await");
     }
@@ -14684,8 +11877,9 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     if (value.kind == VALUE_VECTOR_METHOD) {
         BoundVectorMethod method = value.as.vector_method;
         if (method.method >= VECTOR_LENGTH_SQUARED) {
-            unsigned offset = (unsigned)(method.method - VECTOR_LENGTH_SQUARED);
-            NativeId native = (NativeId)(NATIVE_VEC2_LENGTH_SQUARED + offset);
+            NativeId native = method.method >= VECTOR_ABS ?
+                (NativeId)(NATIVE_VEC2_ABS + (unsigned)(method.method - VECTOR_ABS)) :
+                (NativeId)(NATIVE_VEC2_LENGTH_SQUARED + (unsigned)(method.method - VECTOR_LENGTH_SQUARED));
             Value receiver = value_vec2(method.vector.x, method.vector.y);
             return native_result(vm, native,
                                  execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
@@ -14731,7 +11925,6 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         }
     }
     if (fn->may_await && vm->lifecycle_depth) return runtime_error(vm, &caller, "lifecycle callbacks cannot launch coroutines");
-    if (fn->may_await && vm->ui_drag_callback) return runtime_error(vm, &caller, "drag callbacks cannot launch coroutines");
     if (fn->may_await && vm->collection_callback_depth) {
         return runtime_error(vm, &caller, "collection callbacks cannot launch coroutines");
     }
@@ -14798,14 +11991,7 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
             values[i] = slots[i].value;
             arguments[i].span = active_span(&caller);
         }
-        UiBlueprintInstanceContext context = {&vm->heap, caller.id,
-            {caller.fn ? &caller.fn->module->source : NULL, active_span(&caller)},
-            &vm->animations, &vm->game_clock};
-        if (signal->contract_owner.generation) {
-            const char *failure = ui_component_validate_signal(context, signal->contract_owner, signal->contract_signal, values);
-            if (failure) ok = runtime_error(vm, &caller, failure);
-        }
-        if (ok) ok = wake_signal_waiters(vm, &caller, handle);
+        ok = wake_signal_waiters(vm, &caller, handle);
         CallSite ordered = {arguments, count};
         size_t limit = signal_begin(signal);
         ++vm->dispatch_depth;
@@ -14839,26 +12025,6 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
                 }
             }
             value_release(listener);
-        }
-        for (size_t i = 0; ok && !vm->exit_requested; ++i) {
-            SignalState *current = heap_signal(&vm->heap, handle);
-            if (!current || i >= current->forward_count) break;
-            SignalForward forwarding = current->forwards[i];
-            ObjectHandle target;
-            Value forwarded[64];
-            uint32_t forwarded_count;
-            const char *failure = ui_component_forward(context, forwarding.owner, forwarding.signal, values,
-                                                       &target, forwarded, &forwarded_count);
-            if (failure) ok = runtime_error(vm, &caller, failure);
-            else if (target.generation) {
-                CallArgument parameters[64] = {0};
-                for (uint32_t j = 0; j < forwarded_count; ++j) parameters[j].span = active_span(&caller);
-                SignalState *destination = heap_signal(&vm->heap, target);
-                if (destination) ok = dispatch_signal(vm, caller, target, destination,
-                                                      (CallSite){parameters, forwarded_count}, forwarded);
-            }
-            for (uint32_t j = 0; j < forwarded_count; ++j)
-                ui_contract_release_value(&vm->heap, forwarded[j]);
         }
         --vm->dispatch_depth;
         SignalState *current = heap_signal(&vm->heap, handle);
@@ -17071,7 +14237,9 @@ static bool scene_transition(Vm *vm, Frame frame, const Slot *args)
         [SCENE_LEFT] = {1, 0}, [SCENE_RIGHT] = {-1, 0}, [SCENE_UP] = {0, 1}, [SCENE_DOWN] = {0, -1},
     };
     TextureSource from = {0}, to = {0};
-    if (!texture_source(vm, &frame, args[0].value, &from) || !texture_source(vm, &frame, args[1].value, &to)) {
+    const char *type_error = "effect source must be an image or canvas";
+    if (!texture_source(vm, &frame, args[0].value, &from, type_error) ||
+        !texture_source(vm, &frame, args[1].value, &to, type_error)) {
         return false;
     }
     Vec2 size;
@@ -17094,9 +14262,10 @@ static bool scene_transition(Vm *vm, Frame frame, const Slot *args)
     if (!(block >= 1 && block <= 1024) || seed < 0 || seed > UINT32_MAX) {
         return runtime_error(vm, &frame, "scene.transition: block size needs 1..1024 and seed must be an unsigned 32-bit integer");
     }
-    bool linear = !args[9].bound || args[9].value.as.boolean;
+    bool linear = args[9].bound ? args[9].value.as.boolean : graphics_target_linear(vm->graphics);
     TextureDraw options = {
-        .mode = TEXTURE_TRANSITION, .bounds = bounds, .tint = UINT32_MAX, .linear = linear, .map_linear = linear,
+        .mode = TEXTURE_TRANSITION, .bounds = bounds, .tint = UINT32_MAX,
+        .linear = linear, .map_linear = linear,
         .parameters = {{(float)progress, (float)style, (float)axes[direction].x, (float)axes[direction].y},
                        {(float)block, (float)((uint32_t)seed & UINT32_C(65535)), (float)((uint32_t)seed >> 16)}},
     };
@@ -17513,7 +14682,7 @@ static bool dispatch_native_signal(Vm *vm, Fiber *origin, Frame caller, ObjectHa
     if (!signal) {
         return true;
     }
-    if (!signal->count && !signal->forward_count) {
+    if (!signal->count) {
         vm->fiber = origin;
         return wake_signal_waiters(vm, &caller, handle);
     }
@@ -17573,12 +14742,6 @@ static bool scheduler_step(Vm *vm, Fiber *foreground, uint64_t now, Fiber *origi
         return runtime_error(vm, &caller, audio_error);
     }
 #endif
-    if (vm->ui.editor.generation && (!ui_focusable(heap_ui_node(&vm->heap, vm->ui.focused)) || !ui_scene_accepts_input(vm))) {
-        const char *failure = update_ui_ime(vm);
-        if (failure) {
-            return runtime_error(vm, &caller, failure);
-        }
-    }
     Profiler *profile = vm->options->profile;
     uint64_t start = 0;
     bool profile_particles = profile && vm->particles.emitters;
@@ -17817,7 +14980,11 @@ static bool run_frame(Vm *vm, long double *accumulator, bool *open)
     service_asset_watches(vm, now);
     uint64_t ignore_deadline = UINT64_MAX;
     bool ignore_scaled = false;
-    heap_update_cameras(&vm->heap, (double)(vm->game_clock.delta / 1e9L));
+    if (vm->heap.cameras) {
+        Vec2 size = {0};
+        graphics_target_size(vm->graphics, &size);
+        heap_update_cameras(&vm->heap, (double)(vm->game_clock.delta / 1e9L), size);
+    }
     timer_deadlines(vm, &ignore_deadline, &ignore_scaled);
     if (!scheduler_step(vm, vm->foreground, now, vm->foreground, caller)) {
         return false;
@@ -18087,7 +15254,6 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
         }
         failure = dispose_fiber(vm, foreground);
     }
-    release_ui_drag(vm);
     keep_scene_failure(&failure, take_failure(vm));
     // Shared imports outlive scenes and the entry, and retire in actual completion order.
     for (size_t i = vm->initialized_modules.count; i; --i) {
@@ -18114,9 +15280,6 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
     free(vm->globals);
     free(vm->module_states);
     value_release(vm->test_callback);
-    Fiber *previous_fiber = vm->fiber;
-    discard_failure(dispose_fiber(vm, &vm->ui_drag_fiber));
-    vm->fiber = previous_fiber;
     if (ok && !vm->debugger_stopped && (!options->test || !options->test->discovered)) {
         size_t leaks = heap_report_leaks(&vm->heap, errors, options->diagnostics);
         if (options->test) {
@@ -18140,7 +15303,6 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
     asset_cache_close(&vm->asset_cache);
     steam_unload(&vm->steam);
     free(vm->steam_actions);
-    ui_dispose_interaction(&vm->ui);
     audio_destroy(vm->audio);
     xpacks_destroy(&vm->xpacks);
     vfs_destroy(&vm->vfs);
@@ -18157,7 +15319,6 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
     physics_simulation_destroy(&vm->physics);
 #ifdef BLIT_ENABLE_LOCALE
     localization_destroy(&vm->localization);
-    free(vm->localized_nodes);
 #endif
     font_store_destroy(&vm->fonts);
     input_destroy(vm->input);

@@ -2,6 +2,7 @@ import camera
 import canvas
 import draw
 import image
+import math
 import tilemap
 import time
 
@@ -35,6 +36,19 @@ assert(image.get_pixel(check, 6, 1) == #0000ff)
 assert(image.get_pixel(check, 7, 1) == #ff0000)
 assert(image.get_pixel(check, 6, 2) == #ffff00)
 free(check)
+tilemap.set_layer(map, "Ground", tint = #4080ff)
+tilemap.set_layer(map, "Ground", offset = vec2(0, 0))
+layer := tilemap.layer_info(map, "Ground")
+assert(layer.tint == #4080ff and layer.visible and layer.opacity == 1)
+free(layer)
+draw.clear(#00000000)
+tilemap.draw(map, vec2(2, 1))
+check = canvas.to_image(surface)
+assert(image.get_pixel(check, 2, 1) == #400000)
+assert(image.get_pixel(check, 4, 1) == #008000)
+assert(image.get_pixel(check, 6, 1) == #0000ff)
+free(check)
+tilemap.set_layer(map, "Ground", tint = #ffffff)
 
 frames := [1, 2]
 durations := [0.25, 0.75]
@@ -47,6 +61,14 @@ assert(tilemap.drawn(map) == 2)
 check = canvas.to_image(surface)
 assert(image.get_pixel(check, 2, 1) == #ff00ff)
 assert(image.get_pixel(check, 4, 1) == #00000000)
+free(check)
+replacement := [2, 1]
+tilemap.animate(map, 1, replacement, durations)
+free(replacement)
+draw.clear(#00000000)
+tilemap.draw(map, vec2(2, 1))
+check = canvas.to_image(surface)
+assert(image.get_pixel(check, 2, 1) == #ff0000)
 free(check)
 free(map)
 
@@ -63,13 +85,21 @@ free(durations)
 image.fill(sheet, #ffffff)
 free(sheet)
 time.set_scale(0)
+paused := time.elapsed()
+before_wait := time.unscaled_elapsed()
 await time.wait(0.5, unscaled = true)
+continued := time.unscaled_elapsed()
+assert(time.elapsed() == paused and continued - before_wait > 0.49)
+scaled_color := #ff0000
+unscaled_color := #ff0000
+if paused - math.floor(paused) >= 0.25 then scaled_color = #ff00ff end
+if continued - math.floor(continued) >= 0.25 then unscaled_color = #ff00ff end
 draw.clear(#00000000)
 tilemap.draw(scaled, vec2(1, 1))
 tilemap.draw(unscaled, vec2(4, 1))
 check = canvas.to_image(surface)
-assert(image.get_pixel(check, 1, 1) == #ff0000)
-assert(image.get_pixel(check, 4, 1) == #ff00ff)
+assert(image.get_pixel(check, 1, 1) == scaled_color)
+assert(image.get_pixel(check, 4, 1) == unscaled_color)
 free(check)
 free(scaled)
 free(unscaled)

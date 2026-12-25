@@ -79,14 +79,22 @@ static AtlasLocation use_entry(AtlasEntry *entry, PixelRect rectangle)
     return (AtlasLocation){page->texture, region, page->size, entry->rotated};
 }
 
-bool atlas_place(Atlas *atlas, SDL_GPUCommandBuffer *commands, GpuImage *image, ImageView backing,
-                 PixelRect rectangle, AtlasLocation *location)
+bool atlas_find(Atlas *atlas, GpuImage *image, PixelRect rectangle, bool allow_rotation, AtlasLocation *location)
 {
     for (AtlasEntry *entry = image->placements; entry; entry = entry->next_owner) {
-        if (entry->page->atlas == atlas && contains(entry->source, rectangle)) {
+        if (entry->page->atlas == atlas && (allow_rotation || !entry->rotated) && contains(entry->source, rectangle)) {
             *location = use_entry(entry, rectangle);
             return true;
         }
+    }
+    return false;
+}
+
+bool atlas_place(Atlas *atlas, SDL_GPUCommandBuffer *commands, GpuImage *image, ImageView backing,
+                 PixelRect rectangle, AtlasLocation *location)
+{
+    if (atlas_find(atlas, image, rectangle, true, location)) {
+        return true;
     }
     if (image->dynamic || (image->texture && image->texture->owner == atlas->draw) ||
         rectangle.width <= 0 || rectangle.height <= 0 ||

@@ -1,6 +1,5 @@
 #include "project_init.h"
 #include "project_manifest.h"
-#include "ui_workspace.h"
 #include "file_system.h"
 #include "paths.h"
 #include "publish_manifest.h"
@@ -139,11 +138,7 @@ static bool scaffold(const char *root, bool creating)
             char *legacy = NULL;
             status = project_manifest_at(root, BLIT_LEGACY_PUBLISH_FILE, &legacy);
             free(legacy);
-            legacy = NULL;
-            const char *error = status == ENOENT ? ui_workspace_find_legacy(root, &legacy) : NULL;
-            bool conflict = status != ENOENT || legacy || error;
-            free(legacy);
-            if (conflict) {
+            if (status != ENOENT) {
                 fprintf(stderr, "Legacy configuration in '%s'; use blit migrate before blit init.\n", root);
                 return false;
             }

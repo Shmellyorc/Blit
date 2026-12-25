@@ -44,7 +44,6 @@ lifecycle names with ordinary signatures.
 | BL2003 | A discarded collection result may leak. |
 | BL3001 | A source file, import or export is invalid or inaccessible. |
 | BL3101 | The language server found a literal path to a missing file or directory that the API requires locally. |
-| BL3102 | The language server found an unknown or incompatible UI component property, enum member or other authored contract value. |
 | BL4001 | An internal bytecode invariant failed validation. |
 | BL4002 | A compiled program could not be read, decoded or matched to the player ABI. |
 | BL4101 | A publishing option, project file or packaged game could not be processed. |
@@ -125,20 +124,6 @@ in `initializationOptions`. Go to Definition on a built-in type returns a
 `blit-builtin` URI. Request its content with `blit/builtinReference` and a
 `type` string such as `vec2`. The same SDK reference is available through
 `blitls --builtin TYPE`.
-
-For saved UI blueprints in the workspace, the language server completes
-asset paths, hierarchy names, public properties after `node.properties.`, and
-enum definitions and members after `node.enums.` and `node.enums.EnumName.`.
-Hover displays authored types and descriptions. Known incompatible assignments
-and unknown properties, enum definitions and members produce editor diagnostics.
-The compiler's
-ordinary execution path lowers direct access to the existing native calls,
-and runtime validation applies to the loaded component contract. Go to Definition on a named node opens
-the matching line in a read-only reference listing in the supplied VS Code
-and Neovim integrations. The listing follows the binary's instance scopes.
-Clients opt in with `blueprintDocuments: true` in `initializationOptions`
-and request the text with `blit/blueprintContents` and the returned
-`blit-blueprint` URI. Other clients receive the binary asset's file location.
 
 References and rename use compiler bindings, including closure captures, named
 arguments and other files under the project root. Workspace scans skip hidden

@@ -16,8 +16,8 @@ end
 
 fn draw()
     draw.clear(#20283b)
-    draw.rect(rect(30, 30, 260, 120), #374563, filled = false, thickness = 2)
+    draw.rounded_rect(rect(30, 30, 260, 120), #374563, radius = 8, filled = false, thickness = 2)
     draw.circle(vec2(104 + 112 * time.unscaled_elapsed() / 3, 90), 22, #68c8c9)
     draw.line(vec2(54, 121), vec2(266, 121), #566485, width = 2)
-    draw.text("Blit", vec2(0, 22), #e4ebff, size = 19, wrap = 320, align = font.align.CENTER, sdf = true)
+    draw.text("Blit", rect(0, 22, 320, 0), #e4ebff, size = 19, align = font.align.TOP_CENTER, sdf = true)
 end

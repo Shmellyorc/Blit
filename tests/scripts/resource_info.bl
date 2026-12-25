@@ -8,7 +8,6 @@ import pathfinding
 import physics
 import resource
 import tilemap
-import ui
 
 assert(not resource.valid(nil) and resource.info(42) == nil)
 sheet := image.create(8, 12, #ffffff)
@@ -106,24 +105,6 @@ assert(details.kind == "particle_emitter" and details.capacity == 6 and details.
 assert(not details.emitting and details.position == vec2(4, 8))
 free(details)
 free(emitter)
-
-label := ui.label("Name", name = "caption")
-node := ui.panel(label, size = vec2(100, 30))
-theme := ui.theme_create()
-ui.theme_colors(theme, ui.control.LABEL, text = #ccdbef)
-ui.set_theme(node, theme)
-details = resource.info(theme)
-assert(details.kind == "ui_theme" and details.rule_count == 1)
-free(details)
-free(theme)
-assert(resource.valid(label))
-ui.layout(node)
-details = resource.info(label)
-assert(details.kind == "ui_node" and details.control == ui.control.LABEL and details.enabled and details.visible)
-assert(details.bounds == ui.bounds(label) and details.child_count == 0)
-free(node)
-assert(details.name == "caption" and not resource.valid(label))
-free(details)
 
 audio.start(offline = true)
 sample := audio.load("fixtures/audio/bands.ogg")

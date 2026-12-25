@@ -155,22 +155,6 @@ print(particles.count(sparks))
 free(sparks)
 ```
 
-## Migrating to Blit 0.3.0 / UI alignment and themes
-
-Give the column a theme, stretch it horizontally and center it vertically.
-
-```blit
-import ui
-
-panel := ui.vbox()
-theme := ui.theme_create()
-ui.set_theme(panel, theme)
-ui.style(panel, horizontal = ui.align.STRETCH,
-    vertical = ui.align.CENTER)
-free(panel)
-free(theme)
-```
-
 ## Migrating to Blit 0.3.0 / Scene transition options
 
 Preview a rightward wipe at the halfway point. Changing `0.5` to `1.0` shows the entire second canvas.

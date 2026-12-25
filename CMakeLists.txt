@@ -193,6 +193,28 @@ FetchContent_Declare(blit_stb
     URL https://codeload.github.com/nothings/stb/tar.gz/21866938dc8288aec83f31bb02e655a0d3847cd7
     URL_HASH SHA256=53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c)
 FetchContent_MakeAvailable(blit_stb)
+FetchContent_Declare(blit_plutosvg
+    URL https://codeload.github.com/sammycage/plutosvg/tar.gz/refs/tags/v0.0.8
+    URL_HASH SHA256=49d5cfe772d3aa10cd4879f2f6e189f5083c08e4c8ea01bf3d5b87c97dfca7d2
+    SOURCE_SUBDIR source)
+FetchContent_Declare(blit_plutovg
+    URL https://codeload.github.com/sammycage/plutovg/tar.gz/refs/tags/v1.3.3
+    URL_HASH SHA256=2b0d17a6e016f47b86f9c00e2cb82600041b1ea1f7d2a00c2d46ae542cbfed3c
+    SOURCE_SUBDIR source)
+FetchContent_MakeAvailable(blit_plutosvg blit_plutovg)
+# Include the decoder in the runtime archive so all player and AOT targets use it.
+set(BLIT_SVG_INCLUDES "${blit_plutosvg_SOURCE_DIR}/source" "${blit_plutovg_SOURCE_DIR}/include")
+set(BLIT_SVG_DEFINITIONS PLUTOSVG_BUILD_STATIC PLUTOVG_BUILD_STATIC)
+add_library(blit_svg OBJECT "${blit_plutosvg_SOURCE_DIR}/source/plutosvg.c")
+foreach(source IN ITEMS blend canvas font matrix paint path rasterize surface ft-math ft-raster ft-stroker)
+    target_sources(blit_svg PRIVATE "${blit_plutovg_SOURCE_DIR}/source/plutovg-${source}.c")
+endforeach()
+target_include_directories(blit_svg SYSTEM PRIVATE ${BLIT_SVG_INCLUDES})
+target_compile_definitions(blit_svg PRIVATE ${BLIT_SVG_DEFINITIONS} PLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD)
+set_target_properties(blit_svg PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES POSITION_INDEPENDENT_CODE YES)
+if(BLIT_SANITIZERS AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(blit_svg PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+endif()
 FetchContent_Declare(blit_miniaudio
     URL https://codeload.github.com/mackron/miniaudio/tar.gz/refs/tags/0.11.26
     URL_HASH SHA256=838ba55a21c9142adf7b76bdc4351e5cd8b7ae128f46b25ec25f94ae9969c600
@@ -352,16 +374,13 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/noise.c src/easing.c src/file_system.c src/binary.c src/json.c src/save.c src/compression.c src/archive.c src/vfs.c src/date.c
     src/paths.c src/program_storage.c src/program_link.c src/runtime_clock.c src/game_clock.c src/platform.c src/viewport.c
     src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/asset_cache.c src/image.c src/image_codec.c
-    src/camera.c src/maxrects.c src/atlas.c src/font.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
+    src/camera.c src/maxrects.c src/atlas.c src/font.c src/texture_font_asset.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
     src/native_dialog.c src/physics.c src/audio.c src/audio_bus.c src/audio_effects.c
     src/input.c src/input_config.c src/input_trace.c src/animation.c src/tween.c src/tilemap.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
-    src/ui.c src/ui_registry.c src/ui_blueprint.c src/ui_blueprint_runtime.c src/ui_contract.c src/blit_defs.c
-    src/ui_blueprint_project.c src/ui_blueprint_author.c src/ui_workspace.c
-    src/ui_asset.c src/ui_theme_asset.c src/ui_theme_runtime.c src/ui_theme_document.c
-    src/ui_collection.c src/ui_file_dialog.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
+    src/resource.c
     src/text_draw.c src/network.c src/rpc.c src/socket_transport.c
     ${BLIT_WEB_TRANSPORT} src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
     src/preload.c src/asset_watch.c
@@ -370,6 +389,9 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
 target_include_directories(blit_runtime PUBLIC src)
 target_include_directories(blit_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(blit_runtime SYSTEM PRIVATE "${blit_stb_SOURCE_DIR}")
+target_sources(blit_runtime PRIVATE $<TARGET_OBJECTS:blit_svg>)
+target_include_directories(blit_runtime SYSTEM PRIVATE ${BLIT_SVG_INCLUDES})
+target_compile_definitions(blit_runtime PRIVATE ${BLIT_SVG_DEFINITIONS})
 target_link_libraries(blit_runtime PRIVATE ZLIB::ZLIB ${BLIT_ZSTD_TARGET} libzip::zip blit_crypto ${BLIT_SDL3_TARGET}
     ${BLIT_WEBP_TARGET} ${BLIT_FREETYPE_TARGET} ${BLIT_HARFBUZZ_TARGET} SheenBidi::SheenBidi box2d::box2d blit_miniaudio)
 target_link_libraries(blit_runtime PRIVATE enet pcre2-8-static)
@@ -453,7 +475,7 @@ if(APPLE)
 endif()
 
 add_library(blit_language STATIC src/lexer.c src/parser.c src/formatter.c
-    src/program.c src/compiler.c src/blueprint_analysis.c src/asset_paths.c src/vm_source.c)
+    src/program.c src/compiler.c src/asset_paths.c src/vm_source.c)
 target_link_libraries(blit_language PUBLIC blit_runtime PRIVATE ${BLIT_FREETYPE_TARGET})
 blit_c17(blit_language)
 
@@ -578,12 +600,6 @@ if(BUILD_TESTING)
     blit_c17(blit_heap_tests)
     add_test(NAME heap COMMAND blit_heap_tests)
 
-    add_executable(blit_ui_blueprint_tests tests/ui_blueprint.c)
-    target_link_libraries(blit_ui_blueprint_tests PRIVATE blit_runtime ZLIB::ZLIB)
-    target_compile_definitions(blit_ui_blueprint_tests PRIVATE $<$<BOOL:${BLIT_ENABLE_LOCALE}>:BLIT_ENABLE_LOCALE=1>)
-    blit_c17(blit_ui_blueprint_tests)
-    add_test(NAME ui.blueprint_codec COMMAND blit_ui_blueprint_tests)
-
     add_executable(blit_viewport_tests tests/viewport.c)
     target_link_libraries(blit_viewport_tests PRIVATE blit_language)
     blit_c17(blit_viewport_tests)
@@ -607,8 +623,7 @@ if(BUILD_TESTING)
     add_executable(blit_gamepad_tests tests/input_gamepad.c)
     target_link_libraries(blit_gamepad_tests PRIVATE blit_language ${BLIT_SDL3_TARGET})
     blit_c17(blit_gamepad_tests)
-    add_test(NAME input.gamepad COMMAND blit_gamepad_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_gamepad.bl"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/ui_gamepad.bl")
+    add_test(NAME input.gamepad COMMAND blit_gamepad_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_gamepad.bl")
 
     add_executable(blit_network_tests tests/network.c)
     target_link_libraries(blit_network_tests PRIVATE blit_language enet)
@@ -647,15 +662,14 @@ if(BUILD_TESTING)
         "SDL_VIDEO_DRIVER=dummy;SDL_VIDEODRIVER=dummy;SDL_GPU_DRIVER=blit_unavailable_gpu_driver")
     if(BLIT_GPU_TESTS)
         add_test(NAME graphics.window COMMAND blit_graphics_tests --visible)
+        add_test(NAME graphics.fractional_window COMMAND blit_graphics_tests --fractional-window)
         add_test(NAME graphics.touch_input COMMAND blit_graphics_tests --touch-input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_touch.bl")
-        add_test(NAME graphics.touch_drag COMMAND blit_graphics_tests --touch-drag
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/ui_touch_drag.bl")
         add_test(NAME graphics.fixed_input COMMAND blit_graphics_tests --fixed-input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_fixed.bl")
         add_test(NAME graphics.window_events COMMAND blit_graphics_tests --window-events
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/window_events.bl")
-        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_asset_cache graphics_canvases graphics_cameras graphics_text
+        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_asset_cache graphics_canvases graphics_canvas_density graphics_cameras graphics_text graphics_text_layout graphics_texture_font_effects graphics_polygon graphics_rounded_rect
                               graphics_clips graphics_blend graphics_mapping graphics_filters graphics_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
@@ -663,20 +677,18 @@ if(BUILD_TESTING)
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
-                              particles_draw platformer isometric mine particle_stress ui_draw ui_viewport ui_viewport_example
-                              ui_showcase ui_windows ui_file_dialog ui_drag_drop
-                              ui_collection_drag ui_animatedimage tidelight grid_entities runtime_overlay scene_frames
+                              particles_draw platformer isometric mine particle_stress tidelight grid_entities runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
-        set_tests_properties(graphics.window graphics.touch_input graphics.touch_drag graphics.fixed_input graphics.window_events PROPERTIES LABELS gpu)
+        set_tests_properties(graphics.window graphics.fractional_window graphics.touch_input graphics.fixed_input graphics.window_events PROPERTIES LABELS gpu)
     endif()
 
     if(BLIT_ENABLE_LOCALE)
-        foreach(case IN ITEMS locale_catalog locale_ui)
+        foreach(case IN ITEMS locale_catalog)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
@@ -697,7 +709,7 @@ if(BUILD_TESTING)
             example execution numeric strings arrays dictionaries dictionary_literal_keys copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records
             receiver_methods receiver_missing receiver_private receiver_conflict receiver_bad_type
             receiver_legacy_private receiver_legacy_exported receiver_expected_fn errors defer closures
-            coroutines signals create static_leak host_clock math_library game_values geometry grid spatial
+            coroutines signals create static_leak host_clock math_library game_values stdlib_values geometry grid spatial
             random random_bounds random_iteration random_stale noise noise_bounds noise_fractal easing
             path path_invalid file_system fs_invalid_mode fs_invalid_text fs_stale_file fs_copy_file
             binary binary_bounds binary_unsigned binary_nonfinite binary_buffer
@@ -713,7 +725,7 @@ if(BUILD_TESTING)
             window_headless window_bad_mode lifecycle_headless lifecycle_import_before_enter lifecycle_exit lifecycle_failure lifecycle_invalid switch nested_control_flow defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation temporary_collections tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
-            ui_layout ui_themes ui_signals ui_collection_moves ui_retained_rows ui_control_registry ninepatch resource_info runtime_stats scene_layers scene_mutation scene_tasks
+            ninepatch resource_info runtime_stats scene_layers scene_mutation scene_tasks
             net_roundtrip rpc_roundtrip socket_transport
             test_registration
             convert iteration imports root check empty syntax type
@@ -813,55 +825,6 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit> "${blit_project_schema_url}")
         add_test(NAME project_manifest COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_manifest.py" $<TARGET_FILE:blit>)
-        add_test(NAME ui.blueprint_project COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_project.py" $<TARGET_FILE:blit> ${blit_package_test_option})
-        add_test(NAME ui.blueprint_runtime COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_runtime.py" $<TARGET_FILE:blit>
-            $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
-        set_tests_properties(ui.blueprint_runtime PROPERTIES TIMEOUT 90)
-        add_test(NAME ui.blueprint_author COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_author.py" $<TARGET_FILE:blit>
-            $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
-        set_tests_properties(ui.blueprint_author PROPERTIES TIMEOUT 90)
-        add_test(NAME ui.workspace COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_workspace.py" $<TARGET_FILE:blit>
-            $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
-        set_tests_properties(ui.workspace PROPERTIES TIMEOUT 90)
-        add_test(NAME ui.tidelight_author COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/tidelight.py" $<TARGET_FILE:blit> "${CMAKE_CURRENT_SOURCE_DIR}")
-        set_tests_properties(ui.tidelight_author PROPERTIES TIMEOUT 45)
-        add_test(NAME ui.theme_asset COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_theme_asset.py" $<TARGET_FILE:blit>
-            $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
-        set_tests_properties(ui.theme_asset PROPERTIES TIMEOUT 90)
-        if(BLIT_GPU_TESTS)
-            add_test(NAME ui.designer COMMAND ${Python3_EXECUTABLE} -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/blitui.py" $<TARGET_FILE:blit>
-                "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
-            # The source and source-free picker and animation replays can exceed
-            # 90 seconds on a software GPU, especially during a parallel run.
-            set(blit_designer_timeout 180)
-            if(WIN32 AND BLIT_PROCESSOR MATCHES "^(arm64|aarch64)$")
-                # The hosted ARM64 D3D12 software device needs more time for the full replay.
-                set(blit_designer_timeout 900)
-            elseif(WIN32)
-                # Source and source-free animation authoring add more repeated software GPU draws.
-                set(blit_designer_timeout 600)
-            endif()
-            set_tests_properties(ui.designer PROPERTIES TIMEOUT ${blit_designer_timeout} LABELS gpu)
-            add_test(NAME ui.theme_asset_draw COMMAND ${Python3_EXECUTABLE} -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_theme_asset.py" $<TARGET_FILE:blit>
-                $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" --gpu ${blit_package_test_option})
-            set_tests_properties(ui.theme_asset_draw PROPERTIES TIMEOUT 45 LABELS gpu)
-            add_test(NAME ui.blueprint_author_draw COMMAND ${Python3_EXECUTABLE} -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_author.py" $<TARGET_FILE:blit>
-                $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" --gpu)
-            set_tests_properties(ui.blueprint_author_draw PROPERTIES TIMEOUT 30 LABELS gpu)
-            add_test(NAME ui.blueprint_draw COMMAND ${Python3_EXECUTABLE} -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_runtime.py" $<TARGET_FILE:blit>
-                $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" --gpu)
-            set_tests_properties(ui.blueprint_draw PROPERTIES TIMEOUT 30 LABELS gpu)
-        endif()
         add_test(NAME program_image COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/program_image.py" $<TARGET_FILE:blit>
             $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player> "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -977,11 +940,6 @@ if(BUILD_TESTING)
                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_x11.py" $<TARGET_FILE:blit>
                         "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}")
                     set_tests_properties(desktop.input PROPERTIES LABELS desktop TIMEOUT 35)
-                    add_test(NAME desktop.ui COMMAND ${Python3_EXECUTABLE} -B
-                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_x11.py" $<TARGET_FILE:blit>
-                        "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}"
-                        "${BLIT_XCLIP_EXECUTABLE}")
-                    set_tests_properties(desktop.ui PROPERTIES LABELS desktop TIMEOUT 35)
                     execute_process(COMMAND ${Python3_EXECUTABLE} -c
                         "from PIL import features; assert features.check_feature('xcb')"
                         RESULT_VARIABLE BLIT_PILLOW_X11 OUTPUT_QUIET ERROR_QUIET)
@@ -994,18 +952,6 @@ if(BUILD_TESTING)
                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/viewport_x11.py" "$<TARGET_FILE:blit>"
                             "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}")
                         set_tests_properties(desktop.viewport_filter PROPERTIES LABELS desktop TIMEOUT 35)
-                        find_program(BLIT_X11_WINDOW_MANAGER NAMES openbox xfwm4 kwin_x11)
-                        find_program(BLIT_DBUS_RUN_SESSION dbus-run-session)
-                        find_program(BLIT_XPROP_EXECUTABLE xprop)
-                        set(BLIT_UI_VIEWPORT_WM_ARGS)
-                        if(BLIT_X11_WINDOW_MANAGER AND BLIT_DBUS_RUN_SESSION AND BLIT_XPROP_EXECUTABLE)
-                            set(BLIT_UI_VIEWPORT_WM_ARGS "${BLIT_DBUS_RUN_SESSION}" "${BLIT_X11_WINDOW_MANAGER}" "${BLIT_XPROP_EXECUTABLE}")
-                        endif()
-                        add_test(NAME desktop.ui_viewport COMMAND ${Python3_EXECUTABLE} -B
-                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_viewport_x11.py" $<TARGET_FILE:blit>
-                            "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}"
-                            ${BLIT_UI_VIEWPORT_WM_ARGS})
-                        set_tests_properties(desktop.ui_viewport PROPERTIES LABELS desktop TIMEOUT 60)
                         add_test(NAME desktop.packaged_starter COMMAND ${Python3_EXECUTABLE} -B
                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/starter_x11.py" $<TARGET_FILE:blit>
                             "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}" --packed)

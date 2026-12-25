@@ -14,6 +14,13 @@ typedef struct {
     size_t count;
 } PolygonPart;
 
+typedef struct {
+    unsigned indices[POLYGON_POINT_LIMIT];
+    size_t count;
+    int winding;
+} PolygonContour;
+
+PolygonStatus polygon_contour(const Vec2 *points, size_t length, double coordinate_limit, PolygonContour *contour);
 PolygonStatus polygon_partition(const Vec2 *points, size_t length, double coordinate_limit, size_t max_vertices,
                                 PolygonPart parts[POLYGON_PART_LIMIT], size_t *part_count);
 

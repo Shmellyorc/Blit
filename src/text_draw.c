@@ -9,20 +9,25 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
 {
     FontGlyph glyph;
     bool distance_field = sdf && font_can_use_sdf(placement->face);
-    const char *failure = font_glyph(placement->face, placement->index, size, stroke, distance_field, &glyph);
+    bool snap = !placement->face->face && !graphics_target_linear(graphics);
+    const char *failure = font_glyph(placement->face, placement->index, size, stroke, distance_field,
+                                     snap && stroke > 0, &glyph);
     if (failure || !glyph.image) {
         return failure;
     }
     SpriteDraw drawing = {
         .position = {origin.x + placement->x + glyph.left, origin.y + placement->y - glyph.top},
         .scale = {glyph.scale, glyph.scale}, .tint = color,
-        .linear = distance_field || (placement->face->face && glyph.scale != 1), .distance_field = distance_field,
+        .linear = distance_field || (placement->face->face && glyph.scale != 1),
+        .has_filter = placement->face->face != NULL, .distance_field = distance_field,
     };
-    if (!placement->face->face) {
-        // At half-pixel origins, nearest sampling can pick either side of a texel boundary.
-        drawing.position.x = floor(drawing.position.x + 0.5);
-        drawing.position.y = floor(drawing.position.y + 0.5);
+    if (snap) {
+        // Align the glyph before offsetting the mask so every stroke shares the fill's sample grid.
+        drawing.position = graphics_align_to_raster(graphics, drawing.position);
     }
+    double border = glyph.padding * glyph.scale;
+    drawing.position.x -= border;
+    drawing.position.y -= border;
     if (clip) {
         ImageView image = image_view(glyph.image);
         Vec2 at = drawing.position;

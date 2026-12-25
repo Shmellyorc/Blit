@@ -7,7 +7,6 @@ import pathfinding
 import physics
 import tile_import_assets
 import tilemap
-import ui
 
 fn occupied(space : physics_world) -> bool
     hits := physics.overlap_rect(rect(24.75, 34.75, 0.5, 0.5), space)
@@ -25,7 +24,6 @@ free(snapshot)
 
 player := { position := vec2(4, 5), health := 100 }
 lens := camera.create(player.position)
-hud := ui.label("100")
 globals := { score := 12 }
 space := physics.world(automatic = false)
 audio.start(offline = true)
@@ -129,11 +127,10 @@ assert(count(snapshot) == 2 and snapshot[1] == fresh and tilemap.layer_count(fre
 free(snapshot)
 free(stream)
 assert(player.health == 100 and globals.score == 12 and camera.position(lens) == player.position)
-assert(ui.text(hud) == "100" and audio.bus_parent("Ambience") == "Music")
+assert(audio.bus_parent("Ambience") == "Music")
 free(space)
 free(actor)
 free(globals)
-free(hud)
 free(lens)
 free(player)
 audio.bus_remove("Ambience")

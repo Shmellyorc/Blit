@@ -21,6 +21,7 @@ typedef struct {
     double left;
     double top;
     double scale;
+    int padding;
 } FontGlyph;
 
 typedef struct {
@@ -29,6 +30,7 @@ typedef struct {
     int size;
     int stroke;
     bool occupied;
+    bool hard_outline;
 } FontGlyphCache;
 
 struct FontBacking {
@@ -71,6 +73,7 @@ FontMetrics font_metrics(const FontBacking *face, double size);
 FontBacking *font_pick(const Font *font, uint32_t codepoint, FontBacking *previous);
 uint32_t font_bitmap_index(const FontBacking *face, uint32_t codepoint);
 bool font_can_use_sdf(const FontBacking *face);
-const char *font_glyph(FontBacking *face, uint32_t index, double size, double stroke, bool sdf, FontGlyph *result);
+const char *font_glyph(FontBacking *face, uint32_t index, double size, double stroke, bool sdf,
+                       bool hard_outline, FontGlyph *result);
 
 #endif

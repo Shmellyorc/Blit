@@ -45,7 +45,7 @@ GROUPS = {
     "audio": ("Audio", "volume-2"),
     "input": ("Input", "gamepad-2"),
     "worlds": ("Physics & maps", "box"),
-    "interfaces": ("UI & text", "app-window-mac"),
+    "interfaces": ("Scenes & text", "app-window-mac"),
     "networking": ("Networking", "network"),
     "data": ("Assets & data", "folder"),
     "libraries": ("Core libraries", "braces"),
@@ -64,7 +64,7 @@ LIB_GROUPS = {
     "Audio": ("volume-2", "audio"),
     "Input": ("gamepad-2", "input"),
     "Worlds & physics": ("grid-3x3", "tilemap tile_room grid spatial pathfinding physics"),
-    "UI & text": ("app-window-mac", "ui ui_node scene locale text"),
+    "Scenes & text": ("app-window-mac", "scene locale text"),
     "Networking": ("network", "net tcp udp socket rpc http ws steam"),
     "Files & assets": ("folder", "path fs resource archive xpack"),
     "Data formats": ("braces", "binary checked_binary json compress"),
@@ -128,13 +128,8 @@ DIAGS = {
     ),
     "BL3101": (
         "A literal path supplied to a local-only API does not exist.",
-        'ui.read_blueprint("assets/missing.ui")',
-        "Select the existing blueprint path from the editor's path suggestions.",
-    ),
-    "BL3102": (
-        "The language server found an unknown or incompatible value in a known UI component contract.",
-        "card.enums.ItemKind.MISSING",
-        "Select a member declared by the saved ItemKind definition, using editor completion.",
+        'import system\nsystem.open_folder("assets/missing")',
+        "Select an existing folder from the editor's path suggestions.",
     ),
     "BL4001": (
         "The compiler produced an invalid instruction or register reference.",
@@ -189,7 +184,7 @@ def group_for(title):
         return title.split()[0].lower()
     for group, names in {
         "worlds": "Grid|Spatial indexing|Rigid-body physics|Tilemaps|Pathfinding|Geometry",
-        "interfaces": "Retained UI|Fonts and text|Localization|Text|Layered scenes",
+        "interfaces": "Fonts and text|Localization|Text|Layered scenes",
         "networking": "ENet multiplayer|Remote procedure calls|TCP and UDP|HTTP and WebSockets|Steamworks",
         "data": "Paths|Files and streams|Binary primitives|JSON|Compression|Asset archives|Expansion packs|Resource conventions|Resource inspection",
         "libraries": "Core|Math|Random|Noise|Easing|System|Dates|Time",
@@ -247,7 +242,6 @@ def chapters():
     for child, parent in {
         "random_generator": "random",
         "checked_binary": "binary",
-        "ui_node": "ui",
         "timer": "time",
         "tile_room": "tilemap",
     }.items():
@@ -355,13 +349,13 @@ def rewrite(source, file):
             href = "/license/#third-party"
         elif href == "../schemas/blit.project.schema.json":
             href = "/blit.project.schema.json"
-        elif href == "blitui.md":
-            href = "/tools/blitui/docs/"
+        elif href == "texture-font-editor.md":
+            href = "/tools/texture-font-editor/"
         else:
             href = LOOKUP[href]
         return "](" + href + ")"
 
-    return re.sub(r"(?<!\barray\[byte)\]\(((?:\.\./|#|[a-z]+\.md)[^)]*)\)", fix, source)
+    return re.sub(r"(?<!\barray\[byte)\]\(((?:\.\./|#|[a-z-]+\.md)[^)]*)\)", fix, source)
 
 
 def search_field(lib):
@@ -401,7 +395,7 @@ def side(url, lib):
 
 POPULAR = dict(draw="palette", window="monitor", input="gamepad-2", time="clock", random="box",
                math="sigma", image="image", audio="volume-2", tilemap="grid-3x3", physics="layers",
-               ui="app-window-mac", net="network", fs="folder", json="braces")
+               net="network", fs="folder", json="braces")
 
 
 def manual(url, title, body, description, lib=False, landing=False, related="", tip="", introduction=""):
@@ -409,7 +403,7 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
     picture = "toolbox" if lib else "books"
     hero = ""
     if lib:
-        hero = banner("Standard Library", "The built-in libraries for games, graphics, audio, UI, input, maps and more.")
+        hero = banner("Standard Library", "The built-in libraries for games, graphics, audio, input, maps and more.")
         hero += search_field(True)
     tree = html.fragment_fromstring(body, create_parent="article")
     jumps = []
@@ -618,7 +612,7 @@ def diagnostics():
         "BL0001": "Resource conventions", "BL1001": "Programs and bindings",
         "BL1002": "Types and numbers", "BL1003": "Functions and control flow",
         "BL2001": "Types and numbers", "BL2002": "Programs and bindings",
-        "BL2003": "Resource conventions", "BL3001": "Imports and exports", "BL3101": "Diagnostics", "BL3102": "Retained UI",
+        "BL2003": "Resource conventions", "BL3001": "Imports and exports", "BL3101": "Diagnostics",
         "BL4001": "Compiled programs", "BL4002": "Compiled programs",
         "BL4101": "Runtime targets", "BL5001": "Errors",
         "BL5002": "Debugger and ownership", "BL5004": "Debugger and ownership",
@@ -688,8 +682,6 @@ def guide():
             )
         if file == "migration":
             source = source.replace("to use compiled image format 3", "to use compiled image format 4")
-        if title == "Retained UI":
-            source = source.replace("free(theme)\n```", "free(theme)\nfree(root)\n```")
         if title == "Errors":
             source = source.replace("end\n```\n\nDefers", "end\nprocess()\n```\n\nDefers")
             source = source.replace(
@@ -830,7 +822,7 @@ def notes_for(mod, name, kind):
     if kind == "enum":
         return ""
     if kind == "constant":
-        if mod == "font":
+        if mod in {"font", "vec2", "rect", "color"}:
             return NOTES[mod, name]
         return {
             "PI": "Ratio of the circumference of a circle to its diameter.",
@@ -863,8 +855,6 @@ def notes_for(mod, name, kind):
             else "The full field must fit in the packed byte array."
         )
     note = NOTES.get((mod, name))
-    if not note and mod == "ui_node":
-        note = NOTES.get(("ui", name))
     if note:
         return note
     raise ValueError(f"No reference entry for {mod}.{name}")
@@ -908,8 +898,6 @@ def library():
         related = "".join(link(u, t) for u, t in RELATED[mod])
         if mod in BUILTIN_GUIDES:
             related += link(f"/docs/types/{mod}/", f"{mod} constructors and methods")
-        if mod == "ui":
-            related += link("/tools/blitui/docs/", "BlitUI documentation")
         examples = "".join(link(u, t) for u, t, _ in USES[mod])
         body = f'<p>{esc(summaries[mod])}</p>'
         if not imported(mod) and mod != "core":
@@ -952,10 +940,7 @@ def library():
                     label = {"method": "Instance method", "static": "Static function", "function": "Syntax"}
                     details += f'<strong class="paint">{label[row[2]]}</strong>'
                 details += f'<code class="signature"{anchor}>{esc(signature(row))}</code>'
-                default_forms = forms
-                if mod == "ui_node" and not forms:
-                    default_forms = CALL_FORMS.get(("ui", name), [])
-                details += parameters(row, default_forms) + result_help(row)
+                details += parameters(row, forms) + result_help(row)
             if forms:
                 details += ('<details class="uses"><summary>Call forms and defaults</summary>'
                             + "".join(f"<p><code>{esc(form)}</code></p>" for form in forms)

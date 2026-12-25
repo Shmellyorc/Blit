@@ -54,6 +54,7 @@ const char *animation_rename_clip(AnimationDef *definition, Text name, Text repl
 const char *animation_duplicate_clip(AnimationDef *definition, Text name, Text replacement);
 const char *animation_delete_clip(AnimationDef *definition, Text name, const GameClock *clock);
 bool animation_clip_info(const AnimationDef *definition, size_t index, size_t *count, double *fps, bool *loop);
+bool animation_clip_duration(const AnimationDef *definition, Text name, double *seconds);
 bool animation_clip_frame(const AnimationDef *definition, size_t clip, size_t index, AnimationImageSpec *result);
 Vec2 animation_intrinsic_size(const AnimationDef *definition);
 const char *animation_grid_regions(Vec2 image, Vec2 cell, Vec2 offset, Vec2 spacing, Rect *regions, size_t *count);

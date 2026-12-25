@@ -39,11 +39,9 @@ typedef struct Input Input;
 typedef struct Image Image;
 typedef struct Canvas Canvas;
 typedef struct Camera Camera;
-typedef struct CanvasObserver {
-    struct CanvasObserver *next;
-    void (*resized)(struct CanvasObserver *observer);
-} CanvasObserver;
-
+typedef enum {
+    CANVAS_WINDOW_DENSITY, CANVAS_FIXED, CANVAS_RESOLUTION_COUNT,
+} CanvasResolution;
 typedef struct {
     Image *image;
     Canvas *canvas;
@@ -99,7 +97,6 @@ typedef struct {
     Vec2 origin;
     double rotation;
     uint32_t tint;
-    bool linear;
 } PatchDraw;
 
 typedef enum { VIEWPORT_FILTER_NEAREST, VIEWPORT_FILTER_LINEAR, VIEWPORT_FILTER_COUNT } ViewportFilter;
@@ -171,17 +168,14 @@ const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events,
 const char *graphics_poll_traced(Graphics *graphics, Input *input, VideoEvents *events, bool *open,
                                  InputTrace *trace, uint64_t now);
 const char *graphics_clear(Graphics *graphics, uint32_t color);
+const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uint32_t color,
+                                  bool *visible, double *scale);
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color);
 const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options);
 const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options);
 const char *graphics_set_target(Graphics *graphics, Canvas *canvas);
 const char *graphics_set_camera(Graphics *graphics, const Camera *camera);
 bool graphics_target_size(Graphics *graphics, Vec2 *size);
-bool graphics_ui_target_size(Graphics *graphics, Vec2 *size);
-Rect graphics_ui_visible_area(Graphics *graphics, Rect logical);
-const char *graphics_begin_ui(Graphics *graphics, bool *separate);
-const char *graphics_end_ui(Graphics *graphics);
-const char *graphics_ui_pointer(Graphics *graphics, Vec2 *point, bool *outside, const Vec2 *touch, bool replay);
 bool graphics_target_is(const Graphics *graphics, const Canvas *canvas);
 const Canvas *graphics_active_canvas(const Graphics *graphics);
 const char *graphics_push_clip(Graphics *graphics, const ClipSpec *spec);
@@ -195,6 +189,8 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
 const char *graphics_draw_ninepatch(Graphics *graphics, TextureSource source, Ninepatch patch, const PatchDraw *options);
 const char *graphics_draw_legacy_ninepatch(Graphics *graphics, TextureSource source, Rect borders, const PatchDraw *options);
 Vec2 graphics_source_size(TextureSource source);
+bool graphics_target_linear(const Graphics *graphics);
+Vec2 graphics_align_to_raster(Graphics *graphics, Vec2 position);
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, int radius, Vec2 offset,
                                   bool shadow, uint32_t tint);
 const char *graphics_trail(Graphics *graphics, double retention);
@@ -205,14 +201,12 @@ void graphics_render_metrics(Graphics *graphics, RenderMetrics *metrics);
 AtlasUsage graphics_atlas_usage(const Graphics *graphics);
 const char *graphics_capture(Graphics *graphics, unsigned char *rgba, size_t capacity);
 const char *graphics_screenshot(Graphics *graphics, Image **result);
+const char *graphics_capture_raster(Graphics *graphics, Image **result);
 const char *graphics_icon(Graphics *graphics, const Image *image);
 const char *graphics_notify(Graphics *graphics, bool until_focused);
 const char *graphics_window_size(Graphics *graphics, bool pixels, Vec2 *size);
 const char *graphics_viewport(Graphics *graphics, Viewport *viewport);
 const char *graphics_set_viewport(Graphics *graphics, int width, int height, ViewportMode mode);
-const char *graphics_set_ui_viewport(Graphics *graphics, int width, int height, ViewportMode mode,
-                                    const ViewportFilter *filter);
-void graphics_reset_ui_viewport(Graphics *graphics);
 bool graphics_viewport_filter(const Graphics *graphics, ViewportFilter *filter);
 bool graphics_window_presentation(const Graphics *graphics, WindowPresentation *result);
 bool graphics_set_viewport_filter(Graphics *graphics, ViewportFilter filter);
@@ -224,7 +218,7 @@ const char *graphics_mouse_warp(Graphics *graphics, Vec2 position);
 const char *graphics_cursor(Graphics *graphics, int64_t shape);
 const char *graphics_cursor_image(Graphics *graphics, const Image *image, Vec2 hotspot);
 const char *graphics_cursor_visible(Graphics *graphics, bool visible);
-const char *graphics_text_input(Graphics *graphics, bool enabled, const Rect *area, double caret, bool ui);
+const char *graphics_text_input(Graphics *graphics, bool enabled, const Rect *area, double caret);
 bool graphics_text_active(const Graphics *graphics);
 const char *graphics_resize(Graphics *graphics, int width, int height);
 const char *graphics_set_title(Graphics *graphics, const char *title);
@@ -251,16 +245,15 @@ const char *graphics_driver(const Graphics *graphics);
 uint64_t graphics_draw_count(const Graphics *graphics);
 size_t graphics_atlas_pages(const Graphics *graphics);
 uint64_t graphics_atlas_reclaims(const Graphics *graphics);
-bool canvas_create(Graphics **graphics, int width, int height, bool linear, Canvas **result,
+bool canvas_create(Graphics **graphics, int width, int height, CanvasResolution resolution, ViewportFilter filter, Canvas **result,
                    char *error, size_t capacity);
 void canvas_destroy(Canvas *canvas);
-void canvas_observe(Canvas *canvas, CanvasObserver *observer);
-void canvas_unobserve(Canvas *canvas, CanvasObserver *observer);
 void canvas_release_handle(Canvas *canvas);
 Vec2 canvas_size(const Canvas *canvas);
+const char *canvas_pixel_size(Canvas *canvas, Vec2 *size);
 bool canvas_linear(const Canvas *canvas);
 const char *canvas_resize(Canvas *canvas, int width, int height);
-void canvas_set_filter(Canvas *canvas, bool linear);
+void canvas_set_filter(Canvas *canvas, ViewportFilter filter);
 const char *canvas_to_image(Canvas *canvas, Image **result);
 
 #endif

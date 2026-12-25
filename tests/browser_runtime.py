@@ -16,6 +16,8 @@ from playwright.sync_api import expect, sync_playwright
 
 PROGRAM = """
 import animation
+import blit
+import camera
 import canvas
 import draw
 import fs
@@ -23,13 +25,16 @@ import image
 import input
 import math
 import system
-import ui
+import tilemap
 import window
 
-target := canvas.create(57, 37)
+target := canvas.create(57, 37, canvas.resolution.FIXED)
 texture := image.create(3, 4, #b496d2)
 frames := 0
-badges : any = nil
+density : any = nil
+first_badge : any = nil
+second_badge : any = nil
+badge_svg : any = nil
 
 fn enter()
     assert(system.platform() == system.platform.WEB)
@@ -45,26 +50,52 @@ fn enter()
     image.set_pixel(texture, 0, 1, #45e2b3)
     image.set_pixel(texture, 2, 3, #e72a65)
     window.create(114, 74, "Browser runtime", resizable = false)
+    density = canvas.create(114, 74)
     red := image.create(4, 4, #d56877)
     green := image.create(6, 6, #58c699)
     sequence := animation.sequence()
     animation.set_clip(sequence, "default", [red, green], fps = 8, loop = false)
-    badges = ui.animatedimage(sequence, autoplay = false)
-    first := badges
-    second := ui.animatedimage(sequence, autoplay = false)
+    first_badge = animation.instance(sequence, automatic = false)
+    second_badge = animation.instance(sequence, automatic = false)
+    animation.play(first_badge, "default")
+    animation.play(second_badge, "default")
+    assert(animation.duration(sequence, "default") == 0.25)
     free(sequence)
-    animation.set_frame(first.animator, 1)
-    assert(animation.frame(second.animator) == 0)
-    assert(ui.layout(first) == ui.layout(second))
-    ui.style(second, size = vec2(6, 6), offset = vec2(6, 0))
-    ui.add(first, second)
+    animation.set_frame(first_badge, 1)
+    assert(animation.frame(second_badge) == 0 and animation.size(first_badge) == vec2(6, 6))
+    badge_svg = image.load("badge.svg")
+    assert(image.alpha_bounds(badge_svg) == rect(1, 1, 6, 4))
+    cut := image.crop(badge_svg, rect(1, 1, 2, 2))
+    assert(image.get_pixel(cut, 0, 0) == #ff0000)
+    free(cut)
+
+    map := tilemap.create(5, 5, 2, 2)
+    tilemap.add_tileset(map, badge_svg)
+    tilemap.set(map, vec2(2, 3), 1)
+    tilemap.set_layer(map, "Ground", tint = #aaffee)
+    assert(tilemap.in_bounds(map, vec2(2, 3)) and tilemap.get(map, vec2(2, 3)) == 1)
+    layer := tilemap.layer_info(map, "Ground")
+    assert(layer.tint == #aaffee)
+    free(layer)
+    free(map)
+
+    draw.target(target)
+    view := camera.create(vec2(50, 44), smoothing = 0.6931471805599453)
+    camera.set_bounds(view, rect(0, 0, 200, 100))
+    camera.follow(view, vec2(1000, 44))
+    camera.update(view, 1)
+    assert(camera.visible_bounds(view) == rect(82.25, 25.5, 57, 37))
+    free(view)
+    draw.target(nil)
 end
 
 fn check_scaling()
     modes := [window.scale.FIT, window.scale.STRETCH, window.scale.FILL,
               window.scale.NONE, window.scale.PIXEL_PERFECT]
+    defer free(modes)
     expected := [vec2(720.0 / 114, 720.0 / 114), vec2(720.0 / 114, 600.0 / 74),
                  vec2(600.0 / 74, 600.0 / 74), vec2(1, 1), vec2(6, 6)]
+    defer free(expected)
     assert(window.pixel_size() == vec2(720, 600))
     for i in count(modes) then
         window.set_viewport(114, 74, modes[i], window.filter.NEAREST)
@@ -72,6 +103,8 @@ fn check_scaling()
         scale := window.viewport_scale()
         assert(math.abs(scale.x - expected[i].x) < 0.0001)
         assert(math.abs(scale.y - expected[i].y) < 0.0001)
+        assert(canvas.size(density) == vec2(114, 74))
+        assert(canvas.pixel_size(density) == vec2(math.round(114 * scale.x), math.round(74 * scale.y)))
     end
     assert(window.viewport() == rect(18, 78, 684, 444))
     assert(window.get_filter() == window.filter.NEAREST)
@@ -99,7 +132,10 @@ fn draw()
     draw.clear(#3a2554)
     draw.rect(rect(12, 19, 10, 9), #50c8aa)
     draw.blit(texture, vec2(33, 18))
-    ui.draw(badges, position = vec2(40, 5), size = vec2(6, 6))
+    draw.blit(first_badge, vec2(40, 5))
+    draw.blit(second_badge, vec2(46, 5))
+    draw.blit(badge_svg, rect(vec2(1, 26), vec2(16, 12)))
+    blit.repeat(first_badge, rect(43, 14, 6, 6))
     draw.target(nil)
     pixels := canvas.to_image(target)
     assert(image.get_pixel(pixels, 1, 1) == #3a2554)
@@ -109,14 +145,23 @@ fn draw()
     assert(image.get_pixel(pixels, 56, 36) == #3a2554)
     assert(image.get_pixel(pixels, 41, 6) == #58c699)
     assert(image.get_pixel(pixels, 47, 6) == #d56877)
+    assert(image.get_pixel(pixels, 3, 28) == #ff0000)
+    assert(image.get_pixel(pixels, 44, 15) == #58c699)
     free(pixels)
+    draw.target(density)
+    draw.clear(#261e3c)
     draw.blit(target, vec2(0, 0))
+    draw.target(nil)
+    draw.blit(density, vec2(0, 0))
 end
 
 fn exit()
     assert(frames > 1)
-    free(badges)
+    free(first_badge)
+    free(second_badge)
+    free(badge_svg)
     free(texture)
+    free(density)
     free(target)
     print("browser runtime verified")
 end
@@ -367,6 +412,7 @@ def main():
             PROGRAM.replace("system.architecture.WASM32", f"system.architecture.{architecture.upper()}"),
             encoding="utf-8",
         )
+        shutil.copyfile(Path(__file__).with_name("fixtures") / "images/badge.svg", project / "badge.svg")
         metadata = {"name": "Browser runtime", "id": "org.blit.browser-runtime", "version": "1.0.0"}
         manifest = project / "blit.project"
         manifest.write_text(json.dumps(metadata), encoding="utf-8")

@@ -222,19 +222,19 @@ print(outer())
         "export fn area() -> rect\n    return rect(1, 2, 3, 4)\nend\n",
         encoding="utf-8")
     vector_fields = {"x", "y", "length", "normalized", "angle", "dot", "rotated", "length_squared",
-                     "distance", "distance_squared", "direction_to", "angle_to", "lerp", "move_toward", "cross", "reflect"}
-    ui_nodes = {"nodes", "name", "bounds", "position", "parent", "child_count",
-                "child", "find", "layout", "style", "set_font", "set_theme"}
-    drag_signals = {"drag_started", "drag_entered", "drag_exited", "drag_ended"}
+                     "distance", "distance_squared", "direction_to", "angle_to", "lerp", "move_toward", "cross", "reflect",
+                     "abs", "floor", "ceil", "round", "trunc", "perpendicular"}
     cases = [
         ("player := vec2(240, 135)\nplayer.\n", "player.", vector_fields),
         ("player : vec2 = vec2(2, 3)\nprint(player.y)\n", "player.y", {"y"}),
         ("hero := rect(1, 2, 3, 4)\nhero.\n", "hero.",
-         {"x", "y", "width", "height", "position", "size", "center", "contains", "intersects", "intersection", "merge", "grow"}),
+         {"x", "y", "width", "height", "position", "size", "left", "right", "top", "bottom",
+          "center", "contains", "intersects", "intersection", "merge", "grow"}),
         ("hero := rect(1, 2, 3, 4)\nhero.position.\n", "hero.position.", vector_fields),
         ("vec2(3, 4).normalized().\n", "normalized().", vector_fields),
-        ("tint : color = #123456\ntint.\n", "tint.", {"r", "g", "b", "a", "lerp", "to_hsv", "lighten", "darken"}),
-        ("color.\n", "color.", {"from_hsv", "lerp", "to_hsv", "lighten", "darken"}),
+        ("tint : color = #123456\ntint.\n", "tint.", {"r", "g", "b", "a", "lerp", "to_hsv", "lighten", "darken", "invert", "with_alpha"}),
+        ("color.\n", "color.", {"from_hsv", "lerp", "to_hsv", "lighten", "darken", "invert", "with_alpha",
+                              "WHITE", "BLACK", "TRANSPARENT", "RED", "GREEN", "BLUE", "YELLOW", "CYAN", "MAGENTA", "GRAY"}),
         ("import date\nnow := date.create(2026, 1, 2)\nnow.\n", "now.",
          {"year", "month", "day", "hour", "minute", "second", "offset_seconds", "timestamp"}),
         ("import time\nclock := time.timer(1)\nclock.\n", "clock.",
@@ -243,18 +243,6 @@ print(outer())
          {"connect", "disconnect", "emit"}),
         ("import random\nrandom.create(42).\n", "random.create(42).",
          {"seed", "int", "float", "choose", "shuffle"}),
-        ('import ui\nui.button("Run").\n', 'ui.button("Run").',
-         ui_nodes | drag_signals | {"pressed", "changed", "focused", "blurred", "focus",
-                                    "text", "set_text", "value", "set_value", "activate"}),
-        ('import ui\nui.vsplit().\n', "ui.vsplit().",
-         ui_nodes | drag_signals | {"focused", "blurred", "focus", "activate", "split_position", "set_split_position"}),
-        ('import ui\nui.panel().\n', "ui.panel().",
-         ui_nodes | drag_signals),
-        ('import ui\nui.treeview().\n', "ui.treeview().",
-         ui_nodes | drag_signals | {"changed", "focused", "blurred", "activated", "expansion_changed",
-                                    "focus", "activate", "scroll_limit", "scroll_offset", "set_scroll",
-                                    "item_selection", "select_item", "set_items", "item_expanded", "set_item_expanded"}),
-        ('import ui\nui.tooltip().\n', "ui.tooltip().", ui_nodes | {"popup_open", "close_popup"}),
         ('import image\nimage.create(1, 1).\n', "image.create(1, 1).", set()),
         ('import "/lib/Shapes.bl" as shapes\nprint(shapes.location.)\n', "shapes.location.", vector_fields),
         ('import "/lib/Shapes.bl" as shapes\nshapes.area().size.\n', "shapes.area().size.", vector_fields),
@@ -377,14 +365,17 @@ screen.create(640, 480, scale = scale)
 
     typography = """import font
 direction : font.direction = font.direction.AUTO
-font.measure("Blit", direction = direction)
+font.measure("Blit", vec2(0, 0), direction = direction)
 """
     assert replace(typography, version + 17) == []
     signature = client.query("textDocument/signatureHelp", choose(source_uri, typography, 2, "direction ="))
-    assert "align : font_align" in signature["signatures"][0]["label"], signature
+    label = signature["signatures"][0]["label"]
+    assert "bounds : vec2 or rect" in label and "wrap" not in label, signature
+    assert "align : font_align" in label, signature
     assert "direction : font_direction" in signature["signatures"][0]["label"], signature
-    for index, (group, expected) in enumerate((("align", {"LEFT", "CENTER", "RIGHT"}),
-                                               ("direction", {"AUTO", "LTR", "RTL"}))):
+    positions = {"TOP_LEFT", "TOP_CENTER", "TOP_RIGHT", "CENTER_LEFT", "CENTER", "CENTER_RIGHT",
+                 "BOTTOM_LEFT", "BOTTOM_CENTER", "BOTTOM_RIGHT"}
+    for index, (group, expected) in enumerate((("align", positions), ("direction", {"AUTO", "LTR", "RTL"}))):
         unfinished = typography + f"font.{group}.\n"
         replace(unfinished, version + 18 + index)
         params = choose(source_uri, unfinished, 3, f"font.{group}.", True)
@@ -503,22 +494,22 @@ particles.style(cloud, primitive = particles.primitive.CIRCLE)
                                choose(source_uri, unfinished, 3, f"particles.{group}.", True))
         assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
-    layout = """import font
-import ui
-panel := ui.panel()
-ui.style(panel, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)
+    canvas_config = """import canvas
+import window
+surface := canvas.create(32, 24, resolution = canvas.resolution.FIXED, filter = window.filter.LINEAR)
+print(canvas.pixel_size(surface))
+free(surface)
 """
-    assert replace(layout, version + 42) == []
-    signature = client.query("textDocument/signatureHelp", choose(source_uri, layout, 3, "horizontal ="))
-    label = signature["signatures"][0]["label"]
-    assert "horizontal : ui_align" in label and "vertical : ui_align" in label, signature
-    mismatched = layout.replace("vertical = ui.align.CENTER", "vertical = font.align.CENTER")
-    [diagnostic] = replace(mismatched, version + 43)
-    assert diagnostic["message"] == "expected ui_align, got font_align", diagnostic
-    unfinished = layout + "ui.align.\n"
-    replace(unfinished, version + 44)
-    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "ui.align.", True))
-    assert {item["label"] for item in choices} == {"START", "CENTER", "END", "STRETCH"} | ENUM_TYPE_METHODS, choices
+    assert replace(canvas_config, version + 42) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, canvas_config, 2, "resolution ="))
+    assert "resolution : canvas_resolution" in hints["signatures"][0]["label"], hints
+    partial_canvas = canvas_config.replace("canvas.resolution.FIXED", "canvas.resolution.")
+    replace(partial_canvas, version + 43)
+    choices = client.query("textDocument/completion", choose(source_uri, partial_canvas, 2, "canvas.resolution.", True))
+    assert {"WINDOW_DENSITY", "FIXED"} | ENUM_TYPE_METHODS == {item["label"] for item in choices}, choices
+    obsolete_filter = canvas_config.replace("filter = window.filter.LINEAR", "linear = true")
+    [diagnostic] = replace(obsolete_filter, version + 44)
+    assert "unknown argument 'linear'" in diagnostic["message"], diagnostic
 
     transition = """import canvas
 import scene
@@ -656,48 +647,14 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
 
     viewport = '''import window
 window.set_viewport(320, 180, window.scale.FIT, filter = window.filter.NEAREST)
-import ui as hud
-hud.set_viewport(640, 360, filter = window.filter.NEAREST, scale = window.scale.PIXEL_PERFECT)
-hud.reset_viewport()
-layer := hud.window()
-owner := hud.panel(layer)
-hud.get_tooltip(owner)
-hud.pick(owner, vec2(1, 1), viewport = rect(0, 0, 100, 100), preview_overlay = layer)
-hud.item_row(hud.gridview(), position = vec2(4, 7))
-hud.visible_bounds(owner, preview_overlay = layer)
-hud.alignment_guides(owner, tolerance = vec2(1, 0), preview_overlay = layer)
 '''
     assert replace(viewport, version + 73) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 1, "filter ="))
     assert "filter : window_filter" in hints["signatures"][0]["label"], hints
-    hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 3, "scale ="))
-    assert "scale : window_scale" in hints["signatures"][0]["label"], hints
-    assert "filter : window_filter" in hints["signatures"][0]["label"] and hints["activeParameter"] == 2, hints
-    hover = client.query("textDocument/hover", choose(source_uri, viewport, 4, "reset_viewport"))
-    assert "reset_viewport() -> void" in hover["contents"]["value"], hover
-    hover = client.query("textDocument/hover", choose(source_uri, viewport, 7, "get_tooltip"))
-    assert "get_tooltip(node : ui_node) -> any" in hover["contents"]["value"], hover
-    hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 8, "preview_overlay ="))
-    assert "viewport : rect" in hints["signatures"][0]["label"] and hints["activeParameter"] == 2, hints
-    hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 9, "position =", True))
-    assert "position : vec2" in hints["signatures"][0]["label"] and hints["activeParameter"] == 2, hints
-    hover = client.query("textDocument/hover", choose(source_uri, viewport, 9, "item_row"))
-    assert "item_row(node : ui_node" in hover["contents"]["value"], hover
-    hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 10, "preview_overlay =", True))
-    assert "preview_overlay : any" in hints["signatures"][0]["label"] and hints["activeParameter"] == 1, hints
-    hover = client.query("textDocument/hover", choose(source_uri, viewport, 10, "visible_bounds"))
-    assert "visible_bounds(node : ui_node" in hover["contents"]["value"] and "-> rect" in hover["contents"]["value"], hover
-    hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 11, "tolerance =", True))
-    assert "tolerance : vec2" in hints["signatures"][0]["label"] and hints["activeParameter"] == 1, hints
-    hover = client.query("textDocument/hover", choose(source_uri, viewport, 11, "alignment_guides"))
-    assert "alignment_guides(node : ui_node" in hover["contents"]["value"] and "-> array" in hover["contents"]["value"], hover
-    unfinished = viewport + "window.filter.\nhud.\n"
+    unfinished = viewport + "window.filter.\n"
     replace(unfinished, version + 74)
-    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 12, "window.filter.", True))
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "window.filter.", True))
     assert {item["label"] for item in choices} == {"LINEAR", "NEAREST"} | ENUM_TYPE_METHODS, choices
-    items = client.query("textDocument/completion", choose(source_uri, unfinished, 13, "hud.", True))
-    assert {"set_viewport", "reset_viewport", "get_tooltip", "pick", "item_row", "visible_bounds", "alignment_guides"} <= {item["label"] for item in items}, items
-
     level = 'import tilemap\nmap := tilemap.load("demo.ldtk")\nmetadata := tilemap.info(map = map)\n'
     assert replace(level, version + 75) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, level, 2, "map ="))
@@ -864,18 +821,6 @@ hud.alignment_guides(owner, tolerance = vec2(1, 0), preview_overlay = layer)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, "input.capture_", True))
     assert {item["label"] for item in choices} == {"capture_defaults", "capture_control"}, choices
 
-    themes = ('import ui\nroot := ui.panel()\ntheme : ui_theme = ui.theme_create()\n'
-              'ui.theme_skin(theme, ui.control.BUTTON, focused = nil)\nui.set_theme(root, theme)\n')
-    assert replace(themes, version + 100) == []
-    hover = client.query("textDocument/hover", choose(source_uri, themes, 2, "theme_create"))
-    assert "ui_theme" in hover["contents"]["value"], hover
-    hints = client.query("textDocument/signatureHelp", choose(source_uri, themes, 3, "focused ="))
-    assert "control : ui_control" in hints["signatures"][0]["label"], hints
-    unfinished = themes + "ui.control.TEXT\n"
-    replace(unfinished, version + 101)
-    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "ui.control.TEXT", True))
-    assert {item["label"] for item in choices} == {"TEXTAREA", "TEXTBOX", "TEXTUREBUTTON"}, choices
-
     resources = ('import image\nimport resource\npicture := image.create(4, 6, #ffffff)\n'
                  'details := resource.info(value = picture)\nassert(resource.valid(picture))\n')
     assert replace(resources, version + 102) == []
@@ -933,18 +878,16 @@ hud.alignment_guides(owner, tolerance = vec2(1, 0), preview_overlay = layer)
         choices = client.query("textDocument/completion", choose(source_uri, enums, line, prefix, True))
         assert {item["label"] for item in choices} == expected, choices
 
-    services = ('import rpc\nimport net\nimport steam\nimport xpack\nimport resource\nimport debug\nimport ui\n'
+    services = ('import rpc\nimport net\nimport steam\nimport xpack\nimport resource\nimport debug\nimport image\n'
                 'fn query(peer : net_peer) -> any\n'
                 '    return await rpc.call(peer, "score", timeout = 2)\nend\n'
                 'metadata := xpack.inspect("levels.xpack")\n'
-                'label := ui.label([{text := "score", color := #123456}])\n')
-    assert replace(services, version + 110) == []
+                'image.size(image.create(1, 1))\n')
+    assert not (issues := replace(services, version + 110)), issues
     hints = client.query("textDocument/signatureHelp", choose(source_uri, services, 8, "timeout ="))
     assert "timeout : float" in hints["signatures"][0]["label"], hints
     hover = client.query("textDocument/hover", choose(source_uri, services, 10, "inspect"))
     assert "fn inspect(path : string, key : array = optional) -> dict" == hover["contents"]["value"], hover
-    hover = client.query("textDocument/hover", choose(source_uri, services, 11, "label("))
-    assert "text : any" in hover["contents"]["value"], hover
     for shift, (snippet, expected) in enumerate((
             ("rpc.broad", {"broadcast"}),
             ("steam.lobby_", {"lobby_create", "lobby_find", "lobby_join", "lobby_leave", "lobby_members", "lobby_get", "lobby_set"}),
@@ -1066,6 +1009,20 @@ hud.alignment_guides(owner, tolerance = vec2(1, 0), preview_overlay = layer)
     choices = client.query("textDocument/completion", choose(source_uri, patch_source, 2, "picture.", True))
     assert {item["label"] for item in choices} == {"source", "borders", "mode", "edges", "center"}, choices
 
+    painting = """import draw as paint
+paint.text("Blit", bounds = rect(0, 0, 96, 48))
+paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
+"""
+    assert replace(painting, version + 132) == []
+    shapes = client.query("textDocument/completion", choose(source_uri, painting, 2, "paint.", True))
+    polygon = next(item for item in shapes if item["label"] == "polygon")
+    assert "points : array[vec2]" in polygon["detail"], polygon
+    for line, word, expected in [(1, "bounds", "bounds : vec2 or rect"), (2, "#ffffff", "points : array[vec2]")]:
+        signature = client.query("textDocument/signatureHelp", choose(source_uri, painting, line, word))
+        assert expected in signature["signatures"][0]["label"], signature
+    [diagnostic] = replace(painting.replace("rect(0, 0, 96, 48)", "true"), version + 133)
+    assert diagnostic["message"] == "expected vec2 or rect, got bool", diagnostic
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None
@@ -1088,10 +1045,7 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     image_path.touch()
     (nested / "Icon ζ.wav").touch()
     (nested / "atlas {day}.webp").touch()
-    (nested / "Indexed.ui").touch()
-    workspace = root / "Workspace"
-    workspace.mkdir()
-    (workspace / "Local.ui").touch()
+    (nested / "Indexed.bin").touch()
     (root / "Source.bl").write_text('print("scene")\n', encoding="utf-8")
 
     uri = (root / "main.bl").as_uri()
@@ -1100,7 +1054,7 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
         "assetPathCompletionCommand": suggest_command}})["capabilities"]
     assert {'"', "/", ",", "="} <= set(capabilities["completionProvider"]["triggerCharacters"])
     client.send("initialized")
-    imports = ("import font as face\nimport image as img\nimport fs\nimport ui\nimport scene\n"
+    imports = ("import font as face\nimport image as img\nimport fs\nimport system\nimport scene\n"
                "import resource\nimport xpack\n")
     version = 1
     client.send("textDocument/didOpen", {"textDocument": {
@@ -1178,25 +1132,11 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     choices = complete_line('img.save(nil, path = "Asset Files/Sprites 🐟/I', "/I")
     assert [item["label"] for item in choices] == ["Icon ζ.PNG"], choices
     choices = complete_line('fs.copy("from", to = "Asset Files/Sprites 🐟/I', "/I")
-    assert {item["label"] for item in choices} == {"Icon ζ.PNG", "Icon ζ.wav", "Indexed.ui"}, choices
+    assert {item["label"] for item in choices} == {"Icon ζ.PNG", "Icon ζ.wav", "Indexed.bin"}, choices
     choices = complete_line('resource.preload(sounds = ["first.wav", "Asset Files/Sprites 🐟/I', "/I")
     assert [item["label"] for item in choices] == ["Icon ζ.wav"], choices
     choices = complete_line('scene.add("/So', "/So")
     assert [item["label"] for item in choices] == ["Source.bl"], choices
-    choices = complete_line('ui.read_blueprint(path = "Lo", root = "Workspace")', '"Lo')
-    assert [item["label"] for item in choices] == ["Local.ui"], choices
-    source, diagnostics = edit('ui.texturebutton(mode = ui.image_mode.CENTER)')
-    assert not diagnostics, diagnostics
-    signature = client.query("textDocument/signatureHelp", choose(uri, source, 7, "mode = ", True))
-    assert signature["activeParameter"] == 7 and "mode : ui_image_mode" in signature["signatures"][0]["label"], signature
-    choices = complete_line('ui.texturebutton(mode = ui.image_mode.)', 'ui.image_mode.')
-    assert {item["label"] for item in choices if item["detail"] == "ui_image_mode"} == {
-        "STRETCH", "CENTER", "FIT", "COVER", "TILE"}, choices
-    source, diagnostics = edit('ui.rebuild_project(ui.open_project(), revisions = true)')
-    assert not diagnostics, diagnostics
-    signature = client.query("textDocument/signatureHelp", choose(uri, source, 7, "revisions = ", True))
-    assert signature["activeParameter"] == 2 and "changed" in signature["signatures"][0]["label"], signature
-
     source, diagnostics = edit('img.load("Asset Files/Sprites 🐟/Icon ζ.PNG")')
     assert not diagnostics, diagnostics
     destination = client.query("textDocument/definition", choose(uri, source, 7, "Icon"))
@@ -1211,72 +1151,17 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     (nested / "Live.bmp").unlink()
     assert complete_line('img.load("Asset Files/Sprites 🐟/Li', "/Li") == []
 
-    source, diagnostics = edit('ui.read_blueprint("Absent.ui", root = "Workspace")')
-    [diagnostic] = diagnostics
-    assert diagnostic["code"] == "BL3101" and diagnostic["severity"] == 2, diagnostic
-    assert client.query("textDocument/definition", choose(uri, source, 7, "Absent")) is None
-    for setup, base in (
-        ('const PROJECT_ROOT := "Workspace"\n', 'PROJECT_ROOT'),
-        ('', '({root := "Workspace"}).root'),
-    ):
-        read = 7 + len(setup.splitlines())
-        source, diagnostics = edit(
-            f'{setup}ui.read_blueprint("Local.ui", root = {base})\n'
-            f'ui.read_blueprint("Absent.ui", {base})'
-        )
-        [diagnostic] = diagnostics
-        assert diagnostic["code"] == "BL3101" and diagnostic["range"]["start"]["line"] == read + 1, diagnostics
-        destination = client.query("textDocument/definition", choose(uri, source, read, "Local.ui"))
-        assert destination["uri"] == (workspace / "Local.ui").as_uri(), destination
-        choices = client.query("textDocument/completion", choose(uri, source, read, '"Lo', True))
-        assert [item["label"] for item in choices] == ["Local.ui"], choices
-        incomplete, _ = edit(f'{setup}ui.read_blueprint(root = {base}, path = "Lo')
-        choices = client.query("textDocument/completion", choose(uri, incomplete, read, '"Lo', True))
-        assert [item["label"] for item in choices] == ["Local.ui"], choices
-
-    source, diagnostics = edit('''
-const settings := {root := "Workspace"}
-settings.root = "Other"
-ui.read_blueprint("Absent.ui", root = settings.root)
-''')
-    assert not diagnostics, diagnostics
-    assert client.query("textDocument/definition", choose(uri, source, 10, "Absent")) is None
-    _, diagnostics = edit('''
-const OUTPUT_ROOT := "Workspace"
-draft := {control := ui.control.LABEL}
-ui.save_blueprint("Generated.ui", draft, root = OUTPUT_ROOT)
-free(draft)
-ui.read_blueprint("Generated.ui", root = ({root := "Workspace"}).root)
-ui.read_blueprint("Generated.ui", root = "Asset Files")
-''')
-    [diagnostic] = diagnostics
-    assert diagnostic["code"] == "BL3101" and diagnostic["range"]["start"]["line"] == 13, diagnostics
-    _, diagnostics = edit('''
-draft := {control := ui.control.LABEL}
-ui.save_blueprint("Generated.ui", draft, root = "Workspace/.")
-free(draft)
-ui.read_blueprint("Workspace/Generated.ui")
-ui.read_blueprint("Generated.ui")
-''')
-    [diagnostic] = diagnostics
-    assert diagnostic["code"] == "BL3101" and diagnostic["range"]["start"]["line"] == 12, diagnostics
-    _, diagnostics = edit('''
-fs.copy("Workspace/Local.ui", "Workspace/Copy.ui")
-ui.read_blueprint("Copy.ui", root = "Workspace")
-''')
-    assert not diagnostics, diagnostics
-    _, diagnostics = edit('''
-fs.mkdir("New Workspace")
-draft := {control := ui.control.LABEL}
-ui.save_blueprint("Sample.ui", draft, root = "New Workspace")
-free(draft)
-ui.read_blueprint("New Workspace/Sample.ui")
-''')
-    assert not diagnostics, diagnostics
     for value in ('img.load("mounted/sprites.png")', 'xpack.mount("future.xpack")',
-                  'ui.read_blueprint("{type(0)}.ui")', 'fs.exists("generated.bin")'):
+                  'img.load("{type(0)}.png")', 'fs.exists("generated.bin")'):
         _, diagnostics = edit(value)
         assert not diagnostics, (value, diagnostics)
+
+    source, [diagnostic] = edit('system.open_folder("Absent directory")')
+    assert diagnostic["code"] == "BL3101" and diagnostic["severity"] == 2, diagnostic
+    source, diagnostics = edit('system.open_folder("Asset Files")')
+    assert not diagnostics, diagnostics
+    destination = client.query("textDocument/definition", choose(uri, source, 7, "Asset Files"))
+    assert destination["uri"] == assets.as_uri(), destination
 
     with Client() as plain_client:
         plain_client.query("initialize", {"rootUri": root.as_uri()})
@@ -1287,298 +1172,6 @@ ui.read_blueprint("New Workspace/Sample.ui")
         [folder] = plain_client.query("textDocument/completion", choose(uri, source, 7, '"Asset', True))
         assert folder["textEdit"]["newText"] == "Asset Files/" and "command" not in folder, folder
 
-
-with tempfile.TemporaryDirectory(prefix="blit blueprint navigation ζ ") as temporary, Client() as client:
-    root = Path(temporary).resolve()
-    assets = root / "assets"
-    assets.mkdir()
-    fixture = blit_run(root, "author.test.bl", """
-import ui
-card := {control := ui.control.VBOX, refs := ["self"], children := [
-    {control := ui.control.LABEL, refs := ["caption", "heading"], properties := {name := "caption_label", text := "Dock"}},
-    {control := ui.control.BUTTON, refs := ["close"], properties := {name := "close_button", text := "Close"}}
-]}
-ui.save_blueprint("assets/Quest card.ui", card)
-free(card)
-blueprint := {control := ui.control.PANEL, children := [
-    {component := "assets/Quest card.ui", refs := ["left"], properties := {name := "left_panel"}},
-    {component := "assets/Quest card.ui", refs := ["right"], properties := {name := "right panel"}},
-    {control := ui.control.LABEL, refs := ["coins"], properties := {name := "coins", text := "50"}},
-    {control := ui.control.LABEL, properties := {name := "same"}},
-    {control := ui.control.LABEL, properties := {name := "same"}}
-]}
-ui.save_blueprint("assets/HUD ζ.ui", blueprint)
-free(blueprint)
-alternate := {control := ui.control.LABEL, refs := ["alternate"], properties := {text := "Replacement"}}
-ui.save_blueprint("assets/alternate.ui", alternate)
-free(alternate)
-""")
-    assert fixture.returncode == 0 and not fixture.stderr, fixture
-
-    common = ('import ui as widgets\n'
-              'const HUD := "assets/HUD ζ.ui"\n'
-              'prepared := widgets.blueprint(path = HUD)\n'
-              'scene := widgets.instantiate(prepared)\n'
-              'view := scene.refs\n'
-              'slot := view["left"]\n')
-    valid = common + ('print(widgets.text(slot.refs.caption))\n'
-                      'print(widgets.text(scene.refs.right.refs.caption))\n'
-                      'free(scene)\nfree(prepared)\n')
-    run = blit_run(root, "known.bl", valid)
-    assert run.returncode == 0 and run.stdout == "Dock\nDock\n", run
-    bad = blit_run(root, "missing.bl", valid.replace("slot.refs.caption", "slot.refs.missing"), "--check")
-    assert bad.returncode == 0 and not bad.stderr, bad
-    bad_index = blit_run(root, "indexed.bl", common + 'print(view["caption"])\n', "--check")
-    assert bad_index.returncode == 0 and not bad_index.stderr, bad_index
-
-    changing = blit_run(root, "assigned.bl", """
-import ui
-fn check()
-    root := ui.load("assets/HUD ζ.ui")
-    swap := fn()
-        root = ui.load("assets/alternate.ui")
-    end
-    swap()
-    print(ui.text(root.refs.alternate))
-    free(root)
-end
-check()
-""")
-    assert changing.returncode == 0 and changing.stdout == "Replacement\n" and not changing.stderr, changing
-    unknown = blit_run(root, "dynamic.bl", """
-import ui
-fn use(path : string, name : string)
-    root := ui.load(path)
-    print(ui.text(root.refs[name]))
-    free(root)
-end
-use("assets/alternate.ui", "alternate")
-""")
-    assert unknown.returncode == 0 and unknown.stdout == "Replacement\n", unknown
-    packed_only = blit_run(root, "mounted.bl", """
-import ui
-root := ui.load("mounted/only-in-an-archive.ui")
-print(root.refs.generated)
-""", "--check")
-    assert packed_only.returncode == 0 and not packed_only.stderr, packed_only
-    overlay = """
-import archive
-import fs
-import ui
-pack := archive.create("blueprint-override.blpk")
-replacement := fs.open("assets/alternate.ui")
-archive.add_file(pack, "HUD ζ.ui", replacement)
-free(replacement)
-archive.finish(pack)
-archive.mount(pack, "assets", overlay = true)
-free(pack)
-root := ui.load("assets/HUD ζ.ui")
-print(ui.text(root.refs.alternate))
-free(root)
-"""
-    replaced = blit_run(root, "overlay.bl", overlay)
-    assert replaced.returncode == 0 and replaced.stdout == "Replacement\n", replaced
-    unrelated = blit_run(root, "unrelated.bl", overlay.replace('mount(pack, "assets"', 'mount(pack, "addons"'), "--check")
-    assert unrelated.returncode == 0 and not unrelated.stderr, unrelated
-    (assets / "editable.ui").write_bytes((assets / "HUD ζ.ui").read_bytes())
-    copied = blit_run(root, "copied.bl", """
-import fs
-import ui
-fs.copy("assets/alternate.ui", "assets/editable.ui")
-root := ui.load("assets/editable.ui")
-print(ui.text(root.refs.alternate))
-free(root)
-""")
-    assert copied.returncode == 0 and copied.stdout == "Replacement\n" and not copied.stderr, copied
-
-    workspace = root / "Workspace"
-    workspace.mkdir()
-    old_blueprint = (assets / "HUD ζ.ui").read_bytes()
-    (workspace / "record.ui").write_bytes(old_blueprint)
-    (root / "record.ui").write_bytes(old_blueprint)
-    scoped_save = """\
-import ui as widgets
-const WORKSPACE := "Workspace/."
-newer := {control := widgets.control.LABEL, refs := ["after"], properties := {text := "After"}}
-widgets.save_blueprint(root = WORKSPACE, path = "record.ui", tree = newer)
-free(newer)
-card := widgets.load("Workspace/record.ui")
-print(widgets.text(card.refs.after))
-free(card)
-"""
-    unrelated_ref = 'other := widgets.load("record.ui")\nprint(other.refs.missing)\n'
-    unaffected = blit_run(root, "unaffected.bl", scoped_save + unrelated_ref, "--check")
-    assert unaffected.returncode == 0 and not unaffected.stderr, unaffected
-    saved = blit_run(root, "scoped-save.bl", scoped_save)
-    assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
-    assert (root / "record.ui").read_bytes() == old_blueprint
-    positional_save = scoped_save.replace('root = WORKSPACE, path = "record.ui", tree = newer',
-                                          '"record.ui", newer, "Workspace"')
-    (workspace / "record.ui").write_bytes(old_blueprint)
-    saved = blit_run(root, "positional-save.bl", positional_save)
-    assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
-
-    dynamic_save = scoped_save.replace('const WORKSPACE := "Workspace/."', '''
-fn workspace_path() -> string
-    return "Workspace"
-end
-WORKSPACE := workspace_path()
-'''.strip())
-    (workspace / "record.ui").write_bytes(old_blueprint)
-    unrelated_name = unrelated_ref.replace('"record.ui"', '"assets/HUD ζ.ui"')
-    unaffected = blit_run(root, "dynamic-root-check.bl", dynamic_save + unrelated_name, "--check")
-    assert unaffected.returncode == 0 and not unaffected.stderr, unaffected
-    saved = blit_run(root, "dynamic-root.bl", dynamic_save)
-    assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
-
-    dynamic_name = scoped_save.replace('newer :=', '''fn target_path() -> string
-    return "record.ui"
-end
-newer :=''').replace('path = "record.ui"', 'path = target_path()')
-    (workspace / "record.ui").write_bytes(old_blueprint)
-    unaffected = blit_run(root, "dynamic-destination-check.bl", dynamic_name + unrelated_ref, "--check")
-    assert unaffected.returncode == 0 and not unaffected.stderr, unaffected
-    saved = blit_run(root, "dynamic-destination.bl", dynamic_name)
-    assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
-
-    (workspace / "record.ui").write_bytes(old_blueprint)
-    stream = blit_run(root, "stream-replace.bl", """
-import ui
-import fs as files
-bytes := files.read_bytes("assets/alternate.ui")
-file := files.open(mode = files.mode.WRITE, path = "Workspace/record.ui")
-files.write(file, bytes)
-free(file)
-free(bytes)
-card := ui.load("Workspace/record.ui")
-print(ui.text(card.refs.alternate))
-free(card)
-""")
-    assert stream.returncode == 0 and stream.stdout == "Replacement\n" and not stream.stderr, stream
-    for mode in ("", ", fs.mode.READ"):
-        read_only = blit_run(root, "read-only.bl", f'''
-import fs
-import ui
-file := fs.open("record.ui"{mode})
-free(file)
-card := ui.load("record.ui")
-print(card.refs.missing)
-''', "--check")
-        assert read_only.returncode == 0 and not read_only.stderr, read_only
-    (workspace / "record.ui").write_bytes(old_blueprint)
-
-    client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {},
-                                "initializationOptions": {"blueprintDocuments": True, "builtinDocuments": True}})
-    client.send("initialized")
-    uri = (root / "known.bl").as_uri()
-    client.send("textDocument/didOpen", {"textDocument": {
-        "uri": uri, "languageId": "blit", "version": 1, "text": valid}})
-    assert client.diagnostics(uri, 1) == []
-    target = choose(uri, valid, 6, "caption")
-    hover = client.query("textDocument/hover", target)
-    assert "LABEL in assets/HUD ζ.ui" in hover["contents"]["value"], hover
-    left = client.query("textDocument/definition", target)
-    right = client.query("textDocument/definition", choose(uri, valid, 7, "caption"))
-    expected_uri = (assets / "HUD ζ.ui").as_uri().replace("file:", "blit-blueprint:", 1)
-    assert left["uri"] == expected_uri == right["uri"], (left, right)
-    left_line = left["range"]["start"]["line"]
-    right_line = right["range"]["start"]["line"]
-    assert left_line != right_line and left["range"]["end"]["character"] == len("caption"), (left, right)
-    contents = client.query("blit/blueprintContents", {"uri": expected_uri}).splitlines()
-    assert contents[left_line].startswith("caption : LABEL") and contents[right_line].startswith("caption : LABEL"), contents
-    assert client.query("textDocument/prepareRename", target) is None
-    client.query("blit/blueprintContents", {"uri": "blit-blueprint:///outside.ui"}, error=-32602)
-
-    def replace_blueprint(text, version):
-        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
-                                             "contentChanges": [{"text": text}]})
-        return client.diagnostics(uri, version)
-
-    partial = common + "print(slot.refs.ca)\n"
-    assert replace_blueprint(partial, 2) == []
-    choices = client.query("textDocument/completion", choose(uri, partial, 6, "refs.ca", True))
-    assert {item["label"] for item in choices} == {"caption"}, choices
-    blank = common + "print(slot.refs.)\n"
-    assert replace_blueprint(blank, 3)
-    choices = client.query("textDocument/completion", choose(uri, blank, 6, "refs.", True))
-    assert {item["label"] for item in choices} == {"caption", "heading", "close", "self"}, choices
-    indexed = common + 'print(view["ri\n'
-    assert replace_blueprint(indexed, 4)
-    choices = client.query("textDocument/completion", choose(uri, indexed, 6, '["ri', True))
-    assert {item["label"] for item in choices} == {"right"}, choices
-    signal = common + "print(slot.refs.close.)\n"
-    assert replace_blueprint(signal, 8)
-    choices = client.query("textDocument/completion", choose(uri, signal, 6, "close.", True))
-    assert "pressed" in {item["label"] for item in choices}, choices
-    signal = common + "print(slot.refs.caption.)\n"
-    assert replace_blueprint(signal, 9)
-    choices = client.query("textDocument/completion", choose(uri, signal, 6, "caption.", True))
-    assert "pressed" not in {item["label"] for item in choices} and "nodes" in {item["label"] for item in choices}, choices
-    literal_asset = 'import ui\nroot := ui.load("assets/alternate.ui")\nprint(root.refs.alternate)\n'
-    assert replace_blueprint(literal_asset, 10) == []
-    definition = client.query("textDocument/definition", choose(uri, literal_asset, 1, "alternate"))
-    assert definition["range"]["start"]["line"] == 0, definition
-    partial_path = 'import ui\nroot := ui.load("assets/HU\n'
-    assert replace_blueprint(partial_path, 11)
-    choices = client.query("textDocument/completion", choose(uri, partial_path, 1, "assets/HU", True))
-    [asset_choice] = choices
-    assert asset_choice["label"] == "HUD ζ.ui" and asset_choice["textEdit"]["newText"] == "HUD ζ.ui", choices
-    assert replace_blueprint(literal_asset, 12) == []
-    (assets / "alternate.ui").write_bytes((assets / "Quest card.ui").read_bytes())
-    client.send("workspace/didChangeWatchedFiles", {"changes": [{"uri": (assets / "alternate.ui").as_uri(), "type": 2}]})
-    assert client.diagnostics(uri, 12) == []
-    definition = client.query("textDocument/definition", choose(uri, literal_asset, 2, "alternate"))
-    assert definition is None, definition
-    assert replace_blueprint(scoped_save, 13) == []
-    after = choose(uri, scoped_save, 6, "after")
-    assert client.query("textDocument/definition", after) is None
-    old_references = scoped_save.replace("print(widgets.text(card.refs.after))", "print(card.refs.)")
-    assert replace_blueprint(old_references, 14)
-    completions = client.query("textDocument/completion", choose(uri, old_references, 6, "refs.", True))
-    assert not {"left", "right", "coins"} & {item["label"] for item in completions}, completions
-
-    named_nodes = common + "print(scene.nodes.)\n"
-    assert replace_blueprint(named_nodes, 15)
-    choices = client.query("textDocument/completion", choose(uri, named_nodes, 6, "nodes.", True))
-    assert {item["label"] for item in choices} == {"left_panel", "coins"}, choices
-    named_nodes = common + 'print(scene.nodes["right panel"].nodes.close_button.)\n'
-    assert replace_blueprint(named_nodes, 16)
-    choices = client.query("textDocument/completion", choose(uri, named_nodes, 6, "close_button.", True))
-    names = {item["label"] for item in choices}
-    assert {"pressed", "activate", "text", "set_text", "bounds"} <= names and "set_canvas" not in names, choices
-    named_nodes = common + "print(scene.nodes.left_panel.nodes.caption_label.text)\n"
-    assert replace_blueprint(named_nodes, 17) == []
-    hover = client.query("textDocument/hover", choose(uri, named_nodes, 6, "text"))
-    assert hover["contents"]["value"] == "text : string", hover
-    definition = client.query("textDocument/definition", choose(uri, named_nodes, 6, "caption_label"))
-    assert definition["uri"] == expected_uri, definition
-    contents = client.query("blit/blueprintContents", {"uri": expected_uri}).splitlines()
-    assert contents[definition["range"]["start"]["line"]].startswith("caption_label : LABEL"), contents
-    named_nodes = common + "print(widgets.text(scene.nodes.same))\n"
-    assert replace_blueprint(named_nodes, 18) == []
-    definition = client.query("textDocument/definition", choose(uri, named_nodes, 6, "same"))
-    assert definition is None, definition
-    named_nodes = common + 'print(scene.nodes["right p\n'
-    assert replace_blueprint(named_nodes, 19)
-    [choice] = client.query("textDocument/completion", choose(uri, named_nodes, 6, "right p", True))
-    assert choice["label"] == "right panel" and choice["textEdit"]["newText"] == "right panel", choice
-
-    assert client.query("shutdown") is None
-    client.send("exit")
-    assert client.proc.wait(timeout=8) == 0
-    assert not client.proc.stderr.read()
-
-    with Client() as plain:
-        plain.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
-        plain.send("initialized")
-        plain.send("textDocument/didOpen", {"textDocument": {
-            "uri": uri, "languageId": "blit", "version": 1, "text": valid}})
-        assert plain.diagnostics(uri, 1) == []
-        direct = plain.query("textDocument/definition", target)
-        assert direct["uri"] == (assets / "HUD ζ.ui").as_uri()
-        plain.query("shutdown")
-        plain.send("exit")
-        assert plain.proc.wait(timeout=8) == 0
 
 with tempfile.TemporaryDirectory(prefix="blit member discovery ") as temporary, Client() as client:
     root = Path(temporary).resolve()
@@ -1630,7 +1223,9 @@ fn destination() -> vec2 return current.target end
                                           "positions[0].", "by_id[0].", "destination().",
                                           "current.bounds.position.", "current.route(vec2(0, 0))."), 2):
         choices = member_choices(expression, version)
-        assert {"x", "y", "move_toward", "dot"} <= choices.keys(), (expression, choices)
+        assert {"x", "y", "move_toward", "dot", "abs", "floor", "ceil", "round", "trunc",
+                "perpendicular"} <= choices.keys(), (expression, choices)
+        assert choices["round"]["detail"] == "fn round(digits : number = optional) -> vec2"
         assert choices["move_toward"]["detail"] == "fn move_toward(target : vec2, delta : float) -> vec2"
         assert choices["dot"]["detail"] == "fn dot(other : vec2) -> number"
 
@@ -1642,10 +1237,16 @@ fn destination() -> vec2 return current.target end
     choices = member_choices("vec2.", 12)
     assert {"length", "dot", "move_toward", "reflect"} <= choices.keys() and "x" not in choices, choices
     assert choices["dot"]["detail"] == "fn dot(vector : vec2, other : vec2) -> number"
+    assert {"UP", "DOWN", "LEFT", "RIGHT", "ZERO", "ONE", "abs", "floor", "ceil", "round", "trunc",
+            "perpendicular"} <= choices.keys(), choices
+    assert choices["UP"]["kind"] == 21 and "vec2(0, -1)" in choices["UP"]["documentation"]["value"]
+    assert choices["round"]["detail"] == "fn round(vector : vec2, digits : number = optional) -> vec2"
     choices = member_choices("rect.", 13)
-    assert {"center", "contains", "intersection", "grow"} <= choices.keys() and "position" not in choices, choices
+    assert {"center", "contains", "intersection", "grow", "EMPTY"} <= choices.keys() and "position" not in choices, choices
     choices = member_choices("color.", 14)
-    assert {"from_hsv", "to_hsv", "lighten", "darken", "lerp"} <= choices.keys() and "a" not in choices, choices
+    assert {"from_hsv", "to_hsv", "lighten", "darken", "lerp", "invert", "with_alpha",
+            "WHITE", "BLACK", "TRANSPARENT", "RED", "GREEN", "BLUE", "YELLOW", "CYAN", "MAGENTA",
+            "GRAY"} <= choices.keys() and "a" not in choices, choices
 
     source = setup + "print(current.target.dot(global_target), color.from_hsv(120, 1, 1), rect.center(current.bounds))\n"
     client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 15},
@@ -1696,6 +1297,67 @@ fn destination() -> vec2 return current.target end
         [edit] = edits[file]
         assert edit["range"]["start"] == location["position"] and edit["newText"] == "navigate", edit
 
+    choices = member_choices("current.bounds.", 18)
+    assert {"left", "right", "top", "bottom", "position", "size", "grow"} <= choices.keys(), choices
+    choices = member_choices("color(128).", 19)
+    assert {"invert", "with_alpha", "lighten", "r", "a"} <= choices.keys(), choices
+    assert choices["with_alpha"]["detail"] == "fn with_alpha(alpha : byte) -> color", choices
+
+    values = setup + "print(vec2.UP, current.bounds.right, current.target.round(2), color.WHITE.with_alpha(128))"
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 20},
+                                           "contentChanges": [{"text": values}]})
+    assert client.diagnostics(uri, 20) == []
+    for token, detail in (("UP", "UP : vec2\nvec2(0, -1)"), ("right", "right : number\nRead-only."),
+                          ("round", "fn round(digits : number = optional) -> vec2"),
+                          ("with_alpha", "fn with_alpha(alpha : byte) -> color")):
+        hover = client.query("textDocument/hover", choose(uri, values, 7, token))
+        assert hover["contents"]["value"] == detail, hover
+    assert "`vec2.UP = vec2(0, -1)`" in client.query("blit/builtinReference", {"type": "vec2"})
+    rectangle_reference = client.query("blit/builtinReference", {"type": "rect"})
+    scalar_constructor = "fn rect(x : number, y : number, width : number, height : number) -> rect"
+    vector_constructor = "fn rect(position : vec2, size : vec2) -> rect"
+    assert scalar_constructor in rectangle_reference and vector_constructor in rectangle_reference
+    assert "`right : number` (read-only)" in rectangle_reference
+
+    (root / "badge.svg").write_text('<svg viewBox="0 0 2 2"/>', encoding="utf-8")
+    graphics = """import animation
+import camera
+import draw
+import image
+import tilemap
+picture := image.load("badge.svg")
+part := image.slice(picture, rect(vec2.ZERO, vec2.ONE))
+draw.blit(part, rect(1, 2, 3, 4))
+map := tilemap.create(3, 3, 8, 8)
+cell := vec2(1, 1)
+tilemap.set(map, cell, 0, layer = "Ground")
+tilemap.set_layer(map, "Ground", tint = color.GRAY)
+"""
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 21},
+                                           "contentChanges": [{"text": graphics}]})
+    assert client.diagnostics(uri, 21) == []
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 6, "rect"))
+    assert [item["label"] for item in hint["signatures"][1]["parameters"]] == ["image", "bounds"], hint
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 6, "vec2.ONE"))
+    assert [item["label"] for item in hint["signatures"]] == [scalar_constructor, vector_constructor], hint
+    assert hint["activeSignature"] == 1 and hint["activeParameter"] == 1, hint
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 7, "3, 4"))
+    assert hint["activeSignature"] == 0 and hint["activeParameter"] == 2, hint
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 10, "layer = ", True))
+    assert hint["activeSignature"] == 1 and hint["activeParameter"] == 3, hint
+    hover = client.query("textDocument/hover", choose(uri, graphics, 7, "blit("))
+    assert "image or canvas or animator" in hover["contents"]["value"] and "vec2 or rect" in hover["contents"]["value"], hover
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 11, "tint = ", True))
+    assert hint["activeParameter"] == 5, hint
+    assets = client.query("textDocument/completion", choose(uri, graphics, 5, '"bad', True))
+    assert any(item["label"] == "badge.svg" for item in assets), assets
+
+    unfinished = graphics + "camera."
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 22},
+                                           "contentChanges": [{"text": unfinished}]})
+    items = client.query("textDocument/completion", choose(uri, unfinished, 12, "camera.", True))
+    assert {"bounds", "visible_bounds"} <= {item["label"] for item in items}, items
+
     client.query("shutdown")
     client.send("exit")
     assert client.proc.wait(timeout=8) == 0
@@ -1715,144 +1377,8 @@ fn destination() -> vec2 return current.target end
             assert installed.proc.wait(timeout=8) == 0
 
 
-with tempfile.TemporaryDirectory(prefix="blit component completion ") as temporary, Client() as client:
-    root = Path(temporary).resolve()
-    fixture = blit_run(root, "author.bl", """
-import ui
-import fs
-import json
-fs.write_text("fruit.blitdefs", json.encode({version := 1, id := "shared-fruit", enums := [
-    {id := "shared-e", name := "SharedFruit", values := [{id := "gold", name := "GOLD", description := "Shared golden fruit"}]}
-]}))
-doc := {control := ui.control.PANEL, contract := {
-    shared := [{path := "fruit.blitdefs", id := "shared-fruit"}],
-    properties := [{id := "caption", name := "caption", type := "string", default := "Apple", description := "Displayed item name"},
-                   {id := "choice", name := "choice", type := "enum", definition := "e1", default := "red"},
-                   {id := "shared-choice", name := "shared_choice", type := "enum", definition := "shared-e", default := "gold"},
-                   {id := "inventory", name := "inventory", type := "dict", definition := "d1", array := true, default := [{}]}],
-    dictionaries := [{id := "d1", name := "Item", fields := [
-        {id := "name", name := "name", type := "string", default := "Apple", description := "Inventory item name"},
-        {id := "qty", name := "quantity", type := "number", default := 1}
-    ]}],
-    enums := [{id := "e1", name := "FruitType", description := "Fruit appearance", values := [{id := "red", name := "RED"}, {id := "green", name := "GREEN", description := "Green appearance"}]},
-              {id := "e2", name := "OtherFruit", values := [{id := "red", name := "RED"}]}],
-    signals := [{id := "selected", name := "selected", parameters := [{id := "name", name := "item", type := "string"}]}]
-}}
-ui.save_blueprint("card.ui", doc)
-free(doc)
-parent := {control := ui.control.VBOX, contract := {shared := [{path := "fruit.blitdefs", id := "shared-fruit"}]},
-    children := [{component := "card.ui", properties := {name := "card"}}]}
-ui.save_blueprint("parent.ui", parent)
-free(parent)
-""")
-    assert fixture.returncode == 0 and not fixture.stderr, fixture
-    client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
-    client.send("initialized")
-    uri = (root / "caller.bl").as_uri()
-    base = 'import ui as widgets\ncard := widgets.load("card.ui")\n'
-    source = base + 'print(widgets.get_property(card, "ca"))\n'
-    client.send("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "blit", "version": 1, "text": source}})
-    assert any(item["code"] == "BL3102" for item in client.diagnostics(uri, 1))
-    choices = client.query("textDocument/completion", choose(uri, source, 2, '"ca', True))
-    assert {item["label"] for item in choices} == {"caption"}, choices
-    assert "string" in choices[0]["detail"] and "Displayed item name" in choices[0]["detail"]
-    source = base + 'print(widgets.get_property(card, "caption"))\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": source}]})
-    assert client.diagnostics(uri, 2) == []
-    hover = client.query("textDocument/hover", choose(uri, source, 2, "caption", False))
-    assert "Displayed item name" in hover["contents"]["value"], hover
-    source = base + 'print(widgets.enum_value(card, "FruitType", "G"))\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 3}, "contentChanges": [{"text": source}]})
-    assert any(item["code"] == "BL3102" for item in client.diagnostics(uri, 3))
-    choices = client.query("textDocument/completion", choose(uri, source, 2, '"G', True))
-    assert {item["label"] for item in choices} == {"GREEN"}, choices
-    source = base + 'event := widgets.component_signal(card, "selected")\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 4}, "contentChanges": [{"text": source}]})
-    assert client.diagnostics(uri, 4) == []
-    hover = client.query("textDocument/hover", choose(uri, source, 2, "selected"))
-    assert "signal selected(item : string)" in hover["contents"]["value"], hover
-    source = base + 'data := widgets.get_property(card, "inventory")\nprint(data[0].na)\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 5}, "contentChanges": [{"text": source}]})
-    assert client.diagnostics(uri, 5) == []
-    choices = client.query("textDocument/completion", choose(uri, source, 3, ".na", True))
-    assert {item["label"] for item in choices} == {"name"}, choices
-    source = source.replace(".na)", ".name)")
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 6}, "contentChanges": [{"text": source}]})
-    assert client.diagnostics(uri, 6) == []
-    hover = client.query("textDocument/hover", choose(uri, source, 3, "name"))
-    assert "Inventory item name" in hover["contents"]["value"], hover
-    for version, source, line, fragment, expected in (
-        (7, base + 'print(card.properties.ca)\n', 2, '.ca', {"caption"}),
-        (8, base + 'print(card.properties.)\n', 2, 'properties.', {"caption", "choice", "inventory"}),
-        (9, base + 'card.properties.ca = "Orange"\n', 2, '.ca', {"caption"}),
-        (10, base + 'items := card.properties.inventory\nprint(items[0].na)\nfree(items)\n', 3, '.na', {"name"}),
-        (11, base + 'parent := widgets.load("parent.ui")\nparent.nodes.card.properties.ca = "Orange"\n', 3, 'properties.ca', {"caption"}),
-    ):
-        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": source}]})
-        choices = client.query("textDocument/completion", choose(uri, source, line, fragment, True))
-        assert expected <= {item["label"] for item in choices}, (version, choices)
-    source = base + 'card.properties.caption = "Orange"\nprint(card.properties.caption)\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 12}, "contentChanges": [{"text": source}]})
-    assert client.diagnostics(uri, 12) == []
-    for line in (2, 3):
-        hover = client.query("textDocument/hover", choose(uri, source, line, "caption"))
-        assert "string" in hover["contents"]["value"] and "Displayed item name" in hover["contents"]["value"], hover
-    source = base + 'card.properties.caption = 17\nprint(card.properties.missing)\nprint(card.properties.inventory[0].name)\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 13}, "contentChanges": [{"text": source}]})
-    warnings = client.diagnostics(uri, 13)
-    assert all(any(message in item["message"] for item in warnings) for message in ("incompatible", "unknown public component property", "owned snapshot")), warnings
-    source = base + 'items := card.properties.inventory\nprint(items[0].name)\nfree(items)\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 14}, "contentChanges": [{"text": source}]})
-    assert client.diagnostics(uri, 14) == []
-    hover = client.query("textDocument/hover", choose(uri, source, 3, "name"))
-    assert "Inventory item name" in hover["contents"]["value"], hover
-    for version, source, line, fragment, expected in (
-        (15, base + 'print(card.en)\n', 2, '.en', {"enums"}),
-        (16, base + 'print(card.enums.)\n', 2, 'enums.', {"FruitType", "OtherFruit", "SharedFruit"}),
-        (17, base + 'print(card.enums.Fru)\n', 2, '.Fru', {"FruitType"}),
-        (18, base + 'print(card.enums.FruitType.)\n', 2, 'FruitType.', {"RED", "GREEN"}),
-        (19, base + 'print(card.enums.FruitType.G)\n', 2, '.G', {"GREEN"}),
-        (20, base + 'parent := widgets.load("parent.ui")\nprint(parent.nodes.card.enums.SharedFruit.)\n', 3, 'SharedFruit.', {"GOLD"}),
-    ):
-        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": source}]})
-        choices = client.query("textDocument/completion", choose(uri, source, line, fragment, True))
-        assert expected <= {item["label"] for item in choices}, (version, choices)
-    source = base + 'card.properties.choice = card.enums.FruitType.GREEN\nprint(card.enums.SharedFruit.GOLD)\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 21}, "contentChanges": [{"text": source}]})
-    assert client.diagnostics(uri, 21) == []
-    for line, fragment, description in ((2, "FruitType", "Fruit appearance"), (2, "GREEN", "Green appearance"), (3, "GOLD", "Shared golden fruit")):
-        hover = client.query("textDocument/hover", choose(uri, source, line, fragment))
-        assert description in hover["contents"]["value"], hover
-    source = base + 'print(card.enums.Unknown.RED)\nprint(card.enums.FruitType.MISSING)\ncard.properties.choice = card.enums.OtherFruit.RED\ncard.properties.choice = "unknown"\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 22}, "contentChanges": [{"text": source}]})
-    warnings = client.diagnostics(uri, 22)
-    assert len(warnings) == 4 and all(item["code"] == "BL3102" for item in warnings), warnings
-    assert all(any(message in item["message"] for item in warnings) for message in ("unknown component enum", "unknown component enum member", "enum value is incompatible")), warnings
-    source = base + 'apple := card.enums.OtherFruit.RED\ncard.properties.choice = apple\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 23}, "contentChanges": [{"text": source}]})
-    assert any("enum value is incompatible" in item["message"] for item in client.diagnostics(uri, 23))
-    for version, statement, diagnostic in (
-        (24, "view := card.enums", "require a complete enum member"),
-        (25, "view := card.enums.FruitType", "require a complete enum member"),
-        (26, "card.enums.FruitType.GREEN = \"red\"", "read-only"),
-    ):
-        source = base + statement + "\n"
-        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": source}]})
-        assert any(diagnostic in item["message"] for item in client.diagnostics(uri, version))
-    source = base + 'parent := widgets.load("parent.ui")\nparent.nodes.card.properties.shared_choice = parent.enums.SharedFruit.GOLD\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 27}, "contentChanges": [{"text": source}]})
-    assert client.diagnostics(uri, 27) == []
-    source = base + 'card.properties.shared_choice = card.enums.FruitType.RED\nwidgets.set_property(card, "choice", widgets.enum_value(card, "SharedFruit", "GOLD"))\n'
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 28}, "contentChanges": [{"text": source}]})
-    warnings = client.diagnostics(uri, 28)
-    assert len(warnings) == 2 and all("enum value is incompatible" in item["message"] for item in warnings), warnings
-    client.query("shutdown")
-    client.send("exit")
-    assert client.proc.wait(timeout=8) == 0
-
-
 rejected = subprocess.run([BINARY, "--stdio"], input=b"Content-Length: 9000000\r\n\r\n",
                           capture_output=True, timeout=8)
 assert rejected.returncode == 1 and not rejected.stdout and b"protocol message" in rejected.stderr
 
-print("LSP protocol, source overlays, scoped blueprint navigation, rename, completion, and formatting verified")
+print("LSP protocol, source overlays, rename, completion, and formatting verified")

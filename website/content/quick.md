@@ -27,8 +27,9 @@ free(coins)
 
 ## color
 ```blit
-sky := color.from_hsv(210, 0.5, 1)
-print(sky.r, sky.g, sky.b)
+gray := color(128, 200)
+assert(gray == color.GRAY.with_alpha(200))
+assert(color.RED.invert() == color.CYAN)
 ```
 
 ## string

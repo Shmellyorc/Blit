@@ -1,9 +1,8 @@
 # Project manifests
 
-`blit.project` is ordinary JSON. Its directory owns the paths used by the
-publisher, source runtime and BlitUI. Publishing settings remain at the top
-level; the optional `ui` object only controls authoring. An empty object is
-a valid manifest. `blit new DIRECTORY` and `blit init [DIRECTORY]` generate it.
+`blit.project` is ordinary JSON. Its directory owns the source and resource
+paths for the runtime and publisher. An empty object is a valid manifest.
+`blit new DIRECTORY` and `blit init [DIRECTORY]` generate it.
 
 ```json
 {
@@ -13,23 +12,12 @@ a valid manifest. `blit new DIRECTORY` and `blit init [DIRECTORY]` generate it.
   "entry": "main.bl",
   "assets": {"include": ["assets/**"], "exclude": ["**/*.psd"]},
   "package": {"embedded": true, "compression": true},
-  "targets": {"demo": {"target": "linux-x64", "tags": ["demo"]}},
-  "ui": {
-    "components": ["assets/ui/components"],
-    "preview": {"width": 960, "height": 540, "scale": 1},
-    "snap": {"enabled": true, "grid": 8, "alignment": true}
-  }
+  "targets": {"demo": {"target": "linux-x64", "tags": ["demo"]}}
 }
 ```
 
 ## Discovery and resource paths
 
-- Run `blitui` in your project's integrated terminal. The closest
-  `blit.project` in the working directory or its ancestors opens without the
-  chooser. Outside a project the chooser opens, including recent projects.
-- `blitui /path/to/blit.project` opens an exact file. `blitui assets/ui/screen.ui`
-  searches upward from the blueprint's directory. An invalid nearest manifest
-  is reported; it is not ignored in favor of an ancestor.
 - Run `blit build` from the project or a descendant. Use
   `blit build --project /path/to/blit.project --profile demo` to select a
   manifest explicitly. An explicit directory selects that directory, not an
@@ -39,21 +27,17 @@ a valid manifest. `blit new DIRECTORY` and `blit init [DIRECTORY]` generate it.
   configuration; check-only compilation does not read manifests (use `--root`
   to check a nested script with project-root imports).
 
-Tidelight Survey's blueprint at `assets/ui/hud.ui` references
-`assets/art/plates.png` from its project directory. Load it from
-`examples/tidelight` or use the same paths in your own game.
+Choose the demo profile from a project subdirectory, or select the manifest
+explicitly from any working directory.
 
-```blit
-import ui
-
-hud := ui.load("assets/ui/hud.ui")
-free(hud)
+```sh
+blit build --profile demo
+blit build --project /path/to/blit.project --profile demo
 ```
 
-The preview uses the same paths. Selected blueprints and
-themes bring their required runtime images, fonts and themes into the pack
-under the existing [publishing rules](publishing.md). The source manifest is
-not a runtime asset.
+Package resources with project-relative paths. Texture font definitions use
+PNG paths relative to their descriptor. The publisher includes required sheets
+for every selected texture font. See the [publishing rules](publishing.md).
 
 ## Settings
 
@@ -77,53 +61,18 @@ The supported targets are `linux-x64`, `linux-arm64`, `windows-x64`,
 backend selection, file dependencies and platform-specific requirements.
 `xpack.json` remains the separate format for expansion packs.
 
-The `ui` settings are independent of publishing globs:
-
-| Setting | Meaning and default |
-| --- | --- |
-| `ui.assets` | General discovery locations; defaults to the project directory (`["."]`). Scans skip hidden entries and filesystem links. |
-| `ui.blueprints`, `ui.themes` | Additional discovery locations; files and directories are allowed. |
-| `ui.components` | Locations whose `.ui` files appear as components. When omitted, discovered `.ui` files under directories named `components` are classified as components. |
-| `ui.resources` | Named associations to project-relative resources. |
-| `ui.preview` | `width` and `height` from 1 to 65536, `scale` from 0.01 to 64. Supply all three when set; defaults to 960 × 540 at 100%. |
-| `ui.snap` | `enabled`, `grid` (1–65536), and `alignment`. Supply all three when set; defaults to off, 8 and on, respectively. |
-| `ui.editor` | Shared `layout_guides`, `show_grid`, `pixel_snap` defaults. Show Grid follows snapping unless set explicitly. Unknown legacy preference data is preserved. |
-
-**Save preview defaults** only updates the authoring section. Recent projects,
-open documents and recovery drafts are not stored in the manifest.
-
 ## Compatibility and migration
 
-Automatic discovery prefers `blit.project` to legacy files and never merges
-them on load. Without a canonical manifest, publishing still supports
-`publish.json` in the working or explicit entry directory, and BlitUI still
-supports version 1 `.uiproject` workspaces. An explicitly named legacy file
-can be opened for compatibility; in BlitUI, the legacy game-root safeguard
-still applies. If a folder contains several legacy UI manifests and no
-canonical manifest, specify the one to open.
-
-For an existing game, run the following from the directory containing
-`publish.json` and `game.uiproject`:
+Publishing prefers `blit.project` and can still read a standalone
+`publish.json` in the working or explicit entry directory. Run `blit migrate`
+from the project directory, or pass the directory as an argument. The command
+copies the publishing settings into a new `blit.project` and preserves the
+original `publish.json`.
 
 ```sh
-blit migrate game.uiproject
-blitui blit.project
+blit migrate
 blit build
 ```
-
-Or use `blit migrate` when there is only one legacy workspace. The command
-keeps all publishing values and moves the workspace's discovery, preview,
-snapping and editor settings into `ui`; it removes only the duplicate legacy
-identity and format version from the new representation. It does not move
-assets, change resource paths, overwrite an existing `blit.project` or delete
-either input file. Keep the legacy UI file until any drafts created under it
-have been recovered. When there is only a publisher or only a UI manifest,
-the same command migrates that file. If legacy names or IDs disagree with the
-existing publishing identity (including default values), reconcile them
-explicitly before retrying. For old UI-only IDs that are not valid publishing
-IDs, choose a dotted ID explicitly. Run migration at the original resource
-root; for a workspace rooted elsewhere, reconcile the roots and referenced
-paths before combining them.
 
 ## JSON Schema and editors
 

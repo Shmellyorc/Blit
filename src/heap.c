@@ -15,8 +15,6 @@
 #include "tile_world.h"
 #include "pathfinding.h"
 #include "particles.h"
-#include "ui.h"
-#include "ui_blueprint_runtime.h"
 
 #include <inttypes.h>
 #include <stdlib.h>
@@ -86,8 +84,6 @@ struct ManagedObject {
         PhysicsJoint *physics_joint;
         Sound *sound;
         AnimationDef *animation;
-        UiThemeResource *ui_theme;
-        UiPreparedBlueprint *ui_blueprint;
         Animator *animator;
         Tween *tween;
         Tilemap *tilemap;
@@ -97,7 +93,6 @@ struct ManagedObject {
         size_t room_index;
         PathGrid *path_grid;
         ParticleEmitter *particles;
-        UiNode *ui;
         NetworkHost *network;
         InternetSocket *socket;
         WebTransfer *web;
@@ -199,9 +194,6 @@ const char *heap_status_message(HeapStatus status)
     case HEAP_UNCOPYABLE_TILE_ROOM: return "cannot deep copy a collection that owns a tile room";
     case HEAP_UNCOPYABLE_PATH_GRID: return "cannot deep copy a collection that owns a path grid";
     case HEAP_UNCOPYABLE_PARTICLE_EMITTER: return "cannot deep copy a collection that owns a particle emitter";
-    case HEAP_UNCOPYABLE_UI: return "cannot deep copy a collection that owns a UI node";
-    case HEAP_UI_CHILDREN: return "expected an owned array of unattached UI nodes";
-    case HEAP_UI_TREE: return "invalid UI parent, cycle or tree limit";
     case HEAP_UNCOPYABLE_ARCHIVE: return "cannot deep copy a collection that owns an archive";
     case HEAP_UNCOPYABLE_TIMER: return "cannot deep copy a collection that owns a timer";
     case HEAP_UNCOPYABLE_CANVAS: return "cannot deep copy a collection that owns a canvas";
@@ -223,11 +215,7 @@ static const ManagedObject *get_object(const Heap *heap, ObjectHandle handle)
 static const ManagedObject *value_object(const Heap *heap, ObjectHandle handle, ValueKind kind)
 {
     const ManagedObject *object = get_object(heap, handle);
-    if (!object || object->kind == kind) {
-        return object;
-    }
-    return object->kind == VALUE_UI_NODE && (kind == VALUE_UI_REFS || kind == VALUE_UI_NODES) ?
-           object : NULL;
+    return object && object->kind == kind ? object : NULL;
 }
 
 bool heap_reference_live(const Heap *heap, Value value)
@@ -668,12 +656,6 @@ static void retire_object(Heap *heap, uint32_t index)
         path_grid_destroy(object->path_grid);
     } else if (object->kind == VALUE_PARTICLE_EMITTER) {
         particles_destroy(object->particles);
-    } else if (object->kind == VALUE_UI_THEME) {
-        ui_theme_release(object->ui_theme);
-    } else if (object->kind == VALUE_UI_BLUEPRINT) {
-        ui_blueprint_release(object->ui_blueprint);
-    } else if (object->kind == VALUE_UI_NODE) {
-        ui_destroy(object->ui);
     } else if (object->kind == VALUE_NET_HOST) {
         network_host_destroy(object->network);
     } else if (object->kind == VALUE_SOCKET) {
@@ -1216,10 +1198,10 @@ HeapStatus heap_get_camera(Heap *heap, Value value, Camera **result)
     return status;
 }
 
-void heap_update_cameras(Heap *heap, double seconds)
+void heap_update_cameras(Heap *heap, double seconds, Vec2 size)
 {
     for (Camera *camera = heap->cameras; camera; camera = camera->next) {
-        camera_update(camera, seconds);
+        camera_update(camera, seconds, size);
     }
 }
 
@@ -1415,24 +1397,6 @@ HeapStatus heap_get_sound(Heap *heap, Value value, Sound **result)
     return status;
 }
 
-HeapStatus heap_make_ui_theme(Heap *heap, UiThemeResource *theme, uint64_t frame, AllocationSite site, Value *result)
-{
-    return create_object(heap, (ManagedObject){.kind = VALUE_UI_THEME, .ui_theme = theme}, frame, site, result);
-}
-
-HeapStatus heap_get_ui_theme(Heap *heap, Value value, UiThemeResource **result)
-{
-    ManagedObject *object;
-    HeapStatus status = resolve_managed(heap, value, &object);
-    if (status == HEAP_OK) {
-        if (object->kind != VALUE_UI_THEME) {
-            return HEAP_ELEMENT_TYPE;
-        }
-        *result = object->ui_theme;
-    }
-    return status;
-}
-
 HeapStatus heap_make_animation(Heap *heap, AnimationDef *definition, uint64_t frame, AllocationSite site, Value *result)
 {
     return create_object(heap, (ManagedObject){.kind = VALUE_ANIMATION, .animation = definition}, frame, site, result);
@@ -1585,96 +1549,6 @@ HeapStatus heap_get_particle_emitter(Heap *heap, Value value, ParticleEmitter **
         *result = object->particles;
     }
     return status;
-}
-
-HeapStatus heap_make_ui(Heap *heap, UiNode *node, uint64_t frame, AllocationSite site, Value *result)
-{
-    ManagedObject object = {.kind = VALUE_UI_NODE, .ui = node, .array = {.element = TYPE_ANY}};
-    HeapStatus status = create_object(heap, object, frame, site, result);
-    if (status == HEAP_OK) {
-        ui_set_handle(node, result->as.object.handle);
-    }
-    return status;
-}
-
-static HeapStatus resolve_ui(Heap *heap, Value value, ManagedObject **result)
-{
-    return value.kind == VALUE_UI_NODE ? resolve_managed(heap, value, result) : HEAP_ELEMENT_TYPE;
-}
-
-HeapStatus heap_get_ui(Heap *heap, Value value, UiNode **result)
-{
-    ManagedObject *object;
-    HeapStatus status = resolve_ui(heap, value, &object);
-    if (status == HEAP_OK) {
-        *result = object->ui;
-    }
-    return status;
-}
-
-HeapStatus heap_make_ui_blueprint(Heap *heap, UiPreparedBlueprint *blueprint, uint64_t frame,
-                                  AllocationSite site, Value *result)
-{
-    return create_object(heap, (ManagedObject){.kind = VALUE_UI_BLUEPRINT, .ui_blueprint = blueprint}, frame, site, result);
-}
-
-HeapStatus heap_get_ui_blueprint(Heap *heap, Value value, UiPreparedBlueprint **result)
-{
-    if (value.kind != VALUE_UI_BLUEPRINT) return HEAP_ELEMENT_TYPE;
-    ManagedObject *object;
-    HeapStatus status = resolve_managed(heap, value, &object);
-    if (status == HEAP_OK) *result = object->ui_blueprint;
-    return status;
-}
-
-Value heap_ui_ref(const UiNode *node)
-{
-    return node ? (Value){VALUE_UI_NODE, {.object = {.handle = ui_handle(node)}}} : (Value){.kind = VALUE_NIL};
-}
-
-UiNode *heap_ui_node(const Heap *heap, ObjectHandle handle)
-{
-    const ManagedObject *object = get_object(heap, handle);
-    return object && object->kind == VALUE_UI_NODE ? object->ui : NULL;
-}
-
-HeapStatus heap_ui_signal(Heap *heap, Value parent, UiEvent event, const SignalInfo *definition,
-                          uint64_t frame, AllocationSite site, Value *result)
-{
-    ManagedObject *owner;
-    HeapStatus status = resolve_ui(heap, parent, &owner);
-    if (status != HEAP_OK) {
-        return status;
-    }
-    if (event == UI_EVENT_ANIMATION_FINISHED) {
-        Value animator = {.kind = VALUE_ANIMATOR, .as.object.handle = ui_animator_handle(owner->ui)};
-        return heap_animator_signal(heap, animator, ANIMATION_FINISHED, definition, frame, site, result);
-    }
-    ObjectHandle existing = ui_signal(owner->ui, event);
-    if (existing.generation) {
-        *result = (Value){VALUE_SIGNAL, {.object = {.handle = existing}}};
-        return HEAP_OK;
-    }
-    if (!ui_prepare_signal(owner->ui, event)) return HEAP_NO_MEMORY;
-    Array *array = &owner->array;
-    if (!reserve(&array->data, &array->capacity, array->count + 1, sizeof(Entry))) {
-        return HEAP_NO_MEMORY;
-    }
-    Value signal;
-    status = heap_make_signal(heap, definition, frame, site, &signal);
-    if (status != HEAP_OK) {
-        return status;
-    }
-    ObjectHandle identity = parent.as.object.handle;
-    owner = &heap->objects[identity.index];
-    ManagedObject *child = &heap->objects[signal.as.object.handle.index];
-    child->owner = identity;
-    child->claim = 0;
-    array = &owner->array;
-    *result = heap_borrow(signal);
-    ((Entry *)array->data)[array->count++] = (Entry){.value = *result, .owned = true};
-    ui_set_signal(owner->ui, event, signal.as.object.handle);
-    return HEAP_OK;
 }
 
 HeapStatus heap_make_network_host(Heap *heap, NetworkHost *host, uint64_t frame, AllocationSite site, Value *result)
@@ -2916,318 +2790,6 @@ HeapStatus heap_array_remove(Heap *heap, Value value, size_t index, uint64_t fra
     return remove_entry(heap, object, index, frame, result);
 }
 
-static bool reserve_ui_children(ManagedObject *parent, size_t count)
-{
-    return ui_reserve_children(parent->ui, ui_child_count(parent->ui) + count) &&
-           reserve(&parent->array.data, &parent->array.capacity, parent->array.count + count, sizeof(Entry));
-}
-
-static void own_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
-{
-    Array *owned = &parent->array;
-    note_ownership_transfer(heap, child, parent);
-    child->owner = handle_of(heap, parent);
-    child->claim = 0;
-    if (has_lifecycle(child)) mark_lifecycle_children(heap, parent, pending_lifecycle(child));
-    ((Entry *)owned->data)[owned->count++] = (Entry){.value = heap_ui_ref(child->ui), .owned = true};
-}
-
-static void attach_ui(Heap *heap, ManagedObject *parent, ManagedObject *child, bool internal)
-{
-    own_ui(heap, parent, child);
-    if (internal) ui_attach_private(parent->ui, child->ui);
-    else ui_attach(parent->ui, child->ui);
-}
-
-static size_t ui_child_slot(const ManagedObject *parent, ObjectHandle child)
-{
-    const Entry *entries = parent->array.data;
-    for (size_t i = parent->array.count; i-- > 0;) {
-        if (entries[i].owned && entries[i].value.kind == VALUE_UI_NODE &&
-            object_handle_equal(entries[i].value.as.object.handle, child)) {
-            return i;
-        }
-    }
-    return SIZE_MAX;
-}
-
-HeapStatus heap_ui_set_tooltip(Heap *heap, Value owner_value, Value tooltip_value, uint64_t delay)
-{
-    if (heap_mutation_blocked(heap, owner_value) || heap_mutation_blocked(heap, tooltip_value)) return HEAP_MUTATION_GUARDED;
-    ManagedObject *owner;
-    HeapStatus status = resolve_ui(heap, owner_value, &owner);
-    if (status != HEAP_OK) return status;
-    UiNode *old = ui_tooltip(owner->ui);
-    ManagedObject *tooltip = NULL;
-    if (tooltip_value.kind != VALUE_NIL) {
-        status = resolve_ui(heap, tooltip_value, &tooltip);
-        if (status != HEAP_OK) return status;
-        if (tooltip->ui == old) {
-            ui_bind_tooltip(owner->ui, old, delay);
-            return HEAP_OK;
-        }
-        if (!ui_accepts_tooltip(owner->ui, tooltip->ui) ||
-            owned_by(heap, owner_value.as.object.handle, tooltip_value.as.object.handle)) return HEAP_UI_TREE;
-        if (!has_claim(tooltip, tooltip_value)) return HEAP_BORROWED;
-        if (tooltip->active_iterators) return HEAP_ITERATING;
-        if (!ui_prepare_tooltip(owner->ui)) return HEAP_NO_MEMORY;
-    }
-    if (!tooltip && !old) return HEAP_OK;
-    if (owner->active_iterators) return HEAP_ITERATING;
-    Array *array = &owner->array;
-    size_t slot = SIZE_MAX;
-    ObjectHandle old_handle = {0};
-    if (old) {
-        old_handle = ui_handle(old);
-        slot = ui_child_slot(owner, old_handle);
-        if (slot == SIZE_MAX) return HEAP_UI_TREE;
-        if (heap_mutation_blocked(heap, heap_ui_ref(old))) return HEAP_MUTATION_GUARDED;
-        if (heap->objects[old_handle.index].active_iterators) return HEAP_ITERATING;
-        if (lifecycle_release_blocked(heap, old_handle)) return HEAP_LIFECYCLE_REENTRY;
-    } else if (!reserve(&array->data, &array->capacity, array->count + 1, sizeof(Entry))) {
-        return HEAP_NO_MEMORY;
-    }
-    if (old) {
-        Entry *entry = (Entry *)array->data + slot;
-        --array->count;
-        memmove(entry, entry + 1, (array->count - slot) * sizeof *entry);
-    }
-    if (tooltip) own_ui(heap, owner, tooltip);
-    ui_bind_tooltip(owner->ui, tooltip ? tooltip->ui : NULL, delay);
-    if (old) destroy_tree(heap, old_handle.index);
-    return HEAP_OK;
-}
-
-HeapStatus heap_ui_adopt_value(Heap *heap, Value node, Value value)
-{
-    ManagedObject *owner, *child;
-    HeapStatus status = resolve_ui(heap, node, &owner);
-    if (status == HEAP_OK) status = resolve_managed(heap, value, &child);
-    if (status != HEAP_OK) return status;
-    if (child->owner.generation || !has_claim(child, value) ||
-        (value.kind != VALUE_DICT && value.kind != VALUE_SIGNAL && value.kind != VALUE_ANIMATOR)) return HEAP_ELEMENT_TYPE;
-    if (heap_mutation_blocked(heap, node) || heap_mutation_blocked(heap, value)) return HEAP_MUTATION_GUARDED;
-    Array *array = &owner->array;
-    if (!reserve(&array->data, &array->capacity, array->count + 1, sizeof(Entry))) return HEAP_NO_MEMORY;
-    ((Entry *)array->data)[array->count++] = make_entry(heap, owner, value, true);
-    return HEAP_OK;
-}
-
-const char *heap_ui_animate(Heap *heap, Value owner, AnimationSystem *system, const GameClock *clock,
-                            AnimationDef *definition, Text initial, bool autoplay, double speed,
-                            uint64_t frame, AllocationSite site)
-{
-    UiNode *node;
-    HeapStatus status = heap_get_ui(heap, owner, &node);
-    if (status != HEAP_OK) return heap_status_message(status);
-    if (!system || !clock) return "AnimatedImage requires an animation system";
-    bool created = definition == NULL;
-    const char *failure = created ? animation_sequence(&definition) : NULL;
-    Animator *player = NULL;
-    if (!failure) failure = animation_instance(system, definition, true, false, &player);
-    if (created) animation_release(definition);
-    if (!failure) failure = animation_speed(player, speed, clock);
-    if (!failure && (initial.length || animation_clip_count(animation_definition(player)))) {
-        failure = animation_select(player, initial, clock);
-        if (!failure && autoplay) failure = animation_play(player, animation_current_clip(player),
-                                                           ANIMATION_FORWARD, -1, true, clock);
-    }
-    if (failure) {
-        animation_destroy_player(player);
-        return failure;
-    }
-    Value animator;
-    status = heap_make_animator(heap, player, frame, site, &animator);
-    if (status != HEAP_OK) {
-        animation_destroy_player(player);
-        return heap_status_message(status);
-    }
-    status = heap_ui_adopt_value(heap, owner, animator);
-    if (status != HEAP_OK) {
-        heap_free(heap, animator);
-        return heap_status_message(status);
-    }
-    return ui_bind_animator(node, player, animator.as.object.handle);
-}
-
-HeapStatus heap_ui_adopt_children(Heap *heap, Value parent_value, Value children)
-{
-    ManagedObject *parent, *array;
-    HeapStatus status = resolve_ui(heap, parent_value, &parent);
-    if (status != HEAP_OK) {
-        return status;
-    }
-    status = resolve_array(heap, children, &array);
-    if (status != HEAP_OK) {
-        return status;
-    }
-    size_t count = array->array.count;
-    if (count > ui_child_limit(parent->ui) - ui_public_child_count(parent->ui) ||
-        !has_claim(array, children) || (count && is_packed(array->array.element)) ||
-        owned_by(heap, parent_value.as.object.handle, children.as.object.handle)) {
-        return HEAP_UI_CHILDREN;
-    }
-    if (array->active_iterators) {
-        return HEAP_ITERATING;
-    }
-    const Entry *entries = array->array.data;
-    for (size_t i = 0; i < count; ++i) {
-        Value value = entries[i].value;
-        ManagedObject *child;
-        if (!entries[i].owned || resolve_ui(heap, value, &child) != HEAP_OK || ui_parent(child->ui) ||
-            !object_handle_equal(child->owner, children.as.object.handle)) {
-            return HEAP_UI_CHILDREN;
-        }
-        if (!ui_accepts_child(parent->ui, child->ui) ||
-            owned_by(heap, parent_value.as.object.handle, value.as.object.handle)) {
-            return HEAP_UI_TREE;
-        }
-    }
-    if (!reserve_ui_children(parent, count)) {
-        return HEAP_NO_MEMORY;
-    }
-    for (size_t i = 0; i < count; ++i) {
-        ManagedObject *child = &heap->objects[entries[i].value.as.object.handle.index];
-        attach_ui(heap, parent, child, false);
-    }
-    array->array.count = 0;
-    destroy_tree(heap, children.as.object.handle.index);
-    return HEAP_OK;
-}
-
-HeapStatus heap_guard_ui(Heap *heap, Value tree, HeapMutationGuard *guard)
-{
-    ManagedObject *object;
-    HeapStatus status = resolve_ui(heap, tree, &object);
-    if (status != HEAP_OK) return status;
-    *guard = (HeapMutationGuard){.object = tree.as.object.handle, .previous = heap->mutation_guards};
-    heap->mutation_guards = guard;
-    adjust_iterator_counts(heap, guard->object, 1, true);
-    return HEAP_OK;
-}
-
-HeapStatus heap_ui_adopt_row(Heap *heap, Value parent_value, Value child_value, uint64_t factory_frame)
-{
-    ManagedObject *parent, *child;
-    HeapStatus status = resolve_ui(heap, parent_value, &parent);
-    if (status == HEAP_OK) status = resolve_ui(heap, child_value, &child);
-    if (status != HEAP_OK) return status;
-    if (!has_claim(child, child_value) || child->root.frame != factory_frame || ui_parent(child->ui)) return HEAP_BORROWED;
-    if (!ui_accepts_item_content(parent->ui, child->ui) || owned_by(heap, parent_value.as.object.handle, child_value.as.object.handle))
-        return HEAP_UI_TREE;
-    if (child->active_iterators) return HEAP_ITERATING;
-    if (!reserve_ui_children(parent, 1)) return HEAP_NO_MEMORY;
-    attach_ui(heap, parent, child, true);
-    return HEAP_OK;
-}
-
-HeapStatus heap_ui_discard_row(Heap *heap, Value parent_value, uint64_t frame)
-{
-    ManagedObject *parent;
-    HeapStatus status = resolve_ui(heap, parent_value, &parent);
-    if (status != HEAP_OK) return status;
-    size_t count = ui_private_child_count(parent->ui);
-    if (!ui_has_items(parent->ui) || !count) return HEAP_UI_TREE;
-    UiNode *child = ui_child(parent->ui, count - 1);
-    ObjectHandle handle = ui_handle(child);
-    size_t slot = ui_child_slot(parent, handle);
-    if (slot == SIZE_MAX) return HEAP_UI_TREE;
-    if (heap->objects[handle.index].active_iterators) return HEAP_ITERATING;
-    Value value;
-    status = remove_entry(heap, parent, slot, frame, &value);
-    if (status != HEAP_OK) return status;
-    ui_detach(child);
-    return heap_free(heap, value);
-}
-
-HeapStatus heap_ui_reserve(Heap *heap, Value value, size_t children)
-{
-    ManagedObject *parent;
-    HeapStatus status = resolve_ui(heap, value, &parent);
-    if (status != HEAP_OK) return status;
-    return reserve_ui_children(parent, children) ? HEAP_OK : HEAP_NO_MEMORY;
-}
-
-static HeapStatus add_ui_child(Heap *heap, Value parent_value, Value child_value, bool reparent, bool internal)
-{
-    if (heap_mutation_blocked(heap, parent_value) || heap_mutation_blocked(heap, child_value))
-        return HEAP_MUTATION_GUARDED;
-    ManagedObject *parent, *child;
-    HeapStatus status = resolve_ui(heap, parent_value, &parent);
-    if (status != HEAP_OK) {
-        return status;
-    }
-    status = resolve_ui(heap, child_value, &child);
-    if (status != HEAP_OK) {
-        return status;
-    }
-    const UiNode *old_node = ui_parent(child->ui);
-    if (ui_item_content(child->ui) || ui_file_dialog_owner(child->ui)) return HEAP_UI_TREE;
-    if (old_node == parent->ui) {
-        return HEAP_OK;
-    }
-    if (!ui_accepts_child(parent->ui, child->ui) ||
-        owned_by(heap, parent_value.as.object.handle, child_value.as.object.handle)) {
-        return HEAP_UI_TREE;
-    }
-    ManagedObject *old = NULL;
-    size_t slot = SIZE_MAX;
-    if (old_node && reparent) {
-        old = &heap->objects[ui_handle(old_node).index];
-        slot = ui_child_slot(old, child_value.as.object.handle);
-        if (slot == SIZE_MAX) {
-            return HEAP_UI_TREE;
-        }
-    } else if (!has_claim(child, child_value)) {
-        return HEAP_BORROWED;
-    }
-    if (child->active_iterators || !reserve_ui_children(parent, 1)) {
-        return child->active_iterators ? HEAP_ITERATING : HEAP_NO_MEMORY;
-    }
-    if (old) {
-        Entry *entries = old->array.data;
-        --old->array.count;
-        memmove(entries + slot, entries + slot + 1, (old->array.count - slot) * sizeof *entries);
-    }
-    attach_ui(heap, parent, child, internal);
-    return HEAP_OK;
-}
-
-HeapStatus heap_ui_add(Heap *heap, Value parent, Value child, bool reparent)
-{
-    return add_ui_child(heap, parent, child, reparent, false);
-}
-
-HeapStatus heap_ui_add_private(Heap *heap, Value parent, Value child)
-{
-    return add_ui_child(heap, parent, child, false, true);
-}
-
-HeapStatus heap_ui_detach(Heap *heap, Value parent_value, Value child_value, uint64_t frame, Value *result)
-{
-    if (heap_mutation_blocked(heap, parent_value) || heap_mutation_blocked(heap, child_value))
-        return HEAP_MUTATION_GUARDED;
-    ManagedObject *parent, *child;
-    HeapStatus status = resolve_ui(heap, parent_value, &parent);
-    if (status != HEAP_OK) {
-        return status;
-    }
-    status = resolve_ui(heap, child_value, &child);
-    if (status != HEAP_OK) {
-        return status;
-    }
-    size_t slot = ui_child_slot(parent, child_value.as.object.handle);
-    if (slot == SIZE_MAX || ui_parent(child->ui) != parent->ui || ui_kind(child->ui) == UI_TOOLTIP ||
-        ui_item_content(child->ui) || ui_file_dialog_owner(child->ui)) {
-        return HEAP_UI_TREE;
-    }
-    status = remove_entry(heap, parent, slot, frame, result);
-    if (status == HEAP_OK) {
-        ui_detach(child->ui);
-    }
-    return status;
-}
-
 static HeapStatus truncate_collection(Heap *heap, ManagedObject *object, size_t count)
 {
     Array *array = &object->array;
@@ -3863,18 +3425,6 @@ static HeapStatus clone_storage(Heap *heap, ObjectHandle handle, uint64_t frame,
     }
     if (source->kind == VALUE_PARTICLE_EMITTER) {
         return HEAP_UNCOPYABLE_PARTICLE_EMITTER;
-    }
-    if (source->kind == VALUE_UI_NODE) {
-        return HEAP_UNCOPYABLE_UI;
-    }
-    if (source->kind == VALUE_UI_THEME) {
-        UiThemeResource *theme = source->ui_theme;
-        ui_theme_retain(theme);
-        HeapStatus status = heap_make_ui_theme(heap, theme, frame, site, result);
-        if (status != HEAP_OK) {
-            ui_theme_release(theme);
-        }
-        return status;
     }
     if (source->kind == VALUE_ANIMATION) {
         AnimationDef *definition = source->animation;

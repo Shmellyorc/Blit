@@ -18,6 +18,7 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
     #define STRICT ASSET_PATH_CASE_SENSITIVE
     #define WRITE ASSET_PATH_OUTPUT
     #define IMAGE_EXTENSIONS "png,jpg,jpeg,bmp,webp"
+    #define IMAGE_INPUT_EXTENSIONS IMAGE_EXTENSIONS ",svg"
     #define SOUND_EXTENSIONS "wav,flac,mp3,ogg"
     #ifdef FT_CONFIG_OPTION_USE_BROTLI
     #define WOFF_EXTENSIONS "woff,woff2"
@@ -25,7 +26,6 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
     #define WOFF_EXTENSIONS "woff"
     #endif
     #define PATH(base, extensions, flags) {ASSET_PATH_##base, extensions, flags, 0}
-    #define AUTHOR(extensions, flags, root) {ASSET_PATH_RELATIVE, extensions, FILES | STRICT | (flags), root}
     static const NativeAssetPath paths[NATIVE_COUNT][3] = {
         [NATIVE_PATH_JOIN] = {PATH(PROJECT, NULL, FILES | DIRS), {ASSET_PATH_PROJECT, NULL, FILES | DIRS, 1}},
         [NATIVE_PATH_NORMALIZE] = {PATH(PROJECT, NULL, FILES | DIRS)},
@@ -70,9 +70,9 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
         [NATIVE_SYSTEM_OPEN_FILE] = {[1] = PATH(CURRENT, NULL, FILES | DIRS)},
         [NATIVE_SYSTEM_SAVE_FILE] = {[1] = PATH(CURRENT, NULL, FILES | DIRS | WRITE)},
         [NATIVE_SYSTEM_OPEN_FOLDER_DIALOG] = {[1] = PATH(CURRENT, NULL, DIRS)},
-        [NATIVE_IMAGE_LOAD] = {PATH(PROJECT, IMAGE_EXTENSIONS, FILES)},
+        [NATIVE_IMAGE_LOAD] = {PATH(PROJECT, IMAGE_INPUT_EXTENSIONS, FILES)},
         [NATIVE_IMAGE_SAVE] = {[1] = PATH(PROJECT, IMAGE_EXTENSIONS, FILES | WRITE)},
-        [NATIVE_FONT_CREATE] = {PATH(PROJECT, IMAGE_EXTENSIONS, FILES)},
+        [NATIVE_FONT_CREATE] = {PATH(PROJECT, IMAGE_INPUT_EXTENSIONS, FILES)},
         [NATIVE_FONT_LOAD] = {PATH(PROJECT, "ttf,ttc,otf,otc," WOFF_EXTENSIONS ",bdf,pcf,pfa,pfb,cff,cid,fnt,fon,texturefont", FILES)},
         [NATIVE_AUDIO_LOAD] = {PATH(PROJECT, SOUND_EXTENSIONS, FILES)},
         [NATIVE_AUDIO_STREAM] = {PATH(PROJECT, SOUND_EXTENSIONS, FILES)},
@@ -80,37 +80,19 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
         [NATIVE_INPUT_SAVE_BINDINGS] = {PATH(PROJECT, NULL, FILES | WRITE)},
         [NATIVE_TILEMAP_LOAD] = {PATH(PROJECT, "tmj,json,ldtk,ldtkl", FILES)},
         [NATIVE_TILEMAP_LOAD_WORLD] = {PATH(PROJECT, "ldtk,world,json", FILES)},
-        [NATIVE_UI_LOAD] = {PATH(PROJECT, "ui", FILES | STRICT)},
-        [NATIVE_UI_BLUEPRINT] = {PATH(PROJECT, "ui", FILES | STRICT)},
-        [NATIVE_UI_READ_BLUEPRINT] = {AUTHOR("ui", LOCAL, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_CHECK_BLUEPRINT] = {AUTHOR("ui", LOCAL, 2), PATH(CURRENT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_SAVE_BLUEPRINT] = {AUTHOR("ui", WRITE, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_PREVIEW_BLUEPRINT] = {AUTHOR("ui", 0, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_LOAD_THEME] = {PATH(PROJECT, "uitheme", FILES | STRICT)},
-        [NATIVE_UI_READ_THEME] = {AUTHOR("uitheme", LOCAL, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_SAVE_THEME] = {AUTHOR("uitheme", WRITE, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_PREVIEW_THEME] = {[1] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_READ_DEFINITIONS] = {AUTHOR("blitdefs", LOCAL, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_SAVE_DEFINITIONS] = {AUTHOR("blitdefs", WRITE, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_ASSET_REVISION] = {AUTHOR("ui,uitheme,blitdefs", 0, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_OPEN_PROJECT] = {PATH(CURRENT, "ui,uiproject", FILES | DIRS | STRICT)},
-        [NATIVE_UI_SAVE_PROJECT] = {PATH(CURRENT, "uiproject", FILES | STRICT | WRITE)},
-        [NATIVE_UI_REBUILD_PROJECT] = {[1] = PATH(VIRTUAL, "ui,blitdefs", FILES)},
-        [NATIVE_UI_FILEDIALOG] = {PATH(PROJECT, NULL, DIRS | LOCAL)},
-        [NATIVE_UI_SET_FILE_DIALOG_LOCATION] = {[1] = PATH(VIRTUAL, NULL, DIRS)},
         [NATIVE_SCENE_ADD] = {PATH(SCENE, "bl", FILES | STRICT)},
         [NATIVE_SCENE_GET] = {PATH(SCENE, "bl", FILES | STRICT)},
         [NATIVE_SCENE_REPLACE] = {[1] = PATH(SCENE, "bl", FILES | STRICT)},
-        [NATIVE_RESOURCE_WATCH] = {[1] = PATH(PROJECT, IMAGE_EXTENSIONS "," SOUND_EXTENSIONS,
+        [NATIVE_RESOURCE_WATCH] = {[1] = PATH(PROJECT, IMAGE_INPUT_EXTENSIONS "," SOUND_EXTENSIONS,
                                              FILES | LOCAL | ASSET_PATH_CONFINED)},
-        [NATIVE_RESOURCE_PRELOAD] = {PATH(PROJECT, IMAGE_EXTENSIONS, FILES | ASSET_PATH_ARRAY),
+        [NATIVE_RESOURCE_PRELOAD] = {PATH(PROJECT, IMAGE_INPUT_EXTENSIONS, FILES | ASSET_PATH_ARRAY),
                                     PATH(PROJECT, SOUND_EXTENSIONS, FILES | ASSET_PATH_ARRAY)},
         [NATIVE_LOCALE_LOAD] = {PATH(PROJECT, "json", FILES)},
     };
-    #undef AUTHOR
     #undef PATH
     #undef WOFF_EXTENSIONS
     #undef SOUND_EXTENSIONS
+    #undef IMAGE_INPUT_EXTENSIONS
     #undef IMAGE_EXTENSIONS
     #undef WRITE
     #undef STRICT

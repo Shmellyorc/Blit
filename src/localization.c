@@ -532,14 +532,6 @@ void localization_release_parameters(LocaleParameters *parameters)
     *parameters = (LocaleParameters){0};
 }
 
-void localization_destroy_binding(LocaleBinding *binding)
-{
-    if (binding) {
-        value_release(binding->key);
-        localization_release_parameters(&binding->parameters);
-        free(binding);
-    }
-}
 
 static void format_number(const UNumberFormatter *format, Value value, UFormattedNumber *result, UErrorCode *error)
 {

@@ -22,6 +22,38 @@ are written as format 5, which needs a compatible player. Other programs use
 format 4. Rebuild from source when changing SDK versions, and ship the entire
 new package. [Compiled programs](publishing.md#compiled-programs)
 
+### Canvases and filtering
+
+New canvases use the window's drawable density while retaining their declared
+drawing coordinates. If a pass needs an exact pixel grid or its exported
+image must have particular dimensions, create a fixed-resolution canvas.
+
+```blit
+import canvas
+import window
+
+low_resolution := canvas.create(320, 180, canvas.resolution.FIXED,
+    filter = window.filter.NEAREST)
+free(low_resolution)
+```
+
+Set sampling on the destination window or canvas. Remove `linear` arguments
+from `draw.blit` and `blit` calls. `blit.displace` still accepts
+`map_linear` for its displacement map. `canvas.to_image` returns the
+backing raster and `canvas.size` returns the logical dimensions. Use
+`canvas.pixel_size` to query the backing dimensions before readback.
+Recompile programs containing the earlier canvas or rendering signatures.
+[Canvas reference](library.md#canvases)
+
+`draw.blit` accepts a destination rectangle wherever a position was used.
+The rectangle sizes the selected region before any explicit scale. Keep
+using a position for the source's natural size. A camera with map bounds
+now smooths toward the nearest permitted focus, so the view slows as it
+approaches an edge. Use `camera.bounds` for the authored map limit and
+`camera.visible_bounds` for the visible world rectangle.
+When the position and size are already vectors, use `rect(position, size)`.
+The four-number form `rect(x, y, width, height)` remains available.
+
 ### Maps and ownership
 
 Existing LDtk and Tiled map assets work with the imported layer names. The
@@ -32,20 +64,6 @@ borrows and owns temporary argument arrays. Images,
 sounds and fonts may keep an unused backing in the bounded asset cache after
 the last owner is released. Keep calling `free` according to ownership.
 [Entity factories](library.md#entity-factories)
-
-### Retained UI and authored assets
-
-Existing runtime UI code can keep its authoring and attachment APIs. Review
-helpers that used to adopt through borrowed parameters as described below.
-The `.ui` loader accepts formats 1
-and 2. The Designer saves format 2 and supports shared `.blitdefs` resources,
-public properties, custom signals and reusable components. Keep definitions,
-blueprints, themes and their referenced images or fonts together when
-publishing. Existing `.refs` lookups continue to work. New scoped `.nodes`,
-`.properties` and `.enums` accessors are optional. Instances have independent
-property values. Use explicit text size to scale a texture font, or leave the
-size unset to use its native pixel dimensions. Check the layout and caption
-alignment when reopening older UI files. [BlitUI](blitui.md)
 
 ### Browser publishing
 
@@ -132,11 +150,10 @@ free(detached)
 Avoid calling `describe([1, 2, 3])` directly. The function borrows the
 anonymous allocation, and a BL5002 warning identifies the lost owner. To
 return an owning child, create it within the function and return its owning
-dictionary. For UI helpers, return newly created controls to the caller that
-owns the parent. To transfer through a helper using existing collection
-operations, pass an owned carrier collection by borrow and use `remove` on
+dictionary. To transfer through a helper using existing collection operations,
+pass an owned carrier collection by borrow and use `remove` on
 that carrier to detach the owner inside the helper. The caller frees the
-empty carrier. The Designer and Tidelight examples use these patterns.
+empty carrier.
 
 Leak warnings are emitted on normal shutdown. If a game aborts or the debugger
 terminates it, defers still unwind and a fatal error retains its location and
@@ -206,11 +223,37 @@ Use `blit.blend_mode` for drawing and particle blending, for example
 `particles.style(emitter, blend = blit.blend_mode.ADD)`. Pass a
 `blit.mask_mode` value to `blit.push_mask`.
 
-Use `font.align` and `font.direction` in measurement, drawing and UI typography.
-For example, `draw.text("Title", vec2(0, 12), wrap = 320, align = font.align.CENTER)`
-centers the title in a logical width of 320 pixels. Compare the result of
-`locale.direction()` to `font.direction.LTR` or `font.direction.RTL`.
-Catalog JSON accepts the existing lowercase direction strings.
+Compare the result of `locale.direction()` to `font.direction.LTR` or
+`font.direction.RTL`. Catalog JSON accepts the existing lowercase
+direction strings.
+
+## Text bounds and alignment
+
+Supply a `vec2` or `rect` as the second argument of `draw.text` and
+`font.measure`. If a named draw call used `position`, rename it to
+`bounds`. Add `vec2(0, 0)` to existing measure calls that need a single
+unwrapped line. Move the old wrapping width into the rectangle width.
+Use the height you have available for the text, or zero to wrap from a
+top-aligned origin.
+
+For the former horizontal-only left, center and right options, use
+`font.align.TOP_LEFT`, `font.align.TOP_CENTER` and `font.align.TOP_RIGHT`.
+For example, this centers a title horizontally across 320 pixels while
+keeping its top at y = 12.
+
+```blit
+import canvas
+import draw
+import font
+
+surface := canvas.create(320, 64)
+draw.target(surface)
+draw.text("Title", rect(0, 12, 320, 0), align = font.align.TOP_CENTER)
+free(surface)
+```
+
+Measurement now reports the text block width and full height. Keep the
+desired area width separately when sizing backgrounds.
 
 ## Audio enum options
 
@@ -259,18 +302,6 @@ drawing. For example, call `particles.shape(emitter, particles.shape_type.CIRCLE
 to emit over a circle and `particles.style(emitter, particles.primitive.CIRCLE)`
 to draw circles. Pass a `particles.collision_mode` member when overriding
 the default collision behavior.
-
-## UI alignment and themes
-
-Pass `ui.align` members for horizontal and vertical layout. For example,
-`ui.style(panel, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)`
-stretches the panel horizontally and centers it vertically. Caption alignment
-in `ui.typography` uses `font.align`.
-
-Use `ui.theme_create()` and `ui.set_theme(root, theme)` to share appearance
-settings across a UI tree. Existing `ui.theme(node, ...)` calls still set a
-subtree palette and can override shared theme colors. Buttons center captions
-by default. An explicit `font.align.LEFT` now left-aligns button captions.
 
 ## Scene transition options
 

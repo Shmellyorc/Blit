@@ -16,17 +16,12 @@ def fingerprint():
     for name in [
         "src/native.c",
         "src/static_methods.def",
+        "src/value_methods.def",
         "src/bytecode.h",
         "src/types.c",
         "src/types.h",
         "src/game_value.c",
         "src/date.c",
-        "src/ui.c",
-        "src/ui.h",
-        "src/ui_controls.def",
-        "src/ui_registry.c",
-        "src/ui_registry.h",
-        "src/ui_style_properties.def",
         "website/catalog.c",
         "website/content/catalog.tsv",
     ]:

@@ -16,7 +16,7 @@ dict - Look up values by key, or collect the keys and values into separate array
 draw - Draw shapes, sprites and text on the window or a canvas. Later calls draw over earlier ones.
 easing compare-the-halfway-point Turn progress from 0 to 1 into a smooth start, a gradual stop or a bounce.
 enum choose-a-state Give each game state a name. Check a value before using it as an enum member.
-font measure-a-label Measure text before placing a label. Use the same font and size when you draw it.
+font size-a-dialogue-box-to-its-text Measure against the available width and use the resulting height to size the background.
 fs write-a-log Read assets and write saves. Use a stream when you need only part of a file.
 geometry hit-test-a-button Test whether a click lands inside a button or two shapes overlap.
 grid trace-a-row Convert positions to cells, find neighbors and trace lines across a board.
@@ -57,8 +57,6 @@ time pause-for-a-moment Measure frame time and schedule work on the game clock o
 timer wait-for-a-timer Check whether a timer is running and listen for completion.
 tween move-halfway Animate a value over time, chain actions or run several changes together.
 udp send-a-udp-datagram Send individual packets when the receiver can tolerate loss or reordering.
-ui respond-to-a-button Build menus and HUDs from controls, arrange them in containers and handle input.
-ui_node respond-to-a-button Read a control’s position, update its appearance and connect its signals.
 vec2 move-a-copy Represent a position, direction or speed with a pair of coordinates.
 window draw-the-first-frame Open a game window and choose how logical pixels fit the display.
 ws exchange-a-message Keep a WebSocket open to send and receive messages while a game runs.

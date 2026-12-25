@@ -18,12 +18,19 @@ typedef struct {
 
 bool text_color_run(TextColorCursor *cursor, Text chunk, TextColorRun *style, bool *changed);
 
-typedef enum { TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT, TEXT_ALIGN_COUNT } TextAlign;
+typedef enum {
+    TEXT_ALIGN_TOP_LEFT, TEXT_ALIGN_TOP_CENTER, TEXT_ALIGN_TOP_RIGHT,
+    TEXT_ALIGN_CENTER_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER_RIGHT,
+    TEXT_ALIGN_BOTTOM_LEFT, TEXT_ALIGN_BOTTOM_CENTER, TEXT_ALIGN_BOTTOM_RIGHT, TEXT_ALIGN_COUNT,
+} TextAlign;
 typedef enum { TEXT_DIRECTION_AUTO, TEXT_DIRECTION_LTR, TEXT_DIRECTION_RTL, TEXT_DIRECTION_COUNT } TextDirection;
 
 typedef struct {
     double size;
-    double wrap;
+    double width;
+    double height;
+    bool bounded;
+    bool legacy;
     double spacing;
     double line_spacing;
     TextAlign align;
@@ -48,6 +55,7 @@ typedef struct {
     double width;
     double height;
     double size;
+    double offset_y;
     double ascent;
     double line_height;
 } TextLayout;
