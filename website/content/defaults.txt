@@ -117,3 +117,8 @@ animation.set_clip.source Omit when each frame supplies an image or image slice.
 scene.transition.linear Omit to sample with the active target's filter.
 canvas.create.filter Omit to inherit the window filter and follow subsequent window filter changes.
 canvas.set_filter.filter Omit to restore inheritance of the window filter.
+math.digits Defaults to 0 decimal places.
+vec2.digits Defaults to 0 decimal places.
+core.vec2.y Defaults to the value of x.
+core.color.g Omit when supplying one gray channel.
+core.color.b Omit for the grayscale form.

@@ -1,0 +1,8 @@
+VALUE_METHOD(VEC2, ABS, "abs", vector_self, 1, 1, VEC2)
+VALUE_METHOD(VEC2, FLOOR, "floor", vector_digits, 1, 2, VEC2)
+VALUE_METHOD(VEC2, CEIL, "ceil", vector_digits, 1, 2, VEC2)
+VALUE_METHOD(VEC2, ROUND, "round", vector_digits, 1, 2, VEC2)
+VALUE_METHOD(VEC2, TRUNC, "trunc", vector_digits, 1, 2, VEC2)
+VALUE_METHOD(VEC2, PERPENDICULAR, "perpendicular", vector_self, 1, 1, VEC2)
+VALUE_METHOD(COLOR, INVERT, "invert", color_self, 1, 1, COLOR)
+VALUE_METHOD(COLOR, WITH_ALPHA, "with_alpha", color_alpha, 2, 2, COLOR)

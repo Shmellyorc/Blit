@@ -822,7 +822,7 @@ def notes_for(mod, name, kind):
     if kind == "enum":
         return ""
     if kind == "constant":
-        if mod == "font":
+        if mod in {"font", "vec2", "rect", "color"}:
             return NOTES[mod, name]
         return {
             "PI": "Ratio of the circumference of a circle to its diameter.",

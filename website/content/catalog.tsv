@@ -12,11 +12,17 @@ core	copy	function	any	collection : any	?deep : bool
 core	type	function	string	value : any
 core	convert	function	any	value : any	to : string
 core	create	function	any	kind : string	?size : number
-core	vec2	function	vec2	x : number	y : number
+core	vec2	function	vec2	x : number	?y : number
 core	rect	function	rect	x : number	y : number	width : number	height : number
-core	color	function	color	r : byte	g : byte	b : byte	?a : byte
+core	color	function	color	r : byte	?g : byte	?b : byte	?a : byte
 core	ninepatch	function	ninepatch	source : rect	borders : rect	?mode : patch_mode	?edges : patch_fill	?center : patch_fill
 core	add	function	void	collection : dict	key : any	value : any
+vec2	UP	constant	vec2(0, -1)
+vec2	DOWN	constant	vec2(0, 1)
+vec2	LEFT	constant	vec2(-1, 0)
+vec2	RIGHT	constant	vec2(1, 0)
+vec2	ZERO	constant	vec2(0, 0)
+vec2	ONE	constant	vec2(1, 1)
 vec2	length	static	number	vector : vec2
 vec2	normalized	static	vec2	vector : vec2
 vec2	angle	static	number	vector : vec2
@@ -31,17 +37,36 @@ vec2	lerp	static	vec2	vector : vec2	target : vec2	amount : float
 vec2	move_toward	static	vec2	vector : vec2	target : vec2	delta : float
 vec2	cross	static	number	vector : vec2	other : vec2
 vec2	reflect	static	vec2	vector : vec2	normal : vec2
+vec2	abs	static	vec2	vector : vec2
+vec2	floor	static	vec2	vector : vec2	?digits : number
+vec2	ceil	static	vec2	vector : vec2	?digits : number
+vec2	round	static	vec2	vector : vec2	?digits : number
+vec2	trunc	static	vec2	vector : vec2	?digits : number
+vec2	perpendicular	static	vec2	vector : vec2
+rect	EMPTY	constant	rect(0, 0, 0, 0)
 rect	center	static	vec2	bounds : rect
 rect	contains	static	bool	bounds : rect	point : vec2
 rect	intersects	static	bool	bounds : rect	other : rect
 rect	intersection	static	any	bounds : rect	other : rect
 rect	merge	static	rect	bounds : rect	other : rect
 rect	grow	static	rect	bounds : rect	amount : float
+color	WHITE	constant	#ffffffff
+color	BLACK	constant	#000000ff
+color	TRANSPARENT	constant	#00000000
+color	RED	constant	#ff0000ff
+color	GREEN	constant	#00ff00ff
+color	BLUE	constant	#0000ffff
+color	YELLOW	constant	#ffff00ff
+color	CYAN	constant	#00ffffff
+color	MAGENTA	constant	#ff00ffff
+color	GRAY	constant	#808080ff
 color	from_hsv	static	color	hue : float	saturation : float	value : float	?alpha : byte
 color	lerp	static	color	color : color	target : color	amount : float
 color	to_hsv	static	dict	color : color
 color	lighten	static	color	color : color	amount : float
 color	darken	static	color	color : color	amount : float
+color	invert	static	color	color : color
+color	with_alpha	static	color	color : color	alpha : byte
 patch	ninepatch	function	ninepatch	source : rect	borders : rect	?mode : patch_mode	?edges : patch_fill	?center : patch_fill
 math	div	function	number	left : number	right : number
 math	clamp	function	number	value : number	minimum : number	maximum : number
@@ -61,10 +86,10 @@ math	min	function	number	left : number	right : number
 math	max	function	number	left : number	right : number
 math	abs	function	number	value : number
 math	sign	function	number	value : number
-math	floor	function	number	value : number
-math	ceil	function	number	value : number
-math	round	function	number	value : number
-math	trunc	function	number	value : number
+math	floor	function	number	value : number	?digits : number
+math	ceil	function	number	value : number	?digits : number
+math	round	function	number	value : number	?digits : number
+math	trunc	function	number	value : number	?digits : number
 math	sqrt	function	number	value : number
 math	pow	function	number	base : number	exponent : number
 math	exp	function	number	value : number
@@ -341,6 +366,7 @@ draw	target	function	void	target : any
 draw	camera	function	void	camera : any
 draw	text	function	void	text : any	bounds : vec2 or rect	?color : color	?font : any	?size : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction	?outline : float	?outline_color : color	?shadow : vec2	?shadow_color : color	?visible : int	?sdf : bool
 draw	polygon	function	void	points : array[vec2]	color : color	?filled : bool	?thickness : float
+draw	rounded_rect	function	void	bounds : rect	color : color	radius : float	?filled : bool	?thickness : float
 image	create	function	image	width : int	height : int	?color : color
 image	load	function	image	path : string
 image	decode	function	image	bytes : array
@@ -1155,12 +1181,22 @@ vec2	lerp	method	vec2	target : vec2	amount : float
 vec2	move_toward	method	vec2	target : vec2	delta : float
 vec2	cross	method	number	other : vec2
 vec2	reflect	method	vec2	normal : vec2
+vec2	abs	method	vec2
+vec2	floor	method	vec2	?digits : number
+vec2	ceil	method	vec2	?digits : number
+vec2	round	method	vec2	?digits : number
+vec2	trunc	method	vec2	?digits : number
+vec2	perpendicular	method	vec2
 rect	x	field	number
 rect	y	field	number
 rect	width	field	number
 rect	height	field	number
 rect	position	field	vec2
 rect	size	field	vec2
+rect	left	field	number
+rect	right	field	number
+rect	top	field	number
+rect	bottom	field	number
 rect	center	method	vec2
 rect	contains	method	bool	point : vec2
 rect	intersects	method	bool	other : rect
@@ -1175,6 +1211,8 @@ color	lerp	method	color	target : color	amount : float
 color	to_hsv	method	dict
 color	lighten	method	color	amount : float
 color	darken	method	color	amount : float
+color	invert	method	color
+color	with_alpha	method	color	alpha : byte
 signal	connect	method	void	listener : fn
 signal	disconnect	method	void	listener : fn
 signal	emit	method	void	...

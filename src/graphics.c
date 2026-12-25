@@ -1874,6 +1874,28 @@ const char *graphics_trail(Graphics *graphics, double retention)
     return failure;
 }
 
+const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uint32_t color,
+                                  bool *visible, double *scale)
+{
+    RenderSurface *surface = drawing_surface(graphics);
+    if (!surface) return no_window;
+    *visible = false;
+    if (!(color & 255) && surface->blend != BLEND_REPLACE) return NULL;
+    SDL_Rect clip = drawing_clip(graphics, surface);
+    unsigned outside = 15u;
+    double zoom = graphics->transform.zoom;
+    for (size_t i = 0; i < 4; ++i) {
+        Vec2 point = zoom != 0 ? camera_world_to_screen(&graphics->transform, corners[i]) : corners[i];
+        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
+            return "drawing coordinate exceeds the supported range";
+        }
+        outside &= clip_edges(clip, raster_point(graphics, surface, point));
+    }
+    *visible = !outside && clip.w && clip.h;
+    *scale = (zoom != 0 ? fabs(zoom) : 1.0) * fmax(surface->scale.x, surface->scale.y);
+    return NULL;
+}
+
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color)
 {
     RenderSurface *surface = drawing_surface(graphics);

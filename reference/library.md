@@ -76,11 +76,17 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `draw.pixel(position : vec2, color : color) -> void` | Fills the logical pixel containing the position. |
 | `draw.line(start : vec2, finish : vec2, color : color, width = 1) -> void` | Draws a centered line of the given logical width with flat ends. Coincident endpoints draw a square. |
 | `draw.rect(bounds : rect, color : color, filled = true, thickness = 1) -> void` | Draws a filled rectangle or an inward outline. |
+| `draw.rounded_rect(bounds : rect, color : color, radius : float, filled = true, thickness = 1) -> void` | Draws rounded corners with an optional inward outline. |
 | `draw.triangle(a : vec2, b : vec2, c : vec2, color : color, filled = true, thickness = 1) -> void` | Draws a filled triangle or an inward outline. Collinear points have no area. |
 | `draw.polygon(points : array[vec2], color : color, filled = true, thickness = 1) -> void` | Draws a filled or outlined simple polygon. The closing edge is implicit. |
 | `draw.circle(center : vec2, radius : float, color : color, filled = true, thickness = 1) -> void` | Draws a filled circle or an inward outline. Zero radius has no area. |
 | `draw.blit(source, position : vec2, region : rect, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0), tint = #ffffffff) -> void` | Draws an image or canvas, with optional scaling, clockwise rotation in degrees and tint. Omit the region to draw the entire source. The origin is a pivot in region-local pixels and maps to position. A negative scale mirrors that axis. The active drawing target selects nearest or linear sampling for images, animation frames and completed canvases. |
 | `draw.target(target) -> void` | Selects a canvas as the drawing target. Pass nil to draw to the logical window surface. |
+
+The radius for `draw.rounded_rect` is nonnegative and clamps to half
+the shorter side. A zero radius draws the same shape as `draw.rect`.
+An outline stays inside the bounds. It fills the rounded rectangle once
+its thickness reaches half the shorter side.
 
 Pass 3 to 128 vertices to `draw.polygon`, in either clockwise or
 counterclockwise order. The function reads the caller's array for the
@@ -2178,12 +2184,22 @@ Numeric conversion targets are `number`, `byte`, `short`, `int` and `float`. The
 | `asin(value)`, `acos(value)`, `atan(value)`, `atan2(y, x)` | Return degrees. `asin` and `acos` accept `[-1, 1]`. |
 | `min(left, right)`, `max(left, right)` | Compare numeric values exactly and return the selected original value. Equal arguments select the first. |
 | `abs(value)`, `sign(value)` | Return the absolute value or the sign as −1, 0, or 1. The absolute value of the minimum signed integer raises an overflow error. |
-| `floor(value)`, `ceil(value)`, `round(value)`, `trunc(value)` | Round down, up, to the nearest whole number with ties away from zero, or toward zero. Preserve integer arguments. |
+| `math.floor(value, digits = 0)` | Rounds toward negative infinity. |
+| `math.ceil(value, digits = 0)` | Rounds toward positive infinity. |
+| `math.round(value, digits = 0)` | Rounds to the nearest value at the requested precision, with ties away from zero. |
+| `math.trunc(value, digits = 0)` | Rounds toward zero. |
 | `sqrt(value)`, `pow(base, exponent)`, `exp(value)` | Compute square roots, powers, and the natural exponential. Invalid real domains and nonfinite results raise errors. |
 | `log(value)`, `log2(value)`, `log10(value)` | Compute logarithms of positive inputs in bases e, 2, or 10. |
 | `approximately(left, right, epsilon = 1e-9)` | Compare the absolute difference to the tolerance scaled by the greater of 1 and the operands' magnitudes. A zero tolerance uses exact float equality. |
 | `deg_to_rad(angle)`, `rad_to_deg(angle)` | Convert between degrees and radians. |
 | `lerp_angle(start, finish, amount)`, `move_toward_angle(value, target, delta)` | Follow the shortest arc in degrees. A half-turn follows the negative direction. The result remains relative to the starting angle and can lie outside `[0, 360)`. |
+
+Rounding accepts whole-number `digits` from 0 through 15. Omitting it
+rounds to whole units. Integer arguments retain their exact values.
+For floating-point inputs the result is a binary64 approximation of the
+rounded decimal value. A decimal boundary uses its nearest binary64
+representation. When the decimal step is smaller than the available
+binary64 spacing, a sufficiently large value is returned unchanged.
 
 Operations that use binary64 require exact conversion of integer arguments and reject nonfinite results.
 `math.PI`, `math.TAU` and `math.E` are binary64 constants.
@@ -2191,6 +2207,9 @@ Operations that use binary64 require exact conversion of integer arguments and r
 ```blit
 import math
 assert(math.div(-10, 4) == -2)
+assert(math.round(1004.23543, 2) == 1004.24)
+assert(math.floor(-1004.23543, 2) == -1004.24)
+assert(math.trunc(-1004.23543, 2) == -1004.23)
 ```
 
 ## Text

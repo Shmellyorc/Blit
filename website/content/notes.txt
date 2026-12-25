@@ -1,6 +1,6 @@
-core.vec2 Construct an inline vector from horizontal and vertical coordinates.
+core.vec2 Construct a vector from horizontal and vertical coordinates, or give one coordinate to set both.
 core.rect Construct a rectangle from its position and dimensions.
-core.color Construct an RGBA color from byte channels. Omitted alpha is 255.
+core.color Construct a color from three RGB channels and optional alpha. Pass a single gray channel, with optional alpha, for grayscale. Channels are whole numbers from 0 to 255.
 color.from_hsv Build an RGBA value from hue in degrees, saturation and brightness in 0..1 and optional alpha in 0..255.
 text.upper Return a new string using Unicode uppercase mappings.
 text.lower Return a new string using Unicode lowercase mappings.
@@ -213,3 +213,33 @@ animation.select Select a named clip and stop at its first frame.
 animation.definition Get an owned handle sharing a player's animation data.
 animation.set_definition Replace an instance's definition and stop its playback.
 animation.speed Read the playback speed multiplier.
+vec2.UP Unit vector pointing up in screen coordinates.
+vec2.DOWN Unit vector pointing down in screen coordinates.
+vec2.LEFT Unit vector pointing left.
+vec2.RIGHT Unit vector pointing right.
+vec2.ZERO Vector with two zero components.
+vec2.ONE Vector with two unit components.
+vec2.abs Return the absolute value of each component.
+vec2.floor Round each component toward negative infinity at the requested decimal precision.
+vec2.ceil Round each component toward positive infinity at the requested decimal precision.
+vec2.round Round each component to the nearest value at the requested decimal precision, with ties away from zero.
+vec2.trunc Round each component toward zero at the requested decimal precision.
+vec2.perpendicular Return the perpendicular vector with components `(-y, x)`.
+rect.EMPTY Rectangle with zero position and size.
+rect.left Read-only left edge, equal to `x`.
+rect.right Read-only right edge, equal to `x + width`.
+rect.top Read-only top edge, equal to `y`.
+rect.bottom Read-only bottom edge, equal to `y + height`.
+color.WHITE Opaque white.
+color.BLACK Opaque black.
+color.TRANSPARENT Fully transparent black.
+color.RED Opaque red.
+color.GREEN Opaque green.
+color.BLUE Opaque blue.
+color.YELLOW Opaque yellow.
+color.CYAN Opaque cyan.
+color.MAGENTA Opaque magenta.
+color.GRAY Opaque gray with each RGB channel set to 128.
+color.invert Invert the RGB channels and keep the original alpha.
+color.with_alpha Replace the alpha channel and keep the original RGB channels.
+draw.rounded_rect Draw a rounded rectangle with an optional inward outline. The radius clamps to half the shorter side. A zero radius draws an ordinary rectangle.

@@ -1,0 +1,209 @@
+import blit
+import camera
+import canvas
+import draw as paint
+import image
+import math
+import runtime
+import system
+import window
+
+fn equal_images(actual : image, expected : image) -> void
+    size := image.size(actual)
+    assert(image.size(expected) == size)
+    for y in size.y then
+        for x in size.x then
+            assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y))
+        end
+    end
+end
+
+fn distance_to_edge(point : vec2, bounds : rect, radius : number) -> number
+    offset := (point - bounds.center()).abs() - bounds.size / 2 + vec2(radius)
+    x := math.max(offset.x, 0)
+    y := math.max(offset.y, 0)
+    return math.sqrt(x * x + y * y) + math.min(math.max(offset.x, offset.y), 0) - radius
+end
+
+fn compare_coverage(pixels : image, bounds : rect, radius : number, thickness : number,
+                    scale : number, alpha : number) -> void
+    size := image.size(pixels)
+    checked := 0
+    for y in size.y then
+        for x in size.x then
+            distance := distance_to_edge(vec2(x + 0.5, y + 0.5) / scale, bounds, radius)
+            inside := distance < -0.3 / scale
+            outside := distance > 0.3 / scale
+            if thickness > 0 then
+                inner := bounds.grow(-thickness)
+                distance = distance_to_edge(vec2(x + 0.5, y + 0.5) / scale, inner, math.max(0, radius - thickness))
+                outside = outside or distance < -0.3 / scale
+                inside = inside and distance > 0.3 / scale
+            end
+            if inside or outside then
+                expected_alpha := 0
+                if inside then expected_alpha = alpha end
+                assert(image.get_pixel(pixels, x, y).a == expected_alpha)
+                checked += 1
+            end
+        end
+    end
+    assert(checked > size.x * size.y * 0.9)
+end
+
+window.create(144, 128, "Rounded rectangles", 36, 32, window.scale.STRETCH, hidden = true)
+fixed := canvas.create(36, 32, canvas.resolution.FIXED)
+dense := canvas.create(36, 32, canvas.resolution.WINDOW_DENSITY)
+assert(canvas.pixel_size(fixed) == vec2(36, 32))
+assert(canvas.pixel_size(dense) == vec2(144, 128))
+bounds := rect(5.125, 4.125, 21, 17)
+ink := #d0745655
+
+for index in 2 then
+    surface := fixed
+    scale := 1
+    if index == 1 then
+        surface = dense
+        scale = 4
+    end
+    paint.target(surface)
+    for outlined in 2 then
+        inner_thickness := 0
+        if outlined == 1 then inner_thickness = 2 end
+        for phase in 2 then
+            shifted := bounds
+            shifted.x += phase * 0.5
+            paint.clear(color.TRANSPARENT)
+            paint.rounded_rect(shifted, ink, radius = 5, filled = outlined == 0, thickness = 2)
+            pixels := canvas.to_image(surface)
+            compare_coverage(pixels, shifted, 5, inner_thickness, scale, ink.a)
+            free(pixels)
+        end
+        paint.clear(color.TRANSPARENT)
+        paint.rounded_rect(bounds, ink, 0, filled = outlined == 0, thickness = 2)
+        actual := canvas.to_image(surface)
+        paint.clear(color.TRANSPARENT)
+        paint.rect(bounds, ink, filled = outlined == 0, thickness = 2)
+        expected := canvas.to_image(surface)
+        equal_images(actual, expected)
+        free(actual)
+        free(expected)
+    end
+
+    tiny := rect(6.125, 5.125, 3, 2)
+    paint.clear(color.TRANSPARENT)
+    paint.rounded_rect(tiny, ink, 1000000000000, filled = false, thickness = 2)
+    actual := canvas.to_image(surface)
+    paint.clear(color.TRANSPARENT)
+    paint.rounded_rect(tiny, ink, 1)
+    expected := canvas.to_image(surface)
+    equal_images(actual, expected)
+    free(actual)
+    free(expected)
+end
+
+paint.target(fixed)
+paint.clear(color.TRANSPARENT)
+paint.rounded_rect(rect(2.125, 2, 10, 10), color.WHITE, 3)
+before_move := canvas.to_image(fixed)
+paint.clear(color.TRANSPARENT)
+paint.rounded_rect(rect(2.625, 2, 10, 10), color.WHITE, 3)
+after_move := canvas.to_image(fixed)
+assert(image.get_pixel(before_move, 2, 7) == color.WHITE and image.get_pixel(before_move, 12, 7).a == 0)
+assert(image.get_pixel(after_move, 2, 7).a == 0 and image.get_pixel(after_move, 12, 7) == color.WHITE)
+free(before_move)
+free(after_move)
+
+paint.clear(color.TRANSPARENT)
+view := camera.create(vec2(12, 8), zoom = 2, rotation = 90, offset = vec2(0.25, 0.75))
+shape := rect(10, 6, 9, 6)
+a := camera.world_to_screen(view, shape.position, vec2(36, 32))
+b := camera.world_to_screen(view, shape.position + shape.size, vec2(36, 32))
+projected := rect(math.min(a.x, b.x), math.min(a.y, b.y), math.abs(b.x - a.x), math.abs(b.y - a.y))
+clip := rect(16, 16, 8, 11)
+paint.camera(view)
+blit.push_rect(clip)
+paint.rounded_rect(shape, ink, 2, filled = false)
+blit.pop_clip()
+paint.camera(nil)
+actual := canvas.to_image(fixed)
+paint.clear(color.TRANSPARENT)
+blit.push_rect(clip)
+paint.rounded_rect(projected, ink, 4, filled = false, thickness = 2)
+blit.pop_clip()
+expected := canvas.to_image(fixed)
+equal_images(actual, expected)
+assert(image.get_pixel(actual, 16, 16).a == 0)
+assert(image.get_pixel(actual, 19, 19).a == ink.a)
+free(actual)
+free(expected)
+free(view)
+
+mask := canvas.create(10, 8, canvas.resolution.FIXED)
+paint.target(mask)
+paint.clear(color.TRANSPARENT)
+paint.rect(rect(2, 2, 5, 4), color.WHITE)
+paint.target(fixed)
+paint.clear(#202020)
+blit.push_mask(mask, vec2(5, 4))
+blit.blend(blit.blend_mode.ADD)
+paint.rounded_rect(bounds, #403020, 4)
+blit.blend(blit.blend_mode.ALPHA)
+blit.pop_clip()
+actual = canvas.to_image(fixed)
+assert(image.get_pixel(actual, 6, 8) == #202020 and image.get_pixel(actual, 9, 8) == #605040)
+free(actual)
+free(mask)
+
+try
+    paint.rounded_rect(bounds, color.WHITE, -1)
+    assert(false)
+catch message
+    assert(message == "draw.rounded_rect: radius must be finite and nonnegative")
+end
+try
+    paint.rounded_rect(bounds, color.WHITE, 4, filled = false, thickness = 0)
+    assert(false)
+catch message
+    assert(message == "draw.rounded_rect: rectangle thickness must be positive and within the supported range")
+end
+try
+    paint.rounded_rect(rect(0, 0, 1e12, 1), color.WHITE, 4)
+    assert(false)
+catch message
+    assert(message == "draw.rounded_rect: rectangle size exceeds the supported range")
+end
+
+paint.clear(color.TRANSPARENT)
+runtime.measure()
+paint.rounded_rect(rect(-100, -100, 12, 12), color.WHITE, 6)
+actual = canvas.to_image(fixed)
+stats := runtime.stats()
+assert(stats.batches == 0 and stats.vertex_uploads == 0)
+free(stats)
+free(actual)
+runtime.measure(false)
+paint.rounded_rect(rect(4, 4, 0, 12), color.WHITE, 6)
+actual = canvas.to_image(fixed)
+assert(image.get_pixel(actual, 4, 5).a == 0)
+free(actual)
+runtime.measure()
+paint.rounded_rect(bounds, color.WHITE, 4)
+paint.rounded_rect(bounds.grow(-1), ink, 4, filled = false)
+actual = canvas.to_image(fixed)
+stats = runtime.stats()
+assert(stats.batches == 1 and stats.vertex_uploads == 1)
+free(stats)
+free(actual)
+runtime.measure(false)
+
+paint.target(nil)
+paint.clear(color.BLACK)
+paint.rounded_rect(bounds, color.WHITE, 4)
+screen := system.screenshot()
+assert(image.get_pixel(screen, 5, 4) == color.BLACK and image.get_pixel(screen, 12, 10) == color.WHITE)
+free(screen)
+free(dense)
+free(fixed)
+window.close()
+print("graphics_rounded_rect verified")

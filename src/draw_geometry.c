@@ -33,6 +33,11 @@ static Vec2 subtract(Vec2 a, Vec2 b)
     return (Vec2){a.x - b.x, a.y - b.y};
 }
 
+static bool valid_rect_size(Rect bounds)
+{
+    return bounds.width >= 0 && bounds.width <= 1e9 && bounds.height >= 0 && bounds.height <= 1e9;
+}
+
 static void rect_corners(Rect rectangle, Vec2 points[4])
 {
     double right = rectangle.x + rectangle.width;
@@ -80,7 +85,7 @@ const char *draw_line(Graphics *graphics, Vec2 start, Vec2 finish, double width,
 
 const char *draw_rect(Graphics *graphics, Rect bounds, bool filled, double thickness, uint32_t color)
 {
-    if (!(bounds.width >= 0 && bounds.width <= 1e9 && bounds.height >= 0 && bounds.height <= 1e9)) {
+    if (!valid_rect_size(bounds)) {
         return "rectangle size exceeds the supported range";
     }
     if (!filled && !valid_thickness(thickness)) {
@@ -97,6 +102,67 @@ const char *draw_rect(Graphics *graphics, Rect bounds, bool filled, double thick
     rect_corners((Rect){bounds.x + thickness, bounds.y + thickness, bounds.width - thickness * 2,
                         bounds.height - thickness * 2}, inner);
     return ring(graphics, outer, inner, 4, color);
+}
+
+const char *draw_rounded_rect(Graphics *graphics, Rect bounds, double radius, bool filled, double thickness,
+                              uint32_t color)
+{
+    if (!(radius >= 0) || !isfinite(radius)) return "radius must be finite and nonnegative";
+    if (!valid_rect_size(bounds)) return "rectangle size exceeds the supported range";
+    double half_side = fmin(bounds.width, bounds.height) / 2;
+    radius = fmin(radius, half_side);
+    if (radius == 0) return draw_rect(graphics, bounds, filled, thickness, color);
+    if (!filled && !valid_thickness(thickness)) {
+        return "rectangle thickness must be positive and within the supported range";
+    }
+
+    Vec2 corners[4];
+    rect_corners(bounds, corners);
+    bool visible;
+    double scale;
+    const char *failure = graphics_shape_bounds(graphics, corners, color, &visible, &scale);
+    if (failure || !visible) return failure;
+
+    const double quarter_turn = 1.57079632679489661923;
+    enum { MAX_ARC_SEGMENTS = 128 };
+    unsigned segments = (unsigned)fmin(MAX_ARC_SEGMENTS, fmax(3, ceil(quarter_turn * sqrt(radius * scale / 2))));
+    double step = quarter_turn / segments;
+    double sine = sin(step), cosine = cos(step);
+    filled = filled || thickness >= half_side;
+    if (filled) thickness = 0;
+    double inner_radius = fmax(0, radius - thickness);
+    const Vec2 inward[] = {{1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
+    const Vec2 start[] = {{-1, 0}, {0, -1}, {1, 0}, {0, 1}};
+    Vec2 center = {bounds.x + bounds.width / 2, bounds.y + bounds.height / 2};
+    Vec2 previous_outer = {bounds.x, bounds.y + bounds.height - radius};
+    Vec2 previous_inner = {bounds.x + thickness, bounds.y + bounds.height - fmax(thickness, radius)};
+    Vec2 vertices[4 * (MAX_ARC_SEGMENTS + 1) * 6];
+    size_t count = 0;
+    for (size_t corner = 0; corner < 4; ++corner) {
+        Vec2 outer_center = add(corners[corner], (Vec2){inward[corner].x * radius, inward[corner].y * radius});
+        Vec2 inner_center = add(corners[corner], (Vec2){inward[corner].x * (thickness + inner_radius),
+                                                       inward[corner].y * (thickness + inner_radius)});
+        Vec2 direction = start[corner];
+        for (unsigned i = 0; i <= segments; ++i) {
+            if (i == segments) direction = start[(corner + 1) % 4];
+            Vec2 outer = add(outer_center, (Vec2){direction.x * radius, direction.y * radius});
+            if (filled) {
+                vertices[count++] = previous_outer;
+                vertices[count++] = outer;
+                vertices[count++] = center;
+            } else {
+                Vec2 inner = add(inner_center,
+                                 (Vec2){direction.x * inner_radius, direction.y * inner_radius});
+                quad(vertices + count, previous_outer, outer, inner, previous_inner);
+                count += 6;
+                previous_inner = inner;
+            }
+            previous_outer = outer;
+            direction = (Vec2){direction.x * cosine - direction.y * sine,
+                               direction.x * sine + direction.y * cosine};
+        }
+    }
+    return graphics_triangles(graphics, vertices, count, color);
 }
 
 const char *draw_outline(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color)

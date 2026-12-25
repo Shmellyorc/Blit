@@ -66,6 +66,8 @@ static const ParameterInfo feature_parameters[] = {{.name = TEXT("tag"), .type =
 #define RECT_SELF SELF("bounds", RECT)
 #define COLOR_SELF SELF("color", COLOR)
 static const ParameterInfo vector_self[] = {VECTOR_SELF};
+#define ROUND_DIGITS {.name = TEXT("digits"), .type = TYPE_NUMBER}
+static const ParameterInfo vector_digits[] = {VECTOR_SELF, ROUND_DIGITS};
 static const ParameterInfo vector_angle[] = {VECTOR_SELF, {.name = TEXT("angle"), .type = TYPE_NUMBER}};
 static const ParameterInfo vector_other_parameters[] = {VECTOR_SELF, {.name = TEXT("other"), .type = TYPE_VEC2}};
 static const ParameterInfo vector_lerp_parameters[] = {
@@ -80,6 +82,7 @@ static const ParameterInfo rect_point_parameters[] = {RECT_SELF, {.name = TEXT("
 static const ParameterInfo rect_other_parameters[] = {RECT_SELF, {.name = TEXT("other"), .type = TYPE_RECT}};
 static const ParameterInfo rect_amount[] = {RECT_SELF, {.name = TEXT("amount"), .type = TYPE_FLOAT}};
 static const ParameterInfo color_self[] = {COLOR_SELF};
+static const ParameterInfo color_alpha[] = {COLOR_SELF, {.name = TEXT("alpha"), .type = TYPE_BYTE}};
 static const ParameterInfo color_amount[] = {COLOR_SELF, {.name = TEXT("amount"), .type = TYPE_FLOAT}};
 static const ParameterInfo spatial_entry_parameters[] = {
     {.name = TEXT("index"), .type = TYPE_SPATIAL_INDEX}, {.name = TEXT("id"), .type = TYPE_INT},
@@ -233,6 +236,8 @@ static const ParameterInfo snap_parameters[] = {
 
 static const ParameterInfo angle_parameters[] = {NUMBER_PARAMETER("angle")};
 static const ParameterInfo math_value_parameters[] = {NUMBER_PARAMETER("value")};
+static const ParameterInfo math_round_parameters[] = {NUMBER_PARAMETER("value"), ROUND_DIGITS};
+#undef ROUND_DIGITS
 static const ParameterInfo atan2_parameters[] = {NUMBER_PARAMETER("y"), NUMBER_PARAMETER("x")};
 static const ParameterInfo pow_parameters[] = {NUMBER_PARAMETER("base"), NUMBER_PARAMETER("exponent")};
 static const ParameterInfo approximately_parameters[] = {
@@ -472,6 +477,10 @@ static const ParameterInfo draw_line_parameters[] = {
 };
 static const ParameterInfo draw_rect_parameters[] = {
     GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("color", TYPE_COLOR),
+    GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
+};
+static const ParameterInfo draw_rounded_rect_parameters[] = {
+    GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("radius", TYPE_FLOAT),
     GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
 };
 static const ParameterInfo draw_triangle_parameters[] = {
@@ -1569,11 +1578,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TYPE] = {TEXT("type"), count_parameters, 1, 1, TYPE_STRING},
     [NATIVE_CONVERT] = {TEXT("convert"), convert_parameters, 2, 2, TYPE_ANY},
     [NATIVE_CREATE] = {TEXT("create"), create_parameters, 1, 2, TYPE_ANY},
-    [NATIVE_VEC2] = {TEXT("vec2"), vec2_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_VEC2] = {TEXT("vec2"), vec2_parameters, 1, 2, TYPE_VEC2},
     [NATIVE_RECT] = {TEXT("rect"), rect_parameters, 4, 4, TYPE_RECT},
     [NATIVE_NINEPATCH] = {TEXT("ninepatch"), patch_value_parameters, 2, 5, TYPE_NINEPATCH},
     [NATIVE_BLIT_PATCH] = {TEXT("patch"), patch_draw_parameters, 3, 6, TYPE_VOID},
-    [NATIVE_COLOR] = {TEXT("color"), color_parameters, 3, 4, TYPE_COLOR},
+    [NATIVE_COLOR] = {TEXT("color"), color_parameters, 1, 4, TYPE_COLOR},
     [NATIVE_MATH_DIV] = {TEXT("div"), div_parameters, 2, 2, TYPE_NUMBER},
     [NATIVE_MATH_CLAMP] = {TEXT("clamp"), clamp_parameters, 3, 3, TYPE_NUMBER},
     [NATIVE_MATH_LERP] = {TEXT("lerp"), lerp_parameters, 3, 3, TYPE_NUMBER},
@@ -1592,10 +1601,10 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_MATH_MAX] = {TEXT("max"), div_parameters, 2, 2, TYPE_NUMBER},
     [NATIVE_MATH_ABS] = {TEXT("abs"), math_value_parameters, 1, 1, TYPE_NUMBER},
     [NATIVE_MATH_SIGN] = {TEXT("sign"), math_value_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_FLOOR] = {TEXT("floor"), math_value_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_CEIL] = {TEXT("ceil"), math_value_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_ROUND] = {TEXT("round"), math_value_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_TRUNC] = {TEXT("trunc"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_FLOOR] = {TEXT("floor"), math_round_parameters, 1, 2, TYPE_NUMBER},
+    [NATIVE_MATH_CEIL] = {TEXT("ceil"), math_round_parameters, 1, 2, TYPE_NUMBER},
+    [NATIVE_MATH_ROUND] = {TEXT("round"), math_round_parameters, 1, 2, TYPE_NUMBER},
+    [NATIVE_MATH_TRUNC] = {TEXT("trunc"), math_round_parameters, 1, 2, TYPE_NUMBER},
     [NATIVE_MATH_SQRT] = {TEXT("sqrt"), math_value_parameters, 1, 1, TYPE_NUMBER},
     [NATIVE_MATH_POW] = {TEXT("pow"), pow_parameters, 2, 2, TYPE_NUMBER},
     [NATIVE_MATH_EXP] = {TEXT("exp"), math_value_parameters, 1, 1, TYPE_NUMBER},
@@ -1847,6 +1856,12 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_LEGACY_DRAW_TEXT] = {TEXT("text"), legacy_draw_text_parameters, 2, 16, TYPE_VOID},
     [NATIVE_DRAW_TEXT] = {TEXT("text"), draw_text_parameters, 2, 15, TYPE_VOID},
     [NATIVE_DRAW_POLYGON] = {TEXT("polygon"), draw_polygon_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_DRAW_ROUNDED_RECT] = {TEXT("rounded_rect"), draw_rounded_rect_parameters, 3, 5, TYPE_VOID},
+#define VALUE_METHOD(type, member, name, params, required, count, result) \
+    [NATIVE_##type##_##member] = {TEXT(name), params + 1, required - 1, count - 1, TYPE_##result}, \
+    [NATIVE_STATIC_##type##_##member] = {TEXT(name), params, required, count, TYPE_##result},
+#include "value_methods.def"
+#undef VALUE_METHOD
     [NATIVE_IMAGE_CREATE] = {TEXT("create"), image_create_parameters, 2, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_LOAD] = {TEXT("load"), path_parameters, 1, 1, TYPE_IMAGE},
     [NATIVE_IMAGE_DECODE] = {TEXT("decode"), image_decode_parameters, 1, 1, TYPE_IMAGE},
@@ -2468,7 +2483,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
 {
     static const struct { NativeId library, first, last; } additions[] = {
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
-        {NATIVE_DRAW_CLEAR, NATIVE_DRAW_POLYGON, NATIVE_DRAW_POLYGON},
+        {NATIVE_DRAW_CLEAR, NATIVE_DRAW_POLYGON, NATIVE_DRAW_ROUNDED_RECT},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
         {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
@@ -3043,6 +3058,8 @@ static const struct { Type receiver; NativeId first, last; } method_ranges[] = {
     {TYPE_VEC2, NATIVE_VEC2_LENGTH_SQUARED, NATIVE_VEC2_REFLECT},
     {TYPE_RECT, NATIVE_RECT_CENTER, NATIVE_RECT_GROW},
     {TYPE_COLOR, NATIVE_COLOR_LERP, NATIVE_COLOR_DARKEN},
+    {TYPE_VEC2, NATIVE_VEC2_ABS, NATIVE_VEC2_PERPENDICULAR},
+    {TYPE_COLOR, NATIVE_COLOR_INVERT, NATIVE_COLOR_WITH_ALPHA},
     {TYPE_CHECKED_BINARY, NATIVE_CHECKED_READ_U8, NATIVE_CHECKED_SAVE},
 };
 
@@ -3064,10 +3081,10 @@ NativeMember native_member_at(Type type, size_t index)
         index -= count;
     }
     for (size_t i = 0; i < sizeof method_ranges / sizeof *method_ranges; ++i) {
-        if (base == method_ranges[i].receiver &&
-            index <= (size_t)(method_ranges[i].last - method_ranges[i].first)) {
-            return callable_member(&natives[method_ranges[i].first + index]);
-        }
+        if (base != method_ranges[i].receiver) continue;
+        size_t count = (size_t)(method_ranges[i].last - method_ranges[i].first) + 1;
+        if (index < count) return callable_member(&natives[method_ranges[i].first + index]);
+        index -= count;
     }
     switch (type_base(type)) {
     case TYPE_DATE: return (NativeMember){.name = date_component_name(index), .type = TYPE_NUMBER};
@@ -3128,7 +3145,58 @@ static const struct {
 #include "static_methods.def"
 #undef STATIC_EXISTING
 #undef STATIC_METHOD
+#define VALUE_METHOD(type, member, name, params, required, count, result) {TYPE_##type, NATIVE_STATIC_##type##_##member},
+#include "value_methods.def"
+#undef VALUE_METHOD
 };
+
+#define VECTOR_CONSTANT(name, x, y) {TEXT(name), {VALUE_VEC2, {.vec2 = {x, y}}}, "vec2(" #x ", " #y ")"}
+static const NativeConstant vector_constants[] = {
+    VECTOR_CONSTANT("UP", 0, -1),
+    VECTOR_CONSTANT("DOWN", 0, 1),
+    VECTOR_CONSTANT("LEFT", -1, 0),
+    VECTOR_CONSTANT("RIGHT", 1, 0),
+    VECTOR_CONSTANT("ZERO", 0, 0),
+    VECTOR_CONSTANT("ONE", 1, 1),
+};
+#undef VECTOR_CONSTANT
+
+static const NativeConstant rect_constants[] = {
+    {TEXT("EMPTY"), {VALUE_RECT, {.rect = {0, 0, 0, 0}}}, "rect(0, 0, 0, 0)"},
+};
+
+#define COLOR_CONSTANT(name, rgba) {TEXT(name), {VALUE_COLOR, {.color = UINT32_C(0x##rgba)}}, "#" #rgba}
+static const NativeConstant color_constants[] = {
+    COLOR_CONSTANT("WHITE", ffffffff),
+    COLOR_CONSTANT("BLACK", 000000ff),
+    COLOR_CONSTANT("TRANSPARENT", 00000000),
+    COLOR_CONSTANT("RED", ff0000ff),
+    COLOR_CONSTANT("GREEN", 00ff00ff),
+    COLOR_CONSTANT("BLUE", 0000ffff),
+    COLOR_CONSTANT("YELLOW", ffff00ff),
+    COLOR_CONSTANT("CYAN", 00ffffff),
+    COLOR_CONSTANT("MAGENTA", ff00ffff),
+    COLOR_CONSTANT("GRAY", 808080ff),
+};
+#undef COLOR_CONSTANT
+
+const NativeConstant *native_static_constant_at(Type type, size_t index)
+{
+    switch (type) {
+    case TYPE_VEC2: return index < sizeof vector_constants / sizeof *vector_constants ? vector_constants + index : NULL;
+    case TYPE_RECT: return index < sizeof rect_constants / sizeof *rect_constants ? rect_constants + index : NULL;
+    case TYPE_COLOR: return index < sizeof color_constants / sizeof *color_constants ? color_constants + index : NULL;
+    default: return NULL;
+    }
+}
+
+const NativeConstant *native_static_constant(Type type, Text name)
+{
+    for (size_t i = 0;; ++i) {
+        const NativeConstant *constant = native_static_constant_at(type, i);
+        if (!constant || text_equal(constant->name, name)) return constant;
+    }
+}
 
 NativeId native_static_method_at(Type type, size_t index)
 {
@@ -3166,6 +3234,10 @@ NativeId native_static_method_target(NativeId id)
 #include "static_methods.def"
 #undef STATIC_EXISTING
 #undef STATIC_METHOD
+#define VALUE_METHOD(type, member, name, params, required, count, result) \
+    case NATIVE_STATIC_##type##_##member: return NATIVE_##type##_##member;
+#include "value_methods.def"
+#undef VALUE_METHOD
     default: return NATIVE_COUNT;
     }
 }

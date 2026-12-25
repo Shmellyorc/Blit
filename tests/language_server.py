@@ -205,16 +205,19 @@ print(outer())
         "export fn area() -> rect\n    return rect(1, 2, 3, 4)\nend\n",
         encoding="utf-8")
     vector_fields = {"x", "y", "length", "normalized", "angle", "dot", "rotated", "length_squared",
-                     "distance", "distance_squared", "direction_to", "angle_to", "lerp", "move_toward", "cross", "reflect"}
+                     "distance", "distance_squared", "direction_to", "angle_to", "lerp", "move_toward", "cross", "reflect",
+                     "abs", "floor", "ceil", "round", "trunc", "perpendicular"}
     cases = [
         ("player := vec2(240, 135)\nplayer.\n", "player.", vector_fields),
         ("player : vec2 = vec2(2, 3)\nprint(player.y)\n", "player.y", {"y"}),
         ("hero := rect(1, 2, 3, 4)\nhero.\n", "hero.",
-         {"x", "y", "width", "height", "position", "size", "center", "contains", "intersects", "intersection", "merge", "grow"}),
+         {"x", "y", "width", "height", "position", "size", "left", "right", "top", "bottom",
+          "center", "contains", "intersects", "intersection", "merge", "grow"}),
         ("hero := rect(1, 2, 3, 4)\nhero.position.\n", "hero.position.", vector_fields),
         ("vec2(3, 4).normalized().\n", "normalized().", vector_fields),
-        ("tint : color = #123456\ntint.\n", "tint.", {"r", "g", "b", "a", "lerp", "to_hsv", "lighten", "darken"}),
-        ("color.\n", "color.", {"from_hsv", "lerp", "to_hsv", "lighten", "darken"}),
+        ("tint : color = #123456\ntint.\n", "tint.", {"r", "g", "b", "a", "lerp", "to_hsv", "lighten", "darken", "invert", "with_alpha"}),
+        ("color.\n", "color.", {"from_hsv", "lerp", "to_hsv", "lighten", "darken", "invert", "with_alpha",
+                              "WHITE", "BLACK", "TRANSPARENT", "RED", "GREEN", "BLUE", "YELLOW", "CYAN", "MAGENTA", "GRAY"}),
         ("import date\nnow := date.create(2026, 1, 2)\nnow.\n", "now.",
          {"year", "month", "day", "hour", "minute", "second", "offset_seconds", "timestamp"}),
         ("import time\nclock := time.timer(1)\nclock.\n", "clock.",
@@ -1203,7 +1206,9 @@ fn destination() -> vec2 return current.target end
                                           "positions[0].", "by_id[0].", "destination().",
                                           "current.bounds.position.", "current.route(vec2(0, 0))."), 2):
         choices = member_choices(expression, version)
-        assert {"x", "y", "move_toward", "dot"} <= choices.keys(), (expression, choices)
+        assert {"x", "y", "move_toward", "dot", "abs", "floor", "ceil", "round", "trunc",
+                "perpendicular"} <= choices.keys(), (expression, choices)
+        assert choices["round"]["detail"] == "fn round(digits : number = optional) -> vec2"
         assert choices["move_toward"]["detail"] == "fn move_toward(target : vec2, delta : float) -> vec2"
         assert choices["dot"]["detail"] == "fn dot(other : vec2) -> number"
 
@@ -1215,10 +1220,16 @@ fn destination() -> vec2 return current.target end
     choices = member_choices("vec2.", 12)
     assert {"length", "dot", "move_toward", "reflect"} <= choices.keys() and "x" not in choices, choices
     assert choices["dot"]["detail"] == "fn dot(vector : vec2, other : vec2) -> number"
+    assert {"UP", "DOWN", "LEFT", "RIGHT", "ZERO", "ONE", "abs", "floor", "ceil", "round", "trunc",
+            "perpendicular"} <= choices.keys(), choices
+    assert choices["UP"]["kind"] == 21 and "vec2(0, -1)" in choices["UP"]["documentation"]["value"]
+    assert choices["round"]["detail"] == "fn round(vector : vec2, digits : number = optional) -> vec2"
     choices = member_choices("rect.", 13)
-    assert {"center", "contains", "intersection", "grow"} <= choices.keys() and "position" not in choices, choices
+    assert {"center", "contains", "intersection", "grow", "EMPTY"} <= choices.keys() and "position" not in choices, choices
     choices = member_choices("color.", 14)
-    assert {"from_hsv", "to_hsv", "lighten", "darken", "lerp"} <= choices.keys() and "a" not in choices, choices
+    assert {"from_hsv", "to_hsv", "lighten", "darken", "lerp", "invert", "with_alpha",
+            "WHITE", "BLACK", "TRANSPARENT", "RED", "GREEN", "BLUE", "YELLOW", "CYAN", "MAGENTA",
+            "GRAY"} <= choices.keys() and "a" not in choices, choices
 
     source = setup + "print(current.target.dot(global_target), color.from_hsv(120, 1, 1), rect.center(current.bounds))\n"
     client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 15},
@@ -1268,6 +1279,24 @@ fn destination() -> vec2 return current.target end
     for file, location in ((uri, call), (member_uri, declaration)):
         [edit] = edits[file]
         assert edit["range"]["start"] == location["position"] and edit["newText"] == "navigate", edit
+
+    choices = member_choices("current.bounds.", 18)
+    assert {"left", "right", "top", "bottom", "position", "size", "grow"} <= choices.keys(), choices
+    choices = member_choices("color(128).", 19)
+    assert {"invert", "with_alpha", "lighten", "r", "a"} <= choices.keys(), choices
+    assert choices["with_alpha"]["detail"] == "fn with_alpha(alpha : byte) -> color", choices
+
+    values = setup + "print(vec2.UP, current.bounds.right, current.target.round(2), color.WHITE.with_alpha(128))"
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 20},
+                                           "contentChanges": [{"text": values}]})
+    assert client.diagnostics(uri, 20) == []
+    for token, detail in (("UP", "UP : vec2\nvec2(0, -1)"), ("right", "right : number\nRead-only."),
+                          ("round", "fn round(digits : number = optional) -> vec2"),
+                          ("with_alpha", "fn with_alpha(alpha : byte) -> color")):
+        hover = client.query("textDocument/hover", choose(uri, values, 7, token))
+        assert hover["contents"]["value"] == detail, hover
+    assert "`vec2.UP = vec2(0, -1)`" in client.query("blit/builtinReference", {"type": "vec2"})
+    assert "`right : number` (read-only)" in client.query("blit/builtinReference", {"type": "rect"})
 
     client.query("shutdown")
     client.send("exit")

@@ -14,6 +14,7 @@ typedef struct {
     const struct ParameterInfo *parameters;
     uint32_t parameter_count;
     uint32_t minimum_arguments;
+    bool read_only;
 } NativeMember;
 
 enum {

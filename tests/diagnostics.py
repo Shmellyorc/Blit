@@ -76,6 +76,20 @@ with tempfile.TemporaryDirectory() as folder:
         _, [event] = run(entry, *args)
         assert event["code"] == code and event["message"] == message, event
 
+    for source, code, message in (
+        ('bounds := rect.EMPTY\nbounds.left = 1', "BL2002", "read-only"),
+        ('bounds := rect.EMPTY\nbounds.bottom += 1', "BL2002", "read-only"),
+        ('vec2.UP = vec2(2)', "BL2001", "assignment requires"),
+        ('color.RED.a = 128', "BL2001", "assignment requires"),
+        ('rect.EMPTY = rect(1, 2, 3, 4)', "BL2001", "assignment requires"),
+        ('import math\nmath.round(1, "two")', "BL2001", "expected number"),
+        ('color(1, b = 2)', "BL2002", "RGB color requires a green channel"),
+        ('color(1, 2, a = 3)', "BL2002", "grayscale color alpha was supplied twice"),
+    ):
+        entry = fixture(root, "stdlib_values.bl", source)
+        _, [event] = run(entry, "--check")
+        assert event["code"] == code and message in event["message"], event
+
     for text, code, line, message in (
         ('switch 1\ncase 1, 1.0 then print("duplicate")\nend', "BL2002", 2, "duplicate constant"),
         ('switch 1\ncase "1" then print("wrong type")\nend', "BL2001", 2, "case value has type string"),

@@ -600,3 +600,9 @@ animation.grid_regions.image_size Size of the source image in pixels.
 shadow_offset Signed horizontal and vertical displacement of a Label text shadow in logical pixels, default vec2(1, 1).
 canvas.resolution Choose a raster that follows window density or uses exactly the declared width and height.
 canvas.filter Select nearest or linear texture sampling for draws to this canvas.
+math.digits Whole-number decimal precision from 0 through 15.
+vec2.digits Whole-number decimal precision from 0 through 15 for both components.
+draw.rounded_rect.radius Nonnegative corner radius in logical pixels.
+core.color.r Red channel, or the value of all three RGB channels in the grayscale form.
+core.color.g Green channel in the RGB form, or alpha when supplied as the second positional argument in the grayscale form.
+core.color.b Blue channel in the RGB form.

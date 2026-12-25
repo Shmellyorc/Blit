@@ -55,6 +55,20 @@ index := 3
 print(math.wrap(index + 1, 0, 4))
 ```
 
+### Round decimal measurements
+
+Pass the number of decimal places you need for a speed, time or position.
+Precision ranges from 0 through 15. It defaults to zero.
+
+```blit
+import math
+
+assert(math.round(1004.23543, 2) == 1004.24)
+assert(math.floor(-1004.23543, 2) == -1004.24)
+assert(math.trunc(-1004.23543, 2) == -1004.23)
+assert(vec2(12.34567, 98.76543).round(2) == vec2(12.35, 98.77))
+```
+
 ## Random
 
 ### Reproduce a roll

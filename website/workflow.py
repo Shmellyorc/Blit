@@ -20,19 +20,23 @@ TYPE_GUIDES = {
         "Blit's drawing surface uses x to the right and y downward. "
         "A positive rotation turns clockwise in screen coordinates. Angles use degrees. "
         "Distances and movement deltas use the same units as the coordinates. "
+        "A single coordinate initializes both components. Vector rounding uses a whole-number precision from 0 through 15. "
         "`move_toward` stops at the target when the supplied step is large enough.",
         """position := vec2(2, 4)
 target := vec2(10, 4)
 assert(position.move_toward(target, 3) == vec2(5, 4))
-assert(vec2.distance(position, target) == 8)""",
+assert(vec2.distance(position, target) == 8)
+assert(vec2.UP.perpendicular() == vec2.RIGHT)
+assert(vec2(12.345).round(2) == vec2(12.35))""",
     ),
     "rect": (
         "Axis-aligned areas for collision, drawing and layout.",
         "The constructor takes the left and top coordinates followed by the width and height. "
         "Dimensions are nonnegative. `position` and `size` are vector views. "
+        "The read-only edges follow changes to the position and size. "
         "Containment includes the boundary, and a disjoint `intersection` returns `nil`.",
         """room := rect(16, 32, 80, 40)
-assert(room.position == vec2(16, 32))
+assert(room.position == vec2(16, 32) and room.right == 96)
 assert(rect.contains(room, vec2(24, 40)))
 assert(room.intersection(rect(30, 40, 10, 10)) == rect(30, 40, 10, 10))""",
     ),
@@ -41,8 +45,11 @@ assert(room.intersection(rect(30, 40, 10, 10)) == rect(30, 40, 10, 10))""",
         "RGB and alpha channels are whole numbers from 0 through 255. "
         "`color.from_hsv` takes hue in degrees and saturation and value from 0 through 1. "
         "An instance can convert back to HSV with `to_hsv`, which returns an owned dictionary. "
-        "`lighten` and `darken` preserve alpha.",
-        """green := color.from_hsv(120, 1, 1, alpha = 200)
+        "Pass one channel for grayscale, with an optional second channel for alpha. "
+        "`lighten`, `darken` and `invert` preserve alpha. Use `with_alpha` to change alpha.",
+        """assert(color(128, 200) == color.GRAY.with_alpha(200))
+assert(color.RED.invert() == color.CYAN)
+green := color.from_hsv(120, 1, 1, alpha = 200)
 assert(green == #00ff00c8)
 components := color.to_hsv(green)
 assert(components.hue == 120 and components.alpha == 200)
@@ -118,6 +125,8 @@ def tools():
 def type_signature(_, name, kind, result, *params):
     if kind == "field":
         return f"{name} : {result}"
+    if kind == "constant":
+        return f"{name} = {result}"
     arguments = ", ".join(param.removeprefix("?") + ("?" if param.startswith("?") else "") for param in params)
     return f"{name}({arguments}) -> {result}"
 
@@ -143,12 +152,13 @@ def types():
     for name, (summary, description, example) in TYPE_GUIDES.items():
         constructor = [row for row in CATALOG if row[0] == "core" and row[1] == name]
         module = [row for row in CATALOG if row[0] == name]
+        constants = [row for row in module if row[2] == "constant"]
         static = [row for row in module if row[2] == "static"]
         props = [row for row in module if row[2] == "field"]
         methods = [row for row in module if row[2] == "method"]
         body = (banner(name, summary) + '<article class="reading tool-guide">'
                 + f'<p class="type-edition">{version_label(VERSION)} SDK reference.</p>' + md(description))
-        for heading, entries in (("Constructor", constructor), ("Properties", props),
+        for heading, entries in (("Constructor", constructor), ("Constants", constants), ("Properties", props),
                                  ("Static functions", static), ("Instance methods", methods)):
             if not entries:
                 continue
@@ -156,7 +166,7 @@ def types():
             for row in entries:
                 href = LIB + row[0] + "/#" + slug(row[1])
                 label = type_signature(*row)
-                if row[2] == "static":
+                if row[2] in {"static", "constant"}:
                     label = name + "." + label
                 body += "<li>" + link(href, f"<code>{esc(label)}</code>") + "</li>"
             body += "</ul>"

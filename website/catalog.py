@@ -16,6 +16,7 @@ def fingerprint():
     for name in [
         "src/native.c",
         "src/static_methods.def",
+        "src/value_methods.def",
         "src/bytecode.h",
         "src/types.c",
         "src/types.h",

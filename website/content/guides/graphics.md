@@ -31,6 +31,23 @@ fn draw()
 end
 ```
 
+### Draw a rounded panel
+
+Use the same bounds for the fill and outline. The outline stays inside
+the rectangle, and the radius automatically fits its shorter side.
+
+```blit
+import draw as paint
+import window
+
+window.create(320, 180, "Rounded panel", hidden = true)
+panel := rect(32, 24, 120, 48)
+paint.clear(color.BLACK)
+paint.rounded_rect(panel, color(48), radius = 6)
+paint.rounded_rect(panel, color.WHITE.with_alpha(160), radius = 6, filled = false, thickness = 2)
+window.close()
+```
+
 ### Draw a custom polygon
 
 The outline and fill use the same concave contour. The final edge runs

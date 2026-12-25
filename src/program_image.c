@@ -1079,6 +1079,7 @@ static bool image_body(ImageCodec *codec)
         {NATIVE_SCENE_GET, 113}, {1021, 113}, {NATIVE_SYSTEM_START_INSTANCE, 113},
         {NATIVE_INPUT_DROPPED_FILES, 113}, {NATIVE_STATIC_VEC2_LENGTH, 113}, {1052, 113}, {1053, 113}, {1075, 113},
         {NATIVE_DRAW_TEXT, TYPE_BUILTIN_COUNT},
+        {NATIVE_DRAW_ROUNDED_RECT, TYPE_BUILTIN_COUNT},
     };
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
         native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT;

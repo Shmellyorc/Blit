@@ -1,0 +1,123 @@
+import math
+
+assert(vec2(5) == vec2(5, 5) and vec2(0) == vec2.ZERO and vec2(-1) == vec2(-1, -1))
+assert(vec2(x = 5, y = 10) == vec2(5, 10) and vec2(x = 2) == vec2(2))
+assert(vec2.UP == vec2(0, -1) and vec2.DOWN == vec2(0, 1))
+assert(vec2.LEFT == vec2(-1, 0) and vec2.RIGHT == vec2(1, 0))
+assert(vec2.ONE == vec2(1) and vec2.ZERO == vec2(0, 0))
+direction := vec2.UP
+direction.y = 8
+assert(vec2.UP.y == -1 and direction.y == 8)
+
+v := vec2(-12.34567, 98.76543)
+assert(v.abs() == vec2(12.34567, 98.76543) and vec2.abs(v) == v.abs())
+assert(v.perpendicular() == vec2(-98.76543, -12.34567))
+assert(vec2.perpendicular(v) == v.perpendicular())
+assert(v.round() == vec2(-12, 99) and vec2.round(v) == v.round())
+assert(v.floor() == vec2(-13, 98) and vec2.floor(v) == v.floor())
+assert(v.ceil() == vec2(-12, 99) and vec2.ceil(v) == v.ceil())
+assert(v.trunc() == vec2(-12, 98) and vec2.trunc(v) == v.trunc())
+assert(v.round(2) == vec2(-12.35, 98.77) and vec2.round(digits = 2, vector = v) == v.round(2))
+assert(v.floor(2) == vec2(-12.35, 98.76) and vec2.floor(v, 2) == v.floor(2))
+assert(v.ceil(2) == vec2(-12.34, 98.77) and vec2.ceil(v, 2) == v.ceil(2))
+assert(v.trunc(2) == vec2(-12.34, 98.76) and vec2.trunc(v, 2) == v.trunc(2))
+assert(v == vec2(-12.34567, 98.76543))
+
+fn dynamic_round(input : any) -> any
+    return input.round(digits = 2)
+end
+assert(dynamic_round(v) == v.round(2))
+
+bounds := rect(-5.5, 8.25, 12, 4)
+assert(rect.EMPTY == rect(0, 0, 0, 0))
+assert(bounds.left == -5.5 and bounds.right == 6.5 and bounds.top == 8.25 and bounds.bottom == 12.25)
+bounds.position = vec2(1, 2)
+bounds.size = vec2(5, 8)
+assert(bounds.left == 1 and bounds.right == 6 and bounds.top == 2 and bounds.bottom == 10)
+key := "right"
+try
+    bounds[key] = 10
+    assert(false)
+catch message
+    assert(message == "game value property is read-only")
+end
+try
+    wide := rect(1e308, 0, 1e308, 0)
+    print(wide.right)
+    assert(false)
+catch message
+    assert(message == "rectangle edge is outside the finite binary64 range")
+end
+
+assert(color(128) == #808080ff and color(128, 200) == #808080c8)
+assert(color(128, a = 200) == #808080c8)
+assert(color(255, 0, 0) == #ff0000ff and color(255, 0, 0, 128) == #ff000080)
+assert(color(a = 16, b = 3, g = 2, r = 1) == #01020310)
+assert(color.WHITE == #ffffffff and color.BLACK == #000000ff and color.TRANSPARENT == #00000000)
+assert(color.RED == #ff0000ff and color.GREEN == #00ff00ff and color.BLUE == #0000ffff)
+assert(color.YELLOW == #ffff00ff and color.CYAN == #00ffffff and color.MAGENTA == #ff00ffff)
+assert(color.GRAY == #808080ff)
+tint := #22446680
+assert(tint.invert() == #ddbb9980 and color.invert(tint) == tint.invert())
+assert(tint.with_alpha(32) == #22446620 and color.with_alpha(tint, alpha = 32) == tint.with_alpha(32))
+assert(tint == #22446680 and tint.invert().invert() == tint)
+red := color.RED
+red.a = 0
+assert(red == #ff000000 and color.RED.a == 255)
+
+sample := 1004.23543
+assert(math.round(sample) == 1004 and math.round(sample, 1) == 1004.2)
+assert(math.round(sample, 2) == 1004.24 and math.round(sample, 3) == 1004.235)
+assert(math.round(sample, 4) == 1004.2354)
+assert(math.floor(sample, 2) == 1004.23 and math.ceil(sample, 2) == 1004.24)
+assert(math.trunc(sample, digits = 2) == 1004.23)
+assert(math.round(-1.5) == -2 and math.round(1.5, 0) == 2)
+assert(math.floor(-sample, 2) == -1004.24 and math.ceil(-sample, 2) == -1004.23)
+assert(math.trunc(-sample, 2) == -1004.23)
+assert(math.floor(0.0, 15) == 0 and math.round(1e-20, 15) == 0)
+assert(math.ceil(1e-300, 15) == 1e-15 and math.floor(-1e-300, 15) == -1e-15)
+assert(math.round(0.0000000000000015, 15) == 0.000000000000002)
+assert(math.round(1e308, 15) == 1e308 and math.ceil(-1e308, 15) == -1e308)
+assert(math.trunc(9007199254740993, 15) == 9007199254740993)
+assert(math.round(1.005, 2) == 1.01 and math.round(-1.005, 2) == -1.01)
+assert(math.round(1.0049999999999997, 2) == 1.0 and math.round(1.0050000000000001, 2) == 1.01)
+assert(math.round(-524232517010059.44, 1) == -524232517010059.5)
+assert(math.floor(1.15, 2) == 1.15 and math.ceil(1.15, 2) == 1.15)
+assert(math.floor(1.1499999999999997, 2) == 1.14 and math.ceil(1.1500000000000001, 2) == 1.16)
+
+invalid_digits := [-1, 16, 1.5, 1e20]
+for digits in invalid_digits then
+    try
+        math.floor(1, digits)
+        assert(false)
+    catch message
+        assert(message == "rounding digits must be a whole number in 0..15")
+    end
+    try
+        vec2.trunc(v, digits)
+        assert(false)
+    catch message
+        assert(message == "rounding digits must be a whole number in 0..15")
+    end
+end
+
+free(invalid_digits)
+
+fn require_byte(input : any) -> void
+    try
+        color(input, 2)
+        assert(false)
+    catch message
+        assert(message != "")
+    end
+    try
+        color.BLUE.with_alpha(input)
+        assert(false)
+    catch message
+        assert(message != "")
+    end
+end
+require_byte(-1)
+require_byte(256)
+require_byte(2.5)
+print("standard library values verified")

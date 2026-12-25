@@ -644,7 +644,7 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_fixed.bl")
         add_test(NAME graphics.window_events COMMAND blit_graphics_tests --window-events
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/window_events.bl")
-        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_asset_cache graphics_canvases graphics_canvas_density graphics_cameras graphics_text graphics_text_layout graphics_texture_font_effects graphics_polygon
+        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_asset_cache graphics_canvases graphics_canvas_density graphics_cameras graphics_text graphics_text_layout graphics_texture_font_effects graphics_polygon graphics_rounded_rect
                               graphics_clips graphics_blend graphics_mapping graphics_filters graphics_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
@@ -684,7 +684,7 @@ if(BUILD_TESTING)
             example execution numeric strings arrays dictionaries dictionary_literal_keys copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records
             receiver_methods receiver_missing receiver_private receiver_conflict receiver_bad_type
             receiver_legacy_private receiver_legacy_exported receiver_expected_fn errors defer closures
-            coroutines signals create static_leak host_clock math_library game_values geometry grid spatial
+            coroutines signals create static_leak host_clock math_library game_values stdlib_values geometry grid spatial
             random random_bounds random_iteration random_stale noise noise_bounds noise_fractal easing
             path path_invalid file_system fs_invalid_mode fs_invalid_text fs_stale_file fs_copy_file
             binary binary_bounds binary_unsigned binary_nonfinite binary_buffer

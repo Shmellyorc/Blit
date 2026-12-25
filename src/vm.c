@@ -1155,8 +1155,9 @@ static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, V
         NativeId method = native_method(type, value_string_text(index));
         if (method != NATIVE_COUNT) {
             if (type == TYPE_VEC2) {
-                unsigned offset = (unsigned)(method - NATIVE_VEC2_LENGTH_SQUARED);
-                VectorMethod vector = (VectorMethod)(VECTOR_LENGTH_SQUARED + offset);
+                VectorMethod vector = method >= NATIVE_VEC2_ABS ?
+                    (VectorMethod)(VECTOR_ABS + (unsigned)(method - NATIVE_VEC2_ABS)) :
+                    (VectorMethod)(VECTOR_LENGTH_SQUARED + (unsigned)(method - NATIVE_VEC2_LENGTH_SQUARED));
                 *result = (Value){VALUE_VECTOR_METHOD, {.vector_method = {value.as.vec2, vector}}};
             } else if (type == TYPE_RECT) {
                 unsigned offset = (unsigned)(method - NATIVE_RECT_CENTER);
@@ -3757,6 +3758,11 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
         failure = draw_triangle(graphics, args[0].value.as.vec2, args[1].value.as.vec2, args[2].value.as.vec2,
                                 !args[4].bound || args[4].value.as.boolean,
                                 args[5].bound ? args[5].value.as.decimal : 1, args[3].value.as.color);
+        break;
+    case NATIVE_DRAW_ROUNDED_RECT:
+        failure = draw_rounded_rect(graphics, args[0].value.as.rect, args[2].value.as.decimal,
+                                    !args[3].bound || args[3].value.as.boolean,
+                                    args[4].bound ? args[4].value.as.decimal : 1, args[1].value.as.color);
         break;
     case NATIVE_DRAW_POLYGON: {
         Vec2 points[POLYGON_POINT_LIMIT + 1];
@@ -10671,6 +10677,25 @@ static bool native_game_method(Vm *vm, const Frame *frame, NativeId operation, c
         const char *failure = vector_method_with_args(method, receiver->as.vec2, arguments, result);
         return !failure || runtime_error(vm, frame, failure);
     }
+    if (operation >= NATIVE_VEC2_ABS && operation <= NATIVE_VEC2_PERPENDICULAR) {
+        Vec2 vector = receiver->as.vec2;
+        if (operation == NATIVE_VEC2_ABS) {
+            *result = value_vec2(fabs(vector.x), fabs(vector.y));
+        } else if (operation == NATIVE_VEC2_PERPENDICULAR) {
+            *result = value_vec2(-vector.y, vector.x);
+        } else {
+            static const NativeId rounding[] = {
+                NATIVE_MATH_FLOOR, NATIVE_MATH_CEIL, NATIVE_MATH_ROUND, NATIVE_MATH_TRUNC,
+            };
+            unsigned digits = 0;
+            const char *failure = args[0].bound ? math_round_digits(args[0].value, &digits) : NULL;
+            if (failure) return runtime_error(vm, frame, failure);
+            NativeId scalar = rounding[operation - NATIVE_VEC2_FLOOR];
+            *result = value_vec2(math_round_decimal(scalar, vector.x, digits),
+                                 math_round_decimal(scalar, vector.y, digits));
+        }
+        return true;
+    }
     if (operation >= NATIVE_RECT_CENTER && operation <= NATIVE_RECT_GROW) {
         unsigned offset = (unsigned)(operation - NATIVE_RECT_CENTER);
         ValueKind kind = (ValueKind)(VALUE_RECT_CENTER_METHOD + offset);
@@ -10691,6 +10716,11 @@ static bool native_game_method(Vm *vm, const Frame *frame, NativeId operation, c
         *result = (Value){VALUE_COLOR, {.color = color_lerp(color, args[0].value.as.color, args[1].value.as.decimal)}};
         return true;
     }
+    if (operation == NATIVE_COLOR_INVERT || operation == NATIVE_COLOR_WITH_ALPHA) {
+        *result = (Value){VALUE_COLOR, {.color = operation == NATIVE_COLOR_INVERT ?
+            color ^ UINT32_C(0xffffff00) : (color & UINT32_C(0xffffff00)) | args[0].value.as.byte}};
+        return true;
+    }
     double amount = args[0].value.as.decimal;
     if (amount < 0 || amount > 1) {
         return runtime_error(vm, frame, "color amount must be in 0..1");
@@ -10709,6 +10739,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         Value arguments[5];
         for (uint32_t i = 0; i < natives[id].parameter_count; ++i) {
             arguments[i] = args[i].value;
+        }
+        if (id >= NATIVE_MATH_FLOOR && id <= NATIVE_MATH_TRUNC && !args[1].bound) {
+            arguments[1] = value_integer(0);
         }
         if (id == NATIVE_MATH_APPROXIMATELY && !args[2].bound) {
             arguments[2] = (Value){VALUE_FLOAT, {.decimal = 1.0e-9}};
@@ -10762,7 +10795,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_ENUM_NAME && id <= NATIVE_ENUM_CONTAINS) {
         return native_enum_method(vm, frame, id, receiver, args, result);
     }
-    if (id >= NATIVE_VEC2_LENGTH_SQUARED && id <= NATIVE_COLOR_FROM_HSV) {
+    if ((id >= NATIVE_VEC2_LENGTH_SQUARED && id <= NATIVE_COLOR_FROM_HSV) ||
+        (id >= NATIVE_VEC2_ABS && id <= NATIVE_COLOR_WITH_ALPHA)) {
         return native_game_method(vm, frame, id, receiver, args, result);
     }
     if (id >= NATIVE_STATIC_VEC2_LENGTH && id <= NATIVE_STATIC_VEC2_ROTATED) {
@@ -10772,7 +10806,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         const char *failure = vector_method(method, argument, result);
         return !failure || runtime_error(vm, frame, failure);
     }
-    if (id >= NATIVE_STATIC_VEC2_LENGTH_SQUARED && id <= NATIVE_STATIC_COLOR_DARKEN) {
+    if ((id >= NATIVE_STATIC_VEC2_LENGTH_SQUARED && id <= NATIVE_STATIC_COLOR_DARKEN) ||
+        (id >= NATIVE_STATIC_VEC2_ABS && id <= NATIVE_STATIC_COLOR_WITH_ALPHA)) {
         return native_game_method(vm, frame, native_static_method_target(id), &args[0].value, args + 1, result);
     }
     if (id >= NATIVE_ARRAY_REVERSE && id <= NATIVE_ARRAY_SORT) {
@@ -10897,7 +10932,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_MONITOR_COUNT && id <= NATIVE_MONITOR_EVENTS) {
         return native_monitor(vm, frame, id, args, result);
     }
-    if ((id >= NATIVE_DRAW_CLEAR && id <= NATIVE_LEGACY_DRAW_TEXT) || id == NATIVE_DRAW_TEXT || id == NATIVE_DRAW_POLYGON) {
+    if ((id >= NATIVE_DRAW_CLEAR && id <= NATIVE_LEGACY_DRAW_TEXT) || id == NATIVE_DRAW_TEXT ||
+        id == NATIVE_DRAW_POLYGON || id == NATIVE_DRAW_ROUNDED_RECT) {
         return native_draw(vm, frame, id, args);
     }
     if (id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) {
@@ -11156,10 +11192,23 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return !failure || runtime_error(vm, frame, failure);
     }
     case NATIVE_CREATE: return native_create(vm, frame, args, result);
-    case NATIVE_COLOR:
-        *result = value_color(args[0].value.as.byte, args[1].value.as.byte, args[2].value.as.byte,
-                              args[3].bound ? args[3].value.as.byte : UINT8_MAX);
+    case NATIVE_COLOR: {
+        unsigned channels = 0;
+        for (unsigned i = 0; i < 4; ++i) {
+            if (args[i].bound) channels |= 1u << i;
+        }
+        const char *failure = color_constructor_error(channels);
+        if (failure) return runtime_error(vm, frame, failure);
+        uint8_t red = args[0].value.as.byte;
+        uint8_t alpha = args[3].bound ? args[3].value.as.byte : UINT8_MAX;
+        if (args[2].bound) {
+            *result = value_color(red, args[1].value.as.byte, args[2].value.as.byte, alpha);
+        } else {
+            if (args[1].bound) alpha = args[1].value.as.byte;
+            *result = value_color(red, red, red, alpha);
+        }
         return true;
+    }
     case NATIVE_INPUT_DROPPED_FILES: return native_dropped_files(vm, frame, result);
     case NATIVE_NINEPATCH: {
         Ninepatch patch = {
@@ -11187,7 +11236,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
     case NATIVE_VEC2: case NATIVE_RECT: {
         double coordinates[4];
-        size_t count = id == NATIVE_VEC2 ? 2 : 4;
+        size_t count = id == NATIVE_VEC2 ? (args[1].bound ? 2 : 1) : 4;
         for (size_t i = 0; i < count; ++i) {
             Value cast;
             const char *failure = value_coerce(args[i].value, TYPE_FLOAT, &cast);
@@ -11197,7 +11246,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
             coordinates[i] = cast.as.decimal;
         }
         if (id == NATIVE_VEC2) {
-            *result = value_vec2(coordinates[0], coordinates[1]);
+            *result = value_vec2(coordinates[0], count == 2 ? coordinates[1] : coordinates[0]);
         } else {
             if (coordinates[2] < 0.0 || coordinates[3] < 0.0) {
                 return runtime_error(vm, frame, "rectangle dimensions must be nonnegative");
@@ -11319,7 +11368,8 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
         return true;
     }
     bool draws = (operation >= NATIVE_DRAW_CLEAR && operation <= NATIVE_DRAW_BLIT) ||
-                 operation == NATIVE_DRAW_TEXT || operation == NATIVE_LEGACY_DRAW_TEXT || operation == NATIVE_DRAW_POLYGON ||
+                 operation == NATIVE_DRAW_TEXT || operation == NATIVE_LEGACY_DRAW_TEXT ||
+                 operation == NATIVE_DRAW_POLYGON || operation == NATIVE_DRAW_ROUNDED_RECT ||
                  (operation >= NATIVE_BLIT_PUSH_RECT && operation <= NATIVE_BLIT_CLEAR_CLIPS) ||
                  (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
@@ -11697,8 +11747,9 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     if (value.kind == VALUE_VECTOR_METHOD) {
         BoundVectorMethod method = value.as.vector_method;
         if (method.method >= VECTOR_LENGTH_SQUARED) {
-            unsigned offset = (unsigned)(method.method - VECTOR_LENGTH_SQUARED);
-            NativeId native = (NativeId)(NATIVE_VEC2_LENGTH_SQUARED + offset);
+            NativeId native = method.method >= VECTOR_ABS ?
+                (NativeId)(NATIVE_VEC2_ABS + (unsigned)(method.method - VECTOR_ABS)) :
+                (NativeId)(NATIVE_VEC2_LENGTH_SQUARED + (unsigned)(method.method - VECTOR_LENGTH_SQUARED));
             Value receiver = value_vec2(method.vector.x, method.vector.y);
             return native_result(vm, native,
                                  execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));

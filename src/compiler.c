@@ -1115,6 +1115,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     uint32_t positional = 0;
     uint32_t i = 0;
     NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
+    unsigned color_channels = 0;
     bool editor = c->program->analyze;
     bool analyze_paths = target.native && (editor || c->program->analyze_assets);
     AssetArgument local_assets[4];
@@ -1152,6 +1153,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 }
             }
             parameter = index;
+            if (operation == NATIVE_COLOR) color_channels |= 1u << index;
             if (c->program->analyze && arg->name.length && !target.native && target.callable != NO_INDEX) {
                 const Function *fn = c->program->functions.data[target.callable];
                 if (!program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
@@ -1201,6 +1203,13 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             }
         }
         site.arguments[first_argument + i++] = (CallArgument){arg->name, arg->value->span, slot};
+    }
+    if (operation == NATIVE_COLOR) {
+        const char *failure = color_constructor_error(color_channels);
+        if (failure) {
+            error(c, node->span, "BL2002", "%s", failure);
+            return expression_type(TYPE_INFER);
+        }
     }
     if (asset_arguments && !record_rooted_asset_paths(c, asset_arguments, count)) {
         return expression_type(TYPE_INFER);
@@ -1393,7 +1402,9 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
     Type static_type = member && source->kind == AST_NAME ? native_static_type(source->as.text) : TYPE_INFER;
     NativeId static_method = static_type != TYPE_INFER ? native_static_method(static_type, node->as.member.name) : NATIVE_COUNT;
-    if (static_method != NATIVE_COUNT) {
+    const NativeConstant *constant = static_type != TYPE_INFER ?
+        native_static_constant(static_type, node->as.member.name) : NULL;
+    if (static_method != NATIVE_COUNT || constant) {
         Binding binding;
         if (!resolve_binding(c, source, &binding, false)) {
             return expression_type(TYPE_INFER);
@@ -1405,10 +1416,12 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
                         .span = identifier_span(origin, source), .name = source->as.text, .type = static_type,
                         .kind = SEMANTIC_TYPE, .callable = NO_INDEX, .native = true}) ||
                     !program_reference(c->program, c->diag, (SemanticReference){.source = origin,
-                        .span = index_span, .name = node->as.member.name, .type = TYPE_FN,
-                        .receiver_type = static_type, .kind = SEMANTIC_FUNCTION, .callable = static_method,
+                        .span = index_span, .name = node->as.member.name, .type = constant ? static_type : TYPE_FN,
+                        .receiver_type = static_type, .kind = constant ? SEMANTIC_VALUE : SEMANTIC_FUNCTION,
+                        .callable = constant ? NO_INDEX : (uint32_t)static_method, .constant = constant,
                         .native = true})) return expression_type(TYPE_INFER);
             }
+            if (constant) return emit_constant(c, node->span, dst, constant->value);
             instruction(c, node->span, OP_NATIVE, dst, static_method, 0);
             Expr result = expression_type(TYPE_FN);
             result.native = true;
@@ -1544,7 +1557,13 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
     if (member && unknown) {
         NativeMember field = find_native_member(base, node->as.member.name);
         element = field.type;
-        if (!member_reference(c, node, object, element)) {
+        if (field.read_only && c->program->analyze) {
+            if (!program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+                    .span = index_span, .name = node->as.member.name, .type = element, .receiver_type = object.type,
+                    .kind = SEMANTIC_MEMBER, .callable = NO_INDEX, .documentation = text_from_cstr("Read-only.")})) {
+                return expression_type(TYPE_INFER);
+            }
+        } else if (!member_reference(c, node, object, element)) {
             return expression_type(TYPE_INFER);
         }
         if (element == TYPE_INFER) {
@@ -2101,7 +2120,11 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
             element = object.type >= TYPE_BUILTIN_COUNT ?
                 types_element(&c->program->types, object.type) : TYPE_ANY;
             if (member && game_value_type(receiver_type)) {
-                element = game_member_type(receiver_type, link->as.member.name);
+                NativeMember field = find_native_member(receiver_type, link->as.member.name);
+                element = field.type;
+                if (field.read_only) {
+                    return error(c, key_span, "BL2002", "game value property is read-only");
+                }
                 if (element == TYPE_INFER || element == TYPE_FN) {
                     return error(c, key_span, "BL2002", "game value has no writable member with that name");
                 }

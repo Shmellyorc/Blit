@@ -313,17 +313,48 @@ An integer destination requires an integral value within its range. A binary64 d
 
 ### Game values
 
-`vec2(x, y)` has writable `x` and `y` coordinates. Add or subtract two vectors, negate a vector, multiply it by a scalar on either side, or divide it by a scalar. Vector methods are `length()`, `normalized()`, `angle()`, `dot(other)`, and `rotated(angle)`. Angles use degrees. The zero vector normalizes to itself and has angle zero.
+`vec2(x, y)` has writable `x` and `y` coordinates. `vec2(x)` sets both coordinates to `x`. Add or subtract two vectors, negate a vector, multiply it by a scalar on either side, or divide it by a scalar. Vector methods are `length()`, `normalized()`, `angle()`, `dot(other)`, and `rotated(angle)`. Angles use degrees. The zero vector normalizes to itself and has angle zero.
 
-`rect(x, y, width, height)` has writable components and `position` and `size` vector views. Dimensions must be nonnegative. `color(r, g, b, a)` accepts integer channels in `0..255`, with an optional alpha defaulting to 255. `#rrggbb` and `#rrggbbaa` are equivalent hexadecimal literals. The channels `r`, `g`, `b`, and `a` are writable.
+`rect(x, y, width, height)` has writable components and `position` and `size` vector views. Dimensions must be nonnegative. The read-only edges `left`, `right`, `top`
+and `bottom` evaluate to `x`, `x + width`, `y` and `y + height`.
+
+`color(r, g, b, a = 255)` accepts whole-number channels in `0..255`.
+Use `color(128)` for opaque gray or `color(128, 200)` for the same gray
+with alpha 200. The four channel names are available for named RGB(A) calls. `#rrggbb` and `#rrggbbaa` are equivalent hexadecimal literals. The channels `r`, `g`, `b`, and `a` are writable.
+
+| Type | Immutable constants |
+| --- | --- |
+| `vec2` | `UP` (0, −1), `DOWN` (0, 1), `LEFT` (−1, 0), `RIGHT` (1, 0), `ZERO` (0, 0), `ONE` (1, 1) |
+| `rect` | `EMPTY` is `rect(0, 0, 0, 0)` |
+| `color` | `WHITE` `#ffffffff`, `BLACK` `#000000ff`, `TRANSPARENT` `#00000000`, `RED` `#ff0000ff`, `GREEN` `#00ff00ff`, `BLUE` `#0000ffff`, `YELLOW` `#ffff00ff`, `CYAN` `#00ffffff`, `MAGENTA` `#ff00ffff`, `GRAY` `#808080ff` |
+
+Use the type name to access a constant, for example `vec2.UP`.
+A variable initialized from a constant holds an independent copy of that value.
 
 `ninepatch(source, borders, mode, edges, center)` stores geometry and fill settings inline. The source and border rectangles use unsigned whole pixels in `0..65535`. The source must be nonempty, and the used borders must fit its dimensions. Pass patches by value, store them in collections, and compare or update their five fields without managing an image handle. A default-initialized patch has a one-pixel source at the origin and zero borders.
 
 | Value | Methods |
 | --- | --- |
 | `vec2` | `length_squared()`, `distance(other)`, `distance_squared(other)`, `direction_to(other)`, `angle_to(other)`, `lerp(target, amount)`, `move_toward(target, delta)`, `cross(other)`, `reflect(normal)` |
+| `vec2` | `abs()`, `floor(digits = 0)`, `ceil(digits = 0)`, `round(digits = 0)`, `trunc(digits = 0)`, `perpendicular()` |
 | `rect` | `center()`, `contains(point)`, `intersects(other)`, `intersection(other)`, `merge(other)`, `grow(amount)` |
-| `color` | `lerp(target, amount)`, `to_hsv()`, `lighten(amount)`, `darken(amount)` |
+| `color` | `lerp(target, amount)`, `to_hsv()`, `lighten(amount)`, `darken(amount)`, `invert()`, `with_alpha(alpha)` |
+
+The vector numeric methods work component by component. The rounding methods
+accept the same whole-number precision from 0 through 15 as the scalar
+[math functions](library.md#math). `perpendicular()` returns `vec2(-y, x)`.
+`invert()` inverts the RGB channels and keeps alpha. `with_alpha(alpha)`
+replaces alpha and keeps RGB. These methods return new values. Their static
+forms take the value as the first argument.
+
+```blit
+position := vec2(12.34567, 98.76543)
+assert(position.round(2) == vec2(12.35, 98.77))
+assert(vec2.round(position, 2) == position.round(2))
+assert(vec2.UP.perpendicular() == vec2.RIGHT)
+assert(color.invert(color.RED).with_alpha(128) == #00ffff80)
+```
+
 
 Call the same methods on the type name by passing the value first, for
 example `vec2.dot(a, b)`, `rect.contains(bounds, point)`, or

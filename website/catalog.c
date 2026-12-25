@@ -33,6 +33,11 @@ int main(void)
     signature("core", native_dict_add.name.data, &native_dict_add, "function");
     for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
         for (size_t i = 0;; ++i) {
+            const NativeConstant *member = native_static_constant_at(type, i);
+            if (!member) break;
+            printf("%s\t%s\tconstant\t%s\n", type_name(type), member->name.data, member->description);
+        }
+        for (size_t i = 0;; ++i) {
             NativeId id = native_static_method_at(type, i);
             if (id == NATIVE_COUNT) break;
             signature(type_name(type), natives[id].name.data, &natives[id], "static");

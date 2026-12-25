@@ -194,6 +194,18 @@ bool lsp_builtin_reference(Text name, WireOutput *markdown)
         wire_raw(markdown, "\n");
     }
     for (size_t i = 0;; ++i) {
+        const NativeConstant *constant = native_static_constant_at(type, i);
+        if (!constant) break;
+        if (!i) wire_raw(markdown, "## Constants\n\n");
+        wire_raw(markdown, "- `");
+        wire_append(markdown, name);
+        wire_raw(markdown, ".");
+        wire_append(markdown, constant->name);
+        wire_raw(markdown, " = ");
+        wire_raw(markdown, constant->description);
+        wire_raw(markdown, "`\n");
+    }
+    for (size_t i = 0;; ++i) {
         NativeId id = native_static_method_at(type, i);
         if (id == NATIVE_COUNT) break;
         if (!i) wire_raw(markdown, "## Static methods\n\n");
@@ -216,7 +228,7 @@ bool lsp_builtin_reference(Text name, WireOutput *markdown)
             wire_append(markdown, member.name);
             wire_raw(markdown, " : ");
             wire_raw(markdown, type_name(member.type));
-            wire_raw(markdown, "`\n");
+            wire_raw(markdown, member.read_only ? "` (read-only)\n" : "`\n");
         }
     }
     const NativeEnum *enumeration = native_enum(type);
@@ -290,12 +302,13 @@ static const NativeConstantGroup *argument_constants(Signature sig, size_t param
 
 static void constant_documentation(WireOutput *out, const NativeConstant *constant)
 {
+    wire_raw(out, constant->description);
+    if (value_type(constant->value) != TYPE_STRING) return;
     Text order = value_string_text(constant->value);
     size_t glyphs = 0;
     for (size_t i = 0; i < order.length; ++i) {
         glyphs += ((unsigned char)order.data[i] & 0xc0) != 0x80;
     }
-    wire_raw(out, constant->description);
     wire_raw(out, "\nGlyph order\n[");
     wire_append(out, order);
     wire_raw(out, "]\n");
@@ -577,6 +590,12 @@ static void complete_members(Completion *list, const Program *program, const Mod
     bool qualified = receiver.start && list->source->data[receiver.start - 1] == '.';
     Type static_type = static_receiver(program, list->source, receiver, qualified, module);
     if (static_type != TYPE_INFER) {
+        for (size_t i = 0;; ++i) {
+            const NativeConstant *constant = native_static_constant_at(static_type, i);
+            if (!constant) break;
+            complete_item(list, constant->name, constant->name, constant->name, 21,
+                          text_from_cstr(type_name(static_type)), constant, (Text){0});
+        }
         for (size_t i = 0;; ++i) {
             NativeId id = native_static_method_at(static_type, i);
             if (id == NATIVE_COUNT) break;

@@ -489,6 +489,13 @@ typedef enum {
     NATIVE_ANIMATION_DEFINITION, NATIVE_ANIMATION_SET_DEFINITION, NATIVE_ANIMATION_SPEED,
     NATIVE_CANVAS_PIXEL_SIZE = 1075,
     NATIVE_DRAW_TEXT, NATIVE_FONT_MEASURE, NATIVE_DRAW_POLYGON,
+    NATIVE_DRAW_ROUNDED_RECT,
+#define VALUE_METHOD(type, member, name, params, required, count, result) NATIVE_##type##_##member,
+#include "value_methods.def"
+#undef VALUE_METHOD
+#define VALUE_METHOD(type, member, name, params, required, count, result) NATIVE_STATIC_##type##_##member,
+#include "value_methods.def"
+#undef VALUE_METHOD
     NATIVE_COUNT,
 } NativeId;
 
@@ -562,6 +569,8 @@ NativeMember native_member_at(Type type, size_t index);
 NativeId native_method(Type receiver, Text name);
 NativeId native_type_constructor(Type type);
 NativeId native_static_method_at(Type type, size_t index);
+const NativeConstant *native_static_constant_at(Type type, size_t index);
+const NativeConstant *native_static_constant(Type type, Text name);
 Type native_static_type(Text name);
 NativeId native_static_method(Type type, Text name);
 NativeId native_static_method_target(NativeId id);
