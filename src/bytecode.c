@@ -390,7 +390,31 @@ done:
     return ok;
 }
 
-bool bytecode_validate(const Function *fn, BytecodeLimits limits, Diagnostic *diag)
+// A fully supplied call follows the chain of bound-argument jumps directly
+// to the body. Check the same layout for compiled and loaded functions.
+static bool validate_defaults(Function *fn, Diagnostic *diag)
+{
+    const Instruction *code = fn->instructions.data;
+    size_t count = fn->instructions.count;
+    size_t ip = fn->local_name ? 2 : 0; // OP_SELF and its local binding
+    for (uint32_t i = fn->parameter_count - fn->default_count; i < fn->parameter_count; ++i) {
+        if (ip >= count || code[ip].op != OP_JUMP_BOUND || code[ip].a != i) {
+            return reject(fn, ip, diag, "missing default parameter check");
+        }
+        size_t next = code[ip].b;
+        if (next <= ip + 1 || code[next - 1].op != OP_BIND_DEFAULT || code[next - 1].a != i) {
+            return reject(fn, ip, diag, "invalid default parameter binding");
+        }
+        ip = next;
+    }
+    if (ip + 1 >= count || code[ip].op != OP_END_DEFAULTS) {
+        return reject(fn, ip, diag, "missing end of default parameters");
+    }
+    fn->body_ip = (uint32_t)ip + 1;
+    return true;
+}
+
+bool bytecode_validate(Function *fn, BytecodeLimits limits, Diagnostic *diag)
 {
     if (!fn->instructions.count || fn->instructions.count >= NO_INDEX ||
         fn->parameter_count > fn->register_count || fn->default_count > fn->parameter_count ||
@@ -482,5 +506,6 @@ bool bytecode_validate(const Function *fn, BytecodeLimits limits, Diagnostic *di
             return reject(fn, ip, diag, "invalid opcode, operand or source span");
         }
     }
-    return validate_dataflow(fn, limits, diag);
+    fn->body_ip = 0;
+    return (!fn->default_count || validate_defaults(fn, diag)) && validate_dataflow(fn, limits, diag);
 }

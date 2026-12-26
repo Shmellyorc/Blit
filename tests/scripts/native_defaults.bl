@@ -1,0 +1,33 @@
+calls : int = 0
+fn next_part(value : int) -> int
+    calls += 1
+    return value + 1
+end
+
+fn total(value : int, part : int = next_part(value), extra : int = part + 2) -> int
+    return value + part + extra
+end
+
+fn supplied(value : int) -> int
+    return total(value, 2, 4) * 2
+end
+
+fn first(items : array[int] = [7]) -> int
+    return items[0]
+end
+
+fn remainder(value : int, divisor : int = next_part(-2)) -> int
+    return value % divisor
+end
+
+assert(total(1) == 7 and calls == 1)
+assert(total(extra = 5, value = 1) == 8 and calls == 2)
+indirect : fn = total
+assert(indirect(1, 2, 4) == 7 and calls == 2)
+assert(supplied(1) == 14 and calls == 2)
+assert(first() == 7 and first() == 7)
+values : array[int] = [9]
+assert(first(values) == 9 and values[0] == 9)
+free(values)
+assert(remainder(-9223372036854775808) == 0 and calls == 3)
+print("native defaults verified")

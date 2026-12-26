@@ -71,5 +71,26 @@ int main(void)
     table[1].a = 0;
     table[2].op = OP_RETURN;
     validate(table, 5, 2, spans, "instruction 1: invalid opcode, operand or source span");
+
+    Instruction defaults[] = {
+        {.op = OP_JUMP_BOUND, .a = 0, .b = 3},
+        {.op = OP_CONST, .a = 1, .b = 0},
+        {.op = OP_BIND_DEFAULT, .a = 0, .b = 1},
+        {.op = OP_END_DEFAULTS},
+        {.op = OP_RETURN, .a = 0},
+    };
+    Module module = {.source = {.path = "defaults.bl", .data = "abc\n", .length = 4}};
+    Function fn = {.module = &module, .parameter_count = 1, .default_count = 1,
+                   .register_count = 2, .result = TYPE_INT,
+                   .instructions = {defaults, 5, 5}, .spans = {spans, 5, 5}};
+    Diagnostic diag = {0};
+    BytecodeLimits limits = {.constants = 1};
+    REQUIRE(bytecode_validate(&fn, limits, &diag) && fn.body_ip == 4);
+    defaults[0].b = 4;
+    REQUIRE(!bytecode_validate(&fn, limits, &diag) && strstr(diag.message, "invalid default parameter binding"));
+    defaults[0].b = 3;
+    defaults[3] = (Instruction){.op = OP_MOVE, .a = 0, .b = 0};
+    diag = (Diagnostic){0};
+    REQUIRE(!bytecode_validate(&fn, limits, &diag) && strstr(diag.message, "missing end of default parameters"));
     return 0;
 }

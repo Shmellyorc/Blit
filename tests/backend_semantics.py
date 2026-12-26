@@ -78,6 +78,13 @@ print(score(), score(8))
         assert shipped.returncode == 0 and not shipped.stderr, shipped
         entry.unlink()
         assert outcome(run(Path(shipped.stdout.strip()), cwd=standalone)) == (0, "7 9\n", "")
+        # An explicit package must also work when no body has a native result type.
+        entry.write_text('fn label(text : string = "ready") -> string return text end\nprint(label())\n',
+                         encoding="utf-8")
+        shipped = run(blit, "build", "--backend", "aot", entry, cwd=standalone)
+        assert shipped.returncode == 0 and not shipped.stderr, shipped
+        entry.unlink()
+        assert outcome(run(Path(shipped.stdout.strip()), cwd=standalone)) == (0, "ready\n", "")
     print(f"{len(SCRIPTS) + 5} shared semantic fixtures verified in VM, MIR, and generated C packages")
 
 

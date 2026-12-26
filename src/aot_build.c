@@ -135,8 +135,8 @@ static const char *emit_c(FILE *out, const Program *program, const FileBytes *im
         fprintf(out, "L%u:\n    return 0;\n}\n", (unsigned)NATIVE_FALLBACK);
         free(lowered.data);
     }
-    // Explicit AOT packages can use the same bytecode fallback even when
-    // every callable needs a VM default-argument prologue.
+    // Keep explicit AOT packaging available for defaulted functions even
+    // when none of their bodies qualify for native code.
     *emitted = count != 0 || (explicit_backend && defaults);
     if (*emitted) {
         fprintf(out, "\nstatic const NativeCode functions[%zu] = {\n", program->functions.count);

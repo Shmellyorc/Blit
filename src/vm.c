@@ -11696,6 +11696,9 @@ static bool invoke_function(Vm *vm, Frame caller, Value value, const Function *f
         pop_frame(vm, true);
         return false;
     }
+    if (fn->default_count && site.count == count && !fn->local_name && !vm->options->debugger) {
+        callee->ip = fn->body_ip;
+    }
     return true;
 }
 
@@ -12664,7 +12667,9 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
         }
         Frame *frame = &vm->fiber->frames.data[vm->fiber->frames.count - 1];
         Value result;
-        if ((vm->jit_enabled || vm->aot) && !block && !frame->ip && execute_native_function(vm, frame, &result)) {
+        // On a native bailout resume at the body, without repeating defaults.
+        if ((vm->jit_enabled || vm->aot) && !block && frame->ip == frame->fn->body_ip &&
+            execute_native_function(vm, frame, &result)) {
             if (!execute_return(vm, *frame, result)) {
                 return false;
             }

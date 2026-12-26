@@ -972,7 +972,7 @@ static bool validate_program(ImageCodec *codec, Diagnostic *diag)
         }
     }
     for (size_t i = 0; i < program->functions.count; ++i) {
-        const Function *fn = program->functions.data[i];
+        Function *fn = program->functions.data[i];
         size_t registers = (size_t)fn->register_count;
         size_t words = registers ? (registers + 63) / 64 : 1;
         if (registers > 65536 || fn->scope_depth > 1024 || fn->result == TYPE_INFER ||

@@ -9,13 +9,16 @@ pos := vec2(10, 20)
 size := vec2(32)
 first := button.create(pos, size, on_pressed)
 equivalent := button.create(pos, size, on_pressed, false)
+named := button.create(pos, size, on_pressed, disabled = false)
 second := button.create(pos, size, on_pressed, true)
 third := button.create(pos, size, on_pressed, disabled = true)
 assert(first.position == equivalent.position and first.size == equivalent.size)
 assert(first.callback() == 7 and not first.disabled and not equivalent.disabled)
+assert(named.position == first.position and named.size == first.size and not named.disabled and named.callback() == 7)
 assert(second.disabled and third.disabled)
 free(first)
 free(equivalent)
+free(named)
 free(second)
 free(third)
 
@@ -89,6 +92,28 @@ assert(handler() == 7 and handler(value = 10) == 10)
 assert(dispatch.run() == 7 and callbacks[0]() == 7)
 free(dispatch)
 free(callbacks)
+
+saved : fn = fn() -> int return 0 end
+fn retain_reader(reader : fn) -> int
+    saved = reader
+    return 5
+end
+fn adjust(value : int, delta : int = retain_reader(fn() -> int return value end)) -> int
+    value += delta
+    return value
+end
+assert(adjust(3) == 8 and saved() == 8)
+assert(adjust(3, 1) == 4 and saved() == 8)
+
+signal changed(value : int)
+seen : int = 0
+fn read_change(value : int, factor : int = 2)
+    seen = value * factor
+end
+changed.connect(read_change)
+changed.emit(7)
+changed.disconnect(read_change)
+assert(seen == 14)
 
 last : any = nil
 fn remember(value : array[int]) -> int

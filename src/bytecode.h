@@ -198,6 +198,7 @@ typedef struct Function {
     uint32_t index;
     uint32_t parameter_count;
     uint32_t default_count;
+    uint32_t body_ip; // Derived from validated bytecode, never serialized.
     uint32_t register_count;
     uint32_t scope_depth;
     Type result;
@@ -599,7 +600,7 @@ typedef struct {
     bool initializer;
 } BytecodeLimits;
 
-bool bytecode_validate(const Function *function, BytecodeLimits limits, Diagnostic *diag);
+bool bytecode_validate(Function *function, BytecodeLimits limits, Diagnostic *diag);
 bool operator_unary(TokenKind op);
 bool operator_binary(TokenKind op);
 

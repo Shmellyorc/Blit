@@ -129,7 +129,8 @@ static bool inline_leaf(const Program *program, const Function *fn, NativeFuncti
     if (fn->register_count > NATIVE_INLINE_LIMIT) {
         return false;
     }
-    for (size_t i = 0; i < fn->instructions.count; ++i) {
+    // call_state only inlines fully supplied calls.
+    for (size_t i = fn->body_ip; i < fn->instructions.count; ++i) {
         switch ((Opcode)fn->instructions.data[i].op) {
         case OP_CONST: case OP_MOVE: case OP_BIND: case OP_SET_LOCAL:
         case OP_BINARY: case OP_BINARY_INT: case OP_UNARY: case OP_BOOL:
@@ -359,7 +360,7 @@ static bool analyze(const Program *program, const Function *fn, Analysis *result
 {
     size_t count = fn->instructions.count;
     if (fn->may_await || fn->implicit_result || fn->captures.count || !type_kind(fn->result) ||
-        !count || count > NATIVE_INSTRUCTION_LIMIT || fn->register_count > NATIVE_REGISTER_LIMIT ||
+        fn->body_ip >= count || count > NATIVE_INSTRUCTION_LIMIT || fn->register_count > NATIVE_REGISTER_LIMIT ||
         fn->parameter_count > fn->register_count || fn->scope_depth > count) {
         return false;
     }
@@ -371,14 +372,22 @@ static bool analyze(const Program *program, const Function *fn, Analysis *result
             return false;
         }
     }
+    // The VM evaluates omitted defaults before entering native code. A
+    // captured parameter may need writes through a cell even in a scalar body.
+    for (size_t ip = 0; ip < fn->body_ip; ++ip) {
+        if (fn->instructions.data[ip].op == OP_CLOSURE) {
+            return false;
+        }
+    }
     State *states = calloc(count, sizeof *states);
     if (!states) {
         return false;
     }
-    states[0].reachable = states[0].dirty = true;
+    State *entry = &states[fn->body_ip];
+    entry->reachable = entry->dirty = true;
     for (uint32_t index = 0; index < fn->parameter_count; ++index) {
         RegisterKind parameter = type_kind(fn->parameters[index].type);
-        states[0].registers[index] = parameter ? parameter - INTEGER + BOUND_INTEGER : ARRAY_ARGUMENT + index;
+        entry->registers[index] = parameter ? parameter - INTEGER + BOUND_INTEGER : ARRAY_ARGUMENT + index;
     }
     bool ok = true, changed = true, returns = false;
     while (ok && changed) {

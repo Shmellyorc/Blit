@@ -745,9 +745,10 @@ and numeric conversion rules as supplied arguments. A missing required
 argument, an unknown argument name, a duplicate argument, or a value of
 the wrong type is an error.
 
-Source-free builds keep defaults in the compiled program. The MIR and
-generated C backends run functions with defaults through the bytecode
-interpreter.
+Source-free builds keep defaults in the compiled program. The VM evaluates
+omitted defaults before the function body runs. MIR and generated C can
+execute eligible bodies with either supplied or omitted arguments. If the
+body falls back to bytecode, the defaults are not evaluated again.
 
 The same rules apply across modules, through function values, and to
 receiver methods. A receiver is bound before defaults are evaluated, so a
