@@ -346,14 +346,16 @@ WebGPU, fullscreen, input and storage as needed by the game.
 
 Use the Emscripten 7.0.5 SDK for this development revision. Activate it in
 the build shell and use a separate build directory for each architecture.
-Both install under separate runtime target directories in the same SDK.
+Build all targets so the install step can find every memory profile.
+Install only the `BrowserRuntime` component from each build. This keeps
+both browser targets in the same SDK and preserves its native libraries.
 
 ```sh
 emcmake cmake -S . -B build-web32 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 emcmake cmake -S . -B build-web64 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
     -DCMAKE_C_FLAGS=-m64 -DCMAKE_CXX_FLAGS=-m64
-cmake --build build-web32 --target blit-player
-cmake --build build-web64 --target blit-player
+cmake --build build-web32
+cmake --build build-web64
 cmake --install build-web32 --component BrowserRuntime --prefix /path/to/web-sdk
 cmake --install build-web64 --component BrowserRuntime --prefix /path/to/web-sdk
 BLIT_RUNTIME_DIR=/path/to/web-sdk/share/blit/targets blit build --target web-wasm32
