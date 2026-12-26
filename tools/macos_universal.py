@@ -8,6 +8,11 @@ import subprocess
 import tempfile
 
 
+def join_architectures(intel, silicon, destination):
+    subprocess.run(["lipo", "-create", intel, silicon, "-output", destination], check=True)
+    subprocess.run(["lipo", destination, "-verify_arch", "x86_64", "arm64"], check=True)
+
+
 def combine_binary(intel, silicon, destination):
     for binary, machine in ((intel, "x86_64"), (silicon, "arm64")):
         subprocess.run(["lipo", binary, "-verify_arch", machine], check=True)
@@ -16,8 +21,7 @@ def combine_binary(intel, silicon, destination):
             path = library.strip().split(" (", 1)[0]
             if path and not path.startswith(("/usr/lib/", "/System/Library/")):
                 raise ValueError(f"Build {binary} with static engine dependencies. Found {path}.")
-    subprocess.run(["lipo", "-create", intel, silicon, "-output", destination], check=True)
-    subprocess.run(["lipo", destination, "-verify_arch", "x86_64", "arm64"], check=True)
+    join_architectures(intel, silicon, destination)
     destination.chmod(0o755)
 
 
@@ -47,6 +51,12 @@ def build_sdk(intel, silicon, sdk, version):
     shutil.copy2(runtime / "bin/blit-player", sdk / "bin/blit-player")
     for name in sorted(intel_tools - {"blit-player"}):
         combine_binary(intel / "bin" / name, silicon / "bin" / name, sdk / "bin" / name)
+    intel_libs = {path.relative_to(intel) for path in (intel / "lib").rglob("*.a")}
+    silicon_libs = {path.relative_to(silicon) for path in (silicon / "lib").rglob("*.a")}
+    if intel_libs != silicon_libs:
+        raise ValueError("Both macOS SDKs must contain the same static libraries")
+    for library in sorted(intel_libs):
+        join_architectures(intel / library, silicon / library, sdk / library)
     shutil.copy2(runtime / "DEPENDENCIES.txt", sdk / "DEPENDENCIES.txt")
 
 

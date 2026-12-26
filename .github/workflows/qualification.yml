@@ -439,7 +439,9 @@ jobs:
           head=$(jq -r '.head_sha' <<< "$source")
           [[ "$head" =~ ^[0-9a-f]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$head"
-          git diff --exit-code "$head" HEAD -- . ':(exclude).github/workflows/qualification.yml'
+          # The native builds precede Universal assembly. Rebuild the bundle with the current packager.
+          git diff --exit-code "$head" HEAD -- . ':(exclude).github/workflows/qualification.yml' \
+            ':(exclude)tools/macos_universal.py'
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs" --jq '
             [.jobs[] | select(.conclusion == "success") | .name]
             | index("macos-x64 release") != null and index("macos-arm64 release") != null
@@ -576,7 +578,14 @@ jobs:
           tar -xzf universal/blit-macos-universal-examples.tar.gz -C universal
           sdk="$PWD/native-sdk/sdk"
           player=universal/macos-universal/bin/blit-player
-          for tool in "$sdk/bin/"*; do
+          test -x "$sdk/bin/fontedit"
+          sh -n "$sdk/bin/fontedit"
+          for tool in "$sdk/bin/"* "$sdk/lib/"*.a; do
+            if [[ "$tool" == "$sdk/bin/fontedit" ]]; then
+              tool="$sdk/share/blit/fontedit/org.blit.fontedit.app/Contents/MacOS/game-org.blit.fontedit"
+              test -x "$tool"
+              cmp "$player" "$tool"
+            fi
             lipo "$tool" -verify_arch x86_64
             lipo "$tool" -verify_arch arm64
           done
