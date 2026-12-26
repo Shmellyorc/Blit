@@ -11562,6 +11562,10 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
                            CallSite site, uint32_t destination, const Value *captured, bool awaited,
                            const Value *receiver)
 {
+    // Reject an invalid method or bytecode identifier before any table lookup.
+    if (native_id >= NATIVE_COUNT) {
+        return runtime_error(vm, caller, "invalid native function");
+    }
     if (vm->options->crash_report) {
         crash_report_context(&caller->fn->module->source, caller->fn->module->image_path, active_span(caller), caller->fn->name,
                              natives[native_id].name);
@@ -11649,13 +11653,15 @@ static bool execute_native(Vm *vm, const Frame *caller, uint32_t native_id,
     uint64_t begin = 0;
     bool timed = profiler_cpu(profile, &begin);
     bool ok = execute_native_body(vm, caller, native_id, site, destination, captured, awaited, receiver);
-    profiler_native(profile, native_id, begin, timed);
+    if (native_id < NATIVE_COUNT) {
+        profiler_native(profile, native_id, begin, timed);
+    }
     return ok;
 }
 
 static bool native_result(Vm *vm, NativeId native, bool ok)
 {
-    if (!ok && vm->fiber->diag.code && !vm->fiber->diag.native_operation.data) {
+    if (!ok && (unsigned)native < NATIVE_COUNT && vm->fiber->diag.code && !vm->fiber->diag.native_operation.data) {
         vm->fiber->diag.native_operation = native == NATIVE_PRINT ? text_from_cstr("print") : natives[native].name;
     }
     return ok;

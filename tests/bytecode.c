@@ -72,6 +72,16 @@ int main(void)
     table[2].op = OP_RETURN;
     validate(table, 5, 2, spans, "instruction 1: invalid opcode, operand or source span");
 
+    Instruction native[] = {
+        {.op = OP_NATIVE, .a = 0, .b = NATIVE_COUNT - 1},
+        {.op = OP_RETURN, .a = NO_INDEX},
+    };
+    validate(native, 2, 1, spans, NULL);
+    native[0].b = NATIVE_COUNT;
+    validate(native, 2, 1, spans, "instruction 0: invalid opcode, operand or source span");
+    native[0].b = UINT32_MAX;
+    validate(native, 2, 1, spans, "instruction 0: invalid opcode, operand or source span");
+
     Instruction defaults[] = {
         {.op = OP_JUMP_BOUND, .a = 0, .b = 3},
         {.op = OP_CONST, .a = 1, .b = 0},
