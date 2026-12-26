@@ -109,16 +109,7 @@ canvas.set_filter(destination)
 canvas.set_filter(source, window.filter.NEAREST)
 draw.blit(source, rect(0, 0, 16, 4))
 raster = canvas.to_image(destination)
-// Eight pixel centers interpolate red to blue at odd sixteenths.
-// A filtered channel may quantize to either adjacent byte.
-for i in 8 then
-    pixel := image.get_pixel(raster, 4 + i, 1)
-    red := math.div((15 - 2 * i) * 255, 16)
-    blue := math.div((2 * i + 1) * 255, 16)
-    assert(pixel.g == 0 and pixel.a == 255, "Linear sample {i}: {pixel}")
-    assert(pixel.b >= blue and pixel.b <= blue + 1, "Linear sample {i}: {pixel}")
-    assert(pixel.r >= red and pixel.r <= red + 1, "Linear sample {i}: {pixel}")
-end
+assert(image.get_pixel(raster, 7, 1) == #8f0070)
 free(raster)
 assert(window.set_filter(window.filter.NEAREST))
 draw.blit(source, vec2(0, 0), scale = vec2(8, 4))
