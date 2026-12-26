@@ -97,8 +97,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert format_run("-", data=formatted_parameters).stdout == formatted_parameters
     for contents in (parameter_defaults, formatted_parameters):
         formatted.write_bytes(contents)
-        run = subprocess.run([BLIT, formatted], capture_output=True, check=True, timeout=8)
-        assert run.stdout.endswith(b" 3\n") and not run.stderr, run
+        run = subprocess.run([BLIT, formatted], capture_output=True, encoding="utf-8", check=True, timeout=8)
+        assert run.stdout == "rect(0, 0, 32, 32) 3\n" and not run.stderr, run
     enum_calls = b'record:=dict{type:ores .ore_type}\nore:=convert(to=ores . ore_type,value="Dirt")\n'
     formatted_enum_calls = b'record := dict { type : ores.ore_type }\nore := convert(to = ores.ore_type, value = "Dirt")\n'
     assert format_run("-", data=enum_calls).stdout == formatted_enum_calls

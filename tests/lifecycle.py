@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
+
+from publish_support import temporary_output
 
 
 ROOT = Path(__file__).parent / "fixtures" / "lifecycle"
@@ -86,7 +87,7 @@ def main():
     args = parser.parse_args()
     blit = args.blit.resolve()
     packages = [] if args.no_package else ["vm", "jit", "aot"] if args.all_backends else ["vm"]
-    with tempfile.TemporaryDirectory(prefix="blit-lifecycle-") as directory:
+    with temporary_output(prefix="blit-lifecycle-") as directory:
         work = Path(directory)
         cases = {"callback_compatibility": ["callback compatibility verified"]} if args.gpu else CASES
         for name, expected in cases.items():

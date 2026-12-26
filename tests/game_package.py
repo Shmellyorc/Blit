@@ -6,11 +6,10 @@ import shutil
 import struct
 import subprocess
 import sys
-import tempfile
 import wave
 import zlib
 
-from publish_support import executable, install
+from publish_support import executable, install, temporary_output
 
 
 BLIT = Path(sys.argv[1]).resolve()
@@ -166,7 +165,7 @@ def pack_descriptor(artifact):
     return artifact.read_bytes()[-32:]
 
 
-with tempfile.TemporaryDirectory(prefix="blit publish ") as temporary:
+with temporary_output(prefix="blit publish ") as temporary:
     area = Path(temporary).resolve(strict=True)
     project = area / "project"
     project.mkdir()
@@ -320,6 +319,8 @@ print("single file")
     write_manifest(singleton, {"entry": "standalone.bl", "scripts": ["docs/guide_scene.bl"],
                                "assets": {"include": ["**/manual.md", "assets/docs/**", "game.*"]}})
     with_manual = game_path(run(BLIT, "build", cwd=singleton))
+    archived = singleton / "build" / ".previous" / "release" / host_target / "1" / bare.name
+    assert run(archived, cwd=area).stdout.decode().splitlines() == ["single file"]
     assert run(with_manual, cwd=area).stdout.decode().splitlines() == ["guide scene", "single file"]
 
     profiles = area / "profiles"

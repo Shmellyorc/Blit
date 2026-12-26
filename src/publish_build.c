@@ -15,6 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <SDL3/SDL_timer.h>
+#endif
+
 #include "blit_notices.h"
 
 typedef enum { BACKEND_AUTO, BACKEND_VM, BACKEND_JIT, BACKEND_AOT } BuildBackend;
@@ -363,6 +367,13 @@ static int archive_output(Build *build, const char *destination, char **previous
         error = candidate ? file_info_nofollow(candidate, &info) : ENOMEM;
         if (error == ENOENT) {
             error = file_move(destination, candidate);
+#ifdef _WIN32
+            // Windows can briefly retain an executable mapping after the player exits.
+            for (unsigned retry = 0; error == EACCES && retry < 40; ++retry) {
+                SDL_Delay(50);
+                error = file_move(destination, candidate);
+            }
+#endif
             if (!error) {
                 *previous = candidate;
                 break;
