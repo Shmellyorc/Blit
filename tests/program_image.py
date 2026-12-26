@@ -92,6 +92,22 @@ scene.clear()
     reproduced = command(PLAYER, "--virtual-time", "--bytecode", image)
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
+    method = temporary / "method.bl"
+    for version, default, argument in ((5, "", "2"), (6, " = 2", "")):
+        method.write_text(f"""counter := dict {{ value : int }}
+(self : counter) fn add_to(amount : int{default}) -> int
+    return self.value + amount
+end
+item := counter(value = 40)
+print(item.add_to({argument}))
+free(item)
+""", encoding="utf-8")
+        command(EMITTER, method, alternate)
+        method.unlink()
+        assert struct.unpack_from("<I", alternate.read_bytes(), 8)[0] == version
+        played = command(PLAYER, "--bytecode", alternate)
+        assert played.stdout.splitlines() == [b"42"] and not played.stderr, played
+
     prior_count = 1010  # Earlier version 4 native table.
     for table_size in (prior_count, 1027):  # Also accept the table before static geometry.
         prior_image = bytearray(raw)

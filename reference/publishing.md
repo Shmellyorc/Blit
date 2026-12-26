@@ -27,10 +27,12 @@ accepts `--virtual-time`, `--debug-memory`, `--diagnostics=json`, and
 
 Images contain indexed bytecode and VM metadata in little-endian encoding. The
 loader checks the format version, engine tables, checksum, operand references and
-register dataflow. The player reads compiled image versions 3, 4 and 5.
-The compiler writes version 5 when the program defines named dictionary
-receiver methods, with a method table for dispatch by runtime type. Other
-programs use version 4, which includes enum-keyed dictionary literals.
+register dataflow. The player reads compatible images from versions 3 through 6.
+The compiler writes version 6 when any function declares default parameters.
+These images include the default counts and the bytecode that initializes
+omitted arguments. Without parameter defaults, programs that define named
+dictionary receiver methods use version 5. Other programs use version 4,
+which includes enum-keyed dictionary literals.
 Package with a player from the same SDK build. Updates to
 the encoded tables or the meaning of a native or bytecode operand require a
 format compatibility review and version bump when incompatible. Rebuild images
