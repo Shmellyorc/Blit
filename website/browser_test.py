@@ -424,6 +424,7 @@ with sync_playwright() as pw:
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(origin + "/tools/texture-font-editor/")
     assert page.get_by_role("heading", name="Texture Font Editor", exact=True).is_visible()
+    assert "fontedit assets/fonts/alphabet.texturefont" in page.locator("main").inner_text()
     assert page.locator('img[src$="/texture-font-editor.webp"]').evaluate("img => img.complete && img.naturalWidth")
     page.get_by_role("link", name="Download the SDK").click()
     page.wait_for_url(origin + "/downloads/")

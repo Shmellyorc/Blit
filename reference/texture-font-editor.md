@@ -4,9 +4,13 @@ Map the glyphs in a PNG sheet to characters and save a reusable `.texturefont`.
 The standalone editor ships with the native SDK for this documentation edition.
 
 ```sh
-texture-font-editor
-texture-font-editor assets/fonts/alphabet.png
+fontedit
+fontedit assets/fonts/alphabet.png
+fontedit assets/fonts/alphabet.texturefont
 ```
+
+Run `fontedit` from the SDK's `bin` directory or add that directory to
+your PATH. Existing installations can also use `texture-font-editor`.
 
 ## Prepare a PNG
 
@@ -40,7 +44,7 @@ Cells that share a pixel edge form one connected region. Use the detected cell l
 
 ## Map glyphs and preview text
 
-Open or drop the PNG. Choose a character preset or enter the exact character
+Open or drop a PNG sheet or a saved `.texturefont` descriptor. Choose a character preset or enter the exact character
 order for your sheet. Select a cell in the image or a row in the glyph list
 to inspect its assignment. Scroll over the image to zoom and drag with the
 middle mouse button to pan.
@@ -52,10 +56,16 @@ undo and Y to redo.
 
 ## Save and use the font
 
-Save the descriptor beside the sheet or in another folder on the same
-volume. Keep both files in the game project. The descriptor stores the PNG
-path relative to itself, the character order and the spacing settings.
-Open the descriptor in the editor to continue editing.
+The first **Save** after opening a PNG asks for a descriptor filename and
+location. Saving again writes to that descriptor. Opening a descriptor sets
+it as the active save destination. **Save As** always asks for a location
+and makes the new descriptor active after a successful write.
+
+Save beside the sheet or in another folder on the same volume. The
+descriptor stores the PNG path relative to its own folder, along with the
+character order and spacing. Keep both files in the game project and
+preserve that relative path when moving them. The editor prompts to save,
+discard or cancel when you close or replace a document with unsaved edits.
 
 ```blit
 import draw
@@ -75,5 +85,5 @@ fn exit()
 end
 ```
 
-The publisher includes the PNG when it packages the descriptor.
+The publisher follows the descriptor’s relative PNG path and includes the sheet.
 See the [font reference](library.md#fonts-and-text) for separator and mapping rules.

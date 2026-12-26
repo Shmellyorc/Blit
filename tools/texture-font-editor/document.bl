@@ -13,7 +13,8 @@ export fn revision(file : string) -> any
 end
 
 export fn read(file : string) -> dict
-    definition := json.parse(fs.read_text(file))
+    contents := fs.read_text(file)
+    definition := json.parse(contents)
     defer free(definition)
     if definition.version != nil and definition.version != 1 then
         throw "Unsupported texture font version"
@@ -27,7 +28,8 @@ export fn read(file : string) -> dict
     line_spacing := definition.line_spacing
     if spacing == nil then spacing = 1 end
     if line_spacing == nil then line_spacing = 2 end
-    return {source := source, characters := definition.characters, spacing := spacing, line_spacing := line_spacing}
+    return {source := source, characters := definition.characters, spacing := spacing, line_spacing := line_spacing,
+        revision := contents}
 end
 
 fn relative_source(output : string, source : string) -> string
@@ -65,9 +67,9 @@ fn relative_source(output : string, source : string) -> string
 end
 
 export fn save(file : string, source : string, characters : string, spacing : float, line_spacing : float,
-               previous : any)
-    file = path.normalize(file)
-    source = path.normalize(source)
+               previous : any) -> string
+    file = path.resolve(file)
+    source = path.resolve(source)
     if text.lower(path.extension(file)) != "texturefont" then throw "Choose a .texturefont destination" end
     if text.lower(path.extension(source)) != "png" then throw "Choose a PNG texture" end
     if revision(file) != previous then throw "The font changed on disk. Reopen it before saving." end
@@ -84,7 +86,9 @@ export fn save(file : string, source : string, characters : string, spacing : fl
     defer then
         if fs.exists(temporary) then fs.remove(temporary) end
     end
-    fs.write_text(temporary, json.encode(definition))
+    contents := json.encode(definition)
+    fs.write_text(temporary, contents)
     if revision(file) != previous then throw "The font changed on disk. Reopen it before saving." end
     fs.move(temporary, file)
+    return contents
 end

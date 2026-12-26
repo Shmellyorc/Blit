@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -23,12 +24,14 @@ def install(sdk, target, runtime):
     windows = target.startswith("windows-")
     macos = target == "macos-universal"
     compiler = sdk / "bin" / ("blit.exe" if windows else "blit")
-    launcher = sdk / "bin" / ("texture-font-editor.cmd" if windows else "texture-font-editor")
+    suffix = ".cmd" if windows else ""
+    launcher = sdk / "bin" / f"fontedit{suffix}"
+    alias = launcher.with_name(f"texture-font-editor{suffix}")
     destination = sdk / "share" / "blit" / "texture-font-editor"
     if not compiler.is_file():
         raise ValueError(f"SDK compiler is missing at {compiler}")
-    if launcher.exists() or launcher.is_symlink() or destination.exists():
-        raise FileExistsError("The staged SDK already contains texture-font-editor")
+    if any(os.path.lexists(path) for path in (launcher, alias, destination)):
+        raise FileExistsError("The staged SDK already contains the Texture Font Editor")
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     environment = os.environ.copy()
@@ -67,15 +70,49 @@ def install(sdk, target, runtime):
         if not (bundle / executable).is_file():
             raise ValueError(f"The published editor is missing its executable {executable}")
         staged = work / launcher.name
+        staged_alias = work / alias.name
+        relative = os.path.relpath(destination / executable, start=launcher.parent)
         if windows:
-            suffix = str(Path("..", "share", "blit", "texture-font-editor", executable)).replace("/", "\\")
-            staged.write_bytes(f'@echo off\r\n"%~dp0{suffix}" %*\r\n'.encode("ascii"))
+            relative = relative.replace("/", "\\")
+            command = (
+                '@echo off\r\n'
+                'if "%~1"=="" (\r\n'
+                f'    "%~dp0{relative}"\r\n'
+                ') else (\r\n'
+                f'    "%~dp0{relative}" "%~f1"\r\n'
+                ')\r\n'
+            ).encode("ascii")
+            staged.write_bytes(command)
+            staged_alias.write_bytes(command)
         else:
-            staged.symlink_to(os.path.relpath(destination / executable, start=launcher.parent))
+            # Resolve PATH symlinks without changing the caller's working directory.
+            staged.write_text(f"""#!/bin/sh
+launcher=$0
+case "$launcher" in /*) ;; *) launcher=$PWD/$launcher ;; esac
+while [ -L "$launcher" ]; do
+    target=$(readlink "$launcher") || exit 1
+    case "$target" in /*) launcher=$target ;; *) launcher=${{launcher%/*}}/$target ;; esac
+done
+case "${{1-}}" in
+    ""|/*) ;;
+    *) caller=$(pwd -P) || exit 1
+       file=$caller/$1
+       shift
+       set -- "$file" "$@" ;;
+esac
+exec "${{launcher%/*}}/"{shlex.quote(relative)} "$@"
+""", encoding="utf-8")
+            staged.chmod(0o755)
+            staged_alias.symlink_to(launcher.name)
 
         bundle.rename(destination)
         try:
             staged.rename(launcher)
+            try:
+                staged_alias.rename(alias)
+            except OSError:
+                launcher.unlink()
+                raise
         except OSError:
             destination.rename(bundle)
             raise
