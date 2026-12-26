@@ -68,6 +68,22 @@ with tempfile.TemporaryDirectory() as folder:
         assert event["code"] == "BL1003" and event["message"] == message, event
         assert event["location"]["start"]["line"] == line, event
 
+    receiver = "export (self : heart_data) fn update(delta : number)"
+    for text, code, line, message in (
+        (receiver + " ->\nend\n", "BL2001", 3, "expected a return type"),
+        (receiver + " -> number\n    return false\nend\n", "BL2001", 3, "expected number, got bool"),
+        (receiver + " -> number\n    return\nend\n", "BL2001", 3, "return requires a number value"),
+        (receiver + "\n", "BL1003", 3, "expected 'end', found 'end of file'"),
+        (receiver + "\n    return\n", "BL1003", 4, "expected 'end', found 'end of file'"),
+        (receiver + "\nend\nend\n", "BL1003", 4, "expected 'end of file', found 'end'"),
+        ("fn outer()\n    (self : heart_data) fn update(delta : number)\n    end\nend\n",
+         "BL2002", 3, "receiver methods require module scope"),
+    ):
+        entry = fixture(root, "receiver_result.bl", "export heart_data := dict { health : number }\n" + text)
+        _, [event] = run(entry, "--check")
+        assert event["code"] == code and event["message"] == message, event
+        assert event["location"]["start"]["line"] == line, event
+
     def mixed_nesting(depth):
         openers = ("if false then\nelse\n", "switch 1\ncase 1 then\n",
                    "for i in 1 then\n", "defer then\n")

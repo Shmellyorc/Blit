@@ -161,16 +161,15 @@ or with factories on other types. A factory can be passed as a `fn` value.
 Declare a receiver method at module scope in the module that declares its
 named dictionary. Put the parenthesized receiver before `fn` and keep
 `fn` followed by the method name. Add `export` before the receiver for
-a public method. Give the method an explicit result type, such as `void`,
-and choose a receiver name as you would for an ordinary function parameter.
-Zero-argument `enter()` and `exit()` may omit the result type.
+a public method. Choose a receiver name as you would for an ordinary
+function parameter. Return annotations are optional, as in ordinary functions.
 To update older source, move each receiver group before `fn` when you
 next rebuild the game. Existing compiled games still run.
 
 ```blit
 export player := dict { health : int = 100 }
 
-(unit : player) fn apply_damage(amount : int) -> void
+(unit : player) fn apply_damage(amount : int)
     unit.health -= amount
 end
 

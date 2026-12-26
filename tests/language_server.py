@@ -126,7 +126,7 @@ assert(api.update(1, 2) == 3)
     client.send("textDocument/didClose", {"textDocument": document(nested_uri)})
 
     api_defaults = """export actor := dict { health : int }
-export (self : actor) fn heal(amount : int = 10) -> void
+export (self : actor) fn heal(amount : int = 10)
     self.health += amount
 end
 export fn pick(base : int, amount : int = base + 2) -> int
@@ -148,7 +148,8 @@ free(player)
         assert client.diagnostics(uri, 1) == []
     receiver = choose(defaults_uri, calls, 2, "heal(", True)
     hint = client.query("textDocument/signatureHelp", receiver)
-    assert hint["signatures"][0]["label"] == "fn heal(amount : int = 10) -> void", hint
+    assert hint["signatures"][0]["label"] == "fn heal(amount : int = 10) -> any", hint
+    assert hint["signatures"][0]["parameters"] == [{"label": "amount"}], hint
     hover = client.query("textDocument/hover", choose(defaults_uri, calls, 4, "pick"))
     assert hover["contents"]["value"] == "fn pick(base : int, amount : int = base + 2) -> int", hover
     hint = client.query("textDocument/signatureHelp", choose(defaults_uri, calls, 4, "amount =", True))

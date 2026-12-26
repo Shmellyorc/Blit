@@ -114,10 +114,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert format_run("-", data=formatted_literal_keys).stdout == formatted_literal_keys
     factory = b"fn model .create(x:number)->model\nreturn model{x=x}\nend\n"
     assert format_run("-", data=factory).stdout == b"fn model.create(x : number) -> model\n    return model { x = x }\nend\n"
-    receivers = (b"export(unit:actor)fn update(delta:number)->void\nunit.tick()\nend\n"
+    receivers = (b"export(unit:actor)fn update(delta:number)\nunit.tick()\nend\n"
                  b"assert(true) (unit:actor)fn tick()->void end\n"
                  b"callback:=fn (value:number)->number return value end\n")
-    formatted_receivers = (b"export (unit : actor) fn update(delta : number) -> void\n    unit.tick()\nend\n"
+    formatted_receivers = (b"export (unit : actor) fn update(delta : number)\n    unit.tick()\nend\n"
                            b"assert(true) (unit : actor) fn tick() -> void end\n"
                            b"callback := fn(value : number) -> number return value end\n")
     assert format_run("-", data=receivers).stdout == formatted_receivers

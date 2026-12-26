@@ -309,12 +309,6 @@ static Node *function(Parser *parser, Token start, bool named, bool exported, bo
     if (!expect(parser, TOK_RPAREN)) {
         return NULL;
     }
-    bool lifecycle = receiver && (text_equal(result->as.function.name, text_from_cstr("enter")) ||
-                                 text_equal(result->as.function.name, text_from_cstr("exit")));
-    if (receiver && !lifecycle && parser->current.kind != TOK_ARROW) {
-        expect(parser, TOK_ARROW);
-        return NULL;
-    }
     result->as.function.implicit_result = !match(parser, TOK_ARROW);
     result->as.function.result = result->as.function.implicit_result ? TYPE_ANY : parse_type(parser, true);
     if (result->as.function.result == TYPE_INFER) {

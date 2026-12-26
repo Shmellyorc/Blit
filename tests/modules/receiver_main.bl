@@ -1,6 +1,23 @@
 import scene
 import "./receiver_types" as kinds
 
+fn update(delta : number)
+end
+
+update(1)
+kinds.update(1)
+heart := kinds.heart_data(health = 20)
+heart.update(1)
+heart.update_explicit(1)
+assert(heart.get_health() == 20)
+assert(heart.heal() == 30)
+heart.heal(limit = 30)
+assert(heart.get_health() == 30)
+heal_heart := heart.heal
+assert(heal_heart(limit = 40, amount = 3) == 33)
+assert(heart.get_health() == 33)
+free(heart)
+
 hero := kinds.counter(total = 3)
 assert(hero.advance(amount = 2) == 7)
 units := {hero := hero, timer := kinds.countdown(total = 10)}

@@ -5,6 +5,29 @@ export counter := dict { using base }
 export countdown := dict { using base }
 export signal observed(total : int)
 
+export heart_data := dict { health : number }
+
+export fn update(delta : number)
+end
+
+export (self : heart_data) fn update(delta : number)
+end
+
+export (self : heart_data) fn update_explicit(delta : number) -> void
+end
+
+export (self : heart_data) fn get_health() -> number
+    return self.health
+end
+
+export (self : heart_data) fn heal(amount : number = 10, limit : number = self.health + amount)
+    if self.health >= limit then
+        return
+    end
+    self.health += amount
+    return self.health
+end
+
 (counter : counter) fn scale(amount : int) -> int
     return amount * 2
 end
