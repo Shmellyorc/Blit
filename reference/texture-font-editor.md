@@ -10,10 +10,11 @@ texture-font-editor assets/fonts/alphabet.png
 
 ## Prepare a PNG
 
-The pixel at `(0, 0)` defines the separator color. Surround each glyph with
-that color and leave a border around the sheet. The editor flood-fills the
-separator to find each cell. Use transparency inside a cell for blank space
-or a blank glyph. Cells are assigned in reading order from the top left.
+The pixel at `(0, 0)` defines the separator color. Use it for a complete
+border around the sheet, full rows between glyph bands and columns between
+cells in each band. The editor scans each band from left to right, starting
+at the top. Use a different color for padding inside a cell. With an opaque
+separator, transparent pixels can mark blank space or a whole blank glyph.
 
 ## Map glyphs and preview text
 

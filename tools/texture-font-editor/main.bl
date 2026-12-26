@@ -107,9 +107,13 @@ fn open_document(file : string)
     else if suffix != "png" then
         throw "Choose a PNG or a .texturefont file"
     end
+    // Keep the current document intact until the replacement sheet is valid.
+    pending := {sheet := image.load(png)}
+    defer free(pending)
+    pending.cells = font.texture_cells(pending.sheet)
     release_preview()
-    sheet = image.load(png)
-    cells = font.texture_cells(sheet)
+    sheet = remove(pending, "sheet")
+    cells = remove(pending, "cells")
     source = png
     destination = new_destination
     loaded_revision = revision
