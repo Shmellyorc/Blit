@@ -20,17 +20,17 @@ def comparison_path(path):
 
 
 def install(sdk, target, runtime):
-    source = Path(__file__).resolve().with_name("texture-font-editor")
+    source = Path(__file__).resolve().with_name("fontedit")
     windows = target.startswith("windows-")
     macos = target == "macos-universal"
     compiler = sdk / "bin" / ("blit.exe" if windows else "blit")
     suffix = ".cmd" if windows else ""
     launcher = sdk / "bin" / f"fontedit{suffix}"
-    alias = launcher.with_name(f"texture-font-editor{suffix}")
-    destination = sdk / "share" / "blit" / "texture-font-editor"
+    obsolete = launcher.with_name(f"texture-font-editor{suffix}")
+    destination = sdk / "share" / "blit" / "fontedit"
     if not compiler.is_file():
         raise ValueError(f"SDK compiler is missing at {compiler}")
-    if any(os.path.lexists(path) for path in (launcher, alias, destination)):
+    if any(os.path.lexists(path) for path in (launcher, obsolete, destination)):
         raise FileExistsError("The staged SDK already contains the Texture Font Editor")
     destination.parent.mkdir(parents=True, exist_ok=True)
 
@@ -43,7 +43,7 @@ def install(sdk, target, runtime):
         else:
             runtime = sdk / "share" / "blit" / "targets"
     environment["BLIT_RUNTIME_DIR"] = str(runtime.resolve())
-    with tempfile.TemporaryDirectory(prefix=".texture-font-editor-", dir=destination.parent) as directory:
+    with tempfile.TemporaryDirectory(prefix=".fontedit-", dir=destination.parent) as directory:
         work = Path(directory)
         project = work / "project"
         shutil.copytree(source, project, ignore=shutil.ignore_patterns("build", "*.test.bl"))
@@ -70,7 +70,6 @@ def install(sdk, target, runtime):
         if not (bundle / executable).is_file():
             raise ValueError(f"The published editor is missing its executable {executable}")
         staged = work / launcher.name
-        staged_alias = work / alias.name
         relative = os.path.relpath(destination / executable, start=launcher.parent)
         if windows:
             relative = relative.replace("/", "\\")
@@ -83,7 +82,6 @@ def install(sdk, target, runtime):
                 ')\r\n'
             ).encode("ascii")
             staged.write_bytes(command)
-            staged_alias.write_bytes(command)
         else:
             # Resolve PATH symlinks without changing the caller's working directory.
             staged.write_text(f"""#!/bin/sh
@@ -103,16 +101,10 @@ esac
 exec "${{launcher%/*}}/"{shlex.quote(relative)} "$@"
 """, encoding="utf-8")
             staged.chmod(0o755)
-            staged_alias.symlink_to(launcher.name)
 
         bundle.rename(destination)
         try:
             staged.rename(launcher)
-            try:
-                staged_alias.rename(alias)
-            except OSError:
-                launcher.unlink()
-                raise
         except OSError:
             destination.rename(bundle)
             raise

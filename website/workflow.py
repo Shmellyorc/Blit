@@ -85,7 +85,7 @@ def tools():
 
     title, summary = TOOLS["texture-font-editor"]
     url = "/tools/texture-font-editor/"
-    guide = (BASE.parent / "reference/texture-font-editor.md").read_text().split("\n", 1)[1]
+    guide = (BASE.parent / "reference/fontedit.md").read_text().split("\n", 1)[1]
     guide = guide.replace("(library.md#fonts-and-text)", f"({DOC}interfaces/fonts-and-text/)")
     picture = ('<figure><img src="/assets/texture-font-editor.webp" width="896" height="692" '
                'alt="Texture Font Editor displaying detected glyphs, their assignments and sample text."></figure>')

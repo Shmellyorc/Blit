@@ -349,7 +349,7 @@ def rewrite(source, file):
             href = "/license/#third-party"
         elif href == "../schemas/blit.project.schema.json":
             href = "/blit.project.schema.json"
-        elif href == "texture-font-editor.md":
+        elif href == "fontedit.md":
             href = "/tools/texture-font-editor/"
         else:
             href = LOOKUP[href]

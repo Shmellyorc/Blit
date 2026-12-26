@@ -10,7 +10,7 @@ fontedit assets/fonts/alphabet.texturefont
 ```
 
 Run `fontedit` from the SDK's `bin` directory or add that directory to
-your PATH. Existing installations can also use `texture-font-editor`.
+your PATH.
 
 ## Prepare a PNG
 

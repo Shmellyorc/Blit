@@ -1,6 +1,6 @@
 {
   "name": "Texture Font Editor",
-  "id": "org.blit.texture-font-editor",
+  "id": "org.blit.fontedit",
   "version": "0.1.0",
   "entry": "main.bl",
   "assets": {"include": []},

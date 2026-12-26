@@ -70,7 +70,7 @@ Native SDK releases cover Windows and Linux (x64 and ARM64) and universal macOS 
 
 Develop with VS Code, VSCodium, Vim or Neovim. See [editor integration](reference/editors.md) for language services and the debugger.
 
-Use `fontedit`, the standalone [Texture Font Editor](reference/texture-font-editor.md), to map glyphs from a PNG, preview text and save a reusable texture font.
+Use `fontedit`, the standalone [Texture Font Editor](reference/fontedit.md), to map glyphs from a PNG, preview text and save a reusable texture font.
 
 ## Examples
 

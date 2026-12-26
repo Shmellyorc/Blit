@@ -170,8 +170,8 @@ elseif(CASE MATCHES "^graphics_(lifecycle|manual|asset_cache|canvases|canvas_den
     set(expected "${CASE} verified\n")
 elseif(CASE STREQUAL "texture_font_editor")
     file(MAKE_DIRECTORY "${WORK}")
-    file(COPY "${ROOT}/tools/texture-font-editor/document.bl" DESTINATION "${WORK}")
-    file(READ "${ROOT}/tools/texture-font-editor/main.bl" editor)
+    file(COPY "${ROOT}/tools/fontedit/document.bl" DESTINATION "${WORK}")
+    file(READ "${ROOT}/tools/fontedit/main.bl" editor)
     # Supply scripted replies while exercising the editor's actual async callbacks.
     string(REPLACE "system.save_file(" "test_save_file(" editor "${editor}")
     string(REPLACE "system.open_file(" "test_open_file(" editor "${editor}")

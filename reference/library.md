@@ -448,7 +448,7 @@ For example, `font.create("assets/hud.png", font.charset.RAYLIB, spacing = 0)`
 loads a sheet with all 95 cells. A sheet with only a space, a lowercase i, and
 a period can use `font.from_image(sheet, " i.", spacing = 0)`.
 
-Use the standalone [Texture Font Editor](texture-font-editor.md) to create a reusable texture font resource.
+Use the standalone [Texture Font Editor](fontedit.md) to create a reusable texture font resource.
 Texture-font glyphs are drawn at whole-pixel positions to keep nearest-filtered
 glyphs crisp when alignment places text between pixels. This affects drawing
 only. Font size, measurement and alignment still use logical coordinates.
