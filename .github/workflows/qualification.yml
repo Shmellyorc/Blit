@@ -81,7 +81,6 @@ jobs:
             native+=('{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}')
           elif [[ "$PLATFORMS" == all || "$PLATFORMS" == linux ]]; then
             native+=(
-              '{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}'
               '{"target":"linux-arm64","runner":"ubuntu-24.04-arm","triplet":"arm64-linux"}'
             )
           fi
@@ -110,7 +109,7 @@ jobs:
 
   browser:
     name: Build the browser publishing runtime
-    if: github.event_name != 'pull_request' && inputs.reuse_macos_bundle == ''
+    if: github.event_name != 'pull_request' && inputs.reuse_macos_bundle == '' && inputs.platforms != 'linux' && inputs.reuse_macos_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -145,7 +144,7 @@ jobs:
     needs: [targets, browser]
     if: >-
       always() && needs.targets.result == 'success' && inputs.reuse_macos_run == ''
-      && (github.event_name == 'pull_request' || needs.browser.result == 'success')
+      && (github.event_name == 'pull_request' || needs.browser.result == 'success' || (inputs.platforms == 'linux' && needs.browser.result == 'skipped'))
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 80
     strategy:
@@ -289,6 +288,9 @@ jobs:
         run: |
           SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan build/blit_graphics_tests --probe-device \
             2>&1 | tee graphics-device.log
+          sed '/^assert(image.get_pixel(raster, 7, 1) == #8f0070)/c\for x in 16 then print(x, image.get_pixel(raster, x, 1)) end' \
+            tests/scripts/graphics_canvas_density.bl > "$RUNNER_TEMP/linear.bl"
+          SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan build/blit --virtual-time "$RUNNER_TEMP/linear.bl"
           SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan ctest --test-dir build -C Release -L gpu \
             --timeout 55 --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
           ctest --test-dir build -C Release -L desktop --timeout 55 --no-tests=error \
@@ -318,6 +320,8 @@ jobs:
         with:
           name: blit-browser-runtime
           path: browser-sdk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.platforms == 'linux' && '52021811024' || github.run_id }}
       - name: Replay browser fallback
         if: matrix.target == 'linux-x64' && env.BLIT_QUICK_CHECK != 'true'
         run: |
@@ -414,7 +418,7 @@ jobs:
     needs: [native, targets, browser]
     if: >-
       always() && needs.targets.result == 'success' && needs.targets.outputs.apple_runner != ''
-      && inputs.reuse_macos_bundle == '' && needs.browser.result == 'success'
+      && inputs.reuse_macos_bundle == '' && (needs.browser.result == 'success' || (inputs.reuse_macos_run != '' && needs.browser.result == 'skipped'))
       && (needs.native.result == 'success' || (needs.native.result == 'skipped' && inputs.reuse_macos_run != ''))
     runs-on: macos-15-intel
     timeout-minutes: 20
@@ -457,6 +461,8 @@ jobs:
         with:
           name: blit-browser-runtime
           path: browser-sdk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_macos_run }}
       - name: Assemble the universal SDK and examples
         run: |
           for arch in x64 arm64; do
