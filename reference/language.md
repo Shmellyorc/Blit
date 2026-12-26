@@ -58,6 +58,12 @@ and `window.present()` yourself. With no window open after startup, Blit
 finishes pending coroutines and exits. When you run `blit test`, Blit runs
 the registered tests with window creation disabled.
 
+Texture fonts detect their glyph cells when the font loads. An image or
+`.texturefont` loaded during initialization can be reused by later draw callbacks.
+Each cell is an independently enclosed rectangle, so the sheet can place
+tall glyphs alongside stacked short glyphs. The [font reference](library.md#fonts-and-text)
+describes the separator, character order and valid padding.
+
 ## Switch statements
 
 `switch` evaluates its selector once. A `case` compares one or more

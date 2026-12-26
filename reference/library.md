@@ -381,16 +381,39 @@ remain consistent between measurement and drawing. Omit `visible` to draw all
 text or give it a nonnegative Unicode character count for a typewriter reveal.
 Glyph clusters such as ligatures appear together.
 
-For a texture font, the pixel at `(0, 0)` defines the separator color. Keep a
-complete separator border around the sheet, one or more separator rows between
-glyph bands, and one or more separator columns between cells in each band.
-Supply a string with one unique printable Unicode scalar per detected cell
-in row-major order. Fill any padding and gaps between strokes with pixels
-whose RGBA value differs from the separator. Blit preserves each rectangle's
-exact size and padding, including one-pixel widths and heights and fully
-transparent cells. The tallest band sets the native size. Each glyph retains
-its vertical position within its band and uses nearest-neighbor sampling when
+For a texture font, the exact RGBA value of pixel `(0, 0)` defines the
+separator. Use it for the entire outside border. At load time, Blit uses a
+scanline flood fill to find groups of non-separator pixels connected by
+shared edges. Each group must fill a rectangle. The cells can have different
+widths, heights and positions. Corners may touch because the pixels share
+no edge.
+
+Fill padding and gaps between strokes with an RGBA value that differs from
+the separator. Transparent pixels can fill part or all of a cell. For example,
+an opaque magenta separator and a transparent magenta blank glyph differ in
+alpha and are treated separately.
+
+Supply one unique printable Unicode scalar per cell. Blit assigns characters
+from top to bottom through groups of consecutive occupied rows. Within each
+group, cells with a full separator column between their horizontal extents
+keep left-to-right order, even when the left cell starts lower. If any
+extents overlap or touch, Blit sorts that group by each cell's top edge, then
+its left edge. The tallest group sets the native font size. Each glyph keeps
+its vertical offset within its group and uses nearest-neighbor sampling when
 scaled.
+
+In this sheet, `.` is the separator and the cells map to `ABC`. The tall cell
+can span the rows of both shorter cells.
+
+```text
+........
+.AA.BBB.
+.AA.BBB.
+.AA.....
+.AA.CCC.
+.AA.CCC.
+........
+```
 
 Include U+0020 in the string and its corresponding cell in the sheet to give
 space an advance. A space paints no pixels and advances by its authored cell
@@ -398,7 +421,10 @@ width plus the same `spacing` as the other glyphs. Its cell can be empty with
 an opaque background or fully transparent. A font without a space cell can
 use a fallback font for spaces. With no matching fallback, an absent space
 has zero intrinsic advance. Every cell counts toward the character order.
-Blit rejects malformed separators or a mismatched character count.
+Loading fails for a broken outside border, an empty sheet, a connected region
+with a hole or a nonrectangular outline, or a mismatched character count.
+Edge-adjacent areas without a separator form one cell if their union is a
+rectangle.
 
 `font.charset` provides immutable string constants for common orders. Editors
 using `blitls` offer them in the `chars` argument with the expected cell count.

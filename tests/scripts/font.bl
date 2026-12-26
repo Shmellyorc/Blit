@@ -124,6 +124,61 @@ verify_order(font.charset.LOWERCASE)
 verify_order(font.charset.DIGITS)
 verify_order(font.charset.ALPHANUMERIC)
 
+fn assert_cells(sheet : image, expected : array[rect])
+    cells := font.texture_cells(sheet)
+    defer free(cells)
+    assert(count(cells) == count(expected))
+    for i, cell in cells then assert(cell == expected[i]) end
+end
+
+fn paint_cell(sheet : image, x : int, y : int, width : int, height : int, fill : color)
+    for row in height then
+        for column in width then image.set_pixel(sheet, x + column, y + row, fill) end
+    end
+end
+
+fn verify_cell_layouts()
+    offset := image.create(9, 8, #ff00ff)
+    defer free(offset)
+    paint_cell(offset, 1, 3, 2, 2, #ffffff)
+    paint_cell(offset, 4, 1, 3, 5, #ffffff)
+    offset_cells := [rect(1, 3, 2, 2), rect(4, 1, 3, 5)]
+    assert_cells(offset, offset_cells)
+    free(offset_cells)
+
+    stacked := image.create(10, 8, #ff00ff)
+    defer free(stacked)
+    paint_cell(stacked, 1, 1, 2, 2, #ffffff)
+    paint_cell(stacked, 6, 1, 3, 6, #2244ff)
+    paint_cell(stacked, 2, 4, 3, 2, #ff00ff00)
+    stacked_cells := [rect(1, 1, 2, 2), rect(6, 1, 3, 6), rect(2, 4, 3, 2)]
+    assert_cells(stacked, stacked_cells)
+    free(stacked_cells)
+    face := font.from_image(stacked, "AB ", spacing = 1, line_spacing = -1)
+    defer free(face)
+    assert(font.measure("A", vec2.ZERO, face) == vec2(3, 6))
+    assert(font.measure("B ", vec2.ZERO, face) == vec2(8, 6))
+    assert(font.measure("A\nB", vec2.ZERO, face) == vec2(4, 11))
+
+    diagonal := image.create(8, 8, #00000000)
+    defer free(diagonal)
+    paint_cell(diagonal, 4, 1, 2, 2, #ffffff)
+    paint_cell(diagonal, 2, 3, 2, 3, #ffffff)
+    paint_cell(diagonal, 1, 6, 1, 1, #ffffff)
+    diagonal_cells := [rect(4, 1, 2, 2), rect(2, 3, 2, 3), rect(1, 6, 1, 1)]
+    assert_cells(diagonal, diagonal_cells)
+    free(diagonal_cells)
+    image.set_pixel(diagonal, 3, 2, #ffffff)
+    try
+        free(font.texture_cells(diagonal))
+        assert(false)
+    catch message
+        assert(message == "separator color occurs inside a texture font glyph cell")
+    end
+end
+
+verify_cell_layouts()
+
 malformed := image.create(4, 4, #ff00ff)
 defer free(malformed)
 image.set_pixel(malformed, 1, 1, #00000000)

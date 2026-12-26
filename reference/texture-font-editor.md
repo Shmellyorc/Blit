@@ -10,11 +10,33 @@ texture-font-editor assets/fonts/alphabet.png
 
 ## Prepare a PNG
 
-The pixel at `(0, 0)` defines the separator color. Use it for a complete
-border around the sheet, full rows between glyph bands and columns between
-cells in each band. The editor scans each band from left to right, starting
-at the top. Use a different color for padding inside a cell. With an opaque
-separator, transparent pixels can mark blank space or a whole blank glyph.
+Use the exact RGBA color at `(0, 0)` for the complete outside border and
+the separator around each rectangular cell. The editor finds cells by
+flood fill. They can be different sizes, staggered, or stacked alongside
+taller cells. Transparent padding and fully transparent blank cells work
+when their RGBA values differ from the separator.
+
+The periods in this example represent the separator. The detected order is
+`ABC`.
+
+```text
+........
+.AA.BBB.
+.AA.BBB.
+.AA.....
+.AA.CCC.
+.AA.CCC.
+........
+```
+
+Completely empty rows divide the sheet into groups for ordering and font
+height. The editor reads the groups from top to bottom. Within a group, it
+reads left to right when all cell extents have separator columns between
+them. Otherwise it reads by top edge, with ties broken from left to right.
+
+Keep every cell rectangular and fill it with non-separator pixels. A
+separator-colored hole or a broken outer border makes a sheet invalid.
+Cells that share a pixel edge form one connected region. Use the detected cell list to check the boundaries and character count.
 
 ## Map glyphs and preview text
 

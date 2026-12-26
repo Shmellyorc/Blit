@@ -71,7 +71,7 @@ const char *texture_font_asset_read(const Vfs *vfs, const char *file, TextureFon
         Text path = value_string_text(source), characters = value_string_text(order);
         char *directory = path_directory(file);
         if (!directory || !path.length || memchr(path.data, '\0', path.length) || !characters.length ||
-            characters.length > 4096) {
+            characters.length > TEXTURE_FONT_ORDER_LIMIT) {
             failure = "texture font requires a PNG source and a glyph order";
         } else {
             char *relative = NULL;

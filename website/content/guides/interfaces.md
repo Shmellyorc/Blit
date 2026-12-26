@@ -24,6 +24,15 @@ print(font.has_glyph(face, "ß"))
 free(face)
 ```
 
+### Load a texture font
+
+Load a saved `.texturefont` with `font.load()` and pass the resulting font to
+`font.measure()` or `draw.text()`. The PNG uses the RGBA value at `(0, 0)`
+as its separator. Enclose each rectangle independently. A tall glyph can
+sit beside two stacked glyphs, and transparent padding works when its RGBA
+value differs from the separator. Check the detected character order and
+sample text in the [Texture Font Editor](/tools/texture-font-editor/).
+
 ### Size a dialogue box to its text
 
 Measure with the intended inner width. Use the returned height plus padding

@@ -8,6 +8,7 @@ typedef struct Font Font;
 typedef struct FontBacking FontBacking;
 
 enum { FONT_FILE_LIMIT = 64 * 1024 * 1024, FONT_MAX_TEXT_SIZE = 512 };
+enum { TEXTURE_FONT_ORDER_LIMIT = 4096 };
 
 typedef struct {
     double ascent;

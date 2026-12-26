@@ -271,48 +271,130 @@ static bool separator_column(ImageView sheet, int column, int top, int bottom, c
     return true;
 }
 
+typedef struct {
+    int left, top, right, bottom;
+} TextureCell;
+
+static int compare_cell_columns(const void *first, const void *second)
+{
+    const TextureCell *a = first, *b = second;
+    return a->left - b->left;
+}
+
+static int compare_cell_rows(const void *first, const void *second)
+{
+    const TextureCell *a = first, *b = second;
+    return a->top == b->top ? a->left - b->left : a->top - b->top;
+}
+
+static const char *visit_texture_band(TextureCell *cells, size_t count, int bottom,
+                                      TextureCellVisitor visit, void *context)
+{
+    // Preserve the original offsets and native height over consecutive occupied rows.
+    int top = cells[0].top;
+    qsort(cells, count, sizeof *cells, compare_cell_columns);
+    for (size_t i = 1; i < count; ++i) {
+        if (cells[i].left <= cells[i - 1].right) {
+            // A band that projects onto overlapping or adjacent columns needs row order.
+            qsort(cells, count, sizeof *cells, compare_cell_rows);
+            break;
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        TextureCell cell = cells[i];
+        const char *failure = visit(context, (Rect){cell.left, cell.top, cell.right - cell.left,
+                                                   cell.bottom - cell.top}, top, bottom - top);
+        if (failure) return failure;
+    }
+    return NULL;
+}
+
 const char *font_texture_visit(const Image *image, TextureCellVisitor visit, void *context)
 {
     ImageView sheet = image_view(image);
+    if (!image_dimensions(sheet.width, sheet.height)) {
+        return "invalid texture font sheet dimensions";
+    }
     const uint8_t *separator = sheet.pixels;
     if (sheet.width < 3 || sheet.height < 3 || !separator_row(sheet, 0, 0, sheet.width, separator) ||
-        !separator_row(sheet, sheet.height - 1, 0, sheet.width, separator) || !separator_column(sheet, 0, 0, sheet.height, separator) ||
+        !separator_row(sheet, sheet.height - 1, 0, sheet.width, separator) ||
+        !separator_column(sheet, 0, 0, sheet.height, separator) ||
         !separator_column(sheet, sheet.width - 1, 0, sheet.height, separator)) {
         return "texture font needs a complete separator border";
     }
-    for (int y = 1; y < sheet.height - 1; ++y) {
-        if (separator_row(sheet, y, 0, sheet.width, separator)) {
-            continue;
-        }
-        int top = y++;
-        while (!separator_row(sheet, y, 0, sheet.width, separator)) {
-            ++y;
-        }
+
+    // Each run needs one interior pixel and a separator before the next run.
+    size_t row_capacity = (size_t)(sheet.width - 1) / 2;
+    // A font's character order bounds its cell count. Retain the wider legacy
+    // bands that could already be inspected without building a font.
+    size_t cell_limit = row_capacity > TEXTURE_FONT_ORDER_LIMIT ? row_capacity : TEXTURE_FONT_ORDER_LIMIT;
+    uint16_t *runs = malloc(2 * row_capacity * sizeof *runs);
+    if (!runs) return "out of memory tracking texture font rows";
+    uint16_t *previous = runs, *current = runs + row_capacity;
+    TextureCell *cells = NULL;
+    size_t count = 0, capacity = 0, previous_count = 0;
+    const char *failure = NULL;
+    size_t row_bytes = (size_t)sheet.width * 4;
+
+    // Scanline flood fill: an overlapping run is part of the same four-connected
+    // region. Every run of a rectangle must have the same left and right edges.
+    for (int y = 1; y < sheet.height; ++y) {
+        const uint8_t *row = sheet_pixel(sheet, 0, y);
+        if (!previous_count && !memcmp(row, separator, row_bytes)) continue;
+        size_t above = 0, current_count = 0;
         for (int x = 1; x < sheet.width - 1; ++x) {
-            if (separator_column(sheet, x, top, y, separator)) {
+            if (!memcmp(row + (size_t)x * 4, separator, 4)) continue;
+            int left = x;
+            do {
+                ++x;
+            } while (memcmp(row + (size_t)x * 4, separator, 4)); // The right border is a separator.
+
+            while (above < previous_count && cells[previous[above]].right <= left) ++above;
+            if (above < previous_count && cells[previous[above]].left < x) {
+                uint16_t index = previous[above++];
+                TextureCell *cell = &cells[index];
+                if (cell->left != left || cell->right != x) {
+                    failure = "separator color occurs inside a texture font glyph cell";
+                    goto done;
+                }
+                cell->bottom = y + 1;
+                current[current_count++] = index;
                 continue;
             }
-            int left = x++;
-            while (!separator_column(sheet, x, top, y, separator)) {
-                ++x;
+
+            if (count == cell_limit) {
+                failure = "texture font exceeds the glyph cell limit in one band";
+                goto done;
             }
-            int cell_top = top, cell_bottom = y;
-            // Only separator-colored rows can lie outside a cell within its band.
-            while (separator_row(sheet, cell_top, left, x, separator)) ++cell_top;
-            while (separator_row(sheet, cell_bottom - 1, left, x, separator)) --cell_bottom;
-            for (int row = cell_top; row < cell_bottom; ++row) {
-                for (int column = left; column < x; ++column) {
-                    if (!memcmp(sheet_pixel(sheet, column, row), separator, 4)) {
-                        return "separator color occurs inside a texture font glyph cell";
-                    }
+            if (count == capacity) {
+                size_t next = capacity ? capacity * 2 : 16;
+                if (next > cell_limit) next = cell_limit;
+                TextureCell *grown = realloc(cells, next * sizeof *cells);
+                if (!grown) {
+                    failure = "out of memory storing texture font cells";
+                    goto done;
                 }
+                cells = grown;
+                capacity = next;
             }
-            const char *failure = visit(context, (Rect){left, cell_top, x - left, cell_bottom - cell_top},
-                                        top, y - top);
-            if (failure) return failure;
+            cells[count] = (TextureCell){left, y, x, y + 1};
+            current[current_count++] = (uint16_t)count++;
         }
+        if (!current_count && count) {
+            failure = visit_texture_band(cells, count, y, visit, context);
+            if (failure) goto done;
+            count = 0;
+        }
+        uint16_t *swap = previous;
+        previous = current;
+        current = swap;
+        previous_count = current_count;
     }
-    return NULL;
+
+done:
+    free(cells);
+    free(runs);
+    return failure;
 }
 
 typedef struct {
@@ -366,7 +448,7 @@ bool font_texture_spacing_valid(double spacing)
 const char *font_texture(FontStore *store, const Image *sheet, Text characters,
                          TextureFontOptions options, Font **result)
 {
-    if (!characters.length || characters.length > 4096 || !font_texture_spacing_valid(options.spacing) ||
+    if (!characters.length || characters.length > TEXTURE_FONT_ORDER_LIMIT || !font_texture_spacing_valid(options.spacing) ||
         !font_texture_spacing_valid(options.line_spacing) ||
         !(options.legacy_space_width >= 0 && options.legacy_space_width <= 1024)) {
         return "invalid glyph order or texture font spacing";

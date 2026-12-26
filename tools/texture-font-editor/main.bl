@@ -107,10 +107,15 @@ fn open_document(file : string)
     else if suffix != "png" then
         throw "Choose a PNG or a .texturefont file"
     end
-    // Keep the current document intact until the replacement sheet is valid.
+    // Keep the current document intact until the replacement is ready to open.
     pending := {sheet := image.load(png)}
     defer free(pending)
     pending.cells = font.texture_cells(pending.sheet)
+    if count(pending.cells) == 0 then throw "Texture font sheet has no glyph cells" end
+    if new_destination != "" then
+        pending.face = font.from_image(pending.sheet, order,
+            spacing = convert(spacing, "float"), line_spacing = convert(line_spacing, "float"))
+    end
     release_preview()
     sheet = remove(pending, "sheet")
     cells = remove(pending, "cells")
@@ -134,7 +139,14 @@ fn open_document(file : string)
     history_field = -1
     if window.is_open() then input.text_stop() end
     notice = path.basename(selected_path)
-    update_font()
+    if new_destination == "" then
+        update_font()
+    else
+        face = remove(pending, "face")
+        problem = ""
+        sample_changed = true
+        refresh = false
+    end
 end
 
 fn may_discard() -> bool
