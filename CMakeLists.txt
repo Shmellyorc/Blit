@@ -849,8 +849,13 @@ if(BUILD_TESTING)
         add_test(NAME profiler.cpu COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/profiler.py" $<TARGET_FILE:blitprof> cpu "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(profiler.cpu PROPERTIES TIMEOUT 30)
+        set(blit_project_init_options)
+        if(APPLE AND NOT BLIT_RUNTIME_TARGET)
+            list(APPEND blit_project_init_options --scaffold-only)
+        endif()
         add_test(NAME project_init COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit> "${blit_project_schema_url}")
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit> "${blit_project_schema_url}"
+            ${blit_project_init_options})
         add_test(NAME project_manifest COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_manifest.py" $<TARGET_FILE:blit>)
         add_test(NAME program_image COMMAND ${Python3_EXECUTABLE} -B

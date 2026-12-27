@@ -597,6 +597,9 @@ jobs:
           done
           python -B tests/game_package.py "$sdk/bin/blit"
           python -B tests/xpack.py "$sdk/bin/blit"
+          schema=$(python -c 'import json,sys; config = json.load(open(sys.argv[1])); print(next(item["url"] for item in config["contributes"]["jsonValidation"] if item["url"].startswith("https://")))' \
+            "$sdk/share/blit/editors/vscode/package.json")
+          python -B tests/project_init.py "$sdk/bin/blit" "$schema"
           python -B tests/language_server.py "$sdk/bin/blitls" "$sdk/bin/blit"
           python -B tests/input_trace.py "$sdk/bin/blit"
           python -B tests/crash_report.py "$sdk/bin/blit"

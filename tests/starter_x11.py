@@ -81,8 +81,10 @@ if __name__ == "__main__":
         subprocess.run([binary, "new", project], capture_output=True, check=True, timeout=8)
         if "--packed" in sys.argv[5:]:
             result = subprocess.run([binary, "build"], cwd=project, text=True, capture_output=True, check=True, timeout=12)
-            launcher = directory / "release-game"
-            shutil.copy2(Path(result.stdout.strip()), launcher)
+            artifact = Path(result.stdout.strip())
+            published = directory / "published"
+            artifact.parent.rename(published)
+            launcher = published / artifact.name
             shutil.rmtree(project)
             exercise(launcher, xvfb, xdotool, keyboard, directory, drive=drive, success=None, packaged=True)
             print("Packaged project passed native X11 drawing, movement and exit with source removed")

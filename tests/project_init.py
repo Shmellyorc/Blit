@@ -50,9 +50,10 @@ with tempfile.TemporaryDirectory() as name:
     assert initialized["entry"] == "main.bl" and initialized["$schema"] == SCHEMA
     assert initialized["package"] == PACKAGE
 
-    # Both commands use the same template. Keep the manifests unedited
-    # and let discovery find an asset without an explicit include list.
-    for project in (destination, prepared):
+    # Thin macOS builds run the package replay after Universal assembly.
+    projects = () if "--scaffold-only" in sys.argv[3:] else (destination, prepared)
+    for project in projects:
+        # Keep both starter manifests unedited so discovery finds the asset.
         (project / "assets" / "level.txt").write_bytes(b"first level")
         (project / "main.bl").write_text(
             'import fs\nassert(fs.read_text("assets/level.txt") == "first level")\nprint("loaded")\n',
