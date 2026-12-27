@@ -5,6 +5,7 @@ import re
 from hashlib import sha256
 from html import escape as esc
 from pathlib import Path
+from xml.etree import ElementTree
 
 import markdown
 
@@ -14,6 +15,7 @@ DATA = BASE / "content"
 OUT = BASE / "dist"
 SCRIPT_HASH = sha256((BASE / "assets/site.js").read_bytes()).hexdigest()[:12]
 STYLE_HASH = sha256((BASE / "assets/style.css").read_bytes()).hexdigest()[:12]
+DOWNLOAD_ICON = ElementTree.parse(BASE / "assets/icons.svg").find("{*}symbol[@id='download']")
 FAVICON_LINK = '<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">'
 SDK_VERSION = re.search(r"project\(Blit VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
 # This SDK has qualified for a stable manual ahead of public release.
@@ -72,6 +74,10 @@ for module, name, *_ in CATALOG:
 def icon(name):
     if name == "bolt":
         return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h9l-6 8h7L6 23l4-10H4z"/></svg>'
+    if name == "download":
+        view_box = DOWNLOAD_ICON.attrib["viewBox"]
+        path = DOWNLOAD_ICON.find("{*}path").attrib["d"]
+        return f'<svg class="icon" viewBox="{view_box}" aria-hidden="true"><path d="{path}"/></svg>'
     return f'<svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{name}"/></svg>'
 
 

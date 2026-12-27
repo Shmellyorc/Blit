@@ -322,7 +322,9 @@ with sync_playwright() as pw:
             if route == "/downloads/" and RELEASE_PENDING:
                 message = f"Blit {VERSION} downloads will be available after publication."
                 assert message in page.locator("main").inner_text()
-            assert page.locator(".header-download").get_attribute("href") == "/downloads/"
+            download = page.locator(".header-download")
+            assert download.get_attribute("href") == "/downloads/"
+            assert download.locator("svg > path").evaluate("path => path.getBBox().width > 8")
             assert page.locator(".primary-nav [aria-current]").count() == 1
             assert page.locator("footer .brand").evaluate(
                 "el => el.offsetHeight < 2 * parseFloat(getComputedStyle(el).lineHeight)"
