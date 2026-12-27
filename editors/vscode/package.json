@@ -3,7 +3,7 @@
   "displayName": "Blit",
   "description": "Language, formatting, and debugging support for Blit.",
   "version": "0.3.0",
-  "publisher": "blit-language",
+  "publisher": "Shmellyorc",
   "icon": "icons/blit-extension.png",
   "license": "MIT",
   "engines": {

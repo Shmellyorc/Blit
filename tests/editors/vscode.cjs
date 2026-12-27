@@ -27,7 +27,7 @@ async function run() {
     const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder.uri, "main.bl"));
     assert.equal(document.languageId, "blit");
     await vscode.window.showTextDocument(document);
-    const extension = vscode.extensions.getExtension("blit-language.blit");
+    const extension = vscode.extensions.getExtension("Shmellyorc.blit");
     assert.ok(extension);
     await extension.activate();
 
