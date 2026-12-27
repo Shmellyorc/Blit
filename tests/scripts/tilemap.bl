@@ -14,8 +14,8 @@ layer := tilemap.add_layer(map, "Obstacles", opacity = 0.5, offset = vec2(8, 2))
 assert(layer == 1 and tilemap.layer_count(map) == 2)
 duplicate := tilemap.add_layer(map, "Obstacles")
 accented := tilemap.add_layer(map, "Forêt")
-assert(tilemap.layer_index(map, "Ground") == 0 and tilemap.layer_index(map, "Obstacles") == layer)
-assert(tilemap.layer_index(map, "Forêt") == accented and tilemap.layer_index(map, "obstacles") == nil)
+assert(tilemap.layer(map, "Ground") == 0 and tilemap.layer(map, "Obstacles") == layer)
+assert(tilemap.layer(map, "Forêt") == accented and tilemap.layer(map, "obstacles") == nil)
 for x in -33..34 then
     tilemap.set(map, x, -x, 1, layer)
 end

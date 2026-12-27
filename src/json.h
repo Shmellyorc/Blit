@@ -12,5 +12,6 @@ const char *json_read_projected(Heap *heap, FileStream *stream, uint64_t frame, 
                                 JsonProjection project, void *context, Value *result, size_t *error_position);
 const char *json_encode(Heap *heap, Value input, Value *result);
 const char *json_encode_limit(Heap *heap, Value input, size_t limit, Value *result);
+const char *json_encode_pretty(Heap *heap, Value input, size_t limit, Value *result);
 
 #endif

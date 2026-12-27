@@ -1,0 +1,26 @@
+import "./consumer.bl" as consumer
+import "./trace.bl" as trace
+import image
+import resource
+
+consumer.check()
+sheet := image.load("tile.png")
+ready := false
+trace.note("late-init")
+
+export fn check()
+    consumer.check()
+    assert(ready and resource.valid(sheet))
+end
+fn enter()
+    consumer.check()
+    assert(not ready and resource.valid(sheet))
+    ready = true
+    trace.note("late-enter")
+end
+fn exit()
+    check()
+    ready = false
+    free(sheet)
+    trace.note("late-exit")
+end

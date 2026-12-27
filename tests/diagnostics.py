@@ -56,14 +56,112 @@ with tempfile.TemporaryDirectory() as folder:
     entry = fixture(root, "syntax.bl", "fn invalid(\n")
     _, [event] = run(entry, "--check")
     assert event["code"] == "BL1003" and "expected" in event["message"], event
+
+    unclosed = "if false then\nelse\n    if true then end\n"
+    for text, line, message in (
+        (unclosed, 4, "expected 'end', found 'end of file'"),
+        (unclosed + "end\nend\n", 5, "expected 'end of file', found 'end'"),
+        ("for i in 1 then\n    if true then\n    case 1 then\nend\nend\n", 3, "expected 'end', found 'case'"),
+    ):
+        entry = fixture(root, "unbalanced.bl", text)
+        _, [event] = run(entry, "--check")
+        assert event["code"] == "BL1003" and event["message"] == message, event
+        assert event["location"]["start"]["line"] == line, event
+
+    receiver = "export (self : heart_data) fn update(delta : number)"
+    for text, code, line, message in (
+        (receiver + " ->\nend\n", "BL2001", 3, "expected a return type"),
+        (receiver + " -> number\n    return false\nend\n", "BL2001", 3, "expected number, got bool"),
+        (receiver + " -> number\n    return\nend\n", "BL2001", 3, "return requires a number value"),
+        (receiver + "\n", "BL1003", 3, "expected 'end', found 'end of file'"),
+        (receiver + "\n    return\n", "BL1003", 4, "expected 'end', found 'end of file'"),
+        (receiver + "\nend\nend\n", "BL1003", 4, "expected 'end of file', found 'end'"),
+        ("fn outer()\n    (self : heart_data) fn update(delta : number)\n    end\nend\n",
+         "BL2002", 3, "receiver methods require module scope"),
+    ):
+        entry = fixture(root, "receiver_result.bl", "export heart_data := dict { health : number }\n" + text)
+        _, [event] = run(entry, "--check")
+        assert event["code"] == code and event["message"] == message, event
+        assert event["location"]["start"]["line"] == line, event
+
+    def mixed_nesting(depth):
+        openers = ("if false then\nelse\n", "switch 1\ncase 1 then\n",
+                   "for i in 1 then\n", "defer then\n")
+        body = "".join(openers[i % len(openers)] for i in range(depth))
+        return ("reached := 0\nfn nested() -> void\n" + body + "reached += 1\n" + "end\n" * depth +
+                "end\nnested()\nassert(reached == 1)\n")
+
+    # The module and function body occupy two levels of the 128-block limit.
+    entry = fixture(root, "deep.bl", mixed_nesting(126))
+    result = subprocess.run([BINARY, "--no-jit", entry], capture_output=True, timeout=8)
+    assert result.returncode == 0 and not result.stdout and not result.stderr, result
+    for depth in (127, 1024):
+        entry = fixture(root, "too_deep.bl", mixed_nesting(depth))
+        _, [event] = run(entry, "--check")
+        assert event["code"] == "BL1003" and event["message"] == "block nesting exceeds 128", event
+    chain = "if false then " + "else if false then " * 512 + "else assert(true) end\n"
+    entry = fixture(root, "flat_chain.bl", chain)
+    result = subprocess.run([BINARY, "--no-jit", entry], capture_output=True, timeout=8)
+    assert result.returncode == 0 and not result.stdout and not result.stderr, result
+
     entry = fixture(root, "imports.bl", 'import "/missing" as absent\n')
     _, [event] = run(entry, "--root", root, "--check")
     assert event["code"] == "BL3001" and event["help"], event
+
+    signature = "fn select(a : int, b : int = a + 1) -> int return b end\n"
+    for statement, options, code, message, line in (
+        ("fn f(a = 1, b) end", ("--check",), "BL1001", "required parameter 'b'", 1),
+        ("fn f(a : bool = 1) end", ("--check",), "BL2001", "expected bool", 1),
+        ("fn f(a : byte = 256) end", ("--check",), "BL2001", "cannot store", 1),
+        ("fn f(a = a) end", ("--check",), "BL2002", "parameter 'a' is not initialized", 1),
+        ("later := 5\nfn f(a = later, later = 2) end", ("--check",), "BL2002",
+         "parameter 'later' is not initialized", 2),
+        ("fn f(a = fn() return b end, b = 2) end", ("--check",), "BL2002",
+         "parameter 'b' is not initialized", 1),
+        (signature + "select(b = 3)", ("--check",), "BL2002", "missing argument 'a'", 2),
+        (signature + "select(1, 2, 3)", ("--check",), "BL2002", "wrong number of arguments", 2),
+        (signature + "select(1, c = 3)", ("--check",), "BL2002", "unknown argument 'c'", 2),
+        (signature + "select(1, a = 3)", ("--check",), "BL2002", "argument 'a' already supplied", 2),
+        (signature + "select(1, false)", ("--check",), "BL2001", "expected int, got bool", 2),
+        (signature + "callback := select\ncallback(b = 3)", (), "BL5001", "missing argument 'a'", 3),
+        (signature + "callback := select\ncallback(1, c = 3)", (), "BL5001", "unknown argument 'c'", 3),
+        (signature + "callback := select\ncallback(1, a = 3)", (), "BL5001", "argument 'a' already supplied", 3),
+        (signature + "callback := select\ncallback(1, false)", (), "BL5001", "expected int, got bool", 3),
+    ):
+        entry = fixture(root, "parameter_default.bl", statement)
+        _, [event] = run(entry, *options)
+        assert event["code"] == code and message in event["message"] and event["location"]["start"]["line"] == line, event
+
     _, [event] = run(root / "missing.bl")
     assert event["code"] == "BL3001" and event["location"] is None, event
     entry = fixture(root, "warning.bl", 'create("array")\n')
     _, [event] = run(entry, "--check", status=0)
     assert event["code"] == "BL2003" and event["severity"] == "warning" and event["help"], event
+
+    for source, args, code, message in (
+        ('import draw\ndraw.text("x", vec2(0, 0), wrap = 20)', ("--check",), "BL2002", "unknown argument 'wrap'"),
+        ('import font\nfont.measure("x", true)', ("--check",), "BL2001", "expected vec2 or rect, got bool"),
+        ('import font\nbounds : any = true\nfont.measure("x", bounds)', (), "BL5001", "expected vec2 or rect, got bool"),
+        ('import draw\npoints : array[int] = [0, 1, 2]\ndraw.polygon(points, #ffffff)', ("--check",), "BL2001",
+         "expected array[vec2], got array[int]"),
+    ):
+        entry = fixture(root, "drawing.bl", source)
+        _, [event] = run(entry, *args)
+        assert event["code"] == code and event["message"] == message, event
+
+    for source, code, message in (
+        ('bounds := rect.EMPTY\nbounds.left = 1', "BL2002", "read-only"),
+        ('bounds := rect.EMPTY\nbounds.bottom += 1', "BL2002", "read-only"),
+        ('vec2.UP = vec2(2)', "BL2001", "assignment requires"),
+        ('color.RED.a = 128', "BL2001", "assignment requires"),
+        ('rect.EMPTY = rect(1, 2, 3, 4)', "BL2001", "assignment requires"),
+        ('import math\nmath.round(1, "two")', "BL2001", "expected number"),
+        ('color(1, b = 2)', "BL2002", "RGB color requires a green channel"),
+        ('color(1, 2, a = 3)', "BL2002", "grayscale color alpha was supplied twice"),
+    ):
+        entry = fixture(root, "stdlib_values.bl", source)
+        _, [event] = run(entry, "--check")
+        assert event["code"] == code and message in event["message"], event
 
     for text, code, line, message in (
         ('switch 1\ncase 1, 1.0 then print("duplicate")\nend', "BL2002", 2, "duplicate constant"),

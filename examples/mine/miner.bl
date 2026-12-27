@@ -6,10 +6,6 @@ export fn miner.create(entity : dict) -> miner
     return miner(position = entity.position)
 end
 
-export fn enter()
-    assert(false, "the imported miner must not receive the game's enter callback")
-end
-
 export fn update(player : miner, destination : vec2)
     player.position = destination
     player.steps += 1

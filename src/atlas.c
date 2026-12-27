@@ -42,7 +42,7 @@ static AtlasPage *new_page(Atlas *atlas, int minimum)
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)size, .height = (Uint32)size,
             .layer_count_or_depth = 1, .num_levels = 1,
         };
-        page->texture = gpu_texture_create(atlas->draw->device, &info);
+        page->texture = gpu_texture_create(atlas->draw, &info);
         if (page->texture) {
             page->size = size;
             break;
@@ -79,16 +79,24 @@ static AtlasLocation use_entry(AtlasEntry *entry, PixelRect rectangle)
     return (AtlasLocation){page->texture, region, page->size, entry->rotated};
 }
 
-bool atlas_place(Atlas *atlas, SDL_GPUCommandBuffer *commands, GpuImage *image, ImageView backing,
-                 PixelRect rectangle, AtlasLocation *location)
+bool atlas_find(Atlas *atlas, GpuImage *image, PixelRect rectangle, bool allow_rotation, AtlasLocation *location)
 {
     for (AtlasEntry *entry = image->placements; entry; entry = entry->next_owner) {
-        if (entry->page->atlas == atlas && contains(entry->source, rectangle)) {
+        if (entry->page->atlas == atlas && (allow_rotation || !entry->rotated) && contains(entry->source, rectangle)) {
             *location = use_entry(entry, rectangle);
             return true;
         }
     }
-    if (image->dynamic || (image->texture && image->texture->device == atlas->draw->device) ||
+    return false;
+}
+
+bool atlas_place(Atlas *atlas, SDL_GPUCommandBuffer *commands, GpuImage *image, ImageView backing,
+                 PixelRect rectangle, AtlasLocation *location)
+{
+    if (atlas_find(atlas, image, rectangle, true, location)) {
+        return true;
+    }
+    if (image->dynamic || (image->texture && image->texture->owner == atlas->draw) ||
         rectangle.width <= 0 || rectangle.height <= 0 ||
         rectangle.width > ATLAS_SIZE - 2 * ATLAS_PADDING || rectangle.height > ATLAS_SIZE - 2 * ATLAS_PADDING ||
         rectangle.width * rectangle.height > ATLAS_SIZE * ATLAS_SIZE / 4) {

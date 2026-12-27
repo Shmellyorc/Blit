@@ -2,6 +2,7 @@
 #define BLIT_TEXT_LAYOUT_H
 
 #include "font.h"
+#include "value.h"
 
 typedef struct {
     uint32_t start;
@@ -9,12 +10,27 @@ typedef struct {
     bool inherited;
 } TextColorRun;
 
-typedef enum { TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT, TEXT_ALIGN_COUNT } TextAlign;
+typedef struct {
+    uint32_t position;
+    bool previous_cr;
+    TextColorRun last;
+} TextColorCursor;
+
+bool text_color_run(TextColorCursor *cursor, Text chunk, TextColorRun *style, bool *changed);
+
+typedef enum {
+    TEXT_ALIGN_TOP_LEFT, TEXT_ALIGN_TOP_CENTER, TEXT_ALIGN_TOP_RIGHT,
+    TEXT_ALIGN_CENTER_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER_RIGHT,
+    TEXT_ALIGN_BOTTOM_LEFT, TEXT_ALIGN_BOTTOM_CENTER, TEXT_ALIGN_BOTTOM_RIGHT, TEXT_ALIGN_COUNT,
+} TextAlign;
 typedef enum { TEXT_DIRECTION_AUTO, TEXT_DIRECTION_LTR, TEXT_DIRECTION_RTL, TEXT_DIRECTION_COUNT } TextDirection;
 
 typedef struct {
     double size;
-    double wrap;
+    double width;
+    double height;
+    bool bounded;
+    bool legacy;
     double spacing;
     double line_spacing;
     TextAlign align;
@@ -26,6 +42,7 @@ typedef struct {
     uint32_t index;
     uint32_t cluster;
     uint32_t through;
+    bool rtl;
     double x;
     double y;
     double advance;
@@ -38,11 +55,33 @@ typedef struct {
     double width;
     double height;
     double size;
+    double offset_y;
     double ascent;
     double line_height;
 } TextLayout;
 
+typedef struct {
+    Vec2 position;
+    uint32_t offset;
+    bool leading;
+    bool paragraph_rtl;
+    // The byte length belongs to the logical break. The edge is its paint position.
+    uint8_t break_bytes;
+    bool break_edge;
+} TextCaretStop;
+
+typedef struct {
+    TextCaretStop *stops;
+    size_t count;
+    size_t capacity;
+} TextCaretMap;
+
 const char *text_layout(const Font *font, Text input, const TextLayoutOptions *options, TextLayout *result);
+const char *text_edit_layout(const Font *font, Text input, const TextLayoutOptions *options,
+                            TextLayout *result, TextCaretMap *carets);
+const char *text_grapheme_step(Text text, size_t offset, bool forward, size_t *result);
+const char *text_grapheme_snap(Text text, size_t offset, size_t *result);
 void text_layout_destroy(TextLayout *layout);
+void text_caret_map_destroy(TextCaretMap *carets);
 
 #endif

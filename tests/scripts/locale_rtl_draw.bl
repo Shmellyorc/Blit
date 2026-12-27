@@ -3,22 +3,17 @@ import draw
 import font
 import image
 import locale
-import ui
 
 locale.load("locales/en.json")
 locale.load("locales/ar.json")
 locale.use("ar-EG")
-label := ui.label("", size = 20)
-ui.theme(label, text = #ffffffff)
-ui.typography(label, align = font.align.LEFT, direction = font.direction.AUTO)
 args := {player := "A12"}
-locale.bind(label, "welcome", args)
+text := locale.text("welcome", args)
 free(args)
 surface := canvas.create(180, 90)
 draw.target(surface)
 draw.clear(#101313)
-ui.draw(label, size = vec2(180, 30))
-text := ui.text(label)
+draw.text(text, vec2(0, 0), size = 20, direction = font.direction.AUTO)
 draw.text(text, vec2(0, 30), size = 20, direction = locale.direction())
 draw.text(text, vec2(0, 60), size = 20, direction = font.direction.LTR)
 raster := canvas.to_image(surface)
@@ -35,5 +30,4 @@ end
 assert(different > 40 and visible > 125)
 free(raster)
 free(surface)
-free(label)
 print("localized RTL shaping raster verified")

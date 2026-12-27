@@ -1,7 +1,7 @@
 local M = {}
 
 local function root(buffer)
-  return vim.fs.root(buffer, { "publish.json", ".git" })
+  return vim.fs.root(buffer, "blit.project") or vim.fs.root(buffer, { "publish.json", ".git" })
     or vim.fs.dirname(vim.api.nvim_buf_get_name(buffer))
     or vim.fn.getcwd()
 end

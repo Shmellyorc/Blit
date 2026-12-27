@@ -1,4 +1,5 @@
 #include "project_init.h"
+#include "project_manifest.h"
 #include "file_system.h"
 #include "paths.h"
 #include "publish_manifest.h"
@@ -60,11 +61,18 @@ static void manifest_text(WireOutput *manifest, const char *root)
     char id[96];
     publish_default_id(name, id);
 
-    wire_raw(manifest, "{\n  \"name\": ");
+    wire_raw(manifest, "{\n  \"$schema\": ");
+    wire_cstr(manifest, BLIT_PROJECT_SCHEMA_URL);
+    wire_raw(manifest, ",\n  \"name\": ");
     wire_string(manifest, name);
     wire_raw(manifest, ",\n  \"id\": ");
     wire_cstr(manifest, id);
-    wire_raw(manifest, ",\n  \"version\": \"1.0.0\",\n  \"entry\": \"main.bl\"\n}\n");
+    wire_raw(manifest, ",\n  \"version\": \"1.0.0\",\n  \"entry\": \"main.bl\",\n"
+                       "  \"package\": {\n"
+                       "    \"embedded\": false,\n"
+                       "    \"compression\": true,\n"
+                       "    \"encryption\": false\n"
+                       "  }\n}\n");
 }
 
 typedef struct {
@@ -122,11 +130,26 @@ static int install_path(ScaffoldPath *item)
 
 static bool scaffold(const char *root, bool creating)
 {
-    static const char *const names[] = {"assets", "main.bl", "publish.json"};
+    static const char *const names[] = {"assets", "main.bl", BLIT_PROJECT_FILE};
     ScaffoldPath paths[] = {{.kind = FILE_DIRECTORY}, {.kind = FILE_REGULAR}, {.kind = FILE_REGULAR}};
     WireOutput manifest = {0};
     int status = 0;
     size_t item = 0;
+    if (!creating) {
+        char *existing = NULL;
+        status = project_manifest_at(root, BLIT_PROJECT_FILE, &existing);
+        free(existing);
+        if (status == ENOENT) {
+            char *legacy = NULL;
+            status = project_manifest_at(root, BLIT_LEGACY_PUBLISH_FILE, &legacy);
+            free(legacy);
+            if (status != ENOENT) {
+                fprintf(stderr, "Legacy configuration in '%s'; use blit migrate before blit init.\n", root);
+                return false;
+            }
+        }
+        status = 0;
+    }
     for (; item < sizeof paths / sizeof *paths; ++item) {
         if ((status = preflight(&paths[item], root, names[item]))) {
             break;

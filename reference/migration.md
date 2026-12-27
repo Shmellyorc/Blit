@@ -1,4 +1,101 @@
-# Migrating from Blit 0.1.0
+# Migrating to Blit 0.3.0
+
+## Upgrading from Blit 0.2.1
+
+Keep a copy of the complete old SDK, your project and a known-good save.
+Extract the new SDK into a separate directory and select its `bin` directory
+on your PATH. Confirm the installed version in `share/blit/sdk-version.txt` and
+install the matching editor extension. Check the project entry,
+run the game and rebuild any distributed games or expansion packs using the
+new tools.
+
+```sh
+blit --help
+blit --check main.bl
+blit main.bl
+blit build
+```
+
+Use the same compiler and player for a package. Blit 0.3.0 reads compiled
+image formats 3 through 6. Programs declaring default function parameters
+use format 6. Programs using named dictionary receiver methods without
+defaults use format 5. Rebuild from source when changing SDK versions and
+ship the entire new package. [Compiled programs](publishing.md#compiled-programs)
+
+### Project manifests and separate packages
+
+Use `blit migrate` in a project that still uses `publish.json`. The `blit new`
+and `blit init` starters generate `blit.project` with separate, compressed,
+unencrypted packaging. Existing manifests keep their settings. Rebuild games
+with this SDK to pick up the native runtime dependency correction. Ship the
+entire build output, including any `.blpk`, runtime libraries, notices and
+native module alongside the launcher or app bundle.
+[Project manifests](project.md) · [Publishing](publishing.md)
+
+Launch the Texture Font Editor with `fontedit`.
+
+### Canvases and filtering
+
+New canvases use the window's drawable density while retaining their declared
+drawing coordinates. If a pass needs an exact pixel grid or its exported
+image must have particular dimensions, create a fixed-resolution canvas.
+
+```blit
+import canvas
+import window
+
+low_resolution := canvas.create(320, 180, canvas.resolution.FIXED,
+    filter = window.filter.NEAREST)
+free(low_resolution)
+```
+
+Set sampling on the destination window or canvas. Remove `linear` arguments
+from `draw.blit` and `blit` calls. `blit.displace` still accepts
+`map_linear` for its displacement map. `canvas.to_image` returns the
+backing raster and `canvas.size` returns the logical dimensions. Use
+`canvas.pixel_size` to query the backing dimensions before readback.
+Recompile programs containing the earlier canvas or rendering signatures.
+[Canvas reference](library.md#canvases)
+
+`draw.blit` accepts a destination rectangle wherever a position was used.
+The rectangle sizes the selected region before any explicit scale. Keep
+using a position for the source's natural size. A camera with map bounds
+now smooths toward the nearest permitted focus, so the view slows as it
+approaches an edge. Use `camera.bounds` for the authored map limit and
+`camera.visible_bounds` for the visible world rectangle.
+When the position and size are already vectors, use `rect(position, size)`.
+The four-number form `rect(x, y, width, height)` remains available.
+
+### Maps and ownership
+
+Existing LDtk and Tiled map assets work with the imported layer names. The
+three-argument `tilemap.register_entity(registry, identifier, factory)` still
+calls factories with the entity. Use its optional fourth argument to pass an
+array of additional values. The registry snapshots the array, preserves
+borrows and owns temporary argument arrays. Images,
+sounds and fonts may keep an unused backing in the bounded asset cache after
+the last owner is released. Keep calling `free` according to ownership.
+[Entity factories](library.md#entity-factories)
+
+### Browser publishing
+
+Use `web-wasm32` for broad compatibility and `web-wasm64` where WebAssembly
+Memory64 is available. The SDK includes precompiled players with `low`,
+`normal`, `high` and `maximum` growth ceilings. The normal mode is the default.
+Test the chosen memory mode on the browsers and devices you support. WebGPU
+is tried first, then WebGL 2 automatically. Serve the complete output over
+HTTPS or localhost and replay input, resizing and saving.
+
+```sh
+blit build --target web-wasm32
+blit build --target web-wasm64
+```
+
+[Browser publishing and memory modes](publishing.md#browser)
+
+### Projects from Blit 0.1.0
+
+The following migration notes also apply when upgrading from earlier SDKs.
 
 ## Source and package compatibility
 
@@ -6,9 +103,9 @@
 names in existing scripts. Use an explicit alias for a file with a reserved
 word as its base name, for example `import "./case.bl" as cases`. Rebuild
 compiled programs, games and expansion packs with matching compiler and
-player versions. Blit 0.2.1 writes compiled image format 4 and still reads
-format 3 and existing format 4 packages. Use the 0.2.1 player for packages
-built with computed dictionary keys.
+player versions. Blit 0.3.0 reads compiled image formats 3 through 6. Use the matching SDK
+player for packages built with computed dictionary keys or named dictionary
+receiver methods.
 
 ## Typed defaults
 
@@ -24,10 +121,51 @@ targets used for scalar conversions are still supported. [Enums](language.md#enu
 
 ## Lifecycle and shutdown
 
-Imported modules can export functions named `enter`, `fixed_update`, `update`,
-`draw` and `exit` with arbitrary signatures. The language server checks these
-declarations as ordinary module functions. Use `blit --check` on the game
-entry to validate its callback signatures.
+Imported modules can export ordinary `fixed_update`, `update` and `draw`
+functions with arbitrary signatures. A zero-argument `enter()` or `exit()`
+returning `void` is now automatic for an imported module. Rename a function
+with that signature if it was intended as a manually scheduled operation.
+Remove explicit module initialization or shutdown calls, and release shared
+resources in `exit()`. Module cleanup follows reverse dependency order.
+
+Named dictionary instances now run zero-argument, void receiver `enter()` and
+`exit()` automatically. In existing factories, finish setting fields before
+the instance is returned or given to a longer-lived owner. Remove repeated
+manual `item.enter()` and `item.exit()` calls. Keep `free(item)` and
+`free(entities)` as usual. Removing an entity from a collection still transfers
+ownership of an owned entry; moving one keeps it alive.
+
+Only an owning reference can transfer an allocation to a dictionary or array.
+Before this change, a dictionary created inside a helper could adopt a
+borrowed parameter when it referenced a resource without a collection owner.
+That resource now stays with the caller. For a helper such as `wrap(value)`
+that returns `{child := value}`, keep `value` alive while using the wrapper
+and free both owning allocations. For an owning wrapper, build it at the
+call site or let the factory create the child itself.
+
+```blit
+fn describe(value : array) -> dict
+    return {size := count(value), child := value}
+end
+
+values := [1, 2, 3]
+description := describe(values)
+free(description)
+assert(values[0] == 1)
+
+owner := {child := values}
+detached := remove(owner, "child")
+free(owner)
+free(detached)
+```
+
+Avoid calling `describe([1, 2, 3])` directly. The function borrows the
+anonymous allocation, and a BL5002 warning identifies the lost owner. To
+return an owning child, create it within the function and return its owning
+dictionary. To transfer through a helper using existing collection operations,
+pass an owned carrier collection by borrow and use `remove` on
+that carrier to detach the owner inside the helper. The caller frees the
+empty carrier.
 
 Leak warnings are emitted on normal shutdown. If a game aborts or the debugger
 terminates it, defers still unwind and a fatal error retains its location and
@@ -97,11 +235,37 @@ Use `blit.blend_mode` for drawing and particle blending, for example
 `particles.style(emitter, blend = blit.blend_mode.ADD)`. Pass a
 `blit.mask_mode` value to `blit.push_mask`.
 
-Use `font.align` and `font.direction` in measurement, drawing and UI typography.
-For example, `draw.text("Title", vec2(0, 12), wrap = 320, align = font.align.CENTER)`
-centers the title in a logical width of 320 pixels. Compare the result of
-`locale.direction()` to `font.direction.LTR` or `font.direction.RTL`.
-Catalog JSON accepts the existing lowercase direction strings.
+Compare the result of `locale.direction()` to `font.direction.LTR` or
+`font.direction.RTL`. Catalog JSON accepts the existing lowercase
+direction strings.
+
+## Text bounds and alignment
+
+Supply a `vec2` or `rect` as the second argument of `draw.text` and
+`font.measure`. If a named draw call used `position`, rename it to
+`bounds`. Add `vec2(0, 0)` to existing measure calls that need a single
+unwrapped line. Move the old wrapping width into the rectangle width.
+Use the height you have available for the text, or zero to wrap from a
+top-aligned origin.
+
+For the former horizontal-only left, center and right options, use
+`font.align.TOP_LEFT`, `font.align.TOP_CENTER` and `font.align.TOP_RIGHT`.
+For example, this centers a title horizontally across 320 pixels while
+keeping its top at y = 12.
+
+```blit
+import canvas
+import draw
+import font
+
+surface := canvas.create(320, 64)
+draw.target(surface)
+draw.text("Title", rect(0, 12, 320, 0), align = font.align.TOP_CENTER)
+free(surface)
+```
+
+Measurement now reports the text block width and full height. Keep the
+desired area width separately when sizing backgrounds.
 
 ## Audio enum options
 
@@ -150,18 +314,6 @@ drawing. For example, call `particles.shape(emitter, particles.shape_type.CIRCLE
 to emit over a circle and `particles.style(emitter, particles.primitive.CIRCLE)`
 to draw circles. Pass a `particles.collision_mode` member when overriding
 the default collision behavior.
-
-## UI alignment and themes
-
-Pass `ui.align` members for horizontal and vertical layout. For example,
-`ui.style(panel, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)`
-stretches the panel horizontally and centers it vertically. Caption alignment
-in `ui.typography` uses `font.align`.
-
-Use `ui.theme_create()` and `ui.set_theme(root, theme)` to share appearance
-settings across a UI tree. Existing `ui.theme(node, ...)` calls still set a
-subtree palette and can override shared theme colors. Buttons center captions
-by default. An explicit `font.align.LEFT` now left-aligns button captions.
 
 ## Scene transition options
 

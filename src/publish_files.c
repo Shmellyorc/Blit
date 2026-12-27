@@ -1,6 +1,8 @@
+#include "texture_font_asset.h"
 #include "publish_files.h"
 #include "archive.h"
 #include "paths.h"
+#include "string_value.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -126,16 +128,22 @@ static bool selects_documentation(PublishPaths includes)
     return false;
 }
 
-static bool skip_directory(const char *name, Text path, const PublishSettings *settings)
+static bool starts_with(Text name, const char *prefix)
+{
+    size_t length = strlen(prefix);
+    return name.length >= length && memcmp(name.data, prefix, length) == 0;
+}
+
+static bool skip_directory(Text name, Text path, const PublishSettings *settings)
 {
     static const char *const names[] = {"build", "dist", "out", "tests", "node_modules", "__pycache__", "CMakeFiles"};
     if ((text_equal(path, text_from_cstr("docs")) && !selects_documentation(settings->includes)) ||
-        text_equal(path, settings->output) || strncmp(name, "build-", 6) == 0 ||
-        strncmp(name, "cmake-build-", 12) == 0) {
+        text_equal(path, settings->output) || starts_with(name, "build-") ||
+        starts_with(name, "cmake-build-")) {
         return true;
     }
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) {
-        if (strcmp(name, names[i]) == 0) {
+        if (text_equal(name, text_from_cstr(names[i]))) {
             return true;
         }
     }
@@ -144,7 +152,7 @@ static bool skip_directory(const char *name, Text path, const PublishSettings *s
 
 static bool skip_file(Text local)
 {
-    static const char *const filenames[] = {"publish.json", "xpack.json", "CMakeLists.txt", "CMakeCache.txt",
+    static const char *const filenames[] = {"blit.project", "publish.json", "xpack.json", "CMakeLists.txt", "CMakeCache.txt",
                                            "CMakePresets.json", "CMakeUserPresets.json",
                                            "Makefile", "compile_commands.json"};
     static const char *const extensions[] = {
@@ -207,7 +215,7 @@ static int visit_item(const char *directory, const char *relative, const char *l
     if (!error && !archive_path_valid(text_from_cstr(name))) {
         error = EINVAL;
     }
-    if (!error && info.kind == FILE_DIRECTORY && !skip_directory(local, text_from_cstr(name), m)) {
+    if (!error && info.kind == FILE_DIRECTORY && !skip_directory(text_from_cstr(local), text_from_cstr(name), m)) {
         error = visit(path, name, m, files, depth + 1, diag);
     } else if (!error && info.kind == FILE_REGULAR) {
         int candidate = file_candidate(name, local, m, files);
@@ -244,42 +252,78 @@ static int visit(const char *absolute, const char *relative, const PublishSettin
     return error;
 }
 
+static bool allowed_dependency(Text name, const PublishSettings *settings)
+{
+    if (matches_any(settings->excludes, name)) return false;
+    Text remaining = name;
+    while (remaining.length) {
+        Text part = next_part(&remaining);
+        if (part.data[0] == '.') return false;
+        if (!remaining.length) return !skip_file(part);
+        size_t prefix = (size_t)(remaining.data - name.data) - 1;
+        if (skip_directory(part, (Text){name.data, prefix}, settings)) return false;
+    }
+    return false;
+}
+
+static const char *add_dependency(FileNames *assets, Text path)
+{
+    for (size_t i = 0; i < assets->count; ++i) {
+        if (text_equal(path, text_from_cstr(assets->data[i]))) return NULL;
+    }
+    char *name = path_combine("", path);
+    if (name && VECTOR_PUSH(assets, name)) return NULL;
+    free(name);
+    return "out of memory including an asset dependency";
+}
+
+static const char *include_texture_fonts(const char *root, const PublishSettings *settings,
+                                         FileNames *assets, StringBuilder *detail)
+{
+    size_t selected = assets->count;
+    for (size_t i = 0; i < selected; ++i) {
+        Text path = text_from_cstr(assets->data[i]);
+        if (!texture_font_asset_path(path)) continue;
+        char *file = file_project_asset_path(root, path);
+        TextureFontAsset definition = {0};
+        const char *failure = file ? texture_font_asset_read(NULL, file, &definition) : "cannot resolve texture font";
+        if (!failure && !path_contains(root, definition.image))
+            failure = "texture font source must stay inside its project";
+        if (!failure) {
+            const char *relative = definition.image + strlen(root);
+            if (*relative == '/') ++relative;
+            Text source = text_from_cstr(relative);
+            char *image = allowed_dependency(source, settings) ? file_project_asset_path(root, source) : NULL;
+            failure = image ? add_dependency(assets, source) : "required texture font source is missing or excluded";
+            free(image);
+        }
+        texture_font_asset_destroy(&definition);
+        free(file);
+        if (failure) {
+            string_builder_append(detail, path);
+            return failure;
+        }
+    }
+    return NULL;
+}
+
 bool publish_files_collect(const char *root, const PublishSettings *settings, PublishFiles *files, Diagnostic *diag)
 {
     int error = visit(root, "", settings, files, 0, diag);
     if (error) {
         diagnostic_set(diag, NULL, (Span){0}, "BL4101", "cannot scan project '%s': %s", root, strerror(error));
+        return false;
     }
-    return !error;
-}
-
-char *publish_regular_path(const char *root, Text name)
-{
-    if (!archive_path_valid(name)) {
-        errno = EINVAL;
-        return NULL;
+    StringBuilder detail = {0};
+    const char *failure = include_texture_fonts(root, settings, &files->assets, &detail);
+    if (failure) {
+        Text chain = detail.string ? string_text(detail.string) : (Text){0};
+        diagnostic_set(diag, NULL, (Span){0}, "BL4101", "%s%s%.*s", failure, chain.length ? ": " : "",
+                       (int)(chain.length < sizeof diag->message ? chain.length : sizeof diag->message),
+                       chain.data ? chain.data : "");
     }
-    char *joined = path_combine(root, name);
-    if (!joined) {
-        errno = ENOMEM;
-        return NULL;
-    }
-    FileInfo info;
-    int error = file_info_nofollow(joined, &info);
-    if (!error && info.kind != FILE_REGULAR) {
-        error = EINVAL;
-    }
-    char *actual = error ? NULL : path_real(joined, false);
-    if (actual && strcmp(joined, actual) != 0) {
-        free(actual);
-        actual = NULL;
-        error = EINVAL;
-    }
-    free(joined);
-    if (error) {
-        errno = error;
-    }
-    return actual;
+    string_builder_destroy(&detail);
+    return !failure;
 }
 
 int publish_output_path(const char *root, Text relative, char **absolute)

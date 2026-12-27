@@ -20,6 +20,27 @@ Unicode string operations. Builds with `BLIT_ENABLE_LOCALE=ON` also use
 ICU's internationalization library. The release dependency manifest supplies
 ICU for the static runtime bundles.
 
+Native Linux builds use Python 3, the glibc dynamic loader and `readelf` to
+stage the runtime. Debian-family builds can collect installed shared library
+notices with `dpkg-query`. For other package managers, privately built libraries
+or extra static licenses, set `-DBLIT_LINUX_NOTICES=/path/to/complete-notices`
+to provide the complete license text for that dependency set.
+
+To target older Linux systems, build the toolchain dependencies, player and SDK
+in the oldest environment under test. The x64 glibc 2.35 build uses the pinned
+blit-sdl3 source with its Distribution and Blit presets, selected through
+`BLIT_SDL3_CONFIG_DIR`. It links static ICU including its data, curl with TLS
+and compression, and the GCC runtimes (`-static-libgcc -static-libstdc++`).
+Keep glibc and the interpreter external. A prebuilt archive compiled on a
+newer distribution may require newer symbols even when statically linked.
+
+Check the version **needs** with `readelf -WV` on the launcher, every library
+and any native module. Inspect `readelf -dW` for imports and search paths.
+Move the output and launch it on that baseline with no SDK, build paths or
+development libraries available. Test the graphics and audio services used
+by the game. The `game_package.linux_runtime` test also exercises a two-level
+library chain and uses a minimal filesystem when bubblewrap is available.
+
 MSVC builds require a compiler with C11 atomics support. The build enables
 `/experimental:c11atomics` for MSVC C sources. [Microsoft C conformance](https://learn.microsoft.com/en-us/cpp/overview/visual-cpp-language-conformance)
 

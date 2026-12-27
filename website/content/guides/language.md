@@ -2,7 +2,7 @@
 
 ### Trace startup and shutdown
 
-Save a block as `main.bl` and run `blit main.bl`. With no window, this prints `load`, `enter`, then `exit`.
+Save this first example as `main.bl` and run `blit main.bl`. The first line runs as soon as the file loads. Blit calls `enter` next. Since the program never opens a window or starts background work, Blit goes straight to `exit`. You should see three lines in that order.
 
 ```blit
 print("load")
@@ -18,7 +18,9 @@ end
 
 ### Animate a marker
 
-Blit calls `update` before drawing. Multiply speed by elapsed seconds to move at 60 pixels per second. Close the window to finish.
+Replace the first example with this one. Watch the dot move across the window. When it reaches the right edge, it jumps back to the left.
+
+Blit calls `update` before drawing. At 60 frames per second, `dt` is about 1/60 of a second. Multiplying it by 60 moves the dot about one pixel that frame. At half the frame rate it moves about two pixels per frame, so the speed stays the same.
 
 ```blit
 import window
@@ -40,7 +42,7 @@ end
 
 ### Run a manual loop
 
-Without frame callbacks you control when to poll and present. This loop keeps a blue square on screen.
+Use a manual loop if you want to choose exactly when the game reads input and presents a frame. Leave out the frame callbacks. Here the loop reads events, clears the window, draws a square and shows the result. Closing the window ends the loop.
 
 ```blit
 import window
@@ -96,6 +98,25 @@ score += bonus
 print(score)
 ```
 
+## Programs and bindings / Strings
+
+### Match a menu command
+
+Use case-insensitive equality for typed commands while retaining the original
+label for display. Strings are immutable. Indexing reads a Unicode code point,
+so check the length before taking the first character.
+
+```blit
+command := "Play"
+if command.equals("play", ignore_case = true) then
+    print("Starting")
+end
+name := "森"
+if count(name) > 0 then
+    print("Player: {name[0]}")
+end
+```
+
 ## Types and numbers
 
 ### Divide a stack
@@ -141,6 +162,49 @@ Moving a rectangle changes its position without changing its width.
 box := rect(10, 8, 24, 16)
 box.position.x += 5
 print(box.position, box.size)
+```
+
+### Move toward a target
+
+Move by at most five pixels toward a destination each update. The vector
+method stops at the target instead of overshooting, and the original value
+can be retained as the spawn point.
+
+```blit
+position := vec2(0, 0)
+goal := vec2(3, 4)
+position = position.move_toward(goal, 2)
+assert(position.distance(goal) > 0)
+position = position.move_toward(goal, 5)
+assert(position == goal)
+```
+
+### Tint a damaged actor
+
+Interpolate from the normal color to a warning color as damage increases.
+The amount runs from zero to one. Color values copy on assignment, so the
+normal tint remains available for the next frame.
+
+```blit
+normal := #40a0ff
+warning := #ff4040
+tint := normal.lerp(warning, 0.5)
+assert(normal == #40a0ff)
+print(tint.r, tint.g, tint.b)
+```
+
+### Adjust a palette's brightness
+
+Construct a hue in degrees, then darken it for the selected item's shadow.
+If a color picker needs its components, free the dictionary returned by
+`to_hsv()` when finished.
+
+```blit
+accent := color.from_hsv(210, 0.5, 1)
+shadow := accent.darken(0.25)
+components := accent.to_hsv()
+print(components.hue, shadow.b)
+free(components)
 ```
 
 ## Expressions and evaluation
@@ -202,7 +266,45 @@ free(board)
 print(count([4, 8, 12]))
 ```
 
+### Sort a leaderboard
+
+Sort scores in place, then reverse their order so the highest score is
+first. A slice is a separate owned array. Here it contains numbers, so
+releasing the original scores does not affect the top three.
+
+```blit
+scores := [20, 50, 10, 30]
+scores.sort()
+scores.reverse()
+leaders := scores.slice(0, 3)
+free(scores)
+assert(leaders[0] == 50)
+print(leaders)
+free(leaders)
+```
+
 ### Create and fill arrays
+
+### Keep ownership at the call site
+
+The helper borrows its argument. Freeing the wrapper leaves the original
+array live. Move the owner into a collection when that collection should
+be responsible for releasing it.
+
+```blit
+fn inspect(items : array) -> dict
+    return {items := items}
+end
+
+items := [1, 2, 3]
+view := inspect(items)
+free(view)
+assert(items[0] == 1)
+bag := [items]
+detached := remove(bag, 0)
+free(bag)
+free(detached)
+```
 
 ## Types and numbers / Dictionaries
 
@@ -216,6 +318,25 @@ print(get(scores, "Ada", 0))
 scores["Ada"] = 50
 print(scores["Ada"])
 free(scores)
+```
+
+### List collected materials
+
+Test for a key before adding inventory rows. The keys array follows dictionary
+insertion order and has its own lifetime. Release it when the menu is built,
+then release the inventory when the game no longer needs it.
+
+```blit
+inventory := { wood := 4, stone := 2 }
+if inventory.contains("wood") then
+    print(inventory.wood)
+end
+names := inventory.keys()
+for name in names then
+    print(name, inventory[name])
+end
+free(names)
+free(inventory)
 ```
 
 ### Mix fields and keys
@@ -242,6 +363,27 @@ assert(labels["Iron Ore"] == "Crafting" and labels[0] == "Unsorted")
 assert(labels[true] == "Visible" and labels[nil] == "Unassigned")
 assert(labels[terrain.Dirt] == "Soft" and labels[ore.Copper] == "Metal")
 free(labels)
+```
+
+### Share fields between named dictionaries
+
+Use `using` to include fields without making the two types interchangeable.
+Each player gets its own inventory, even though they share a field declaration.
+
+```blit
+equipment_data := dict {
+    inventory : array[string] = []
+}
+player_data := dict {
+    using equipment_data
+    speed := 80
+}
+first := player_data { speed = 90 }
+second := player_data()
+add(first.inventory, "lantern")
+assert(first.speed == 90 and count(second.inventory) == 0)
+free(first)
+free(second)
 ```
 
 ### Constrain keys and values
@@ -310,6 +452,33 @@ free(b)
 ```
 
 ### Override selected fields
+
+### Free an entity and its owned children
+
+The factory fills the fields before `enter()` runs. Freeing the collection
+calls `exit()` before releasing each entity and its owned inventory.
+
+```blit
+actor := dict { health : int, inventory : array[string] }
+
+(self : actor) fn enter()
+    assert(self.health == 100)
+end
+
+(self : actor) fn exit()
+    print(count(self.inventory))
+end
+
+fn spawn() -> actor
+    item := actor()
+    item.health = 100
+    add(item.inventory, "key")
+    return item
+end
+
+actors := [spawn(), spawn()]
+free(actors)
+```
 
 ## Types and numbers / Enums
 
@@ -383,6 +552,19 @@ print(advance())
 
 ### Call with a named argument
 
+A named argument can skip an earlier parameter with a default. Here the
+first call uses both defaults, and the second leaves `health` at 100 while
+setting `speed` to 80.
+
+```blit
+fn spawn(position : vec2, health : number = 100, speed : number = 50) -> void
+    print(position, health, speed)
+end
+
+spawn(vec2(10, 20))
+spawn(vec2(10, 20), speed = 80)
+```
+
 ## Errors / Deferred cleanup
 
 ### Release on an early return
@@ -444,6 +626,24 @@ level_up.emit(3)
 ```
 
 ### Send a damage value
+
+A typed signal lets a combat system notify several listeners without making
+them responsible for the attack. Connect before emitting, and disconnect
+when a listener is no longer part of the game.
+
+```blit
+signal damaged(amount : int)
+
+fn show_damage(amount : int)
+    print("Damage: {amount}")
+end
+
+damaged.connect(show_damage)
+damaged.emit(10)
+damaged.disconnect(show_damage)
+```
+
+### Signal declarations and lifetime
 
 ## Imports and exports / Private names and constants
 

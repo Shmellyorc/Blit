@@ -1,0 +1,312 @@
+// Run inside the editor module with scripted dialog replies and real disk writes.
+import fs
+import json
+import time
+
+save_reply : any = nil
+confirm_reply : any = nil
+open_reply : any = nil
+save_requests := 0
+confirm_requests := 0
+
+fn test_save_file(title : string, location : string, filter : string, pattern : string) -> any
+    assert(dialog)
+    save_requests += 1
+    await time.wait(0.01)
+    return save_reply
+end
+
+fn test_open_file(title : string, filter : string, pattern : string) -> any
+    assert(dialog)
+    await time.wait(0.01)
+    return open_reply
+end
+
+fn test_confirm(message : string, title : string) -> any
+    assert(dialog)
+    confirm_requests += 1
+    await time.wait(0.01)
+    return confirm_reply
+end
+
+fn check_layout(width : int, height : int)
+    window.resize(width, height)
+    assert(window.poll())
+    resize_workspace()
+    assert(layout_size == vec2(width, height) and window.logical_size() == layout_size)
+    assert(source_box.x == margin and mapping_box.x + mapping_box.width == width - margin)
+    assert(source_box.x + source_box.width < mapping_box.x and source_box.height == mapping_box.height)
+    assert(source_box.y + source_box.height < preset_box(0).y)
+    for index in count(presets) then
+        bounds := preset_box(index)
+        assert(bounds.x + bounds.width <= width - margin and bounds.y + bounds.height < order_box.y)
+        assert(font.measure(preset_names[index], vec2.ZERO, size = 14).x <= bounds.width - 9)
+    end
+    assert(order_box.y + order_box.height < spacing_box.y and spacing_box.x + spacing_box.width < line_box.x)
+    assert(spacing_box.y + spacing_box.height < sample_box.y and sample_box.y + sample_box.height < preview_box.y)
+    assert(preview_box.x + preview_box.width == width - margin and preview_box.y + preview_box.height == height - 55)
+    assert(canvas.size(source_canvas) == vec2(source_box.width, source_box.height))
+    assert(canvas.size(sample_canvas) == vec2(preview_box.width, preview_box.height))
+    assert(glyph_rows >= 5 and glyph_rows * glyph_row_height <= mapping_box.height and preview_box.height >= 44)
+    draw()
+end
+
+window.create(896, 692, hidden = true)
+check_layout(896, 692)
+check_layout(1160, 780)
+check_layout(minimum_width, minimum_height)
+check_layout(780, 840)
+check_layout(896, 692)
+
+fn check_editor()
+    tex := image.create(8, 8, #ff00ff)
+    defer free(tex)
+    image.set_pixel(tex, 2, 2, #ffffff)
+    image.set_pixel(tex, 4, 2, #00000000)
+    image.set_pixel(tex, 5, 2, #00000000)
+    image.set_pixel(tex, 2, 4, #2244ff)
+    image.save(tex, "valid.png")
+    image.set_pixel(tex, 0, 1, #ffffff)
+    image.save(tex, "bad.png")
+
+    open_dropped("bad.png")
+    assert(problem == "texture font needs a complete separator border")
+    assert(sheet == nil and cells == nil and face == nil)
+    changed(1, "-1", false)
+    assert(not dirty)
+    refresh_previews()
+
+    open_dropped("valid.png")
+    assert(count(cells) == 3 and cells[0] == rect(2, 2, 1, 1))
+    assert(cells[1] == rect(4, 2, 2, 1) and cells[2] == rect(2, 4, 1, 1))
+    assert(not dirty and png_path == path.resolve("valid.png") and descriptor_path == "")
+    assert(presets[0] == presets[5] and fields[0] == presets[0])
+    for i in count(presets) then
+        bounds := preset_box(i)
+        await click(vec2(bounds.x + 6, bounds.y + 6))
+        assert(fields[0] == presets[i])
+        if i == 0 or i == 5 then assert(not dirty) else assert(dirty and fields[0] != presets[5]) end
+    end
+    changed(0, "A B", false)
+    changed(1, "-1", false)
+    history(false)
+    assert(fields[1] == "1")
+    history(true)
+    assert(fields[1] == "-1")
+    update_font()
+    assert(face != nil and font.measure("A B", vec2.ZERO, face) == vec2(3, 3))
+    step_zoom(1)
+    assert(zoom > 1)
+    refresh_previews()
+
+    file := path.resolve("letters.texturefont")
+    document.save(file, png_path, fields[0], -1, 2, document.revision(file))
+    open_document(file)
+    assert(not dirty and zoom == 1 and face != nil)
+    open_dropped("bad.png")
+    assert(problem == "texture font needs a complete separator border")
+    assert(descriptor_path == file and count(cells) == 3 and fields[0] == "A B")
+    open_dropped("missing.png")
+    assert(problem != "" and descriptor_path == file and count(cells) == 3)
+    assert(font.measure("A B", vec2.ZERO, face) == vec2(3, 3))
+    refresh_previews()
+    loaded := font.load("letters.texturefont")
+    defer free(loaded)
+    assert(font.measure("A B", vec2.ZERO, loaded) == vec2(3, 3))
+
+    irregular := image.create(8, 7, #ff00ff)
+    defer free(irregular)
+    for y in 5 then
+        image.set_pixel(irregular, 1, y + 1, #ffffff)
+        if y != 2 then
+            for x in 3 then image.set_pixel(irregular, x + 3, y + 1, #2244ff) end
+        end
+    end
+    image.save(irregular, "stacked.png")
+    stacked := path.resolve("stacked.texturefont")
+    document.save(stacked, path.resolve("stacked.png"), "ABC", 0, 0, document.revision(stacked))
+    open_document(stacked)
+    assert(count(cells) == 3 and cells[0] == rect(1, 1, 1, 5))
+    assert(cells[1] == rect(3, 1, 3, 2) and cells[2] == rect(3, 4, 3, 2))
+    assert(font.measure("ABC", vec2.ZERO, face) == vec2(7, 5))
+    changed(3, "ABC", false)
+    step_zoom(1)
+    pan = vec2(12, -8)
+    scale := image_scale()
+    await click(image_origin(scale) + vec2(4, 4.5) * scale)
+    assert(selected == 2)
+    refresh_previews()
+
+    image.set_pixel(irregular, 4, 1, #ff00ff)
+    image.save(irregular, "nonrectangular.png")
+    fs.write_text("broken.texturefont", "\{")
+    fs.write_text("mismatch.texturefont", "\{\"source\":\"stacked.png\",\"characters\":\"AB\"\}")
+    fs.write_text("missing.texturefont", "\{\"source\":\"missing.png\",\"characters\":\"ABC\"\}")
+    replacements := ["nonrectangular.png", "broken.texturefont", "mismatch.texturefont", "missing.texturefont"]
+    defer free(replacements)
+    for replacement in replacements then
+        open_dropped(replacement)
+        assert(problem != "" and descriptor_path == stacked and selected == 2)
+        assert(pan == vec2(12, -8) and font.measure("ABC", vec2.ZERO, face) == vec2(7, 5))
+        assert(not source_changed and not sample_changed)
+    end
+
+    for i in 4 then
+        open_document(file)
+        assert(font.measure("A B", vec2.ZERO, face) == vec2(3, 3))
+        open_document(stacked)
+        assert(selected == -1 and pan == vec2.ZERO and zoom == 1 and problem == "")
+        assert(font.measure("ABC", vec2.ZERO, face) == vec2(7, 5))
+    end
+end
+fn check_glyph_list()
+    tex := image.create(53, 5, #ff00ff)
+    defer free(tex)
+    for i in 26 then image.set_pixel(tex, 2 * i + 1, 2, #ffffff) end
+    image.save(tex, "uppercase.png")
+    open_document("uppercase.png")
+    first_glyph = clamp_glyph_scroll(100)
+    assert(first_glyph == 26 - glyph_rows)
+    at := vec2(mapping_box.x + 8, mapping_box.y + glyph_row_height * (glyph_rows - 1) + 5)
+    await click(at)
+    assert(selected == 25 and not dirty)
+    check_layout(minimum_width, minimum_height)
+    assert(selected == 25 and first_glyph == 26 - glyph_rows and not dirty)
+    check_layout(896, 692)
+    assert(selected == 25 and first_glyph == 26 - glyph_rows and not dirty)
+end
+
+fn check_save()
+    fs.mkdir("descriptors")
+    first := path.resolve("first.texturefont")
+    moved := path.resolve("descriptors/new.texturefont")
+    if fs.exists(first) then fs.remove(first) end
+    if fs.exists(moved) then fs.remove(moved) end
+
+    open_document("valid.png")
+    png := png_path
+    original := fs.read_bytes(png)
+    defer free(original)
+    changed(3, "A B", false)
+    assert(not dirty)
+    changed(0, "A B", false)
+    assert(dirty)
+    await save_current(false)
+    assert(save_requests == 1 and descriptor_path == "" and png_path == png and dirty and not dialog)
+
+    save_reply = "first"
+    await save_current(false)
+    assert(save_requests == 2 and descriptor_path == first and png_path == png and not dirty and problem == "")
+    assert(loaded_revision == fs.read_text(first))
+    changed(1, "-1", false)
+    assert(dirty)
+    history(false)
+    assert(not dirty)
+    history(true)
+    assert(dirty)
+    await save_current(false)
+    assert(save_requests == 2 and descriptor_path == first and not dirty)
+    first_contents := fs.read_text(first)
+    changed(1, "-1.0", false)
+    assert(not dirty)
+    changed(2, "-2", false)
+    assert(dirty)
+
+    save_reply = nil
+    await save_current(true)
+    assert(save_requests == 3 and descriptor_path == first and loaded_revision == first_contents and dirty)
+    save_reply = "missing-dir/failed.texturefont"
+    await save_current(true)
+    assert(save_requests == 4 and descriptor_path == first and loaded_revision == first_contents and dirty)
+    assert(text.starts_with(problem, "fs.write_text"))
+    save_reply = png
+    await save_current(true)
+    assert(save_requests == 5 and descriptor_path == first and dirty)
+    assert(problem == "Choose a .texturefont destination")
+
+    save_reply = moved
+    await save_current(true)
+    assert(save_requests == 6 and descriptor_path == moved and not dirty and png_path == png and problem == "")
+    definition := json.parse(fs.read_text(moved))
+    defer free(definition)
+    assert(definition.source == "../valid.png" and definition.line_spacing == -2)
+    changed(0, "BA ", false)
+    await save_current(false)
+    assert(save_requests == 6 and not dirty and fs.read_text(first) == first_contents)
+    open_document(moved)
+    assert(descriptor_path == moved and png_path == png and fields[0] == "BA " and not dirty)
+    runtime := font.load(moved)
+    defer free(runtime)
+    assert(font.measure("BA ", vec2.ZERO, runtime) == font.measure("BA ", vec2.ZERO, face))
+
+    // Overwriting an existing descriptor from a PNG starts with a nil revision.
+    open_document(png)
+    changed(0, "A B", false)
+    save_reply = first
+    await save_current(false)
+    assert(save_requests == 7 and descriptor_path == first and not dirty and problem == "")
+    disk := fs.read_bytes(png)
+    defer free(disk)
+    assert(count(original) == count(disk))
+    for i in count(original) then assert(original[i] == disk[i]) end
+
+    changed(1, "-1", false)
+    fs.append_text(first, "\n")
+    await save_current(false)
+    assert(save_requests == 7 and dirty and descriptor_path == first)
+    assert(problem == "The font changed on disk. Reopen it before saving.")
+    original_revision := loaded_revision
+    confirm_reply = true
+    await close_editor()
+    assert(window.is_open() and dirty and loaded_revision == original_revision)
+    assert(confirm_requests == 1 and save_requests == 7)
+end
+
+fn check_replacement()
+    open_document("valid.png")
+    changed(0, "A B", false)
+    confirm_reply = nil
+    await close_editor()
+    assert(window.is_open() and dirty and confirm_requests == 2 and save_requests == 7)
+    confirm_reply = true
+    save_reply = nil
+    await close_editor()
+    assert(window.is_open() and dirty and confirm_requests == 3 and save_requests == 8)
+    save_reply = "missing-dir/failed.texturefont"
+    await close_editor()
+    assert(window.is_open() and dirty and confirm_requests == 4 and save_requests == 9)
+
+    open_reply = "stacked.texturefont"
+    save_reply = nil
+    await choose_open()
+    assert(png_path == path.resolve("valid.png") and dirty and confirm_requests == 5 and save_requests == 10)
+    confirm_reply = false
+    await open_dropped("bad.png")
+    assert(png_path == path.resolve("valid.png") and dirty and confirm_requests == 6 and save_requests == 10)
+    await choose_open()
+    assert(descriptor_path == path.resolve("stacked.texturefont") and not dirty and confirm_requests == 7)
+
+    changed(2, "1", false)
+    confirm_reply = true
+    await open_dropped("valid.png")
+    assert(descriptor_path == "" and png_path == path.resolve("valid.png") and not dirty and confirm_requests == 8)
+    previous := document.read(path.resolve("stacked.texturefont"))
+    defer free(previous)
+    assert(previous.line_spacing == 1)
+
+    changed(0, "A B", false)
+    confirm_reply = false
+    await close_editor()
+    assert(not window.is_open() and confirm_requests == 9)
+    window.create(896, 692, hidden = true)
+    open_document("stacked.texturefont")
+    await close_editor()
+    assert(not window.is_open() and confirm_requests == 9)
+end
+
+await check_editor()
+await check_glyph_list()
+await check_save()
+await check_replacement()
+print("texture font editor verified")
+system.exit(0)

@@ -3,6 +3,7 @@ import date
 import image
 import physics as collisions
 import time
+import path
 import window
 
 state := enum { WAITING = -4, READY, ALIAS = -3 }
@@ -57,6 +58,12 @@ empty := {}
 assert("{empty}" == "\{\}")
 free(empty)
 free(data)
+
+// A native empty string renders like an empty literal inside a collection.
+strings := [path.extension("file"), ""]
+assert("{strings}" == "[\"\", \"\"]")
+print(strings)
+free(strings)
 
 root := []
 child := [9]

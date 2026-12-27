@@ -28,4 +28,10 @@ DialogReply dialog_poll(DialogProcess *process, Text *text);
 void dialog_destroy(DialogProcess *process);
 int dialog_host(int argc, char **args);
 
+typedef struct SDL_Process SDL_Process;
+SDL_Process *instance_start(const char *entry, const char *root, char *const *arguments, size_t count,
+                            char *error, size_t capacity);
+bool instance_poll(SDL_Process *process, int *status);
+void instance_stop(SDL_Process **process);
+
 #endif

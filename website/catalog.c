@@ -5,37 +5,74 @@
 
 static bool exported[NATIVE_COUNT];
 
-static void signature(const char *module, const Native *fn, const char *kind)
+static void parameters(const ParameterInfo *values, uint32_t count, uint32_t required, NativeId id)
 {
-    if (fn != &native_dict_add) exported[fn - natives] = true;
-    printf("%s\t%s\t%s\t%s", module, fn->name.data, kind, type_name(fn->result));
-    if (fn->parameter_count == NO_INDEX) printf("\t...");
-    else for (size_t i = 0; i < fn->parameter_count; i++) {
-        const ParameterInfo *p = fn->parameters + i;
-        printf("\t%s%s : %s", i >= fn->minimum_arguments ? "?" : "", p->name.data, type_name(p->type));
+    if (count == NO_INDEX) printf("\t...");
+    else for (size_t i = 0; i < count; i++) {
+        const ParameterInfo *p = values + i;
+        const char *type = native_draw_source_argument(id, (uint32_t)i) ? "image or canvas or animator" : type_name(p->type);
+        printf("\t%s%s : %s", i >= required ? "?" : "", p->name.data, type);
+        if (p->element) printf("[%s]", type_name(p->element));
+        if (p->alternate) printf(" or %s", type_name(p->alternate));
     }
     puts("");
 }
 
+static void signature(const char *module, const char *name, const Native *fn, const char *kind)
+{
+    NativeId id = fn == &native_dict_add ? NATIVE_COUNT : (NativeId)(fn - natives);
+    if (id != NATIVE_COUNT) exported[id] = true;
+    printf("%s\t%s\t%s\t%s", module, name, kind, type_name(fn->result));
+    parameters(fn->parameters, fn->parameter_count, fn->minimum_arguments, id);
+    const Native *coordinate = native_coordinate_signature(id);
+    if (coordinate) {
+        printf("%s\t%s\t%s\t%s", module, name, kind, type_name(coordinate->result));
+        parameters(coordinate->parameters, coordinate->parameter_count, coordinate->minimum_arguments, id);
+    }
+}
+
 int main(void)
 {
-    for (NativeId id = NATIVE_PRINT; id <= NATIVE_COLOR; ++id)
-        signature("core", &natives[id], "function");
-    signature("core", &native_dict_add, "function");
-    signature("color", &natives[NATIVE_COLOR_FROM_HSV], "method");
+    for (size_t i = 0; native_builtin_at(i) != NATIVE_COUNT; ++i) {
+        NativeId id = native_builtin_at(i);
+        signature("core", natives[id].name.data, &natives[id], "function");
+    }
+    signature("core", native_dict_add.name.data, &native_dict_add, "function");
+    for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
+        for (size_t i = 0;; ++i) {
+            const NativeConstant *member = native_static_constant_at(type, i);
+            if (!member) break;
+            printf("%s\t%s\tconstant\t%s\n", type_name(type), member->name.data, member->description);
+        }
+        for (size_t i = 0;; ++i) {
+            NativeId id = native_static_method_at(type, i);
+            if (id == NATIVE_COUNT) break;
+            signature(type_name(type), natives[id].name.data, &natives[id], "static");
+        }
+    }
     size_t count;
     const NativeLibrary *libraries = native_libraries(&count);
     for (size_t i = 0; i < count; ++i) {
         const NativeLibrary *lib = libraries + i;
         for (size_t j = 0;; ++j) {
-            NativeId id = native_library_function_at(lib, j);
-            if (id == NATIVE_COUNT) break;
-            signature(lib->name.data, &natives[id], "function");
+            NativeLibraryFunction function = native_library_function_at(lib, j);
+            if (function.id == NATIVE_COUNT) break;
+            signature(lib->name.data, function.name.data, &natives[function.id], "function");
         }
-        size_t constants;
-        const NativeConstant *values = native_library_constants(lib, &constants);
-        for (size_t j = 0; j < constants; ++j)
-            printf("%s\t%s\tconstant\t%.17g\n", lib->name.data, values[j].name.data, values[j].value.as.decimal);
+        size_t groups;
+        const NativeConstantGroup *constants = native_constant_groups(lib, &groups);
+        for (size_t j = 0; j < groups; ++j) {
+            const NativeConstantGroup *group = constants + j;
+            for (size_t k = 0; k < group->count; ++k) {
+                const NativeConstant *member = group->members + k;
+                if (group->name.length) {
+                    printf("%s\t%s.%s\tconstant\t%s\n", lib->name.data, group->name.data,
+                           member->name.data, type_name(value_type(member->value)));
+                } else {
+                    printf("%s\t%s\tconstant\t%.17g\n", lib->name.data, member->name.data, member->value.as.decimal);
+                }
+            }
+        }
     }
     const NativeEnum *enums = native_enums(&count);
     for (size_t i = 0; i < count; ++i) {
@@ -45,7 +82,7 @@ int main(void)
             if (e->names[j].length)
                 printf("%s\t%s.%s\tenum\t%zu\n", lib, e->group.data, e->names[j].data, j);
         int64_t value;
-        if (native_enum_member_value(e, text_from_cstr("COVER"), &value))
+        if (e->type == TYPE_WINDOW_SCALE && native_enum_member_value(e, text_from_cstr("COVER"), &value))
             printf("%s\t%s.COVER\tenum\t%lld\n", lib, e->group.data, (long long)value);
     }
     for (Type t = TYPE_ANY; t < TYPE_BUILTIN_COUNT; ++t) {
@@ -55,22 +92,21 @@ int main(void)
             if (!m.name.length) break;
             NativeId id = native_method(t, m.name);
             if (t == TYPE_RANDOM_GENERATOR) id = NATIVE_RANDOM_SEED + i;
-            if (id != NATIVE_COUNT) signature(type_name(t), &natives[id], "method");
-            else if (t == TYPE_VEC2 && m.type == TYPE_FN)
-                printf("vec2\t%s\tmethod\t%s%s\n", m.name.data, type_name(m.call_result),
-                       !strcmp(m.name.data, "dot") ? "\tother : vec2" :
-                       !strcmp(m.name.data, "rotated") ? "\tangle : number" : "");
-            else if (t == TYPE_SIGNAL)
-                printf("signal\t%s\tmethod\tvoid\t%s\n", m.name.data, i == SIGNAL_EMIT ? "..." : "callback : fn");
-            else printf("%s\t%s\tfield\t%s\n", type_name(t), m.name.data, type_name(m.type));
+            if (id != NATIVE_COUNT) signature(type_name(t), natives[id].name.data, &natives[id], "method");
+            else if (m.type == TYPE_FN) {
+                printf("%s\t%s\tmethod\t%s", type_name(t), m.name.data, type_name(m.call_result));
+                parameters(m.parameters, m.parameter_count, m.minimum_arguments, NATIVE_COUNT);
+            } else printf("%s\t%s\tfield\t%s\n", type_name(t), m.name.data, type_name(m.type));
         }
     }
     for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id)
-        signature("enum", &natives[id], "method");
+        signature("enum", natives[id].name.data, &natives[id], "method");
     for (size_t i = 0; i < NATIVE_COUNT; ++i) {
-        // These four compatibility slots only decode version 3 bytecode.
+        // The compiled image format reserves retired IDs.
+        if (!natives[i].name.length) continue;
         if (i == NATIVE_V3_WINDOW_CREATE || i == NATIVE_V3_WINDOW_SET_VIEWPORT ||
-            i == NATIVE_V3_UI_LABEL || i == NATIVE_V3_UI_SET_TEXT) continue;
+            i == NATIVE_LEGACY_FONT_CREATE || i == NATIVE_LEGACY_FONT_FROM_IMAGE ||
+            i == NATIVE_LEGACY_DRAW_TEXT || i == NATIVE_LEGACY_FONT_MEASURE) continue;
         if (!exported[i]) {
             fprintf(stderr, "Unclassified native ID %zu\n", i);
             return 1;

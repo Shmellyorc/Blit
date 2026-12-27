@@ -16,14 +16,15 @@ def outcome(result):
 
 def check_automatic_publish(blit, root, script, expected):
     config = root / "publish.json"
-    config.write_text(json.dumps({"name": "Automatic backend", "id": "blit.auto", "version": "0.2.0",
-                                  "package": {"embedded": False}}), encoding="utf-8")
+    manifest = {"name": "Automatic backend", "id": "blit.auto", "version": "0.2.0",
+                "package": {"embedded": False}}
     without_compiler = dict(os.environ, PATH=str(root))
     cases = (((), None, "aot"), ((), without_compiler, "jit"),
              (("--backend", "auto", "--cc", "/bin/sh"), None, "jit"),
              (("--backend", "vm"), None, "vm"))
     players = []
-    for flags, env, backend in cases:
+    for index, (flags, env, backend) in enumerate(cases, start=1):
+        config.write_text(json.dumps(dict(manifest, output=f"build/case-{index}")), encoding="utf-8")
         published = run(blit, "build", *flags, script, cwd=root, env=env)
         assert published.returncode == 0 and not published.stderr, published
         launcher = Path(published.stdout.strip())
@@ -48,7 +49,8 @@ free(bundle)
 ''', encoding="utf-8")
     for launcher, backend in players:
         pack = launcher.with_name(launcher.name + ".blpk").relative_to(root)
-        assert outcome(run(blit, inspect, "--", pack, cwd=root)) == (0, backend + "\n", "")
+        inspected = run(blit, inspect, "--", pack, cwd=root)
+        assert outcome(inspected) == (0, backend + "\n", ""), inspected
         assert outcome(run(launcher, cwd=root)) == expected
     inspect.unlink()
     script.write_bytes(source)
@@ -85,6 +87,7 @@ def check_aot(blit, profiler, emit, player, root, script, expected, counts, moti
     assert outcome(run(launcher, "--blit-vm")) == expected
     missing = run(launcher)
     assert missing.returncode == 1 and "cannot load the native C module" in missing.stderr, missing
+    return profile
 
 
 def main():
@@ -120,7 +123,29 @@ def main():
             jit = profile["jit"]
             assert jit["nativeCalls"] == 5 and jit["fallbackCalls"] == 4, jit
             assert next(fn["calls"] for fn in profile["functions"] if fn["name"] == "displacement") == 2, profile
-    print(f"VM and {mode} execution verified for integer kernels and packed-record motion")
+    with tempfile.TemporaryDirectory(prefix="blit-defaults-") as directory:
+        root = Path(directory)
+        script = root / "defaults.bl"
+        script.write_bytes((scripts / "native_defaults.bl").read_bytes())
+        expected = (0, "native defaults verified\n", "")
+        assert outcome(run(blit, "--no-jit", "--debug-memory", script)) == expected
+        if mode == "aot":
+            profile = check_aot(blit, profiler, emit, player, root, script, expected, (7, 1))
+        else:
+            report = root / "defaults.json"
+            image = root / "defaults.blc"
+            assert outcome(run(emit, script, image)) == (0, "", "")
+            script.unlink()
+            assert outcome(run(profiler, "--jit", "--bytecode", image, "--output", report)) == expected
+            profile = json.loads(report.read_text(encoding="utf-8"))
+            jit = profile["jit"]
+            assert jit["compiledFunctions"] == 4 and jit["nativeCalls"] == 7 and jit["fallbackCalls"] == 1, jit
+        calls = {fn["name"]: fn["calls"] for fn in profile["functions"]}
+        # The supplied wrapper inlines total. A checked remainder falls back after its default ran.
+        assert calls["total"] == 3 and calls["supplied"] == 1 and calls["next_part"] == 3, calls
+        heap = profile["heap"]
+        assert heap["allocations"] == heap["releasesBeforeTeardown"] == 3 and heap["liveBeforeTeardown"] == 0, heap
+    print(f"VM and {mode} execution verified for integer kernels, packed-record motion and default parameters")
 
 
 def check_mir(blit, profiler, emit, player, root, script, expected):

@@ -4,12 +4,27 @@ Run `blit new "My Game"` to create a project directory. Run `blit init` in an
 existing directory, or pass that directory to `blit init`. Initialization fills
 in missing project files and preserves existing regular files.
 
-A new project contains `main.bl`, `publish.json`, and `assets/`. Run
+A new project contains `main.bl`, `blit.project`, and `assets/`. Run
 `blit main.bl` from the project directory. The starter opens a window, draws a
 movable marker, and handles arrow keys and Escape. Its entry, update, draw and exit
 functions are ordinary Blit code. The generated manifest supplies a default game
-name, ID, version and entry. Project settings such as the window and controls
-are in the script.
+name, ID, version and entry. It also sets the following package options.
+
+```json
+{
+  "package": {
+    "embedded": false,
+    "compression": true,
+    "encryption": false
+  }
+}
+```
+
+Add files under `assets/` and run `blit build`. Keep the separate, compressed
+`.blpk` with the launcher when moving or distributing the game. Both `new` and
+`init` use these settings when they create a manifest. Neither changes an
+existing manifest. See [migration](project.md#compatibility-and-migration)
+for legacy `publish.json` projects.
 
 ## Compiled programs
 
@@ -27,10 +42,13 @@ accepts `--virtual-time`, `--debug-memory`, `--diagnostics=json`, and
 
 Images contain indexed bytecode and VM metadata in little-endian encoding. The
 loader checks the format version, engine tables, checksum, operand references and
-register dataflow. The player reads Blit 0.2 compiled images (version 3) as
-well as version 4. The compiler writes version 4. Older players reject
-version 4. Enum-keyed dictionary literals use an instruction added to the
-version 4 instruction set. Package with a player from the same SDK build. Updates to
+register dataflow. The player reads compatible images from versions 3 through 6.
+The compiler writes version 6 when any function declares default parameters.
+These images include the default counts and the bytecode that initializes
+omitted arguments. Without parameter defaults, programs that define named
+dictionary receiver methods use version 5. Other programs use version 4,
+which includes enum-keyed dictionary literals.
+Package with a player from the same SDK build. Updates to
 the encoded tables or the meaning of a native or bytecode operand require a
 format compatibility review and version bump when incompatible. Rebuild images
 from project source when moving to an incompatible SDK. Treat images as
@@ -49,10 +67,13 @@ blit build --profile windows-demo
 blit build main.bl --target linux-x64
 ```
 
-`blit build` reads `publish.json` in the project directory when it exists. It
-uses `main.bl` by default. You can pass an entry explicitly. If the working
-directory has no manifest, the explicit script's directory becomes the project
-root and can provide its own manifest. `--target` uses only root publishing
+`blit build` discovers `blit.project` from the working directory and its
+ancestors. Use `--project DIRECTORY|MANIFEST` to select a project explicitly.
+It uses `main.bl` by default. You can pass an entry explicitly. If no manifest
+is selected from the working directory, Blit tries discovery starting at the
+explicit script's directory, or builds using defaults if there is no manifest.
+See [Project manifests](project.md) for details and legacy compatibility.
+`--target` uses only root publishing
 settings for the requested platform. Without a target or a configured profile,
 the publisher uses the `targets` array or defaults to the host platform.
 
@@ -111,8 +132,9 @@ The supported overrides are `entry`, `mode`, `scripts`, `assets.include`,
 array replaces the inherited array, including an empty array. An entry passed
 on the command line takes precedence over the manifest entry. Profile names
 start with a lowercase letter or digit and can include hyphens and underscores.
-Each profile adds its name to the artifact directory so editions targeting
-the same platform have separate outputs. Profiles share the root game ID.
+Profiles share the root game ID and use the same output layout as direct
+builds. If two profiles select the same configuration and target, build one
+at a time with `--profile`.
 
 The game embeds its feature tags. The first tag identifies the target OS
 (`windows`, `linux` or `macos`), followed by custom tags in their declared
@@ -133,16 +155,25 @@ to select shipped files.
   "output": "build",
   "mode": "release",
   "assets": {"include": ["assets/**"], "exclude": ["**/*.psd"]},
-  "package": {"embedded": true, "compression": true, "encryption": false}
+  "package": {"embedded": false, "compression": true, "encryption": false}
 }
 ```
 
 `name`, `author`, `description`, and `icon` are optional metadata. IDs use
 lowercase dotted labels and versions use semantic version syntax. The output
-directory is relative to the project. Each successful build prints an absolute
-launcher path per target. Repeated builds get a new numbered directory and
-preserve previous artifacts. Build from a directory containing ordinary files
-and directories. Symlinks and special files in the scan cause a build error.
+root is relative to the project and defaults to `build`. Packages are written to
+`build/<configuration>/<target>/`, where the configuration is `release` or
+`debug`. Browser builds use `wasm32` or `wasm64` as the target directory.
+For example, a WASM64 release writes to `build/release/wasm64/`, and a
+WASM32 debug build writes to `build/debug/wasm32/`. Expansion packs use
+`xpack` as the target directory.
+
+Each successful build prints the absolute path to its artifact. After a
+successful rebuild, the previous package is available under
+`build/.previous/<configuration>/<target>/<number>/`. A custom `output`
+sets the root for both locations. Build from a directory containing ordinary
+files and directories. Symlinks and special files in the scan cause a build
+error.
 
 The asset scan uses sorted project paths and skips hidden paths, build output,
 common development directories and build artifacts. Examples of skipped
@@ -156,6 +187,11 @@ path segment, `?` matches one Unicode character, and a full `**` segment spans
 zero or more segments. The compiled program and notices are included
 independently of those lists.
 
+Selected `.texturefont` descriptors bring the PNG sheets they reference into the
+package, including sheets outside the include patterns. Publishing reports an
+error when the required sheet is missing or explicitly excluded. Source project
+manifests stay in the development project.
+
 Reachable imports compile with the entry. The build also compiles the `.bl`
 scripts found by the scan, excluding `.test.bl` files and snippets under
 top-level `docs/`. To package a scene outside automatic discovery, add its
@@ -166,8 +202,8 @@ runtime error at the scene load. Release and debug packs both preserve source
 locations. Debug packs also carry local metadata and record ownership history
 during playback.
 
-`embedded` defaults to true. Set it to false to ship a separate `.blpk` alongside
-the launcher. Keep that file's generated name, which is the launcher filename
+Omitting `embedded` still means `true`. New projects explicitly set it to
+`false` to ship a separate `.blpk` alongside the launcher. Keep that file's generated name, which is the launcher filename
 followed by `.blpk`. Asset readers use the archive's chunk index for seeks and
 streaming. Packaged assets are read-only. Use `fs.userdata` for writable saves.
 The game automatically resolves paths from the installed executable directory.
@@ -188,8 +224,9 @@ to view Blit and third-party notices. Deliver the notices with the game.
 ## Runtime targets
 
 The publisher accepts `linux-x64`, `linux-arm64`, `windows-x64`,
-`windows-arm64`, and `macos-universal`. A target bundle contains the player and
-any redistributed runtime libraries under one SDK version. Cross-packaging
+`windows-arm64`, `macos-universal`, `web-wasm32`, and `web-wasm64`. A
+target bundle contains the player and any redistributed runtime libraries
+under one SDK version. Cross-packaging
 uses portable bytecode and a matching target player. It can run on a host
 without a target C compiler.
 
@@ -203,28 +240,173 @@ BLIT_RUNTIME_DIR=/path/to/runtime-targets blit build --target linux-x64
 An installed publisher also discovers bundles in its SDK's
 `share/blit/targets` directory. `BLIT_RUNTIME_DIR` selects a different directory
 containing per-target subdirectories. A development build can use its adjacent
-player for the host target. Before writing an artifact, the builder checks the
-bundle version and the binary headers of the player and every bundled library
-against the target. A Linux player needs an entry point in executable file data.
-A macOS library must contain both macOS architectures.
+player and its generated runtime files for the host target. Before writing
+a game, Blit checks the target version, architecture, executable format and
+library imports of the player and each bundled library. A missing non-system
+import fails the build. Replace an incomplete target with a complete one
+built for the same SDK version and architecture.
 
-If the target player uses redistributable shared libraries, add them with
-`stage_runtime.py --libraries DIRECTORY --notices FILE`. Include their complete
-licenses in the notices. Linux staging uses `patchelf` to make the shared
-libraries resolve other packaged libraries relative to their own directory.
-For static dependencies, `--notices FILE` adds their licenses to the artifact.
-Target operating-system libraries, graphics drivers and display services come
-from the target system. Keep the generated libraries and notices with the
-launcher when distributing the artifact.
+A native Linux SDK build collects the player's direct and indirect shared
+libraries and notices automatically. For additional redistributable libraries
+use `stage_runtime.py --libraries DIRECTORY --notices FILE`. Supply their
+complete licenses. Explicitly added Linux libraries require `patchelf` for
+relative lookup. Use `--notices FILE` alone to append static library licenses.
+Ship the entire output folder, including notices and any companion files.
+The destination provides OS services, graphics drivers, audio devices and
+the system trust store for TLS. Supply game-specific resources such as custom
+fonts and CA files through the project's asset rules.
+
+### Browser
+
+Desktop SDK archives include both browser runtimes. Use the regular
+manifest and select the browser target.
+
+```sh
+blit build --target web-wasm32
+blit build --target web-wasm64
+```
+
+Use WASM32 for the broadest browser compatibility. WASM64 requires WebAssembly
+Memory64 and uses 64-bit addresses for linear memory. Blit numbers, ownership
+and game APIs follow the same rules for both targets. `system.architecture()` reports
+`system.architecture.WASM32` or `system.architecture.WASM64` inside the game.
+
+Blit exercised both runtimes on Linux in Chromium 155 with hardware WebGPU
+and automatic WebGL 2 fallback. Both targets also passed standard Chromium
+startup without extra browser flags, using WebGL 2 on the tested workstation.
+Brave 159 passed earlier WebGPU and WebGL 2 checks. Firefox 162 passed a
+flag-free startup and execution check using the maximum memory mode in both
+architectures. Full Firefox game and graphics compatibility, Safari and
+mobile compatibility still require device-specific testing. WASM64 needs
+Memory64 support. Use WASM32 on browsers that lack it.
+[WebAssembly browser feature status](https://webassembly.org/features/).
+
+A named browser profile can set `memory` in `blit.project`:
+
+```json
+{
+  "targets": {
+    "browser-large": {"target": "web-wasm64", "memory": "high"}
+  }
+}
+```
+
+```sh
+blit build --profile browser-large
+```
+
+| Memory mode | WASM32 growth ceiling | WASM64 growth ceiling |
+| --- | --- | --- |
+| `low` | 512 MiB | 512 MiB |
+| `normal` (default) | 2 GiB | 4 GiB |
+| `high` | 4 GiB | 8 GiB |
+| `maximum` | 4 GiB | 16 GiB |
+
+Each ceiling is encoded in the published module. The player starts at its
+usual initial size and grows as needed. The SDK supplies the precompiled
+player for each mode. Direct `--target` builds and profiles without
+`memory` use `normal`. Both WASM32 4 GiB modes use the same player.
+Emscripten's WASM32 allocator stays one 64 KiB page below 4 GiB to keep
+heap sizes representable. Browser and device limits can still prevent
+startup or growth. Blit reports a missing or mismatched runtime when
+publishing.
+
+The command prints the path to `index.html`. Serve that directory over HTTPS
+or localhost with the JavaScript, CSS, `blit-player.wasm`, `blit-unicode.dat.gz`,
+`game.json`, `game.blpk`, and `LICENSES.txt` together. Serve the WebAssembly module
+as `application/wasm`. The compressed Unicode data supplies localization and
+text boundaries. Blit tries WebGPU first and uses WebGL 2 automatically when
+the browser cannot supply a WebGPU device. Players need a browser and graphics
+driver that can initialize one of these APIs. The browser package uses the
+VM and a separate, unencrypted archive.
+
+For local preview, serve the output directory with
+`python3 -m http.server --bind 127.0.0.1` and open
+`http://127.0.0.1:8000/`. Use **Play** to start the game and grant the
+browser a user gesture for audio. The startup controls disappear, and the
+canvas follows the browser content size. The game's viewport scale and filter
+control how its logical surface fits the canvas. Games can request fullscreen
+with `window.set_fullscreen(true)` after player input, subject to browser
+and embedding permissions. Customize the included HTML and CSS to add page
+controls or decorations.
+
+If startup reports an insecure page, use HTTPS or localhost. If neither
+renderer starts, the message distinguishes missing WebGPU support, a missing
+adapter, and initialization failure. Browser and driver support determine
+which graphics APIs and devices are available.
+
+The browser drives the same `enter`, `fixed_update`, `update`, `draw`
+and `exit` callbacks. The browser may pause frames in a background tab.
+Games can save during play through the virtual filesystem. Saves use IndexedDB
+when allowed by the site and browser and belong to the project ID on that
+origin. A tab or browser shutdown can interrupt writes and skip `exit`.
+Reserve the exit callback for cleanup after a normal game exit.
+
+The `web` feature tag is available in browser packages. Use `http` and
+`ws` for browser networking. Cross-origin HTTP requires the server to permit
+the game's origin. Browsers control certificates, protected HTTP headers,
+WebSocket handshake headers, and redirects. The browser HTTP transport
+reports an error on redirects and when given a custom redirect limit.
+Native TCP, UDP, and ENet connections require a desktop target. Browser-only
+storage and networking restrictions apply when embedded as well.
+
+Host expansion packs as separate files. A browser game can download an XPack
+with `http`, write its bytes into the virtual filesystem, and mount it with
+`xpack.mount`. Browser games use the browser's Gamepad API through SDL. Device
+availability and haptic support depend on the browser and controller.
+
+Archive the output directory contents with `index.html` at the root for
+hosts that require a ZIP upload. Check that the host's iframe allows
+WebGPU, fullscreen, input and storage as needed by the game.
+
+#### Build the browser runtime from source
+
+Use the Emscripten 7.0.5 SDK for this development revision. Activate it in
+the build shell and use a separate build directory for each architecture.
+Build all targets so the install step can find every memory profile.
+Install only the `BrowserRuntime` component from each build. This keeps
+both browser targets in the same SDK and preserves its native libraries.
+
+```sh
+emcmake cmake -S . -B build-web32 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+emcmake cmake -S . -B build-web64 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+    -DCMAKE_C_FLAGS=-m64 -DCMAKE_CXX_FLAGS=-m64
+cmake --build build-web32
+cmake --build build-web64
+cmake --install build-web32 --component BrowserRuntime --prefix /path/to/web-sdk
+cmake --install build-web64 --component BrowserRuntime --prefix /path/to/web-sdk
+BLIT_RUNTIME_DIR=/path/to/web-sdk/share/blit/targets blit build --target web-wasm32
+BLIT_RUNTIME_DIR=/path/to/web-sdk/share/blit/targets blit build --target web-wasm64
+```
+
+Blit configures SDL_GPU, WebGL 2, the shader variants, and Asyncify for the browser
+runtime. It uses browser animation callbacks for normal game frames.
+Operations that wait on the browser, such as GPU initialization and explicit
+pixel readback, can suspend the WebAssembly runtime. The browser build uses
+single-threaded execution and works with ordinary static server headers.
 
 ### Linux
 
 Each artifact contains an ELF launcher and desktop-entry metadata. An optional
-square `icon` in `publish.json` generates a 256-pixel PNG named for the game ID.
+square `icon` in `blit.project` generates a 256-pixel PNG named for the game ID.
 For a desktop menu installation, install the launcher on `PATH`, the desktop
 file under the desktop's applications directory, and the icon in the icon
-theme at the size and ID indicated in the file. A standalone launcher can run
-directly from the build output.
+theme at the size and ID indicated in the file. Preserve the launcher's
+directory layout. The ELF loader uses `$ORIGIN/lib` for the complete dependency
+tree, including indirect libraries. A static engine build may have no `lib/`.
+ICU data is linked into the player or shipped with its matching ICU libraries.
+
+Use a glibc-based distribution with the target CPU architecture and its
+standard dynamic loader. The x64 compatibility build was tested on glibc
+2.35 (Ubuntu 22.04). Check the target's `DEPENDENCIES.txt` or the game's
+`LICENSES.txt` for the actual symbol requirements of that build. A different
+toolchain, player, library set or native AOT module can raise this floor.
+The system supplies glibc and its companion libraries, including libm.
+Windowed games also need a working display session (X11 or Wayland) and
+Vulkan loader and driver compatible with SDL_GPU. Audio needs an available
+system backend such as PulseAudio or ALSA. Keep display, device and audio
+drivers on the target system. See [building and testing](release.md#build-and-test)
+for compatibility checks.
 
 ### Windows
 
@@ -236,7 +418,10 @@ semantic version is also present as text. [Microsoft PE format](https://learn.mi
 
 When building the SDK from source, CMake installs the runtime bundle for the
 Windows compiler's selected architecture. A cross-build with an ARM64 compiler
-installs under `share/blit/targets/windows-arm64`.
+installs under `share/blit/targets/windows-arm64`. Both direct and delay-loaded
+DLL imports are checked. Any third-party DLLs travel beside the executable.
+Windows supplies its system DLLs and the graphics and audio stack. Use a
+compatible Direct3D 12 driver for the default Windows graphics backend.
 
 If a publisher signs a finished executable, keep the archive and its footer in
 place. The player recognizes the footer immediately before a trailing PE
@@ -252,7 +437,9 @@ directory. When `embedded` is false, deliver the `.app.blpk` file beside the
 `.app`. [Apple bundle layout](https://developer.apple.com/documentation/bundleresources/placing-content-in-a-bundle)
 
 The SDK validates the macOS platform declaration in each slice of the
-universal launcher and any bundled libraries. [Apple Mach-O load commands](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)
+universal launcher and any bundled libraries. Both slices must resolve
+non-system library imports inside the app's `Contents/Frameworks`. macOS
+supplies the system frameworks and Metal driver. [Apple Mach-O load commands](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)
 
 Build universal SDKs with both architectures in `CMAKE_OSX_ARCHITECTURES` and
 matching dependencies. Alternatively, use `tools/macos_universal.py` to join

@@ -1,0 +1,30 @@
+import "./provider.bl" as provider
+import "./trace.bl" as trace
+
+provider.check()
+ready := false
+trace.note("consumer-init")
+
+export fn check()
+    assert(ready)
+    provider.check()
+end
+export fn update(value : int, bonus : int) -> int
+    check()
+    return value + bonus
+end
+export fn draw(text : string) -> string
+    check()
+    return text
+end
+fn enter()
+    provider.check()
+    assert(not ready)
+    ready = true
+    trace.note("consumer-enter")
+end
+fn exit()
+    check()
+    ready = false
+    trace.note("consumer-exit")
+end

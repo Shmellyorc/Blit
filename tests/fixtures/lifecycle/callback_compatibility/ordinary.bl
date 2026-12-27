@@ -1,0 +1,28 @@
+export actor := dict { updates : int = 0, draws : int = 0 }
+export fn update(item : actor, amount : int) -> int
+    item.updates += amount
+    return item.updates
+end
+export fn draw(item : actor, left : int, right : int) -> int
+    item.draws += left + right
+    return item.draws
+end
+export (self : actor) fn update(amount : int) -> int
+    self.updates += amount
+    return self.updates
+end
+export (self : actor) fn draw(tag : string) -> string
+    self.draws += 1
+    return tag
+end
+scene_entries := 0
+scene_updates := 0
+scene_draws := 0
+scene_exits := 0
+export fn scene_entered() scene_entries += 1 end
+export fn scene_updated() scene_updates += 1 end
+export fn scene_drawn() scene_draws += 1 end
+export fn scene_exited() scene_exits += 1 end
+export fn verify(enters : int, updates : int, draws : int, exits : int)
+    assert(scene_entries == enters and scene_updates == updates and scene_draws == draws and scene_exits == exits)
+end

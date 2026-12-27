@@ -2,7 +2,7 @@
 #define BLIT_NETWORK_H
 
 #include "value.h"
-#include "rpc.h"
+#include "network_rpc.h"
 
 typedef struct NetworkHost NetworkHost;
 

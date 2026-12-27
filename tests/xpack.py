@@ -141,6 +141,11 @@ fn particle.create() -> particle
     return particle()
 end
 
+(unit : particle) fn advance(distance : int) -> int
+    unit.position += distance
+    return unit.position
+end
+
 fn counter(seed : number) -> fn
     return fn(amount : number) -> number
         seed += amount
@@ -158,6 +163,9 @@ fn enter()
     free(members)
     records : array[particle] = [particle.create()]
     assert(records[0].position == 3 and records[0].active == mode.ENABLED)
+    assert(records[0].advance(2) == 5)
+    dynamic : any = records[0]
+    assert(dynamic.advance(3) == 8 and records[0].position == 8)
     assert("{records[0].active}" == "mode.ENABLED")
     switch records[0].active
         case mode.ENABLED then assert(true)
@@ -226,16 +234,21 @@ end
     env = {**ENV, "BLIT_PACKAGE_KEY": SECRET} if encrypted else ENV
     out = command(BLIT, "build", "--xpack", cwd=source, env=env)
     artifact = Path(out.stdout.decode().strip())
+    mode = "debug" if code else "release"
+    assert artifact.parent == source / "build" / mode / "xpack", artifact
     data = artifact.read_bytes()
     assert data.startswith(b"BLITPACK") and artifact.suffix == ".xpack", artifact
     if not encrypted:
         alternative = command(BLIT, "build", "--xpack", cwd=source)
-        assert Path(alternative.stdout.decode().strip()).read_bytes() == data
+        assert Path(alternative.stdout.decode().strip()) == artifact
+        assert artifact.read_bytes() == data
+        previous = source / "build" / ".previous" / mode / "xpack" / "1" / artifact.name
+        assert previous.read_bytes() == data
     shutil.copyfile(artifact, bundle_root / f"{label}.xpack")
 
 
 with tempfile.TemporaryDirectory(prefix="blit xpacks ") as temporary:
-    work = Path(temporary)
+    work = Path(temporary).resolve(strict=True)
     source, game, bundles, release = (work / folder for folder in ("source", "game", "packs", "installed"))
     bundles.mkdir()
     release.mkdir()

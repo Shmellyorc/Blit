@@ -106,6 +106,7 @@ assert(image.size(level_image) == vec2(4, 4))
 free(level_image)
 free(world)
 assert(tilemap.layer_count(map) == 5 and tilemap.solid(map, 3, 3))
+assert(tilemap.layer(map, "Actors") == 4 and tilemap.layer(map, "Entities") == nil)
 free(map)
 
 map = tilemap.load_level(tiled, "tiled.tmj")

@@ -29,6 +29,8 @@ extern char **environ;
 #endif
 
 #ifdef __linux__
+#include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_video.h>
 #include <sys/sysinfo.h>
 #elif defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
@@ -69,7 +71,9 @@ char *platform_executable(void)
 
 HostPlatform platform_id(void)
 {
-#ifdef _WIN32
+#if defined(__EMSCRIPTEN__)
+    return HOST_WEB;
+#elif defined(_WIN32)
     return HOST_WINDOWS;
 #elif defined(__APPLE__)
     return HOST_MACOS;
@@ -86,13 +90,18 @@ Text platform_tag(HostPlatform platform)
     case HOST_LINUX: return (Text){"linux", sizeof "linux" - 1};
     case HOST_WINDOWS: return (Text){"windows", sizeof "windows" - 1};
     case HOST_MACOS: return (Text){"macos", sizeof "macos" - 1};
+    case HOST_WEB: return (Text){"web", sizeof "web" - 1};
     default: return (Text){"unknown", sizeof "unknown" - 1};
     }
 }
 
 HostArchitecture platform_architecture(void)
 {
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__wasm32__)
+    return ARCH_WASM32;
+#elif defined(__wasm64__)
+    return ARCH_WASM64;
+#elif defined(__x86_64__) || defined(_M_X64)
     return ARCH_X64;
 #elif defined(__aarch64__) || defined(_M_ARM64)
     return ARCH_ARM64;
@@ -619,8 +628,39 @@ static int capture_helper(int fd, uint64_t deadline, FileBytes *result)
     return error;
 }
 
+#ifdef __linux__
+static bool sdl_desktop_clipboard(void)
+{
+    const char *driver = SDL_GetCurrentVideoDriver();
+    return driver && (strcmp(driver, "wayland") == 0 || strcmp(driver, "x11") == 0);
+}
+#endif
+
 int platform_clipboard_read(FileBytes *result, bool *has_text)
 {
+#ifdef __linux__
+    if (sdl_desktop_clipboard()) {
+        char *text = SDL_GetClipboardText();
+        if (text) {
+            size_t length = strlen(text);
+            *has_text = length != 0;
+            int error = 0;
+            if (length > CLIPBOARD_LIMIT) {
+                error = EFBIG;
+            } else if (length) {
+                uint8_t *data = malloc(length + 1);
+                if (!data) {
+                    error = ENOMEM;
+                } else {
+                    memcpy(data, text, length + 1);
+                    *result = (FileBytes){data, length, length + 1};
+                }
+            }
+            SDL_free(text);
+            return error;
+        }
+    }
+#endif
     char *const *command = clipboard_command(false);
     uint64_t deadline;
     if (!command || !clipboard_deadline(&deadline)) {
@@ -662,6 +702,15 @@ int platform_clipboard_write(Text text)
     if (text.length > CLIPBOARD_LIMIT || (text.length && memchr(text.data, 0, text.length))) {
         return text.length > CLIPBOARD_LIMIT ? EFBIG : EINVAL;
     }
+#ifdef __linux__
+    if (sdl_desktop_clipboard()) {
+        char *terminated = path_combine("", text);
+        if (!terminated) return ENOMEM;
+        bool copied = SDL_SetClipboardText(terminated);
+        free(terminated);
+        if (copied) return 0;
+    }
+#endif
     char *const *command = clipboard_command(true);
     uint64_t deadline;
     if (!command || !clipboard_deadline(&deadline)) {

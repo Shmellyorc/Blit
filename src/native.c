@@ -19,7 +19,6 @@
 #include "tile_import.h"
 #include "tile_navigation.h"
 #include "tween.h"
-#include "ui.h"
 #include "viewport.h"
 #include "web_transport.h"
 
@@ -62,17 +61,29 @@ static const ParameterInfo dict_contains_parameters[] = {
 };
 static const ParameterInfo enum_contains_parameters[] = {{.name = TEXT("value"), .type = TYPE_ANY}};
 static const ParameterInfo feature_parameters[] = {{.name = TEXT("tag"), .type = TYPE_STRING}};
-static const ParameterInfo vector_other_parameters[] = {{.name = TEXT("other"), .type = TYPE_VEC2}};
+#define SELF(label, kind) {.name = TEXT(label), .type = TYPE_##kind}
+#define VECTOR_SELF SELF("vector", VEC2)
+#define RECT_SELF SELF("bounds", RECT)
+#define COLOR_SELF SELF("color", COLOR)
+static const ParameterInfo vector_self[] = {VECTOR_SELF};
+#define ROUND_DIGITS {.name = TEXT("digits"), .type = TYPE_NUMBER}
+static const ParameterInfo vector_digits[] = {VECTOR_SELF, ROUND_DIGITS};
+static const ParameterInfo vector_angle[] = {VECTOR_SELF, {.name = TEXT("angle"), .type = TYPE_NUMBER}};
+static const ParameterInfo vector_other_parameters[] = {VECTOR_SELF, {.name = TEXT("other"), .type = TYPE_VEC2}};
 static const ParameterInfo vector_lerp_parameters[] = {
-    {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
+    VECTOR_SELF, {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
 };
 static const ParameterInfo vector_move_parameters[] = {
-    {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("delta"), .type = TYPE_FLOAT},
+    VECTOR_SELF, {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("delta"), .type = TYPE_FLOAT},
 };
-static const ParameterInfo vector_normal_parameters[] = {{.name = TEXT("normal"), .type = TYPE_VEC2}};
-static const ParameterInfo rect_point_parameters[] = {{.name = TEXT("point"), .type = TYPE_VEC2}};
-static const ParameterInfo rect_other_parameters[] = {{.name = TEXT("other"), .type = TYPE_RECT}};
-static const ParameterInfo value_amount_parameters[] = {{.name = TEXT("amount"), .type = TYPE_FLOAT}};
+static const ParameterInfo vector_normal_parameters[] = {VECTOR_SELF, {.name = TEXT("normal"), .type = TYPE_VEC2}};
+static const ParameterInfo rect_self[] = {RECT_SELF};
+static const ParameterInfo rect_point_parameters[] = {RECT_SELF, {.name = TEXT("point"), .type = TYPE_VEC2}};
+static const ParameterInfo rect_other_parameters[] = {RECT_SELF, {.name = TEXT("other"), .type = TYPE_RECT}};
+static const ParameterInfo rect_amount[] = {RECT_SELF, {.name = TEXT("amount"), .type = TYPE_FLOAT}};
+static const ParameterInfo color_self[] = {COLOR_SELF};
+static const ParameterInfo color_alpha[] = {COLOR_SELF, {.name = TEXT("alpha"), .type = TYPE_BYTE}};
+static const ParameterInfo color_amount[] = {COLOR_SELF, {.name = TEXT("amount"), .type = TYPE_FLOAT}};
 static const ParameterInfo spatial_entry_parameters[] = {
     {.name = TEXT("index"), .type = TYPE_SPATIAL_INDEX}, {.name = TEXT("id"), .type = TYPE_INT},
     {.name = TEXT("bounds"), .type = TYPE_RECT},
@@ -87,8 +98,12 @@ static const ParameterInfo preload_take_parameters[] = {
     {.name = TEXT("batch"), .type = TYPE_PRELOAD_BATCH}, {.name = TEXT("index"), .type = TYPE_INT},
 };
 static const ParameterInfo color_lerp_parameters[] = {
-    {.name = TEXT("target"), .type = TYPE_COLOR}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
+    COLOR_SELF, {.name = TEXT("target"), .type = TYPE_COLOR}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
 };
+#undef COLOR_SELF
+#undef RECT_SELF
+#undef VECTOR_SELF
+#undef SELF
 static const ParameterInfo color_hsv_parameters[] = {
     {.name = TEXT("hue"), .type = TYPE_FLOAT}, {.name = TEXT("saturation"), .type = TYPE_FLOAT},
     {.name = TEXT("value"), .type = TYPE_FLOAT}, {.name = TEXT("alpha"), .type = TYPE_BYTE},
@@ -221,6 +236,8 @@ static const ParameterInfo snap_parameters[] = {
 
 static const ParameterInfo angle_parameters[] = {NUMBER_PARAMETER("angle")};
 static const ParameterInfo math_value_parameters[] = {NUMBER_PARAMETER("value")};
+static const ParameterInfo math_round_parameters[] = {NUMBER_PARAMETER("value"), ROUND_DIGITS};
+#undef ROUND_DIGITS
 static const ParameterInfo atan2_parameters[] = {NUMBER_PARAMETER("y"), NUMBER_PARAMETER("x")};
 static const ParameterInfo pow_parameters[] = {NUMBER_PARAMETER("base"), NUMBER_PARAMETER("exponent")};
 static const ParameterInfo approximately_parameters[] = {
@@ -230,6 +247,9 @@ static const ParameterInfo approximately_parameters[] = {
 static const ParameterInfo vec2_parameters[] = {NUMBER_PARAMETER("x"), NUMBER_PARAMETER("y")};
 static const ParameterInfo rect_parameters[] = {
     NUMBER_PARAMETER("x"), NUMBER_PARAMETER("y"), NUMBER_PARAMETER("width"), NUMBER_PARAMETER("height"),
+};
+static const ParameterInfo rect_vector_parameters[] = {
+    {.name = TEXT("position"), .type = TYPE_VEC2}, {.name = TEXT("size"), .type = TYPE_VEC2},
 };
 static const ParameterInfo color_parameters[] = {
     {.name = TEXT("r"), .type = TYPE_BYTE}, {.name = TEXT("g"), .type = TYPE_BYTE},
@@ -462,8 +482,16 @@ static const ParameterInfo draw_rect_parameters[] = {
     GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("color", TYPE_COLOR),
     GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
 };
+static const ParameterInfo draw_rounded_rect_parameters[] = {
+    GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("radius", TYPE_FLOAT),
+    GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
+};
 static const ParameterInfo draw_triangle_parameters[] = {
     GAME_PARAMETER("a", TYPE_VEC2), GAME_PARAMETER("b", TYPE_VEC2), GAME_PARAMETER("c", TYPE_VEC2),
+    GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
+};
+static const ParameterInfo draw_polygon_parameters[] = {
+    {.name = TEXT("points"), .type = TYPE_ARRAY, .element = TYPE_VEC2},
     GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
 };
 static const ParameterInfo draw_circle_parameters[] = {
@@ -471,9 +499,10 @@ static const ParameterInfo draw_circle_parameters[] = {
     GAME_PARAMETER("filled", TYPE_BOOL), GAME_PARAMETER("thickness", TYPE_FLOAT),
 };
 static const ParameterInfo draw_blit_parameters[] = {
-    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("region", TYPE_RECT),
+    GAME_PARAMETER("source", TYPE_ANY), {.name = TEXT("position"), .type = TYPE_VEC2, .alternate = TYPE_RECT},
+    GAME_PARAMETER("region", TYPE_RECT),
     GAME_PARAMETER("scale", TYPE_VEC2), GAME_PARAMETER("rotation", TYPE_FLOAT), GAME_PARAMETER("origin", TYPE_VEC2),
-    GAME_PARAMETER("tint", TYPE_COLOR), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("tint", TYPE_COLOR),
 };
 static const ParameterInfo draw_target_parameters[] = {GAME_PARAMETER("target", TYPE_ANY)};
 static const ParameterInfo draw_camera_parameters[] = {GAME_PARAMETER("camera", TYPE_ANY)};
@@ -507,6 +536,9 @@ static const ParameterInfo image_rectangle_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("x", TYPE_INT), GAME_PARAMETER("y", TYPE_INT),
     GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
 };
+static const ParameterInfo image_bounds_parameters[] = {
+    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("bounds", TYPE_RECT),
+};
 static const ParameterInfo image_resize_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
     GAME_PARAMETER("linear", TYPE_BOOL),
@@ -521,14 +553,15 @@ static const ParameterInfo image_palette_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("limit", TYPE_INT),
 };
 static const ParameterInfo canvas_create_parameters[] = {
-    GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
+    GAME_PARAMETER("resolution", TYPE_CANVAS_RESOLUTION), GAME_PARAMETER("filter", TYPE_WINDOW_FILTER),
 };
 static const ParameterInfo canvas_object_parameters[] = {GAME_PARAMETER("canvas", TYPE_CANVAS)};
 static const ParameterInfo canvas_resize_parameters[] = {
     GAME_PARAMETER("canvas", TYPE_CANVAS), GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
 };
 static const ParameterInfo canvas_filter_parameters[] = {
-    GAME_PARAMETER("canvas", TYPE_CANVAS), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("canvas", TYPE_CANVAS), GAME_PARAMETER("filter", TYPE_WINDOW_FILTER),
 };
 static const ParameterInfo camera_create_parameters[] = {
     GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("zoom", TYPE_FLOAT),
@@ -567,6 +600,9 @@ static const ParameterInfo camera_update_parameters[] = {
 static const ParameterInfo camera_map_parameters[] = {
     GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
 };
+static const ParameterInfo camera_visible_parameters[] = {
+    GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("size", TYPE_VEC2),
+};
 static const ParameterInfo font_load_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("index", TYPE_INT),
 };
@@ -578,6 +614,7 @@ static const ParameterInfo font_image_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("chars", TYPE_STRING), GAME_PARAMETER("spacing", TYPE_FLOAT),
     GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("space_width", TYPE_FLOAT),
 };
+static const ParameterInfo font_cells_parameters[] = {GAME_PARAMETER("image", TYPE_IMAGE)};
 static const ParameterInfo font_object_parameters[] = {GAME_PARAMETER("font", TYPE_FONT)};
 static const ParameterInfo font_glyph_parameters[] = {
     GAME_PARAMETER("font", TYPE_FONT), GAME_PARAMETER("character", TYPE_STRING),
@@ -588,20 +625,34 @@ static const ParameterInfo font_metrics_parameters[] = {
 static const ParameterInfo font_fallback_parameters[] = {
     GAME_PARAMETER("font", TYPE_FONT), GAME_PARAMETER("fallback", TYPE_FONT),
 };
+#define TEXT_CONTENT GAME_PARAMETER("text", TYPE_ANY)
+#define TEXT_BOUNDS {.name = TEXT("bounds"), .type = TYPE_VEC2, .alternate = TYPE_RECT}
+#define TEXT_FONT GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT)
+#define TEXT_LAYOUT \
+    GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("spacing", TYPE_FLOAT), \
+    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION)
+#define TEXT_EFFECTS \
+    GAME_PARAMETER("outline", TYPE_FLOAT), GAME_PARAMETER("outline_color", TYPE_COLOR), \
+    GAME_PARAMETER("shadow", TYPE_VEC2), GAME_PARAMETER("shadow_color", TYPE_COLOR), \
+    GAME_PARAMETER("visible", TYPE_INT), GAME_PARAMETER("sdf", TYPE_BOOL)
 static const ParameterInfo font_measure_parameters[] = {
-    GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT),
-    GAME_PARAMETER("wrap", TYPE_FLOAT), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
+    TEXT_CONTENT, TEXT_BOUNDS, TEXT_FONT, TEXT_LAYOUT,
 };
 static const ParameterInfo draw_text_parameters[] = {
-    GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR),
-    GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("wrap", TYPE_FLOAT),
-    GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
-    GAME_PARAMETER("outline", TYPE_FLOAT), GAME_PARAMETER("outline_color", TYPE_COLOR),
-    GAME_PARAMETER("shadow", TYPE_VEC2), GAME_PARAMETER("shadow_color", TYPE_COLOR), GAME_PARAMETER("visible", TYPE_INT),
-    GAME_PARAMETER("sdf", TYPE_BOOL),
+    TEXT_CONTENT, TEXT_BOUNDS, GAME_PARAMETER("color", TYPE_COLOR), TEXT_FONT, TEXT_LAYOUT, TEXT_EFFECTS,
 };
+static const ParameterInfo legacy_font_measure_parameters[] = {
+    TEXT_CONTENT, TEXT_FONT, GAME_PARAMETER("wrap", TYPE_FLOAT), TEXT_LAYOUT,
+};
+static const ParameterInfo legacy_draw_text_parameters[] = {
+    TEXT_CONTENT, GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR), TEXT_FONT,
+    GAME_PARAMETER("wrap", TYPE_FLOAT), TEXT_LAYOUT, TEXT_EFFECTS,
+};
+#undef TEXT_CONTENT
+#undef TEXT_BOUNDS
+#undef TEXT_FONT
+#undef TEXT_LAYOUT
+#undef TEXT_EFFECTS
 static const ParameterInfo clip_rect_parameters[] = {
     GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("feather", TYPE_FLOAT), GAME_PARAMETER("subtract", TYPE_BOOL),
 };
@@ -615,7 +666,7 @@ static const ParameterInfo clip_polygon_parameters[] = {
 static const ParameterInfo clip_mask_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("scale", TYPE_VEC2),
     GAME_PARAMETER("rotation", TYPE_FLOAT), GAME_PARAMETER("mode", TYPE_MASK_MODE), GAME_PARAMETER("opacity", TYPE_FLOAT),
-    GAME_PARAMETER("key", TYPE_COLOR), GAME_PARAMETER("subtract", TYPE_BOOL), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("key", TYPE_COLOR), GAME_PARAMETER("subtract", TYPE_BOOL),
 };
 static const ParameterInfo palette_swap_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("from", TYPE_ARRAY), GAME_PARAMETER("to", TYPE_ARRAY),
@@ -636,41 +687,48 @@ static const ParameterInfo gradient_parameters[] = {
 };
 static const ParameterInfo repeat_texture_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("scale", TYPE_VEC2),
-    GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("offset", TYPE_VEC2),
+};
+static const ParameterInfo patch_value_parameters[] = {
+    GAME_PARAMETER("source", TYPE_RECT), GAME_PARAMETER("borders", TYPE_RECT),
+    GAME_PARAMETER("mode", TYPE_PATCH_MODE), GAME_PARAMETER("edges", TYPE_PATCH_FILL),
+    GAME_PARAMETER("center", TYPE_PATCH_FILL),
+};
+static const ParameterInfo patch_draw_parameters[] = {
+    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("patch", TYPE_NINEPATCH),
+    GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("tint", TYPE_COLOR),
+    GAME_PARAMETER("origin", TYPE_VEC2), GAME_PARAMETER("rotation", TYPE_FLOAT),
 };
 static const ParameterInfo ninepatch_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("left", TYPE_INT),
     GAME_PARAMETER("top", TYPE_INT), GAME_PARAMETER("right", TYPE_INT), GAME_PARAMETER("bottom", TYPE_INT),
-    GAME_PARAMETER("linear", TYPE_BOOL),
 };
 static const ParameterInfo wave_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("amplitude", TYPE_VEC2),
-    GAME_PARAMETER("wavelength", TYPE_FLOAT), GAME_PARAMETER("phase", TYPE_FLOAT), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("wavelength", TYPE_FLOAT), GAME_PARAMETER("phase", TYPE_FLOAT),
 };
 static const ParameterInfo distort_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("strength", TYPE_VEC2),
-    GAME_PARAMETER("linear", TYPE_BOOL),
 };
 static const ParameterInfo displace_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("map", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT),
-    GAME_PARAMETER("strength", TYPE_VEC2), GAME_PARAMETER("linear", TYPE_BOOL), GAME_PARAMETER("map_linear", TYPE_BOOL),
+    GAME_PARAMETER("strength", TYPE_VEC2), GAME_PARAMETER("map_linear", TYPE_BOOL),
 };
 static const ParameterInfo mode7_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("origin", TYPE_VEC2),
     GAME_PARAMETER("height", TYPE_FLOAT), GAME_PARAMETER("angle", TYPE_FLOAT), GAME_PARAMETER("horizon", TYPE_FLOAT),
-    GAME_PARAMETER("focal", TYPE_FLOAT), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("focal", TYPE_FLOAT),
 };
 static const ParameterInfo quad_texture_parameters[] = {
-    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("corners", TYPE_ARRAY), GAME_PARAMETER("linear", TYPE_BOOL),
+    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("corners", TYPE_ARRAY),
     GAME_PARAMETER("tint", TYPE_COLOR),
 };
 static const ParameterInfo mesh_texture_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("positions", TYPE_ARRAY), GAME_PARAMETER("uv", TYPE_ARRAY),
-    GAME_PARAMETER("linear", TYPE_BOOL), GAME_PARAMETER("tint", TYPE_COLOR),
+    GAME_PARAMETER("tint", TYPE_COLOR),
 };
 static const ParameterInfo pixelate_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("block", TYPE_VEC2),
-    GAME_PARAMETER("linear", TYPE_BOOL),
 };
 static const ParameterInfo dissolve_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("amount", TYPE_FLOAT),
@@ -913,6 +971,9 @@ static const ParameterInfo audio_bus_effect_parameters[] = {
 };
 static const ParameterInfo audio_render_parameters[] = {GAME_PARAMETER("frames", TYPE_INT)};
 static const ParameterInfo input_key_parameters[] = {GAME_PARAMETER("key", TYPE_STRING)};
+static const ParameterInfo input_key_pressed_parameters[] = {
+    GAME_PARAMETER("key", TYPE_STRING), GAME_PARAMETER("shortcut", TYPE_BOOL),
+};
 static const ParameterInfo input_button_parameters[] = {GAME_PARAMETER("button", TYPE_STRING)};
 static const ParameterInfo input_gamepad_parameters[] = {GAME_PARAMETER("gamepad", TYPE_INT)};
 static const ParameterInfo input_gamepad_button_parameters[] = {
@@ -995,8 +1056,31 @@ static const ParameterInfo animation_update_parameters[] = {
 static const ParameterInfo animation_clip_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("clip", TYPE_STRING),
 };
+static const ParameterInfo animation_duration_parameters[] = {
+    {.name = TEXT("source"), .type = TYPE_ANIMATION, .alternate = TYPE_ANIMATOR}, GAME_PARAMETER("clip", TYPE_STRING),
+};
 static const ParameterInfo animation_progress_parameters[] = {
     GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("progress", TYPE_FLOAT),
+};
+static const ParameterInfo animation_set_clip_parameters[] = {
+    GAME_PARAMETER("definition", TYPE_ANIMATION), GAME_PARAMETER("clip", TYPE_STRING), GAME_PARAMETER("frames", TYPE_ARRAY),
+    GAME_PARAMETER("fps", TYPE_FLOAT), GAME_PARAMETER("loop", TYPE_BOOL), GAME_PARAMETER("source", TYPE_IMAGE),
+};
+static const ParameterInfo animation_rename_clip_parameters[] = {
+    GAME_PARAMETER("definition", TYPE_ANIMATION), GAME_PARAMETER("clip", TYPE_STRING), GAME_PARAMETER("name", TYPE_STRING),
+};
+static const ParameterInfo animation_delete_clip_parameters[] = {
+    GAME_PARAMETER("definition", TYPE_ANIMATION), GAME_PARAMETER("clip", TYPE_STRING),
+};
+static const ParameterInfo animation_grid_parameters[] = {
+    GAME_PARAMETER("image_size", TYPE_VEC2), GAME_PARAMETER("cell_size", TYPE_VEC2),
+    GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("spacing", TYPE_VEC2),
+};
+static const ParameterInfo animation_select_parameters[] = {
+    GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("clip", TYPE_STRING),
+};
+static const ParameterInfo animation_set_definition_parameters[] = {
+    GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("definition", TYPE_ANIMATION),
 };
 static const ParameterInfo tween_property_parameters[] = {
     GAME_PARAMETER("target", TYPE_ANY), GAME_PARAMETER("key", TYPE_ANY), GAME_PARAMETER("to", TYPE_ANY),
@@ -1032,6 +1116,7 @@ static const ParameterInfo tilemap_add_layer_parameters[] = {
 static const ParameterInfo tilemap_layer_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_ANY),
     GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("opacity", TYPE_FLOAT), GAME_PARAMETER("offset", TYPE_VEC2),
+    GAME_PARAMETER("tint", TYPE_COLOR),
 };
 static const ParameterInfo tilemap_layer_index_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("name", TYPE_STRING),
@@ -1041,6 +1126,7 @@ static const ParameterInfo tilemap_entities_parameters[] = {
 };
 static const ParameterInfo tilemap_register_entity_parameters[] = {
     GAME_PARAMETER("registry", TYPE_DICT), GAME_PARAMETER("identifier", TYPE_STRING), GAME_PARAMETER("factory", TYPE_FN),
+    GAME_PARAMETER("arguments", TYPE_ARRAY),
 };
 static const ParameterInfo tilemap_instantiate_parameters[] = {
     GAME_PARAMETER("registry", TYPE_DICT), GAME_PARAMETER("entity", TYPE_DICT),
@@ -1073,6 +1159,14 @@ static const ParameterInfo tilemap_set_parameters[] = {
 static const ParameterInfo tilemap_get_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("x", TYPE_INT), GAME_PARAMETER("y", TYPE_INT),
     GAME_PARAMETER("layer", TYPE_ANY),
+};
+static const ParameterInfo tilemap_set_cell_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("cell", TYPE_VEC2),
+    GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("flip_x", TYPE_BOOL),
+    GAME_PARAMETER("flip_y", TYPE_BOOL), GAME_PARAMETER("rotation", TYPE_INT),
+};
+static const ParameterInfo tilemap_get_cell_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
 };
 static const ParameterInfo tilemap_fill_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("region", TYPE_RECT), GAME_PARAMETER("tile", TYPE_INT),
@@ -1282,111 +1376,6 @@ static const ParameterInfo particles_trail_parameters[] = {
     GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("samples", TYPE_INT),
     GAME_PARAMETER("interval", TYPE_FLOAT), GAME_PARAMETER("width", TYPE_FLOAT),
 };
-static const ParameterInfo ui_container_parameters[] = {
-    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
-    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("columns", TYPE_INT),
-    GAME_PARAMETER("anchor", TYPE_VEC2),
-};
-static const ParameterInfo ui_label_parameters[] = {
-    GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
-    GAME_PARAMETER("font", TYPE_FONT),
-};
-static const ParameterInfo ui_v3_label_parameters[] = {
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
-    GAME_PARAMETER("font", TYPE_FONT),
-};
-static const ParameterInfo ui_node_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
-static const ParameterInfo ui_add_parameters[] = {
-    GAME_PARAMETER("parent", TYPE_UI_NODE), GAME_PARAMETER("child", TYPE_UI_NODE),
-};
-static const ParameterInfo ui_find_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_child_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("index", TYPE_INT),
-};
-static const ParameterInfo ui_text_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("text", TYPE_ANY),
-};
-static const ParameterInfo ui_v3_text_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("text", TYPE_STRING),
-};
-static const ParameterInfo ui_font_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("font", TYPE_ANY),
-};
-static const ParameterInfo ui_style_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("minimum", TYPE_VEC2),
-    GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("padding", TYPE_ANY), GAME_PARAMETER("margin", TYPE_ANY),
-    GAME_PARAMETER("horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("vertical", TYPE_UI_ALIGN),
-    GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("enabled", TYPE_BOOL), GAME_PARAMETER("clip", TYPE_BOOL),
-    GAME_PARAMETER("columns", TYPE_INT), GAME_PARAMETER("anchor", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_INT),
-    GAME_PARAMETER("font_size", TYPE_FLOAT),
-};
-static const ParameterInfo ui_layout_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
-};
-static const ParameterInfo ui_scroll_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("offset", TYPE_VEC2),
-};
-static const ParameterInfo ui_caption_parameters[] = {
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_checkbox_parameters[] = {
-    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("checked", TYPE_BOOL), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_range_parameters[] = {
-    GAME_PARAMETER("minimum", TYPE_FLOAT), GAME_PARAMETER("maximum", TYPE_FLOAT),
-    GAME_PARAMETER("value", TYPE_FLOAT), GAME_PARAMETER("increment", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_option_parameters[] = {
-    GAME_PARAMETER("options", TYPE_ARRAY), GAME_PARAMETER("selected", TYPE_INT), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_image_control_parameters[] = {
-    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_texturebutton_parameters[] = {
-    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("hover", TYPE_ANY),
-    GAME_PARAMETER("pressed", TYPE_ANY), GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY),
-    GAME_PARAMETER("focused", TYPE_ANY),
-};
-static const ParameterInfo ui_ninepatch_parameters[] = {
-    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("borders", TYPE_ANY), GAME_PARAMETER("name", TYPE_STRING),
-};
-static const ParameterInfo ui_theme_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("text", TYPE_COLOR), GAME_PARAMETER("surface", TYPE_COLOR),
-    GAME_PARAMETER("hover", TYPE_COLOR), GAME_PARAMETER("pressed", TYPE_COLOR), GAME_PARAMETER("disabled", TYPE_COLOR),
-    GAME_PARAMETER("accent", TYPE_COLOR), GAME_PARAMETER("focus", TYPE_COLOR),
-};
-static const ParameterInfo ui_paint_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("tint", TYPE_COLOR), GAME_PARAMETER("background", TYPE_COLOR),
-};
-static const ParameterInfo ui_skin_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("normal", TYPE_ANY), GAME_PARAMETER("hover", TYPE_ANY),
-    GAME_PARAMETER("pressed", TYPE_ANY), GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY),
-    GAME_PARAMETER("focused", TYPE_ANY),
-};
-static const ParameterInfo ui_theme_style_parameters[] = {
-    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
-    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("minimum", TYPE_VEC2),
-    GAME_PARAMETER("padding", TYPE_ANY), GAME_PARAMETER("margin", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("vertical", TYPE_UI_ALIGN),
-    GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("font_size", TYPE_FLOAT), GAME_PARAMETER("text_align", TYPE_FONT_ALIGN),
-};
-static const ParameterInfo ui_theme_colors_parameters[] = {
-    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
-    GAME_PARAMETER("text", TYPE_COLOR), GAME_PARAMETER("surface", TYPE_COLOR),
-    GAME_PARAMETER("hover", TYPE_COLOR), GAME_PARAMETER("pressed", TYPE_COLOR), GAME_PARAMETER("disabled", TYPE_COLOR),
-    GAME_PARAMETER("accent", TYPE_COLOR), GAME_PARAMETER("focus", TYPE_COLOR), GAME_PARAMETER("background", TYPE_COLOR),
-};
-static const ParameterInfo ui_theme_skin_parameters[] = {
-    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
-    GAME_PARAMETER("normal", TYPE_ANY), GAME_PARAMETER("hover", TYPE_ANY), GAME_PARAMETER("pressed", TYPE_ANY),
-    GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY), GAME_PARAMETER("focused", TYPE_ANY),
-};
-static const ParameterInfo ui_set_theme_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("theme", TYPE_ANY),
-};
 static const ParameterInfo resource_value_parameters[] = {GAME_PARAMETER("value", TYPE_ANY)};
 static const ParameterInfo runtime_measure_parameters[] = {GAME_PARAMETER("enabled", TYPE_BOOL)};
 static const ParameterInfo debug_camera_parameters[] = {
@@ -1405,13 +1394,6 @@ static const ParameterInfo debug_entities_parameters[] = {
     GAME_PARAMETER("entities", TYPE_ARRAY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR),
 };
 static const ParameterInfo debug_performance_parameters[] = {GAME_PARAMETER("position", TYPE_VEC2)};
-static const ParameterInfo ui_typography_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("wrap", TYPE_FLOAT),
-    GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
-};
-static const ParameterInfo ui_value_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("value", TYPE_ANY),
-};
 static const ParameterInfo scene_add_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("layer", TYPE_INT), GAME_PARAMETER("active", TYPE_BOOL),
     GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("input_enabled", TYPE_BOOL),
@@ -1581,12 +1563,8 @@ static const ParameterInfo locale_plural_parameters[] = {
 static const ParameterInfo locale_font_parameters[] = {
     GAME_PARAMETER("language", TYPE_STRING), GAME_PARAMETER("font", TYPE_ANY),
 };
-static const ParameterInfo locale_binding_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("key", TYPE_STRING),
-    GAME_PARAMETER("parameters", TYPE_DICT), GAME_PARAMETER("count", TYPE_NUMBER),
-};
 #endif
-static const ParameterInfo ui_focus_parameters[] = {GAME_PARAMETER("node", TYPE_ANY)};
+static const ParameterInfo instance_parameters[] = {GAME_PARAMETER("arguments", TYPE_ARRAY)};
 static const ParameterInfo test_parameters[] = {
     GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("callback", TYPE_FN),
 };
@@ -1622,9 +1600,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TYPE] = {TEXT("type"), count_parameters, 1, 1, TYPE_STRING},
     [NATIVE_CONVERT] = {TEXT("convert"), convert_parameters, 2, 2, TYPE_ANY},
     [NATIVE_CREATE] = {TEXT("create"), create_parameters, 1, 2, TYPE_ANY},
-    [NATIVE_VEC2] = {TEXT("vec2"), vec2_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_VEC2] = {TEXT("vec2"), vec2_parameters, 1, 2, TYPE_VEC2},
     [NATIVE_RECT] = {TEXT("rect"), rect_parameters, 4, 4, TYPE_RECT},
-    [NATIVE_COLOR] = {TEXT("color"), color_parameters, 3, 4, TYPE_COLOR},
+    [NATIVE_NINEPATCH] = {TEXT("ninepatch"), patch_value_parameters, 2, 5, TYPE_NINEPATCH},
+    [NATIVE_BLIT_PATCH] = {TEXT("patch"), patch_draw_parameters, 3, 6, TYPE_VOID},
+    [NATIVE_COLOR] = {TEXT("color"), color_parameters, 1, 4, TYPE_COLOR},
     [NATIVE_MATH_DIV] = {TEXT("div"), div_parameters, 2, 2, TYPE_NUMBER},
     [NATIVE_MATH_CLAMP] = {TEXT("clamp"), clamp_parameters, 3, 3, TYPE_NUMBER},
     [NATIVE_MATH_LERP] = {TEXT("lerp"), lerp_parameters, 3, 3, TYPE_NUMBER},
@@ -1643,10 +1623,10 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_MATH_MAX] = {TEXT("max"), div_parameters, 2, 2, TYPE_NUMBER},
     [NATIVE_MATH_ABS] = {TEXT("abs"), math_value_parameters, 1, 1, TYPE_NUMBER},
     [NATIVE_MATH_SIGN] = {TEXT("sign"), math_value_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_FLOOR] = {TEXT("floor"), math_value_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_CEIL] = {TEXT("ceil"), math_value_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_ROUND] = {TEXT("round"), math_value_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_TRUNC] = {TEXT("trunc"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_FLOOR] = {TEXT("floor"), math_round_parameters, 1, 2, TYPE_NUMBER},
+    [NATIVE_MATH_CEIL] = {TEXT("ceil"), math_round_parameters, 1, 2, TYPE_NUMBER},
+    [NATIVE_MATH_ROUND] = {TEXT("round"), math_round_parameters, 1, 2, TYPE_NUMBER},
+    [NATIVE_MATH_TRUNC] = {TEXT("trunc"), math_round_parameters, 1, 2, TYPE_NUMBER},
     [NATIVE_MATH_SQRT] = {TEXT("sqrt"), math_value_parameters, 1, 1, TYPE_NUMBER},
     [NATIVE_MATH_POW] = {TEXT("pow"), pow_parameters, 2, 2, TYPE_NUMBER},
     [NATIVE_MATH_EXP] = {TEXT("exp"), math_value_parameters, 1, 1, TYPE_NUMBER},
@@ -1815,24 +1795,24 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_ENUM_VALUES] = {TEXT("values"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_ENUM_CONTAINS] = {TEXT("contains"), enum_contains_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_VEC2_LENGTH_SQUARED] = {TEXT("length_squared"), NULL, 0, 0, TYPE_NUMBER},
-    [NATIVE_VEC2_DISTANCE] = {TEXT("distance"), vector_other_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_VEC2_DISTANCE_SQUARED] = {TEXT("distance_squared"), vector_other_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_VEC2_DIRECTION_TO] = {TEXT("direction_to"), vector_other_parameters, 1, 1, TYPE_VEC2},
-    [NATIVE_VEC2_ANGLE_TO] = {TEXT("angle_to"), vector_other_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_VEC2_LERP] = {TEXT("lerp"), vector_lerp_parameters, 2, 2, TYPE_VEC2},
-    [NATIVE_VEC2_MOVE_TOWARD] = {TEXT("move_toward"), vector_move_parameters, 2, 2, TYPE_VEC2},
-    [NATIVE_VEC2_CROSS] = {TEXT("cross"), vector_other_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_VEC2_REFLECT] = {TEXT("reflect"), vector_normal_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_VEC2_DISTANCE] = {TEXT("distance"), vector_other_parameters + 1, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_DISTANCE_SQUARED] = {TEXT("distance_squared"), vector_other_parameters + 1, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_DIRECTION_TO] = {TEXT("direction_to"), vector_other_parameters + 1, 1, 1, TYPE_VEC2},
+    [NATIVE_VEC2_ANGLE_TO] = {TEXT("angle_to"), vector_other_parameters + 1, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_LERP] = {TEXT("lerp"), vector_lerp_parameters + 1, 2, 2, TYPE_VEC2},
+    [NATIVE_VEC2_MOVE_TOWARD] = {TEXT("move_toward"), vector_move_parameters + 1, 2, 2, TYPE_VEC2},
+    [NATIVE_VEC2_CROSS] = {TEXT("cross"), vector_other_parameters + 1, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_REFLECT] = {TEXT("reflect"), vector_normal_parameters + 1, 1, 1, TYPE_VEC2},
     [NATIVE_RECT_CENTER] = {TEXT("center"), NULL, 0, 0, TYPE_VEC2},
-    [NATIVE_RECT_CONTAINS] = {TEXT("contains"), rect_point_parameters, 1, 1, TYPE_BOOL},
-    [NATIVE_RECT_INTERSECTS] = {TEXT("intersects"), rect_other_parameters, 1, 1, TYPE_BOOL},
-    [NATIVE_RECT_INTERSECTION] = {TEXT("intersection"), rect_other_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_RECT_MERGE] = {TEXT("merge"), rect_other_parameters, 1, 1, TYPE_RECT},
-    [NATIVE_RECT_GROW] = {TEXT("grow"), value_amount_parameters, 1, 1, TYPE_RECT},
-    [NATIVE_COLOR_LERP] = {TEXT("lerp"), color_lerp_parameters, 2, 2, TYPE_COLOR},
+    [NATIVE_RECT_CONTAINS] = {TEXT("contains"), rect_point_parameters + 1, 1, 1, TYPE_BOOL},
+    [NATIVE_RECT_INTERSECTS] = {TEXT("intersects"), rect_other_parameters + 1, 1, 1, TYPE_BOOL},
+    [NATIVE_RECT_INTERSECTION] = {TEXT("intersection"), rect_other_parameters + 1, 1, 1, TYPE_ANY},
+    [NATIVE_RECT_MERGE] = {TEXT("merge"), rect_other_parameters + 1, 1, 1, TYPE_RECT},
+    [NATIVE_RECT_GROW] = {TEXT("grow"), rect_amount + 1, 1, 1, TYPE_RECT},
+    [NATIVE_COLOR_LERP] = {TEXT("lerp"), color_lerp_parameters + 1, 2, 2, TYPE_COLOR},
     [NATIVE_COLOR_TO_HSV] = {TEXT("to_hsv"), NULL, 0, 0, TYPE_DICT},
-    [NATIVE_COLOR_LIGHTEN] = {TEXT("lighten"), value_amount_parameters, 1, 1, TYPE_COLOR},
-    [NATIVE_COLOR_DARKEN] = {TEXT("darken"), value_amount_parameters, 1, 1, TYPE_COLOR},
+    [NATIVE_COLOR_LIGHTEN] = {TEXT("lighten"), color_amount + 1, 1, 1, TYPE_COLOR},
+    [NATIVE_COLOR_DARKEN] = {TEXT("darken"), color_amount + 1, 1, 1, TYPE_COLOR},
     [NATIVE_COLOR_FROM_HSV] = {TEXT("from_hsv"), color_hsv_parameters, 3, 4, TYPE_COLOR},
     [NATIVE_STRING_EQUALS] = {TEXT("equals"), string_equals_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_TEXT_UPPER] = {TEXT("upper"), text_case_parameters, 1, 1, TYPE_STRING},
@@ -1892,10 +1872,18 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_DRAW_RECT] = {TEXT("rect"), draw_rect_parameters, 2, 4, TYPE_VOID},
     [NATIVE_DRAW_TRIANGLE] = {TEXT("triangle"), draw_triangle_parameters, 4, 6, TYPE_VOID},
     [NATIVE_DRAW_CIRCLE] = {TEXT("circle"), draw_circle_parameters, 3, 5, TYPE_VOID},
-    [NATIVE_DRAW_BLIT] = {TEXT("blit"), draw_blit_parameters, 2, 8, TYPE_VOID},
+    [NATIVE_DRAW_BLIT] = {TEXT("blit"), draw_blit_parameters, 2, 7, TYPE_VOID},
     [NATIVE_DRAW_TARGET] = {TEXT("target"), draw_target_parameters, 1, 1, TYPE_VOID},
     [NATIVE_DRAW_CAMERA] = {TEXT("camera"), draw_camera_parameters, 1, 1, TYPE_VOID},
-    [NATIVE_DRAW_TEXT] = {TEXT("text"), draw_text_parameters, 2, 16, TYPE_VOID},
+    [NATIVE_LEGACY_DRAW_TEXT] = {TEXT("text"), legacy_draw_text_parameters, 2, 16, TYPE_VOID},
+    [NATIVE_DRAW_TEXT] = {TEXT("text"), draw_text_parameters, 2, 15, TYPE_VOID},
+    [NATIVE_DRAW_POLYGON] = {TEXT("polygon"), draw_polygon_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_DRAW_ROUNDED_RECT] = {TEXT("rounded_rect"), draw_rounded_rect_parameters, 3, 5, TYPE_VOID},
+#define VALUE_METHOD(type, member, name, params, required, count, result) \
+    [NATIVE_##type##_##member] = {TEXT(name), params + 1, required - 1, count - 1, TYPE_##result}, \
+    [NATIVE_STATIC_##type##_##member] = {TEXT(name), params, required, count, TYPE_##result},
+#include "value_methods.def"
+#undef VALUE_METHOD
     [NATIVE_IMAGE_CREATE] = {TEXT("create"), image_create_parameters, 2, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_LOAD] = {TEXT("load"), path_parameters, 1, 1, TYPE_IMAGE},
     [NATIVE_IMAGE_DECODE] = {TEXT("decode"), image_decode_parameters, 1, 1, TYPE_IMAGE},
@@ -1916,10 +1904,12 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_IMAGE_ROTATE] = {TEXT("rotate"), image_rotate_parameters, 2, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_FLIP] = {TEXT("flip"), image_flip_parameters, 1, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_PALETTE] = {TEXT("palette"), image_palette_parameters, 1, 2, TYPE_ARRAY},
-    [NATIVE_CANVAS_CREATE] = {TEXT("create"), canvas_create_parameters, 2, 3, TYPE_CANVAS},
+    [NATIVE_IMAGE_ALPHA_BOUNDS] = {TEXT("alpha_bounds"), image_object_parameters, 1, 1, TYPE_RECT},
+    [NATIVE_CANVAS_CREATE] = {TEXT("create"), canvas_create_parameters, 2, 4, TYPE_CANVAS},
+    [NATIVE_CANVAS_PIXEL_SIZE] = {TEXT("pixel_size"), canvas_object_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_CANVAS_SIZE] = {TEXT("size"), canvas_object_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_CANVAS_RESIZE] = {TEXT("resize"), canvas_resize_parameters, 3, 3, TYPE_VOID},
-    [NATIVE_CANVAS_SET_FILTER] = {TEXT("set_filter"), canvas_filter_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_CANVAS_SET_FILTER] = {TEXT("set_filter"), canvas_filter_parameters, 1, 2, TYPE_VOID},
     [NATIVE_CANVAS_TO_IMAGE] = {TEXT("to_image"), canvas_object_parameters, 1, 1, TYPE_IMAGE},
     [NATIVE_CAMERA_CREATE] = {TEXT("create"), camera_create_parameters, 0, 6, TYPE_CAMERA},
     [NATIVE_CAMERA_POSITION] = {TEXT("position"), camera_object_parameters, 1, 1, TYPE_VEC2},
@@ -1939,19 +1929,25 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_CAMERA_WORLD_TO_SCREEN] = {TEXT("world_to_screen"), camera_map_parameters, 2, 3, TYPE_VEC2},
     [NATIVE_CAMERA_SCREEN_TO_WORLD] = {TEXT("screen_to_world"), camera_map_parameters, 2, 3, TYPE_VEC2},
     [NATIVE_CAMERA_MOUSE] = {TEXT("mouse"), camera_object_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_CAMERA_BOUNDS] = {TEXT("bounds"), camera_object_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_CAMERA_VISIBLE_BOUNDS] = {TEXT("visible_bounds"), camera_visible_parameters, 1, 2, TYPE_RECT},
     [NATIVE_FONT_DEFAULT] = {TEXT("default"), NULL, 0, 0, TYPE_FONT},
     [NATIVE_FONT_LOAD] = {TEXT("load"), font_load_parameters, 1, 2, TYPE_FONT},
-    [NATIVE_FONT_CREATE] = {TEXT("create"), font_create_parameters, 2, 5, TYPE_FONT},
-    [NATIVE_FONT_FROM_IMAGE] = {TEXT("from_image"), font_image_parameters, 2, 5, TYPE_FONT},
+    [NATIVE_LEGACY_FONT_CREATE] = {TEXT("create"), font_create_parameters, 2, 5, TYPE_FONT},
+    [NATIVE_LEGACY_FONT_FROM_IMAGE] = {TEXT("from_image"), font_image_parameters, 2, 5, TYPE_FONT},
+    [NATIVE_FONT_CREATE] = {TEXT("create"), font_create_parameters, 2, 4, TYPE_FONT},
+    [NATIVE_FONT_FROM_IMAGE] = {TEXT("from_image"), font_image_parameters, 2, 4, TYPE_FONT},
     [NATIVE_FONT_COPY] = {TEXT("copy"), font_object_parameters, 1, 1, TYPE_FONT},
     [NATIVE_FONT_ADD_FALLBACK] = {TEXT("add_fallback"), font_fallback_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_FONT_MEASURE] = {TEXT("measure"), font_measure_parameters, 1, 8, TYPE_VEC2},
+    [NATIVE_LEGACY_FONT_MEASURE] = {TEXT("measure"), legacy_font_measure_parameters, 1, 8, TYPE_VEC2},
+    [NATIVE_FONT_MEASURE] = {TEXT("measure"), font_measure_parameters, 2, 8, TYPE_VEC2},
     [NATIVE_FONT_HAS_GLYPH] = {TEXT("has_glyph"), font_glyph_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_FONT_TEXTURE_CELLS] = {TEXT("texture_cells"), font_cells_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_FONT_METRICS] = {TEXT("metrics"), font_metrics_parameters, 1, 2, TYPE_DICT},
     [NATIVE_BLIT_PUSH_RECT] = {TEXT("push_rect"), clip_rect_parameters, 1, 3, TYPE_VOID},
     [NATIVE_BLIT_PUSH_CIRCLE] = {TEXT("push_circle"), clip_circle_parameters, 2, 4, TYPE_VOID},
     [NATIVE_BLIT_PUSH_POLYGON] = {TEXT("push_polygon"), clip_polygon_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_BLIT_PUSH_MASK] = {TEXT("push_mask"), clip_mask_parameters, 2, 9, TYPE_VOID},
+    [NATIVE_BLIT_PUSH_MASK] = {TEXT("push_mask"), clip_mask_parameters, 2, 8, TYPE_VOID},
     [NATIVE_BLIT_POP_CLIP] = {TEXT("pop_clip"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_BLIT_CLEAR_CLIPS] = {TEXT("clear_clips"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_BLIT_PALETTE] = {TEXT("palette"), image_palette_parameters, 1, 2, TYPE_ARRAY},
@@ -1962,16 +1958,16 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_QUANTIZE] = {TEXT("quantize"), palette_quantize_parameters, 2, 3, TYPE_IMAGE},
     [NATIVE_BLIT_BLEND] = {TEXT("blend"), blend_parameters, 1, 1, TYPE_VOID},
     [NATIVE_BLIT_GRADIENT] = {TEXT("gradient"), gradient_parameters, 3, 5, TYPE_VOID},
-    [NATIVE_BLIT_REPEAT] = {TEXT("repeat"), repeat_texture_parameters, 2, 5, TYPE_VOID},
-    [NATIVE_BLIT_NINEPATCH] = {TEXT("ninepatch"), ninepatch_parameters, 6, 7, TYPE_VOID},
-    [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 4, 6, TYPE_VOID},
-    [NATIVE_BLIT_DISTORT] = {TEXT("distort"), distort_parameters, 3, 4, TYPE_VOID},
-    [NATIVE_BLIT_DISPLACE] = {TEXT("displace"), displace_parameters, 4, 6, TYPE_VOID},
-    [NATIVE_BLIT_MODE7] = {TEXT("mode7"), mode7_parameters, 4, 8, TYPE_VOID},
-    [NATIVE_BLIT_QUAD] = {TEXT("quad"), quad_texture_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_BLIT_PERSPECTIVE] = {TEXT("perspective"), quad_texture_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_BLIT_MESH] = {TEXT("mesh"), mesh_texture_parameters, 3, 5, TYPE_VOID},
-    [NATIVE_BLIT_PIXELATE] = {TEXT("pixelate"), pixelate_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_BLIT_REPEAT] = {TEXT("repeat"), repeat_texture_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_BLIT_NINEPATCH] = {TEXT("ninepatch"), ninepatch_parameters, 6, 6, TYPE_VOID},
+    [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 2, 5, TYPE_VOID},
+    [NATIVE_BLIT_DISTORT] = {TEXT("distort"), distort_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_BLIT_DISPLACE] = {TEXT("displace"), displace_parameters, 4, 5, TYPE_VOID},
+    [NATIVE_BLIT_MODE7] = {TEXT("mode7"), mode7_parameters, 4, 7, TYPE_VOID},
+    [NATIVE_BLIT_QUAD] = {TEXT("quad"), quad_texture_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_BLIT_PERSPECTIVE] = {TEXT("perspective"), quad_texture_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_BLIT_MESH] = {TEXT("mesh"), mesh_texture_parameters, 3, 4, TYPE_VOID},
+    [NATIVE_BLIT_PIXELATE] = {TEXT("pixelate"), pixelate_parameters, 2, 3, TYPE_VOID},
     [NATIVE_BLIT_DISSOLVE] = {TEXT("dissolve"), dissolve_parameters, 3, 6, TYPE_VOID},
     [NATIVE_BLIT_DITHER] = {TEXT("dither"), dither_parameters, 2, 4, TYPE_VOID},
     [NATIVE_BLIT_BRIGHTNESS] = {TEXT("brightness"), tone_parameters, 3, 3, TYPE_VOID},
@@ -2070,11 +2066,12 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_AUDIO_BUS_EFFECT_CLEAR] = {TEXT("bus_effect_clear"), audio_bus_name_parameters, 1, 1, TYPE_VOID},
     [NATIVE_AUDIO_RENDER] = {TEXT("render"), audio_render_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_INPUT_KEY_DOWN] = {TEXT("key_down"), input_key_parameters, 1, 1, TYPE_BOOL},
-    [NATIVE_INPUT_KEY_PRESSED] = {TEXT("key_pressed"), input_key_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_INPUT_KEY_PRESSED] = {TEXT("key_pressed"), input_key_pressed_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_INPUT_KEY_RELEASED] = {TEXT("key_released"), input_key_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_INPUT_MOUSE_DOWN] = {TEXT("mouse_down"), input_button_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_INPUT_MOUSE_PRESSED] = {TEXT("mouse_pressed"), input_button_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_INPUT_MOUSE_RELEASED] = {TEXT("mouse_released"), input_button_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_INPUT_MOUSE_CANCELED] = {TEXT("mouse_canceled"), NULL, 0, 0, TYPE_BOOL},
     [NATIVE_INPUT_MOUSE_POSITION] = {TEXT("mouse_position"), NULL, 0, 0, TYPE_VEC2},
     [NATIVE_INPUT_MOUSE_DELTA] = {TEXT("mouse_delta"), NULL, 0, 0, TYPE_VEC2},
     [NATIVE_INPUT_MOUSE_WHEEL] = {TEXT("mouse_wheel"), NULL, 0, 0, TYPE_VEC2},
@@ -2143,8 +2140,22 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_ANIMATION_CURRENT_CLIP] = {TEXT("current_clip"), animator_parameters, 1, 1, TYPE_ANY},
     [NATIVE_ANIMATION_HAS_CLIP] = {TEXT("has_clip"), animation_clip_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_ANIMATION_CLIPS] = {TEXT("clips"), animation_clip_parameters, 1, 1, TYPE_ARRAY},
+    [NATIVE_ANIMATION_SEQUENCE] = {TEXT("sequence"), NULL, 0, 0, TYPE_ANIMATION},
+    [NATIVE_ANIMATION_SET_CLIP] = {TEXT("set_clip"), animation_set_clip_parameters, 3, 6, TYPE_VOID},
+    [NATIVE_ANIMATION_RENAME_CLIP] = {TEXT("rename_clip"), animation_rename_clip_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_ANIMATION_DUPLICATE_CLIP] = {TEXT("duplicate_clip"), animation_rename_clip_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_ANIMATION_DELETE_CLIP] = {TEXT("delete_clip"), animation_delete_clip_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_ANIMATION_CLIP_INFO] = {TEXT("clip_info"), animation_clip_parameters, 2, 2, TYPE_DICT},
+    [NATIVE_ANIMATION_FRAME_COUNT] = {TEXT("frame_count"), animation_clip_parameters, 2, 2, TYPE_INT},
+    [NATIVE_ANIMATION_GRID_REGIONS] = {TEXT("grid_regions"), animation_grid_parameters, 2, 4, TYPE_ARRAY},
+    [NATIVE_ANIMATION_SELECT] = {TEXT("select"), animation_select_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_ANIMATION_DEFINITION] = {TEXT("definition"), animator_parameters, 1, 1, TYPE_ANIMATION},
+    [NATIVE_ANIMATION_SET_DEFINITION] = {TEXT("set_definition"), animation_set_definition_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_ANIMATION_SPEED] = {TEXT("speed"), animator_parameters, 1, 1, TYPE_FLOAT},
     [NATIVE_ANIMATION_PROGRESS] = {TEXT("progress"), animator_parameters, 1, 1, TYPE_ANY},
     [NATIVE_ANIMATION_SET_PROGRESS] = {TEXT("set_progress"), animation_progress_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_ANIMATION_SIZE] = {TEXT("size"), animator_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_ANIMATION_DURATION] = {TEXT("duration"), animation_duration_parameters, 2, 2, TYPE_FLOAT},
     [NATIVE_TWEEN_PROPERTY] = {TEXT("property"), tween_property_parameters, 4, 7, TYPE_TWEEN},
     [NATIVE_TWEEN_CALLBACK] = {TEXT("callback"), tween_callback_parameters, 4, 7, TYPE_TWEEN},
     [NATIVE_TWEEN_WAIT] = {TEXT("wait"), tween_wait_parameters, 1, 3, TYPE_TWEEN},
@@ -2165,7 +2176,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_ADD_LAYER] = {TEXT("add_layer"), tilemap_add_layer_parameters, 2, 5, TYPE_INT},
     [NATIVE_TILEMAP_LAYER_COUNT] = {TEXT("layer_count"), tilemap_parameters, 1, 1, TYPE_INT},
     [NATIVE_TILEMAP_LAYER_INFO] = {TEXT("layer_info"), tilemap_layer_parameters, 2, 2, TYPE_DICT},
-    [NATIVE_TILEMAP_SET_LAYER] = {TEXT("set_layer"), tilemap_layer_parameters, 2, 5, TYPE_VOID},
+    [NATIVE_TILEMAP_SET_LAYER] = {TEXT("set_layer"), tilemap_layer_parameters, 2, 6, TYPE_VOID},
     [NATIVE_TILEMAP_ADD_TILESET] = {TEXT("add_tileset"), tilemap_tileset_parameters, 2, 7, TYPE_INT},
     [NATIVE_TILEMAP_SET] = {TEXT("set"), tilemap_set_parameters, 4, 8, TYPE_VOID},
     [NATIVE_TILEMAP_GET] = {TEXT("get"), tilemap_get_parameters, 3, 4, TYPE_INT},
@@ -2211,9 +2222,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_WORLD_POSITION] = {TEXT("world_position"), tilemap_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_TILEMAP_BACKGROUND_COLOR] = {TEXT("background_color"), tilemap_parameters, 1, 1, TYPE_ANY},
     [NATIVE_TILEMAP_BACKGROUND_IMAGE] = {TEXT("background_image"), tilemap_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_TILEMAP_LAYER_INDEX] = {TEXT("layer_index"), tilemap_layer_index_parameters, 2, 2, TYPE_ANY},
+    [NATIVE_TILEMAP_LAYER_INDEX] = {TEXT("layer"), tilemap_layer_index_parameters, 2, 2, TYPE_ANY},
     [NATIVE_TILEMAP_ENTITIES] = {TEXT("entities"), tilemap_entities_parameters, 2, 3, TYPE_ARRAY},
-    [NATIVE_TILEMAP_REGISTER_ENTITY] = {TEXT("register_entity"), tilemap_register_entity_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_TILEMAP_REGISTER_ENTITY] = {TEXT("register_entity"), tilemap_register_entity_parameters, 3, 4, TYPE_VOID},
     [NATIVE_TILEMAP_BUILD_COLLISION] = {TEXT("build_collision"), tilemap_build_collision_parameters, 3, 6, TYPE_TILE_COLLISION},
     [NATIVE_TILEMAP_UPDATE_COLLISION] = {TEXT("update_collision"), tilemap_update_collision_parameters, 1, 2, TYPE_VOID},
     [NATIVE_TILEMAP_BUILD_NAVIGATION] = {TEXT("build_navigation"), tilemap_build_navigation_parameters, 1, 5, TYPE_PATH_GRID},
@@ -2274,69 +2285,23 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PARTICLES_DRAWN] = {TEXT("drawn"), particles_parameters, 1, 1, TYPE_INT},
     [NATIVE_PARTICLES_COLLISION] = {TEXT("collision"), particles_collision_parameters, 1, 4, TYPE_VOID},
     [NATIVE_PARTICLES_TRAIL] = {TEXT("trail"), particles_trail_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_UI_PANEL] = {TEXT("panel"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_STACK] = {TEXT("stack"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_HBOX] = {TEXT("hbox"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_VBOX] = {TEXT("vbox"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_GRID] = {TEXT("grid"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_ANCHOR] = {TEXT("anchor"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_CENTER] = {TEXT("center"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_PADDING] = {TEXT("padding"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_SCROLL] = {TEXT("scroll"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_LISTVIEW] = {TEXT("listview"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_LABEL] = {TEXT("label"), ui_label_parameters, 1, 4, TYPE_UI_NODE},
-    [NATIVE_V3_UI_LABEL] = {TEXT("label"), ui_v3_label_parameters, 1, 4, TYPE_UI_NODE},
-    [NATIVE_UI_IMAGE] = {TEXT("image"), ui_image_control_parameters, 1, 2, TYPE_UI_NODE},
-    [NATIVE_UI_BUTTON] = {TEXT("button"), ui_caption_parameters, 1, 2, TYPE_UI_NODE},
-    [NATIVE_UI_TEXTUREBUTTON] = {TEXT("texturebutton"), ui_texturebutton_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_CHECKBOX] = {TEXT("checkbox"), ui_checkbox_parameters, 1, 3, TYPE_UI_NODE},
-    [NATIVE_UI_SLIDER] = {TEXT("slider"), ui_range_parameters, 2, 5, TYPE_UI_NODE},
-    [NATIVE_UI_PROGRESSBAR] = {TEXT("progressbar"), ui_range_parameters, 2, 5, TYPE_UI_NODE},
-    [NATIVE_UI_TEXTBOX] = {TEXT("textbox"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
-    [NATIVE_UI_TEXTAREA] = {TEXT("textarea"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
-    [NATIVE_UI_OPTIONBUTTON] = {TEXT("optionbutton"), ui_option_parameters, 1, 3, TYPE_UI_NODE},
-    [NATIVE_UI_NINEPATCH] = {TEXT("ninepatch"), ui_ninepatch_parameters, 2, 3, TYPE_UI_NODE},
-    [NATIVE_UI_CUSTOM] = {TEXT("custom"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
-    [NATIVE_UI_ADD] = {TEXT("add"), ui_add_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_REPARENT] = {TEXT("reparent"), ui_add_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_DETACH] = {TEXT("detach"), ui_add_parameters, 2, 2, TYPE_UI_NODE},
-    [NATIVE_UI_FIND] = {TEXT("find"), ui_find_parameters, 2, 2, TYPE_ANY},
-    [NATIVE_UI_PARENT] = {TEXT("parent"), ui_node_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_UI_CHILD] = {TEXT("child"), ui_child_parameters, 2, 2, TYPE_ANY},
-    [NATIVE_UI_CHILD_COUNT] = {TEXT("child_count"), ui_node_parameters, 1, 1, TYPE_INT},
-    [NATIVE_UI_NAME] = {TEXT("name"), ui_node_parameters, 1, 1, TYPE_STRING},
-    [NATIVE_UI_TEXT] = {TEXT("text"), ui_node_parameters, 1, 1, TYPE_STRING},
-    [NATIVE_UI_SET_TEXT] = {TEXT("set_text"), ui_text_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_V3_UI_SET_TEXT] = {TEXT("set_text"), ui_v3_text_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_SET_FONT] = {TEXT("set_font"), ui_font_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_STYLE] = {TEXT("style"), ui_style_parameters, 1, 16, TYPE_VOID},
-    [NATIVE_UI_LAYOUT] = {TEXT("layout"), ui_layout_parameters, 1, 3, TYPE_RECT},
-    [NATIVE_UI_BOUNDS] = {TEXT("bounds"), ui_node_parameters, 1, 1, TYPE_RECT},
-    [NATIVE_UI_POSITION] = {TEXT("position"), ui_node_parameters, 1, 1, TYPE_VEC2},
-    [NATIVE_UI_SCROLL_OFFSET] = {TEXT("scroll_offset"), ui_node_parameters, 1, 1, TYPE_VEC2},
-    [NATIVE_UI_SET_SCROLL] = {TEXT("set_scroll"), ui_scroll_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_THEME] = {TEXT("theme"), ui_theme_parameters, 1, 8, TYPE_VOID},
-    [NATIVE_UI_PAINT] = {TEXT("paint"), ui_paint_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_UI_SKIN] = {TEXT("skin"), ui_skin_parameters, 1, 7, TYPE_VOID},
-    [NATIVE_UI_TYPOGRAPHY] = {TEXT("typography"), ui_typography_parameters, 1, 6, TYPE_VOID},
-    [NATIVE_UI_VALUE] = {TEXT("value"), ui_node_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_UI_SET_VALUE] = {TEXT("set_value"), ui_value_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_DRAW] = {TEXT("draw"), ui_layout_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_UI_UPDATE] = {TEXT("update"), ui_layout_parameters, 1, 3, TYPE_BOOL},
-    [NATIVE_UI_FOCUS] = {TEXT("focus"), ui_focus_parameters, 0, 1, TYPE_VOID},
-    [NATIVE_UI_FOCUSED] = {TEXT("focused"), NULL, 0, 0, TYPE_ANY},
-    [NATIVE_UI_ACTIVATE] = {TEXT("activate"), ui_node_parameters, 1, 1, TYPE_VOID},
-    [NATIVE_UI_THEME_CREATE] = {TEXT("theme_create"), NULL, 0, 0, TYPE_UI_THEME},
-    [NATIVE_UI_THEME_STYLE] = {TEXT("theme_style"), ui_theme_style_parameters, 2, 12, TYPE_VOID},
-    [NATIVE_UI_THEME_COLORS] = {TEXT("theme_colors"), ui_theme_colors_parameters, 2, 10, TYPE_VOID},
-    [NATIVE_UI_THEME_SKIN] = {TEXT("theme_skin"), ui_theme_skin_parameters, 2, 8, TYPE_VOID},
-    [NATIVE_UI_SET_THEME] = {TEXT("set_theme"), ui_set_theme_parameters, 2, 2, TYPE_VOID},
     [NATIVE_SCENE_ADD] = {TEXT("add"), scene_add_parameters, 1, 5, TYPE_SCENE},
     [NATIVE_SCENE_REPLACE] = {TEXT("replace"), scene_replace_parameters, 2, 6, TYPE_SCENE},
     [NATIVE_SCENE_REMOVE] = {TEXT("remove"), scene_handle_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_SCENE_CLEAR] = {TEXT("clear"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_SCENE_CONFIGURE] = {TEXT("configure"), scene_configure_parameters, 1, 5, TYPE_VOID},
     [NATIVE_SCENE_CURRENT] = {TEXT("current"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_SCENE_GET] = {TEXT("get"), path_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_SYSTEM_START_INSTANCE] = {TEXT("start_instance"), instance_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_SYSTEM_INSTANCE_STATUS] = {TEXT("instance_status"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_SYSTEM_STOP_INSTANCE] = {TEXT("stop_instance"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_INPUT_DROPPED_FILES] = {TEXT("dropped_files"), NULL, 0, 0, TYPE_ARRAY},
+#define STATIC_METHOD(type, member, name, params, count, result, target) \
+    [NATIVE_STATIC_##type##_##member] = {TEXT(name), params, count, count, TYPE_##result},
+#define STATIC_EXISTING(type, id)
+#include "static_methods.def"
+#undef STATIC_EXISTING
+#undef STATIC_METHOD
     [NATIVE_SCENE_ALIVE] = {TEXT("alive"), scene_handle_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_SCENE_FLUSH] = {TEXT("flush"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_SCENE_FIXED_UPDATE] = {TEXT("fixed_update"), scene_delta_parameters, 1, 1, TYPE_VOID},
@@ -2390,8 +2355,6 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_LOCALE_DIRECTION] = {TEXT("direction"), locale_language_parameters, 0, 1, TYPE_FONT_DIRECTION},
     [NATIVE_LOCALE_FONT] = {TEXT("font"), locale_language_parameters, 0, 1, TYPE_ANY},
     [NATIVE_LOCALE_SET_FONT] = {TEXT("set_font"), locale_font_parameters, 1, 2, TYPE_VOID},
-    [NATIVE_LOCALE_BIND] = {TEXT("bind"), locale_binding_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_LOCALE_UNBIND] = {TEXT("unbind"), ui_node_parameters, 1, 1, TYPE_VOID},
     [NATIVE_LOCALE_LANGUAGES] = {TEXT("languages"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_LOCALE_HAS_TEXT] = {TEXT("has_text"), locale_key_parameters, 1, 1, TYPE_BOOL},
 #endif
@@ -2465,7 +2428,36 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_DEBUG_DRAW_PERFORMANCE] = {TEXT("draw_performance"), debug_performance_parameters, 0, 1, TYPE_VOID},
 };
 
+const Native *const native_coordinate_signatures[NATIVE_COUNT] = {
+    [NATIVE_RECT] = &(const Native){TEXT("rect"), rect_vector_parameters, 2, 2, TYPE_RECT},
+    [NATIVE_IMAGE_SLICE] = &(const Native){TEXT("slice"), image_bounds_parameters, 2, 2, TYPE_IMAGE},
+    [NATIVE_IMAGE_CROP] = &(const Native){TEXT("crop"), image_bounds_parameters, 2, 2, TYPE_IMAGE},
+    [NATIVE_TILEMAP_IN_BOUNDS] = &(const Native){TEXT("in_bounds"), tilemap_get_cell_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_TILEMAP_GET] = &(const Native){TEXT("get"), tilemap_get_cell_parameters, 2, 3, TYPE_INT},
+    [NATIVE_TILEMAP_CELL] = &(const Native){TEXT("cell"), tilemap_get_cell_parameters, 2, 3, TYPE_DICT},
+    [NATIVE_TILEMAP_SET] = &(const Native){TEXT("set"), tilemap_set_cell_parameters, 3, 7, TYPE_VOID},
+    [NATIVE_TILEMAP_SOLID] = &(const Native){TEXT("solid"), tilemap_get_cell_parameters, 2, 3, TYPE_BOOL},
+};
+
+NativeId native_builtin_at(size_t index)
+{
+    if (index < NATIVE_MATH_DIV) {
+        return (NativeId)index;
+    }
+    return index == NATIVE_MATH_DIV ? NATIVE_NINEPATCH : NATIVE_COUNT;
+}
+
+bool native_draw_source_argument(NativeId id, uint32_t parameter)
+{
+    if (parameter == 0) {
+        return id == NATIVE_DRAW_BLIT || id == NATIVE_BLIT_PUSH_MASK || id == NATIVE_BLIT_PATCH ||
+               (id >= NATIVE_BLIT_REPEAT && id <= NATIVE_BLIT_SHADOW);
+    }
+    return parameter == 1 && id == NATIVE_BLIT_DISPLACE;
+}
+
 static const NativeLibrary libraries[] = {
+    {TEXT("patch"), NATIVE_NINEPATCH, NATIVE_NINEPATCH},
     {TEXT("math"), NATIVE_MATH_DIV, NATIVE_MATH_ATAN2},
     {TEXT("text"), NATIVE_TEXT_UPPER, NATIVE_TEXT_LOWER},
     {TEXT("grid"), NATIVE_GRID_LINE, NATIVE_GRID_LINE},
@@ -2484,11 +2476,11 @@ static const NativeLibrary libraries[] = {
     {TEXT("date"), NATIVE_DATE_NOW, NATIVE_DATE_MONTH_DAYS},
     {TEXT("system"), NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_CONFIRM},
     {TEXT("window"), NATIVE_WINDOW_CREATE, NATIVE_WINDOW_SET_FILTER},
-    {TEXT("draw"), NATIVE_DRAW_CLEAR, NATIVE_DRAW_TEXT},
+    {TEXT("draw"), NATIVE_DRAW_CLEAR, NATIVE_LEGACY_DRAW_TEXT},
     {TEXT("image"), NATIVE_IMAGE_CREATE, NATIVE_IMAGE_PALETTE},
     {TEXT("canvas"), NATIVE_CANVAS_CREATE, NATIVE_CANVAS_TO_IMAGE},
     {TEXT("camera"), NATIVE_CAMERA_CREATE, NATIVE_CAMERA_MOUSE},
-    {TEXT("font"), NATIVE_FONT_DEFAULT, NATIVE_FONT_MEASURE},
+    {TEXT("font"), NATIVE_FONT_DEFAULT, NATIVE_LEGACY_FONT_MEASURE},
     {TEXT("blit"), NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_TRAIL},
     {TEXT("physics"), NATIVE_PHYSICS_WORLD, NATIVE_PHYSICS_MOVE_AND_SLIDE},
     {TEXT("audio"), NATIVE_AUDIO_START, NATIVE_AUDIO_RENDER},
@@ -2498,7 +2490,6 @@ static const NativeLibrary libraries[] = {
     {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_INSTANTIATE},
     {TEXT("pathfinding"), NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_REACHABLE},
     {TEXT("particles"), NATIVE_PARTICLES_CREATE, NATIVE_PARTICLES_TRAIL},
-    {TEXT("ui"), NATIVE_UI_PANEL, NATIVE_UI_SET_THEME},
     {TEXT("scene"), NATIVE_SCENE_ADD, NATIVE_SCENE_TRANSITION},
     {TEXT("net"), NATIVE_NET_SERVER, NATIVE_NET_REJECTED},
     {TEXT("rpc"), NATIVE_RPC_REGISTER, NATIVE_RPC_BROADCAST},
@@ -2509,7 +2500,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("http"), NATIVE_HTTP_START, NATIVE_HTTP_CANCEL},
     {TEXT("ws"), NATIVE_WS_OPEN, NATIVE_WS_CLOSE},
 #ifdef BLIT_ENABLE_LOCALE
-    {TEXT("locale"), NATIVE_LOCALE_LOAD, NATIVE_LOCALE_UNBIND},
+    {TEXT("locale"), NATIVE_LOCALE_LOAD, NATIVE_LOCALE_SET_FONT},
 #endif
     {TEXT("test"), NATIVE_TEST_RUN, NATIVE_TEST_RUN},
     {TEXT("xpack"), NATIVE_XPACK_MOUNT, NATIVE_XPACK_ADD_SCENE},
@@ -2535,16 +2526,28 @@ const NativeLibrary *native_library(Text name)
     return NULL;
 }
 
-NativeId native_library_function_at(const NativeLibrary *library, size_t index)
+NativeLibraryFunction native_library_function_at(const NativeLibrary *library, size_t index)
 {
     static const struct { NativeId library, first, last; } additions[] = {
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
+        {NATIVE_DRAW_CLEAR, NATIVE_DRAW_POLYGON, NATIVE_DRAW_ROUNDED_RECT},
+        {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
+        {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},
+        {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
+        {NATIVE_CAMERA_CREATE, NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS},
+        {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
+        {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_DROPPED_FILES, NATIVE_INPUT_DROPPED_FILES},
+        {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},
+        {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_START_INSTANCE, NATIVE_SYSTEM_STOP_INSTANCE},
+        {NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_SEQUENCE, NATIVE_ANIMATION_SPEED},
+        {NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_SIZE, NATIVE_ANIMATION_DURATION},
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
+        {NATIVE_FONT_DEFAULT, NATIVE_FONT_TEXTURE_CELLS, NATIVE_FONT_TEXTURE_CELLS},
         {NATIVE_BINARY_CREATE, NATIVE_BINARY_CHECKED, NATIVE_BINARY_LOAD_CHECKED},
         {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_PRELOAD, NATIVE_RESOURCE_TAKE_PRELOADED},
         {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_WATCH, NATIVE_RESOURCE_UNWATCH},
@@ -2557,43 +2560,90 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
     };
     size_t count = (size_t)(library->last - library->first) + 1;
     if (index < count) {
-        return (NativeId)(library->first + index);
+        NativeId id = (NativeId)(library->first + index);
+        if (id == NATIVE_LEGACY_DRAW_TEXT) id = NATIVE_DRAW_TEXT;
+        if (id == NATIVE_LEGACY_FONT_MEASURE) id = NATIVE_FONT_MEASURE;
+        if (id == NATIVE_LEGACY_FONT_CREATE) id = NATIVE_FONT_CREATE;
+        if (id == NATIVE_LEGACY_FONT_FROM_IMAGE) id = NATIVE_FONT_FROM_IMAGE;
+        return (NativeLibraryFunction){id, natives[id].name};
     }
     index -= count;
     for (size_t i = 0; i < sizeof additions / sizeof *additions; ++i) {
         if (additions[i].library == library->first) {
             count = (size_t)(additions[i].last - additions[i].first) + 1;
             if (index < count) {
-                return (NativeId)(additions[i].first + index);
+                NativeId id = (NativeId)(additions[i].first + index);
+                return (NativeLibraryFunction){id, natives[id].name};
             }
             index -= count;
         }
     }
-    return NATIVE_COUNT;
+    if (library->first == NATIVE_TILEMAP_CREATE && index == 0) {
+        return (NativeLibraryFunction){NATIVE_TILEMAP_LAYER_INDEX, TEXT("layer_index")};
+    }
+    return (NativeLibraryFunction){.id = NATIVE_COUNT};
 }
 
 NativeId native_library_function(const NativeLibrary *library, Text name)
 {
     for (size_t i = 0;; ++i) {
-        NativeId id = native_library_function_at(library, i);
-        if (id == NATIVE_COUNT || text_equal(natives[id].name, name)) {
-            return id;
+        NativeLibraryFunction function = native_library_function_at(library, i);
+        if (function.id == NATIVE_COUNT || text_equal(function.name, name)) {
+            return function.id;
         }
     }
 }
 
-const NativeConstant *native_library_constants(const NativeLibrary *library, size_t *count)
+const NativeConstantGroup *native_constant_groups(const NativeLibrary *library, size_t *count)
 {
     static const NativeConstant math[] = {
-        {TEXT("PI"), {VALUE_FLOAT, {.decimal = 3.14159265358979323846}}},
-        {TEXT("TAU"), {VALUE_FLOAT, {.decimal = 6.28318530717958647693}}},
-        {TEXT("E"), {VALUE_FLOAT, {.decimal = 2.71828182845904523536}}},
+        {TEXT("PI"), {VALUE_FLOAT, {.decimal = 3.14159265358979323846}}, NULL},
+        {TEXT("TAU"), {VALUE_FLOAT, {.decimal = 6.28318530717958647693}}, NULL},
+        {TEXT("E"), {VALUE_FLOAT, {.decimal = 2.71828182845904523536}}, NULL},
     };
+    #define ASCII_GLYPHS " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    static const NativeConstant charsets[] = {
+        {TEXT("ASCII"), {VALUE_STRING, {.string = TEXT(ASCII_GLYPHS)}},
+         "Printable ASCII in code-point order, beginning with space."},
+        {TEXT("UPPERCASE"), {VALUE_STRING, {.string = TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}}, "Uppercase ASCII letters."},
+        {TEXT("LOWERCASE"), {VALUE_STRING, {.string = TEXT("abcdefghijklmnopqrstuvwxyz")}}, "Lowercase ASCII letters."},
+        {TEXT("DIGITS"), {VALUE_STRING, {.string = TEXT("0123456789")}}, "Decimal digits."},
+        {TEXT("ALPHANUMERIC"), {VALUE_STRING, {.string = TEXT(" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")}},
+         "Space, uppercase letters, lowercase letters, and digits."},
+        {TEXT("RAYLIB"), {VALUE_STRING, {.string = TEXT(ASCII_GLYPHS)}},
+         "Printable ASCII in Raylib texture-font order, beginning with space."},
+    };
+    #undef ASCII_GLYPHS
+    static const NativeConstantGroup math_group = {TEXT(""), math, sizeof math / sizeof *math};
+    static const NativeConstantGroup charset_group = {TEXT("charset"), charsets, sizeof charsets / sizeof *charsets};
     if (library->first == NATIVE_MATH_DIV) {
-        *count = sizeof math / sizeof *math;
-        return math;
+        *count = 1;
+        return &math_group;
+    }
+    if (library->first == NATIVE_FONT_DEFAULT) {
+        *count = 1;
+        return &charset_group;
     }
     *count = 0;
+    return NULL;
+}
+
+const NativeConstantGroup *native_constant_group(const NativeLibrary *library, Text name)
+{
+    size_t count;
+    const NativeConstantGroup *groups = native_constant_groups(library, &count);
+    for (size_t i = 0; i < count; ++i) {
+        if (text_equal(groups[i].name, name)) return groups + i;
+    }
+    return NULL;
+}
+
+const NativeConstant *native_constant_member(const NativeConstantGroup *group, Text name)
+{
+    for (size_t i = 0; group && i < group->count; ++i) {
+        const NativeConstant *member = group->members + i;
+        if (text_equal(member->name, name)) return member;
+    }
     return NULL;
 }
 
@@ -2609,11 +2659,12 @@ const NativeEnum *native_enums(size_t *count)
     };
     static const Text platforms[HOST_PLATFORM_COUNT] = {
         [HOST_UNKNOWN] = TEXT("UNKNOWN"), [HOST_LINUX] = TEXT("LINUX"),
-        [HOST_WINDOWS] = TEXT("WINDOWS"), [HOST_MACOS] = TEXT("MACOS"),
+        [HOST_WINDOWS] = TEXT("WINDOWS"), [HOST_MACOS] = TEXT("MACOS"), [HOST_WEB] = TEXT("WEB"),
     };
     static const Text architectures[HOST_ARCH_COUNT] = {
         [ARCH_UNKNOWN] = TEXT("UNKNOWN"), [ARCH_X64] = TEXT("X64"), [ARCH_ARM64] = TEXT("ARM64"),
         [ARCH_X86] = TEXT("X86"), [ARCH_ARM32] = TEXT("ARM32"), [ARCH_RISCV64] = TEXT("RISCV64"),
+        [ARCH_WASM32] = TEXT("WASM32"), [ARCH_WASM64] = TEXT("WASM64"),
     };
     static const Text body_kinds[PHYSICS_BODY_KIND_COUNT] = {
         [PHYSICS_STATIC] = TEXT("STATIC"), [PHYSICS_DYNAMIC] = TEXT("DYNAMIC"), [PHYSICS_KINEMATIC] = TEXT("KINEMATIC"),
@@ -2643,7 +2694,15 @@ const NativeEnum *native_enums(size_t *count)
         [MASK_COLOR] = TEXT("COLOR"),
     };
     static const Text font_alignment[TEXT_ALIGN_COUNT] = {
-        [TEXT_ALIGN_LEFT] = TEXT("LEFT"), [TEXT_ALIGN_CENTER] = TEXT("CENTER"), [TEXT_ALIGN_RIGHT] = TEXT("RIGHT"),
+        [TEXT_ALIGN_TOP_LEFT] = TEXT("TOP_LEFT"),
+        [TEXT_ALIGN_TOP_CENTER] = TEXT("TOP_CENTER"),
+        [TEXT_ALIGN_TOP_RIGHT] = TEXT("TOP_RIGHT"),
+        [TEXT_ALIGN_CENTER_LEFT] = TEXT("CENTER_LEFT"),
+        [TEXT_ALIGN_CENTER] = TEXT("CENTER"),
+        [TEXT_ALIGN_CENTER_RIGHT] = TEXT("CENTER_RIGHT"),
+        [TEXT_ALIGN_BOTTOM_LEFT] = TEXT("BOTTOM_LEFT"),
+        [TEXT_ALIGN_BOTTOM_CENTER] = TEXT("BOTTOM_CENTER"),
+        [TEXT_ALIGN_BOTTOM_RIGHT] = TEXT("BOTTOM_RIGHT"),
     };
     static const Text font_directions[TEXT_DIRECTION_COUNT] = {
         [TEXT_DIRECTION_AUTO] = TEXT("AUTO"), [TEXT_DIRECTION_LTR] = TEXT("LTR"), [TEXT_DIRECTION_RTL] = TEXT("RTL"),
@@ -2721,19 +2780,8 @@ const NativeEnum *native_enums(size_t *count)
     static const Text particle_collision_modes[PARTICLE_COLLISION_COUNT] = {
         [PARTICLE_COLLISION_OFF] = TEXT("OFF"), [PARTICLE_COLLISION_BOUNCE] = TEXT("BOUNCE"), [PARTICLE_COLLISION_KILL] = TEXT("KILL"),
     };
-    static const Text ui_alignments[UI_ALIGN_COUNT] = {
-        [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
-    };
-    static const Text ui_controls[UI_CONTROL_COUNT] = {
-        [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
-        [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
-        [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),
-        [UI_SCROLL] = TEXT("SCROLL"), [UI_LISTVIEW] = TEXT("LISTVIEW"), [UI_LABEL] = TEXT("LABEL"),
-        [UI_IMAGE] = TEXT("IMAGE"), [UI_BUTTON] = TEXT("BUTTON"), [UI_TEXTUREBUTTON] = TEXT("TEXTUREBUTTON"),
-        [UI_CHECKBOX] = TEXT("CHECKBOX"), [UI_SLIDER] = TEXT("SLIDER"), [UI_PROGRESSBAR] = TEXT("PROGRESSBAR"),
-        [UI_TEXTBOX] = TEXT("TEXTBOX"), [UI_TEXTAREA] = TEXT("TEXTAREA"), [UI_OPTIONBUTTON] = TEXT("OPTIONBUTTON"),
-        [UI_NINEPATCH] = TEXT("NINEPATCH"), [UI_CUSTOM] = TEXT("CUSTOM"),
-    };
+    static const Text patch_modes[PATCH_MODE_COUNT] = {TEXT("NINE"), TEXT("HORIZONTAL"), TEXT("VERTICAL")};
+    static const Text patch_fills[PATCH_FILL_COUNT] = {TEXT("STRETCH"), TEXT("TILE"), TEXT("NONE")};
     static const Text scene_transitions[SCENE_TRANSITION_COUNT] = {
         [SCENE_CROSSFADE] = TEXT("CROSSFADE"), [SCENE_FADE] = TEXT("FADE"), [SCENE_CIRCLE] = TEXT("CIRCLE"),
         [SCENE_WIPE] = TEXT("WIPE"), [SCENE_SLIDE] = TEXT("SLIDE"), [SCENE_PIXELATE] = TEXT("PIXELATE"),
@@ -2816,6 +2864,9 @@ const NativeEnum *native_enums(size_t *count)
         [TILE_NAVIGATION_NEVER] = TEXT("NEVER"), [TILE_NAVIGATION_OCCUPIED] = TEXT("OCCUPIED"),
         [TILE_NAVIGATION_EMPTY] = TEXT("EMPTY"), [TILE_NAVIGATION_SOLID] = TEXT("SOLID"),
     };
+    static const Text canvas_resolutions[CANVAS_RESOLUTION_COUNT] = {
+        [CANVAS_WINDOW_DENSITY] = TEXT("WINDOW_DENSITY"), [CANVAS_FIXED] = TEXT("FIXED"),
+    };
     static const Text window_filters[VIEWPORT_FILTER_COUNT] = {
         [VIEWPORT_FILTER_NEAREST] = TEXT("NEAREST"), [VIEWPORT_FILTER_LINEAR] = TEXT("LINEAR"),
     };
@@ -2841,6 +2892,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_WINDOW_CREATE, TEXT("scale"), TYPE_WINDOW_SCALE, scales, VIEWPORT_MODE_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("mode"), TYPE_WINDOW_MODE, window_modes, WINDOW_MODE_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("filter"), TYPE_WINDOW_FILTER, window_filters, VIEWPORT_FILTER_COUNT},
+        {NATIVE_CANVAS_CREATE, TEXT("resolution"), TYPE_CANVAS_RESOLUTION, canvas_resolutions, CANVAS_RESOLUTION_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("event_kind"), TYPE_WINDOW_EVENT_KIND, window_events, WINDOW_CHANGE_COUNT},
         {NATIVE_IMAGE_CREATE, TEXT("format"), TYPE_IMAGE_FORMAT, image_formats, IMAGE_FORMAT_COUNT},
         {NATIVE_BLIT_PUSH_RECT, TEXT("blend_mode"), TYPE_BLEND_MODE, blend_modes, BLEND_MODE_COUNT},
@@ -2858,6 +2910,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_TWEEN_PROPERTY, TEXT("state"), TYPE_TWEEN_STATE, tween_states, TWEEN_STATE_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("projection"), TYPE_TILEMAP_PROJECTION, tilemap_projections, TILEMAP_PROJECTION_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("format"), TYPE_TILEMAP_FORMAT, tilemap_formats, TILE_IMPORT_FORMAT_COUNT},
+        {NATIVE_TILEMAP_CREATE, TEXT("layer_type"), TYPE_TILEMAP_LAYER_KIND, tilemap_layer_kinds, TILE_LAYER_KIND_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("layer_kind"), TYPE_TILEMAP_LAYER_KIND, tilemap_layer_kinds, TILE_LAYER_KIND_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("entity_kind"), TYPE_TILEMAP_ENTITY_KIND, tilemap_entity_kinds, TILE_ENTITY_KIND_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("navigation_block"), TYPE_TILEMAP_NAVIGATION_BLOCK,
@@ -2866,8 +2919,8 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PARTICLES_CREATE, TEXT("shape_type"), TYPE_PARTICLE_SHAPE, particle_shapes, PARTICLE_SHAPE_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("primitive"), TYPE_PARTICLE_PRIMITIVE, particle_primitives, PARTICLE_PRIMITIVE_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
-        {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
-        {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_controls, UI_CONTROL_COUNT},
+        {NATIVE_NINEPATCH, TEXT("mode"), TYPE_PATCH_MODE, patch_modes, PATCH_MODE_COUNT},
+        {NATIVE_NINEPATCH, TEXT("fill"), TYPE_PATCH_FILL, patch_fills, PATCH_FILL_COUNT},
         {NATIVE_GRID_LINE, TEXT("connectivity"), TYPE_GRID_CONNECTIVITY, grid_connectivity, GRID_CONNECTIVITY_COUNT},
         {NATIVE_SCENE_ADD, TEXT("transition_type"), TYPE_SCENE_TRANSITION, scene_transitions, SCENE_TRANSITION_COUNT},
         {NATIVE_SCENE_ADD, TEXT("direction"), TYPE_SCENE_DIRECTION, scene_directions, SCENE_DIRECTION_COUNT},
@@ -3017,6 +3070,8 @@ static const Text signal_methods[] = {
     [SIGNAL_CONNECT] = TEXT("connect"), [SIGNAL_DISCONNECT] = TEXT("disconnect"), [SIGNAL_EMIT] = TEXT("emit"),
 };
 
+const ParameterInfo native_signal_listener = {.name = TEXT("listener"), .type = TYPE_FN};
+
 static const NativeMember tile_room_members[] = {
     [TILE_ROOM_MAP] = {.name = TEXT("map"), .type = TYPE_TILEMAP},
     [TILE_ROOM_DATA] = {.name = TEXT("data"), .type = TYPE_DICT},
@@ -3053,8 +3108,17 @@ static const struct { Type receiver; NativeId first, last; } method_ranges[] = {
     {TYPE_VEC2, NATIVE_VEC2_LENGTH_SQUARED, NATIVE_VEC2_REFLECT},
     {TYPE_RECT, NATIVE_RECT_CENTER, NATIVE_RECT_GROW},
     {TYPE_COLOR, NATIVE_COLOR_LERP, NATIVE_COLOR_DARKEN},
+    {TYPE_VEC2, NATIVE_VEC2_ABS, NATIVE_VEC2_PERPENDICULAR},
+    {TYPE_COLOR, NATIVE_COLOR_INVERT, NATIVE_COLOR_WITH_ALPHA},
     {TYPE_CHECKED_BINARY, NATIVE_CHECKED_READ_U8, NATIVE_CHECKED_SAVE},
 };
+
+static NativeMember callable_member(const Native *method)
+{
+    return (NativeMember){.name = method->name, .type = TYPE_FN, .call_result = method->result,
+                          .parameters = method->parameters, .parameter_count = method->parameter_count,
+                          .minimum_arguments = method->minimum_arguments};
+}
 
 NativeMember native_member_at(Type type, size_t index)
 {
@@ -3067,11 +3131,10 @@ NativeMember native_member_at(Type type, size_t index)
         index -= count;
     }
     for (size_t i = 0; i < sizeof method_ranges / sizeof *method_ranges; ++i) {
-        if (base == method_ranges[i].receiver &&
-            index <= (size_t)(method_ranges[i].last - method_ranges[i].first)) {
-            const Native *method = &natives[method_ranges[i].first + index];
-            return (NativeMember){method->name, TYPE_FN, method->result};
-        }
+        if (base != method_ranges[i].receiver) continue;
+        size_t count = (size_t)(method_ranges[i].last - method_ranges[i].first) + 1;
+        if (index < count) return callable_member(&natives[method_ranges[i].first + index]);
+        index -= count;
     }
     switch (type_base(type)) {
     case TYPE_DATE: return (NativeMember){.name = date_component_name(index), .type = TYPE_NUMBER};
@@ -3080,14 +3143,17 @@ NativeMember native_member_at(Type type, size_t index)
     case TYPE_TILE_ROOM:
         return index < sizeof tile_room_members / sizeof *tile_room_members ? tile_room_members[index] :
                (NativeMember){0};
-    case TYPE_UI_NODE: return (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
     case TYPE_SIGNAL:
-        return index < sizeof signal_methods / sizeof *signal_methods ?
-               (NativeMember){.name = signal_methods[index], .type = TYPE_FN} : (NativeMember){0};
+        if (index >= sizeof signal_methods / sizeof *signal_methods) return (NativeMember){0};
+        if (index == SIGNAL_EMIT) {
+            return (NativeMember){.name = signal_methods[index], .type = TYPE_FN, .call_result = TYPE_VOID,
+                                  .parameter_count = NO_INDEX};
+        }
+        return (NativeMember){.name = signal_methods[index], .type = TYPE_FN, .call_result = TYPE_VOID,
+                              .parameters = &native_signal_listener, .parameter_count = 1, .minimum_arguments = 1};
     case TYPE_RANDOM_GENERATOR:
         if (index <= NATIVE_RANDOM_SHUFFLE - NATIVE_RANDOM_SEED) {
-            const Native *method = &natives[NATIVE_RANDOM_SEED + index];
-            return (NativeMember){method->name, TYPE_FN, method->result};
+            return callable_member(&natives[NATIVE_RANDOM_SEED + index]);
         }
         return (NativeMember){0};
     default: return (NativeMember){0};
@@ -3108,4 +3174,120 @@ NativeId native_method(Type receiver, Text name)
         }
     }
     return NATIVE_COUNT;
+}
+
+NativeId native_type_constructor(Type type)
+{
+    if (type <= TYPE_INFER || type >= TYPE_BUILTIN_COUNT) return NATIVE_COUNT;
+    Text name = text_from_cstr(type_name(type));
+    for (size_t i = 0;; ++i) {
+        NativeId id = native_builtin_at(i);
+        if (id == NATIVE_COUNT || (natives[id].result == type && text_equal(natives[id].name, name))) return id;
+    }
+}
+
+static const struct {
+    Type type;
+    NativeId id;
+} static_methods[] = {
+#define STATIC_METHOD(type, member, name, params, count, result, target) {TYPE_##type, NATIVE_STATIC_##type##_##member},
+#define STATIC_EXISTING(type, id) {TYPE_##type, id},
+#include "static_methods.def"
+#undef STATIC_EXISTING
+#undef STATIC_METHOD
+#define VALUE_METHOD(type, member, name, params, required, count, result) {TYPE_##type, NATIVE_STATIC_##type##_##member},
+#include "value_methods.def"
+#undef VALUE_METHOD
+};
+
+#define VECTOR_CONSTANT(name, x, y) {TEXT(name), {VALUE_VEC2, {.vec2 = {x, y}}}, "vec2(" #x ", " #y ")"}
+static const NativeConstant vector_constants[] = {
+    VECTOR_CONSTANT("UP", 0, -1),
+    VECTOR_CONSTANT("DOWN", 0, 1),
+    VECTOR_CONSTANT("LEFT", -1, 0),
+    VECTOR_CONSTANT("RIGHT", 1, 0),
+    VECTOR_CONSTANT("ZERO", 0, 0),
+    VECTOR_CONSTANT("ONE", 1, 1),
+};
+#undef VECTOR_CONSTANT
+
+static const NativeConstant rect_constants[] = {
+    {TEXT("EMPTY"), {VALUE_RECT, {.rect = {0, 0, 0, 0}}}, "rect(0, 0, 0, 0)"},
+};
+
+#define COLOR_CONSTANT(name, rgba) {TEXT(name), {VALUE_COLOR, {.color = UINT32_C(0x##rgba)}}, "#" #rgba}
+static const NativeConstant color_constants[] = {
+    COLOR_CONSTANT("WHITE", ffffffff),
+    COLOR_CONSTANT("BLACK", 000000ff),
+    COLOR_CONSTANT("TRANSPARENT", 00000000),
+    COLOR_CONSTANT("RED", ff0000ff),
+    COLOR_CONSTANT("GREEN", 00ff00ff),
+    COLOR_CONSTANT("BLUE", 0000ffff),
+    COLOR_CONSTANT("YELLOW", ffff00ff),
+    COLOR_CONSTANT("CYAN", 00ffffff),
+    COLOR_CONSTANT("MAGENTA", ff00ffff),
+    COLOR_CONSTANT("GRAY", 808080ff),
+};
+#undef COLOR_CONSTANT
+
+const NativeConstant *native_static_constant_at(Type type, size_t index)
+{
+    switch (type) {
+    case TYPE_VEC2: return index < sizeof vector_constants / sizeof *vector_constants ? vector_constants + index : NULL;
+    case TYPE_RECT: return index < sizeof rect_constants / sizeof *rect_constants ? rect_constants + index : NULL;
+    case TYPE_COLOR: return index < sizeof color_constants / sizeof *color_constants ? color_constants + index : NULL;
+    default: return NULL;
+    }
+}
+
+const NativeConstant *native_static_constant(Type type, Text name)
+{
+    for (size_t i = 0;; ++i) {
+        const NativeConstant *constant = native_static_constant_at(type, i);
+        if (!constant || text_equal(constant->name, name)) return constant;
+    }
+}
+
+NativeId native_static_method_at(Type type, size_t index)
+{
+    for (size_t i = 0; i < sizeof static_methods / sizeof *static_methods; ++i) {
+        if (static_methods[i].type == type && index-- == 0) return static_methods[i].id;
+    }
+    return NATIVE_COUNT;
+}
+
+Type native_static_type(Text name)
+{
+    Type previous = TYPE_INFER;
+    for (size_t i = 0; i < sizeof static_methods / sizeof *static_methods; ++i) {
+        Type type = static_methods[i].type;
+        if (type != previous && text_equal(name, text_from_cstr(type_name(type)))) return type;
+        previous = type;
+    }
+    return TYPE_INFER;
+}
+
+NativeId native_static_method(Type type, Text name)
+{
+    for (size_t i = 0; i < sizeof static_methods / sizeof *static_methods; ++i) {
+        NativeId id = static_methods[i].id;
+        if (static_methods[i].type == type && text_equal(name, natives[id].name)) return id;
+    }
+    return NATIVE_COUNT;
+}
+
+NativeId native_static_method_target(NativeId id)
+{
+    switch (id) {
+#define STATIC_METHOD(type, member, name, params, count, result, target) case NATIVE_STATIC_##type##_##member: return target;
+#define STATIC_EXISTING(type, id)
+#include "static_methods.def"
+#undef STATIC_EXISTING
+#undef STATIC_METHOD
+#define VALUE_METHOD(type, member, name, params, required, count, result) \
+    case NATIVE_STATIC_##type##_##member: return NATIVE_##type##_##member;
+#include "value_methods.def"
+#undef VALUE_METHOD
+    default: return NATIVE_COUNT;
+    }
 }

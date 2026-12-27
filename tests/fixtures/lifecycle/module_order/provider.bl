@@ -1,0 +1,23 @@
+import "./trace.bl" as trace
+import image
+import resource
+
+sheet := image.load("tile.png")
+ready := false
+trace.note("provider-init")
+
+export fn check()
+    assert(ready and resource.valid(sheet), "provider must enter before its dependents initialize")
+    assert(image.size(sheet) == vec2(3, 3))
+end
+fn enter()
+    assert(not ready and resource.valid(sheet))
+    ready = true
+    trace.note("provider-enter")
+end
+fn exit()
+    check()
+    ready = false
+    free(sheet)
+    trace.note("provider-exit")
+end

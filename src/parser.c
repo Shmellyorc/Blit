@@ -7,12 +7,14 @@ typedef struct {
     Arena *arena;
     Types *types;
     SourceLayout *layout;
+    BuiltinTypeUses *builtin_types;
     Token previous;
     Token current;
     Token next;
     unsigned depth;
     unsigned block_depth;
     bool probing_field;
+    bool recover_calls;
 } Parser;
 
 enum { MAX_SYNTAX_DEPTH = 128 };
@@ -83,6 +85,12 @@ static bool expect(Parser *parser, TokenKind kind)
     return false;
 }
 
+static bool starts_receiver_modifier(Parser *parser)
+{
+    return parser->current.kind == TOK_LPAREN && parser->next.kind == TOK_NAME &&
+           lexer_next_is_colon(&parser->lexer);
+}
+
 static Text spelling(Parser *parser, Token token)
 {
     return token_text(parser->lexer.source, token);
@@ -98,9 +106,14 @@ static Type parse_type_inner(Parser *parser, bool function_result, unsigned dept
     }
     Text name = spelling(parser, token);
     for (Type type = TYPE_ANY; parser->next.kind != TOK_DOT && type < TYPE_BUILTIN_COUNT; ++type) {
-        if (type != TYPE_ENUM && text_equal(name, text_from_cstr(type_name(type))) &&
+        if (type != TYPE_ENUM && types_known(NULL, type) && text_equal(name, text_from_cstr(type_name(type))) &&
             (function_result || type != TYPE_VOID)) {
             advance(parser);
+            if (parser->builtin_types && !VECTOR_PUSH(parser->builtin_types, ((BuiltinTypeUse){token.span, type}))) {
+                diagnostic_set(parser->lexer.diag, parser->lexer.source, token.span, "BL0001",
+                               "cannot record built-in type location");
+                return TYPE_INFER;
+            }
             if ((type == TYPE_ARRAY || type == TYPE_DICT) && match(parser, TOK_LBRACKET)) {
                 Type key = TYPE_INFER;
                 if (type == TYPE_DICT) {
@@ -218,11 +231,41 @@ static Node *signal_declaration(Parser *parser, Token start, bool exported)
     return result;
 }
 
-static Node *function(Parser *parser, Token start, bool named, bool exported)
+static Parameter *function_parameter(Parser *parser, bool typed)
+{
+    if (!expect(parser, TOK_NAME)) return NULL;
+    Token name = parser->previous;
+    Parameter *param = allocate(parser, sizeof *param);
+    if (!param) return NULL;
+    param->name = spelling(parser, name);
+    param->span = name.span;
+    if (typed && parser->current.kind != TOK_COLON) {
+        expect(parser, TOK_COLON);
+        return NULL;
+    }
+    param->type = match(parser, TOK_COLON) ? parse_type(parser, false) : TYPE_ANY;
+    return param->type == TYPE_INFER ? NULL : param;
+}
+
+static Node *function(Parser *parser, Token start, bool named, bool exported, bool receiver)
 {
     Node *result = node(parser, AST_FN, start.span);
     if (!result) {
         return NULL;
+    }
+    Parameter **tail = &result->as.function.parameters;
+    if (receiver) {
+        if (!expect(parser, TOK_LPAREN)) return NULL;
+        if (parser->layout && !VECTOR_PUSH(&parser->layout->receiver_modifiers, parser->previous.span)) {
+            diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->previous.span, "BL0001",
+                           "cannot record receiver location");
+            return NULL;
+        }
+        Parameter *parameter = function_parameter(parser, true);
+        if (!parameter || !expect(parser, TOK_RPAREN) || !expect(parser, TOK_FN)) return NULL;
+        result->as.function.receiver = true;
+        *tail = parameter;
+        tail = &parameter->next;
     }
     if (named) {
         if (!expect(parser, TOK_NAME)) {
@@ -230,7 +273,7 @@ static Node *function(Parser *parser, Token start, bool named, bool exported)
         }
         result->as.function.name = spelling(parser, parser->previous);
         result->as.function.name_span = parser->previous.span;
-        if (match(parser, TOK_DOT)) {
+        if (!receiver && match(parser, TOK_DOT)) {
             result->as.function.owner = result->as.function.name;
             result->as.function.owner_span = result->as.function.name_span;
             if (!expect(parser, TOK_NAME)) {
@@ -244,20 +287,19 @@ static Node *function(Parser *parser, Token start, bool named, bool exported)
     if (!expect(parser, TOK_LPAREN)) {
         return NULL;
     }
-    Parameter **tail = &result->as.function.parameters;
     if (parser->current.kind != TOK_RPAREN) {
+        bool defaults = false;
         do {
-            if (!expect(parser, TOK_NAME)) {
-                return NULL;
-            }
-            Parameter *param = allocate(parser, sizeof *param);
-            if (!param) {
-                return NULL;
-            }
-            param->name = spelling(parser, parser->previous);
-            param->span = parser->previous.span;
-            param->type = match(parser, TOK_COLON) ? parse_type(parser, false) : TYPE_ANY;
-            if (param->type == TYPE_INFER) {
+            Parameter *param = function_parameter(parser, false);
+            if (!param) return NULL;
+            if (match(parser, TOK_ASSIGN)) {
+                param->default_value = expression(parser, 1);
+                if (!param->default_value) return NULL;
+                defaults = true;
+            } else if (defaults) {
+                diagnostic_set(parser->lexer.diag, parser->lexer.source, param->span, "BL1001",
+                               "required parameter '%.*s' must precede parameters with defaults",
+                               (int)param->name.length, param->name.data);
                 return NULL;
             }
             *tail = param;
@@ -363,16 +405,12 @@ static Node *array_literal(Parser *parser, Token start)
     return result;
 }
 
-static Node *typed_default(Parser *parser, Type type, bool dictionary_value)
+static Node *typed_default(Parser *parser, bool dictionary_value)
 {
     if (match(parser, TOK_ASSIGN)) {
         return field_expression(parser, 1, dictionary_value);
     }
-    Node *result = node(parser, AST_DEFAULT, parser->previous.span);
-    if (result) {
-        result->as.default_type = type;
-    }
-    return result;
+    return node(parser, AST_DEFAULT, parser->previous.span);
 }
 
 static Node *member_access(Parser *parser, Node *object, bool reverse_call)
@@ -405,6 +443,18 @@ static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
         if (!field) {
             return NULL;
         }
+        if (!signal && kind == AST_RECORD_DEFINITION && match(parser, TOK_USING)) {
+            field->span.start = parser->previous.span.start;
+            field->type = parse_type(parser, false);
+            if (field->type == TYPE_INFER) {
+                return NULL;
+            }
+            field->span.end = parser->previous.span.end;
+            *tail = field;
+            tail = &field->next;
+            match(parser, TOK_COMMA);
+            continue;
+        }
         Token name = parser->current;
         bool identifier = name.kind == TOK_NAME &&
             (parser->next.kind == TOK_COLON || parser->next.kind == TOK_DECLARE);
@@ -429,7 +479,7 @@ static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
             if (field->type == TYPE_INFER) {
                 return NULL;
             }
-            field->value = typed_default(parser, field->type, kind == AST_DICT);
+            field->value = typed_default(parser, kind == AST_DICT);
         } else {
             if (!expect(parser, TOK_DECLARE)) {
                 return NULL;
@@ -525,7 +575,7 @@ static Node *prefix(Parser *parser, bool dictionary_value)
     case TOK_NIL:
         return node(parser, AST_NIL, token.span);
     case TOK_FN:
-        return function(parser, token, false, false);
+        return function(parser, token, false, false, false);
     case TOK_AWAIT: {
         Node *operand = field_expression(parser, 1, dictionary_value);
         if (!operand) {
@@ -598,14 +648,19 @@ static Node *call(Parser *parser, Node *callee)
                 return NULL;
             }
             arg->value = expression(parser, 1);
-            if (!arg->value || !expression_height(parser, result, arg->value)) {
+            if (!arg->value) {
+                if (parser->recover_calls && parser->lexer.diag->code &&
+                    strcmp(parser->lexer.diag->code, "BL1003") == 0) break;
+                return NULL;
+            }
+            if (!expression_height(parser, result, arg->value)) {
                 return NULL;
             }
             *tail = arg;
             tail = &arg->next;
         } while (match(parser, TOK_COMMA));
     }
-    if (!expect(parser, TOK_RPAREN)) {
+    if (!expect(parser, TOK_RPAREN) && !parser->recover_calls) {
         return NULL;
     }
     result->span.end = parser->previous.span.end;
@@ -673,6 +728,8 @@ static bool starts_dictionary_entry(Parser *parser, size_t previous_end)
     probe.arena = &arena;
     probe.types = &types;
     probe.layout = NULL;
+    probe.builtin_types = NULL;
+    probe.recover_calls = false;
     probe.lexer.diag = &diagnostic;
     probe.probing_field = true;
     bool entry = expression(&probe, 1) && !diagnostic.code && probe.current.kind == TOK_DECLARE &&
@@ -689,7 +746,11 @@ static Node *expression_body(Parser *parser, unsigned precedence, bool dictionar
         if (dictionary_value && starts_dictionary_entry(parser, left->span.end)) {
             break;
         }
-        if (match(parser, TOK_LPAREN)) {
+        if (parser->current.kind == TOK_LPAREN) {
+            // A typed receiver prefix starts the next declaration. Calls do
+            // not accept a colon after an argument name.
+            if (starts_receiver_modifier(parser)) break;
+            advance(parser);
             left = call(parser, left);
             continue;
         }
@@ -777,7 +838,7 @@ static Node *declaration(Parser *parser, Token start, bool constant, bool export
         if (result->as.declaration.type == TYPE_INFER) {
             return NULL;
         }
-        value = typed_default(parser, result->as.declaration.type, false);
+        value = typed_default(parser, false);
     } else {
         if (!expect(parser, TOK_DECLARE)) {
             return NULL;
@@ -810,12 +871,16 @@ static Node *if_statement(Parser *parser, Token start)
         if (!match(parser, TOK_ELSE)) {
             break;
         }
-        if (!match(parser, TOK_IF)) {
+        // Only a same-line "else if" shares this conditional's end.
+        size_t after_else = parser->previous.span.end;
+        if (parser->current.kind != TOK_IF ||
+            memchr(parser->lexer.source->data + after_else, '\n',
+                   parser->current.span.start - after_else)) {
             current->as.branch.no = block(parser);
             break;
         }
-        start = parser->previous;
-        branch = &current->as.branch.no;
+        start = advance(parser);
+        branch = &current->as.branch.else_if;
     }
     if (!expect(parser, TOK_END)) {
         return NULL;
@@ -1004,14 +1069,39 @@ static bool starts_return_value(Parser *parser)
             !assignment_operator(parser->next.kind);
     case TOK_FN:
         return parser->next.kind == TOK_LPAREN;
+    case TOK_LPAREN:
+        return !starts_receiver_modifier(parser);
     case TOK_INTEGER: case TOK_DECIMAL: case TOK_STRING: case TOK_STRING_START: case TOK_COLOR_LITERAL:
     case TOK_TRUE: case TOK_FALSE:
-    case TOK_NIL: case TOK_LPAREN: case TOK_LBRACKET: case TOK_LBRACE:
+    case TOK_NIL: case TOK_LBRACKET: case TOK_LBRACE:
     case TOK_AWAIT: case TOK_PLUS: case TOK_MINUS: case TOK_NOT: case TOK_BIT_NOT:
         return true;
     default:
         return false;
     }
+}
+
+static bool skip_parameter_list(Parser *parser)
+{
+    if (!match(parser, TOK_LPAREN)) return false;
+    unsigned depth = 1;
+    while (depth && parser->current.kind != TOK_EOF && parser->current.kind != TOK_ERROR) {
+        TokenKind kind = advance(parser).kind;
+        if (kind == TOK_LPAREN) ++depth;
+        if (kind == TOK_RPAREN) --depth;
+    }
+    return depth == 0;
+}
+
+static bool starts_legacy_receiver(Parser *parser)
+{
+    Parser probe = *parser;
+    Diagnostic diagnostic = {0};
+    probe.lexer.diag = &diagnostic;
+    advance(&probe);
+    // Recognize the old order only to report a migration diagnostic.
+    return skip_parameter_list(&probe) && match(&probe, TOK_NAME) &&
+           skip_parameter_list(&probe) && probe.current.kind == TOK_ARROW;
 }
 
 static Node *statement(Parser *parser)
@@ -1030,7 +1120,15 @@ static Node *statement(Parser *parser)
     }
     if (kind == TOK_FN && parser->next.kind == TOK_NAME) {
         advance(parser);
-        return function(parser, start, true, exported);
+        return function(parser, start, true, exported, false);
+    }
+    if (kind == TOK_LPAREN && (exported || starts_receiver_modifier(parser))) {
+        return function(parser, start, true, exported, true);
+    }
+    if (kind == TOK_FN && parser->next.kind == TOK_LPAREN && starts_legacy_receiver(parser)) {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL1003",
+                       "put the receiver before 'fn': (receiver : Type) fn name(...)");
+        return NULL;
     }
     if (exported) {
         diagnostic_set(parser->lexer.diag, parser->lexer.source, start.span, "BL1003",
@@ -1123,13 +1221,15 @@ static Node *block(Parser *parser)
     return first;
 }
 
-bool parse_source_layout(const Source *source, Arena *arena, Types *types, Diagnostic *diag,
-                         Node **statements, SourceLayout *layout)
+bool parse_source_options(const Source *source, Arena *arena, Types *types, Diagnostic *diag,
+                          Node **statements, SourceParseOptions options)
 {
     if (!source_validate_utf8(source, diag)) {
         return false;
     }
-    Parser parser = {.lexer = {.source = source, .diag = diag}, .arena = arena, .types = types, .layout = layout};
+    Parser parser = {.lexer = {.source = source, .diag = diag}, .arena = arena, .types = types,
+                     .layout = options.layout, .builtin_types = options.builtin_types,
+                     .recover_calls = options.recover_calls};
     parser.current = lexer_next(&parser.lexer);
     parser.next = lexer_next(&parser.lexer);
     *statements = block(&parser);
@@ -1138,5 +1238,5 @@ bool parse_source_layout(const Source *source, Arena *arena, Types *types, Diagn
 
 bool parse_source(const Source *source, Arena *arena, Types *types, Diagnostic *diag, Node **statements)
 {
-    return parse_source_layout(source, arena, types, diag, statements, NULL);
+    return parse_source_options(source, arena, types, diag, statements, (SourceParseOptions){0});
 }

@@ -9,12 +9,14 @@ import subprocess
 import tempfile
 
 
-TARGETS = ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-universal")
+BROWSER_TARGETS = ("web-wasm32", "web-wasm64")
+TARGETS = ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-universal") + BROWSER_TARGETS
+BROWSER_FILES = ("index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm", "blit-unicode.dat.gz")
 
 
 def library_pattern(target):
     if target.startswith("windows-"):
-        return r"[^.].*\.dll"
+        return r"(?i)[^.].*\.dll"
     if target.startswith("linux-"):
         return r"[^.].*\.so(?:\..+)?"
     return r"[^.].*\.dylib"
@@ -26,7 +28,12 @@ def stage(top):
     if descriptor.get("target") != top.target or descriptor.get("format") != 1:
         raise ValueError(f"Invalid runtime descriptor in {source}")
 
-    players = ("blit-player.exe", "blit-player-gui.exe") if top.target.startswith("windows-") else ("blit-player",)
+    if top.target in BROWSER_TARGETS:
+        if top.libraries:
+            raise ValueError("The browser runtime cannot ship native shared libraries")
+        players = BROWSER_FILES
+    else:
+        players = ("blit-player.exe", "blit-player-gui.exe") if top.target.startswith("windows-") else ("blit-player",)
     for player in players:
         binary = source / "bin" / player
         if not binary.is_file():
@@ -53,14 +60,23 @@ def stage(top):
         shutil.copytree(source, work)
         if libraries:
             target_libs = work / "lib"
-            target_libs.mkdir()
+            target_libs.mkdir(exist_ok=True)
             for library in libraries:
                 shipped = target_libs / library.name
+                if shipped.exists():
+                    if shipped.read_bytes() != library.read_bytes():
+                        raise ValueError(f"Conflicting runtime library {library.name}")
+                    continue
                 shutil.copyfile(library, shipped)
                 if relocate_elf:
                     subprocess.run([elf_editor, "--force-rpath", "--set-rpath", "$ORIGIN", shipped], check=True)
         if top.notices:
-            shutil.copyfile(top.notices, work / "DEPENDENCIES.txt")
+            notices = work / "DEPENDENCIES.txt"
+            extra = top.notices.read_bytes()
+            if not notices.is_file() or extra not in notices.read_bytes():
+                with notices.open("ab") as output:
+                    output.write(b"\n")
+                    output.write(extra)
         work.rename(destination)
     print(destination.resolve())
 

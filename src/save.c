@@ -19,12 +19,14 @@ typedef enum {
     FIELD_INT, FIELD_FLOAT, FIELD_VEC2, FIELD_RECT, FIELD_COLOR, FIELD_ARRAY, FIELD_DICT,
     FIELD_TYPED_ARRAY, FIELD_TYPED_DICT, FIELD_RECORD, FIELD_ENUM, FIELD_FILE_MODE,
     FIELD_PLATFORM_ID, FIELD_ARCHITECTURE_ID, FIELD_PHYSICS_BODY_KIND, FIELD_PHYSICS_JOINT_KIND, FIELD_NATIVE_ENUM,
+    FIELD_NINEPATCH,
 } FieldTag;
 
 typedef enum {
     ITEM_NIL = 1, ITEM_FALSE, ITEM_TRUE, ITEM_STRING, ITEM_BYTE, ITEM_SHORT, ITEM_INT, ITEM_FLOAT,
     ITEM_VEC2, ITEM_RECT, ITEM_COLOR, ITEM_ENUM, ITEM_BORROW, ITEM_OWNED,
     ITEM_INT_U8, ITEM_INT_I8, ITEM_INT_U16, ITEM_INT_I16, ITEM_INT_U32, ITEM_INT_I32, ITEM_FLOAT32,
+    ITEM_NINEPATCH,
 } ItemTag;
 
 typedef enum {
@@ -46,6 +48,7 @@ static const Type plain_types[] = {
     [FIELD_PLATFORM_ID] = TYPE_PLATFORM_ID, [FIELD_ARCHITECTURE_ID] = TYPE_ARCHITECTURE_ID,
     [FIELD_PHYSICS_BODY_KIND] = TYPE_PHYSICS_BODY_KIND,
     [FIELD_PHYSICS_JOINT_KIND] = TYPE_PHYSICS_JOINT_KIND,
+    [FIELD_NINEPATCH] = TYPE_NINEPATCH,
 };
 
 typedef struct {
@@ -347,6 +350,16 @@ static bool write_value(SaveWriter *writer, Value value, bool owned)
         return write_word(writer, 1, ITEM_RECT) && write_double(writer, value.as.rect.x) &&
                write_double(writer, value.as.rect.y) && write_double(writer, value.as.rect.width) &&
                write_double(writer, value.as.rect.height);
+    case VALUE_NINEPATCH: {
+        NinepatchValue patch = value.as.ninepatch;
+        if (!write_word(writer, 1, ITEM_NINEPATCH)) return false;
+        for (unsigned i = 0; i < 4; ++i)
+            if (!write_word(writer, 2, patch.source[i])) return false;
+        for (unsigned i = 0; i < 4; ++i)
+            if (!write_word(writer, 2, patch.borders[i])) return false;
+        return write_word(writer, 1, patch.mode) && write_word(writer, 1, patch.edges) &&
+               write_word(writer, 1, patch.center);
+    }
     case VALUE_COLOR: return write_word(writer, 1, ITEM_COLOR) && write_word(writer, 4, value.as.color);
     case VALUE_ENUM:
         return write_word(writer, 1, ITEM_ENUM) && write_type(writer, value.as.enumeration.type, 0) &&
@@ -652,6 +665,10 @@ static Type load_type(SaveReader *reader, unsigned depth)
     if (!load_word(reader, 1, &tag)) {
         return TYPE_INFER;
     }
+    if (tag == FIELD_NINEPATCH && reader->version == SAVE_LEGACY_VERSION) {
+        load_error(reader, "unknown type tag in native save");
+        return TYPE_INFER;
+    }
     if (tag < sizeof plain_types / sizeof *plain_types && plain_types[tag]) {
         return plain_types[tag];
     }
@@ -792,6 +809,18 @@ static bool load_value(SaveReader *reader, uint32_t parent, uint32_t *adoption, 
         }
         *result = (Value){VALUE_RECT, {.rect = {x, y, width, height}}};
         return true;
+    }
+    case ITEM_NINEPATCH: {
+        uint64_t parts[11];
+        for (unsigned i = 0; i < 11; ++i)
+            if (!load_word(reader, i < 8 ? 2 : 1, &parts[i])) return false;
+        Ninepatch patch = {
+            .source = {(double)parts[0], (double)parts[1], (double)parts[2], (double)parts[3]},
+            .borders = {(double)parts[4], (double)parts[5], (double)parts[6], (double)parts[7]},
+            .mode = (PatchMode)parts[8], .edges = (PatchFill)parts[9], .center = (PatchFill)parts[10],
+        };
+        const char *error = value_ninepatch(patch, result);
+        return !error || load_error(reader, error);
     }
     case ITEM_ENUM: {
         Type type = load_type(reader, 0);

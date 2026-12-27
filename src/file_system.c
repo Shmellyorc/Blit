@@ -8,6 +8,7 @@
 #include "paths.h"
 
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -544,9 +545,11 @@ int file_stage(const char *destination, StagedFile *staged)
     memcpy(temporary, destination, prefix);
     int failure = EEXIST;
     FILE *stream = NULL;
+    static atomic_uint sequence;
     for (unsigned attempt = 0; attempt < 100; ++attempt) {
+        unsigned number = atomic_fetch_add_explicit(&sequence, 1, memory_order_relaxed);
         snprintf(temporary + prefix, capacity - prefix,
-                 ".blit-write-%lu-%u", process, attempt);
+                 ".blit-write-%lu-%u", process, number);
         failure = host_open(temporary, FILE_MODE_WRITE_READ, true, &stream);
         if (failure != EEXIST) {
             break;
@@ -673,6 +676,35 @@ int file_replace_bytes(const char *path, const uint8_t *data, size_t size)
     }
     file_discard(&staged);
     return failure;
+}
+
+char *file_project_asset_path(const char *root, Text name)
+{
+    if (!archive_path_valid(name)) {
+        errno = EINVAL;
+        return NULL;
+    }
+    char *joined = path_combine(root, name);
+    if (!joined) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    FileInfo info;
+    int error = file_info_nofollow(joined, &info);
+    if (!error && info.kind != FILE_REGULAR) {
+        error = EINVAL;
+    }
+    char *actual = error ? NULL : path_real(joined, false);
+    if (actual && strcmp(joined, actual) != 0) {
+        free(actual);
+        actual = NULL;
+        error = EINVAL;
+    }
+    free(joined);
+    if (error) {
+        errno = error;
+    }
+    return actual;
 }
 
 int file_userdata(Text game, char **result)

@@ -1,0 +1,23 @@
+import "./food.bl" as food
+import "./flags.bl" as flags
+import "./bus.bl" as bus
+
+foods : array[food.food_data] = [food.create(1), food.create(2)]
+flag := flags.flag_data()
+fn enter()
+    bus.player_moved.emit(17)
+    found := remove(foods, 0)
+    free(found)
+    bus.player_moved.emit(17)
+end
+fn update(dt : number)
+    food.verify()
+end
+fn draw()
+    for item in foods then item.draw() end
+    flag.draw()
+end
+fn exit()
+    free(foods)
+    free(flag)
+end

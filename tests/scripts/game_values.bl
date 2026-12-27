@@ -55,6 +55,35 @@ assert(color.from_hsv(hsv.hue, hsv.saturation, hsv.value, hsv.alpha) == #00ffff8
 assert(color.from_hsv(-180, 1, 1, alpha = 128) == #00ffff80)
 free(hsv)
 
+a := vec2(3, 4)
+b := vec2(0, 2)
+assert(vec2.length(a) == a.length() and vec2.length_squared(a) == a.length_squared())
+assert(vec2.normalized(a) == a.normalized() and vec2.angle(a) == a.angle())
+assert(vec2.dot(other = b, vector = a) == a.dot(b))
+assert(vec2.rotated(a, angle = 90) == a.rotated(90))
+assert(vec2.distance(a, b) == a.distance(b) and vec2.distance_squared(a, b) == a.distance_squared(b))
+assert(vec2.direction_to(a, b) == a.direction_to(b) and vec2.angle_to(a, b) == a.angle_to(b))
+assert(vec2.cross(a, b) == a.cross(b) and vec2.reflect(a, b) == a.reflect(b))
+assert(vec2.lerp(a, b, 0.5) == a.lerp(b, 0.5) and vec2.move_toward(a, b, 1) == a.move_toward(b, 1))
+area := rect(1, 2, 3, 4)
+inside := rect(4, 3, 2, 2)
+assert(rect.center(area) == area.center() and rect.contains(area, a) == area.contains(a))
+assert(rect.intersects(area, inside) and rect.intersection(area, inside) == area.intersection(inside))
+assert(rect.intersection(area, rect(10, 10, 1, 1)) == nil)
+assert(rect.merge(area, inside) == area.merge(inside) and rect.grow(area, 2) == area.grow(2))
+assert(color.lerp(#000000, #ffffff, 0.5) == #808080)
+assert(color.lighten(#00000080, 0.5) == #80808080 and color.darken(#ffffff80, 0.5) == #80808080)
+static_hsv := color.to_hsv(#00ffff80)
+assert(static_hsv.hue == 180 and static_hsv.alpha == 128)
+free(static_hsv)
+length := vec2.length
+assert(length(a) == 5)
+
+fn local_vec2(vec2 : vec2) -> number
+    return vec2.length()
+end
+assert(local_vec2(a) == 5)
+
 fn dynamic_contains(bounds : any) -> bool
     return bounds.contains(vec2(2, 4))
 end

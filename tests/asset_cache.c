@@ -1,0 +1,165 @@
+#include "audio.h"
+#include "font.h"
+#include "image.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#define CHECK(expression) do { \
+    if (!(expression)) { \
+        fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); \
+        return false; \
+    } \
+} while (0)
+
+typedef struct {
+    AssetIdle idle;
+    bool evicted;
+} Backing;
+
+static void mark_evicted(void *context)
+{
+    ((Backing *)context)->evicted = true;
+}
+
+static bool pressure_and_expiration(void)
+{
+    AssetCache cache = {.virtual_time = true};
+    Backing objects[64] = {0};
+    const size_t bytes = 4 * 1024 * 1024;
+    CHECK(asset_cache_keep(&cache, &objects[0].idle, bytes, &objects[0], mark_evicted));
+    CHECK(asset_cache_keep(&cache, &objects[1].idle, bytes, &objects[1], mark_evicted));
+    asset_cache_reactivate(&objects[0].idle);
+    CHECK(cache.count == 1 && cache.bytes == bytes);
+    CHECK(asset_cache_keep(&cache, &objects[0].idle, bytes, &objects[0], mark_evicted));
+    for (size_t i = 2; i < sizeof objects / sizeof *objects && !objects[1].evicted; ++i) {
+        CHECK(asset_cache_keep(&cache, &objects[i].idle, bytes, &objects[i], mark_evicted));
+    }
+    CHECK(objects[1].evicted && !objects[0].evicted && !objects[2].evicted);
+    CHECK(cache.count > 0 && cache.bytes == cache.count * bytes);
+    CHECK(!asset_cache_keep(&cache, &objects[63].idle, SIZE_MAX, &objects[63], mark_evicted));
+    CHECK(asset_cache_deadline(&cache) == ASSET_CACHE_IDLE_NS);
+    asset_cache_collect(&cache, ASSET_CACHE_IDLE_NS - 1);
+    CHECK(!objects[0].evicted && !objects[2].evicted);
+    asset_cache_collect(&cache, ASSET_CACHE_IDLE_NS);
+    CHECK(objects[0].evicted && objects[2].evicted && !cache.count && !cache.bytes);
+    asset_cache_close(&cache);
+    CHECK(!asset_cache_keep(&cache, &objects[0].idle, bytes, &objects[0], mark_evicted));
+    return true;
+}
+
+static bool images(void)
+{
+    AssetCache cache = {.virtual_time = true};
+    ImageCache images = {.idle = &cache};
+    Image *source, *first, *second, *slice;
+    FileBytes encoded;
+    uint32_t color;
+    CHECK(!image_create(8, 8, UINT32_C(0xff9944ff), &source));
+    CHECK(!image_encode(source, IMAGE_PNG, 100, true, &encoded));
+    image_destroy(source);
+    CHECK(!image_load(&images, encoded, &first));
+    const uint8_t *pixels = image_view(first).pixels;
+    image_destroy(first);
+    CHECK(images.head && cache.count == 1 && cache.bytes >= 8 * 8 * 4);
+    CHECK(!image_load(&images, encoded, &first) && image_view(first).pixels == pixels);
+    CHECK(!image_load(&images, encoded, &second) && first != second);
+    CHECK(!image_slice(second, 0, 0, 3, 3, &slice));
+    CHECK(image_backing_references(second) == 3 && cache.count == 0);
+    CHECK(!image_set_pixel(first, 0, 0, UINT32_C(0x997755ff)));
+    CHECK(!image_get_pixel(second, 0, 0, &color) && color == UINT32_C(0xff9944ff));
+    CHECK(!image_get_pixel(slice, 0, 0, &color) && color == UINT32_C(0xff9944ff));
+    image_destroy(first);
+    image_destroy(second);
+    asset_cache_collect(&cache, 4 * ASSET_CACHE_IDLE_NS);
+    CHECK(images.head && !cache.count && image_view(slice).pixels == pixels);
+    image_destroy(slice);
+    CHECK(cache.count == 1);
+    asset_cache_collect(&cache, 5 * ASSET_CACHE_IDLE_NS);
+    CHECK(!images.head && !cache.bytes);
+    asset_cache_close(&cache);
+    free(encoded.data);
+    return true;
+}
+
+static bool read_asset(const char *path, FileBytes *bytes)
+{
+    FileStream stream;
+    CHECK(!file_open(path, FILE_MODE_READ, &stream));
+    int status = file_read(&stream, FILE_READ_LIMIT, true, bytes);
+    int closed = file_close(&stream);
+    CHECK(!status && !closed);
+    return true;
+}
+
+static bool decoded_sounds(const char *path)
+{
+    AssetCache cache = {.virtual_time = true};
+    SoundCache sounds = {.idle = &cache};
+    FileBytes encoded;
+    Sound *first, *second;
+    Audio *audio = NULL;
+    char error[128];
+    CHECK(read_asset(path, &encoded));
+    CHECK(!audio_sound_decode(&sounds, encoded, &first));
+    audio_sound_destroy(first);
+    SoundBacking *backing = sounds.head;
+    CHECK(backing && cache.count == 1 && cache.bytes > 0);
+    CHECK(!audio_sound_decode(&sounds, encoded, &first) && sounds.head == backing);
+    CHECK(!audio_sound_decode(&sounds, encoded, &second) && first != second);
+    CHECK(audio_sound_backing_references(first) == 2 && cache.count == 0);
+    CHECK(audio_open(&audio, true, NULL, error, sizeof error));
+    AudioPlay play = {.volume = 1, .pitch = 1};
+    ObjectHandle voice;
+    CHECK(!audio_play(audio, first, &play, &voice));
+    audio_sound_destroy(first);
+    audio_sound_destroy(second);
+    asset_cache_collect(&cache, 4 * ASSET_CACHE_IDLE_NS);
+    CHECK(sounds.head == backing && cache.count == 0 && audio_voice_playing(audio, voice));
+    float *pcm;
+    CHECK(!audio_render(audio, 128, &pcm));
+    free(pcm);
+    audio_destroy(audio);
+    CHECK(cache.count == 1);
+    asset_cache_close(&cache);
+    CHECK(!sounds.head && !cache.bytes);
+    free(encoded.data);
+    return true;
+}
+
+static bool fonts(const char *path)
+{
+    AssetCache cache = {.virtual_time = true};
+    FontStore store = {.idle = &cache};
+    FileBytes bytes;
+    Font *outline, *texture;
+    Image *sheet;
+    CHECK(read_asset(path, &bytes));
+    CHECK(!font_load(&store, bytes, 0, &outline));
+    font_destroy(outline);
+    FontBacking *backing = store.faces;
+    CHECK(backing && cache.count == 1 && cache.bytes >= bytes.count);
+    CHECK(read_asset(path, &bytes));
+    CHECK(!font_load(&store, bytes, 0, &outline) && store.faces == backing);
+    CHECK(!image_create(3, 3, UINT32_C(0xff00ffff), &sheet));
+    CHECK(!image_set_pixel(sheet, 1, 1, UINT32_C(0xffffffff)));
+    CHECK(!font_texture(&store, sheet, text_from_cstr("X"), (TextureFontOptions){0}, &texture));
+    image_destroy(sheet);
+    CHECK(!font_add_fallback(texture, outline));
+    font_destroy(outline);
+    asset_cache_collect(&cache, 2 * ASSET_CACHE_IDLE_NS);
+    bool has_glyph = false;
+    CHECK(!font_has_glyph(texture, text_from_cstr("A"), &has_glyph) && has_glyph);
+    CHECK(!cache.count);
+    font_destroy(texture);
+    CHECK(cache.count == 2);
+    asset_cache_close(&cache);
+    CHECK(!store.faces && !cache.bytes);
+    font_store_destroy(&store);
+    return true;
+}
+
+int main(int argc, char **argv)
+{
+    return argc != 3 || !pressure_and_expiration() || !images() || !decoded_sounds(argv[1]) || !fonts(argv[2]);
+}

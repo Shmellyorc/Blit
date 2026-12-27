@@ -8,6 +8,7 @@
 #include "feature_tags.h"
 
 typedef struct Profiler Profiler;
+// A null stage probes for already loaded scene code without compiling it.
 typedef bool (*VmSourceSceneLoader)(Program *stage, const Program *base, const Types *types, Text path,
                                     Module **entry, Diagnostic *diag);
 
@@ -52,5 +53,10 @@ typedef struct {
 
 int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *options);
 int vm_run_source(const Program *program, FILE *output, FILE *errors, const VmOptions *options);
+#ifdef __EMSCRIPTEN__
+typedef int (*VmBrowserDone)(void *context, int status);
+int vm_run_browser(const Program *program, FILE *output, FILE *errors, const VmOptions *options,
+                   VmBrowserDone done, void *context, bool *deferred);
+#endif
 
 #endif

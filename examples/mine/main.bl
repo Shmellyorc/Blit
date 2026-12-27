@@ -5,7 +5,6 @@ import physics
 import resource
 import system
 import tilemap
-import ui
 import window
 import "miner.bl" as actor
 
@@ -13,7 +12,6 @@ world := tilemap.load_world("assets/mine.ldtk")
 stream := tilemap.room_stream(world)
 space := physics.world(gravity = vec2(0, 0))
 view := camera.create(vec2(128, 80), pixel_snap = true)
-hud := ui.label("", name = "hud")
 factories : dict[string, fn] = {}
 room : any = nil
 miner : any = nil
@@ -29,7 +27,8 @@ fn load_room(index : int)
     current = index
     room = tilemap.load_room(stream, index)
     room.data.collision = tilemap.build_collision(room.map, "Rock", space)
-    room.data.entities = tilemap.entities(room.map, "Actors")
+    actors_layer := tilemap.layer(room.map, "Actors")
+    room.data.entities = tilemap.entities(room.map, actors_layer)
     for entity in room.data.entities then
         if entity.identifier == "Miner" then
             if miner == nil then
@@ -69,7 +68,6 @@ end
 fn enter()
     tilemap.register_entity(factories, "Miner", actor.miner.create)
     load_room(0)
-    ui.style(hud, size = vec2(240, 20))
     window.create(768, 480, "Switchback Mine", logical_width = 256, logical_height = 160,
                   scale = window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
     arguments := system.arguments()
@@ -99,14 +97,13 @@ fn update(seconds : float)
             previous := room.map
             load_room(1)
             assert(miner == original and miner.steps == 1 and tilemap.loaded_room(stream, 0) == nil)
-            assert(not resource.valid(previous) and resource.valid(view) and resource.valid(hud))
+            assert(not resource.valid(previous) and resource.valid(view))
         else if frames == 3 then
             print("mine digging and room streaming verified")
             window.close()
         end
     end
     camera.follow(view, miner.position)
-    ui.set_text(hud, "Switchback Mine   |   Level {current + 1}   Ore {ore}")
 end
 
 fn draw()
@@ -132,12 +129,11 @@ fn draw()
     actor.draw(miner)
     draw.camera(nil)
     draw.rect(rect(0, 0, 256, 20), #251820ee)
-    ui.draw(hud)
+    draw.text("Switchback Mine  |  Level {current + 1}  Ore {ore}", vec2(4, 4), #ffe5cb, size = 11)
     draw.text("Arrows to move  /  Hold Space to dig  /  E at the lift", vec2(4, 145), #ffe5cb, size = 8)
 end
 
 fn exit()
-    free(hud)
     free(miner)
     free(factories)
     free(view)

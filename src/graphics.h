@@ -39,7 +39,9 @@ typedef struct Input Input;
 typedef struct Image Image;
 typedef struct Canvas Canvas;
 typedef struct Camera Camera;
-
+typedef enum {
+    CANVAS_WINDOW_DENSITY, CANVAS_FIXED, CANVAS_RESOLUTION_COUNT,
+} CanvasResolution;
 typedef struct {
     Image *image;
     Canvas *canvas;
@@ -89,6 +91,13 @@ typedef struct {
     bool has_filter;
     bool has_region;
 } SpriteDraw;
+
+typedef struct {
+    Rect bounds;
+    Vec2 origin;
+    double rotation;
+    uint32_t tint;
+} PatchDraw;
 
 typedef enum { VIEWPORT_FILTER_NEAREST, VIEWPORT_FILTER_LINEAR, VIEWPORT_FILTER_COUNT } ViewportFilter;
 typedef struct {
@@ -159,6 +168,8 @@ const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events,
 const char *graphics_poll_traced(Graphics *graphics, Input *input, VideoEvents *events, bool *open,
                                  InputTrace *trace, uint64_t now);
 const char *graphics_clear(Graphics *graphics, uint32_t color);
+const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uint32_t color,
+                                  bool *visible, double *scale);
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color);
 const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options);
 const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options);
@@ -175,7 +186,11 @@ GpuBlend graphics_current_blend(Graphics *graphics);
 bool graphics_scissor(Graphics *graphics, Rect *bounds);
 const char *graphics_set_scissor(Graphics *graphics, const Rect *bounds);
 const char *graphics_draw_texture(Graphics *graphics, TextureSource source, TextureSource map, const TextureDraw *options);
+const char *graphics_draw_ninepatch(Graphics *graphics, TextureSource source, Ninepatch patch, const PatchDraw *options);
+const char *graphics_draw_legacy_ninepatch(Graphics *graphics, TextureSource source, Rect borders, const PatchDraw *options);
 Vec2 graphics_source_size(TextureSource source);
+bool graphics_target_linear(const Graphics *graphics);
+Vec2 graphics_align_to_raster(Graphics *graphics, Vec2 position);
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, int radius, Vec2 offset,
                                   bool shadow, uint32_t tint);
 const char *graphics_trail(Graphics *graphics, double retention);
@@ -186,6 +201,7 @@ void graphics_render_metrics(Graphics *graphics, RenderMetrics *metrics);
 AtlasUsage graphics_atlas_usage(const Graphics *graphics);
 const char *graphics_capture(Graphics *graphics, unsigned char *rgba, size_t capacity);
 const char *graphics_screenshot(Graphics *graphics, Image **result);
+const char *graphics_capture_raster(Graphics *graphics, Image **result);
 const char *graphics_icon(Graphics *graphics, const Image *image);
 const char *graphics_notify(Graphics *graphics, bool until_focused);
 const char *graphics_window_size(Graphics *graphics, bool pixels, Vec2 *size);
@@ -220,6 +236,7 @@ const char *graphics_set_size_limit(Graphics *graphics, bool maximum, int width,
 uint32_t graphics_monitor(const Graphics *graphics);
 const char *graphics_set_monitor(Graphics *graphics, uint32_t id);
 const char *graphics_mouse(Graphics *graphics, Vec2 *position);
+bool graphics_has_mouse_focus(const Graphics *graphics);
 const char *graphics_mouse_delta(Graphics *graphics, Vec2 movement, Vec2 *logical);
 const char *graphics_set_letterbox(Graphics *graphics, uint32_t color);
 const char *graphics_set_fps_cap(Graphics *graphics, double fps);
@@ -228,13 +245,15 @@ const char *graphics_driver(const Graphics *graphics);
 uint64_t graphics_draw_count(const Graphics *graphics);
 size_t graphics_atlas_pages(const Graphics *graphics);
 uint64_t graphics_atlas_reclaims(const Graphics *graphics);
-bool canvas_create(Graphics **graphics, int width, int height, bool linear, Canvas **result,
+bool canvas_create(Graphics **graphics, int width, int height, CanvasResolution resolution, ViewportFilter filter, Canvas **result,
                    char *error, size_t capacity);
 void canvas_destroy(Canvas *canvas);
+void canvas_release_handle(Canvas *canvas);
 Vec2 canvas_size(const Canvas *canvas);
+const char *canvas_pixel_size(Canvas *canvas, Vec2 *size);
 bool canvas_linear(const Canvas *canvas);
 const char *canvas_resize(Canvas *canvas, int width, int height);
-void canvas_set_filter(Canvas *canvas, bool linear);
+void canvas_set_filter(Canvas *canvas, ViewportFilter filter);
 const char *canvas_to_image(Canvas *canvas, Image **result);
 
 #endif

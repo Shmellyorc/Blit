@@ -1,6 +1,8 @@
 #include "language_server.h"
+#include "asset_paths.h"
 #include "paths.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -132,6 +134,74 @@ static void diagnostic_code(WireOutput *out, const Diagnostic *diag, const Sourc
     wire_raw(out, "]}");
 }
 
+char *lsp_asset_location(const Program *program, const SemanticReference *reference)
+{
+    const NativeAssetPath *path = reference->asset_path;
+    char *location = NULL;
+    errno = 0;
+    if (path->flags & ASSET_PATH_FILE) {
+        location = asset_path_resolve(path, program->root, reference->asset_root, reference->name, false);
+    }
+    if (!location && (path->flags & ASSET_PATH_DIRECTORY)) {
+        location = asset_path_resolve(path, program->root, reference->asset_root, reference->name, true);
+    }
+    return location;
+}
+
+typedef struct {
+    char *path;
+    unsigned kind;
+} AssetOutput;
+
+typedef struct {
+    AssetOutput *data;
+    size_t count, capacity;
+    bool collected;
+} AssetOutputs;
+
+static int compare_outputs(const void *left, const void *right)
+{
+    const AssetOutput *a = left, *b = right;
+    int order = strcmp(a->path, b->path);
+    return order ? order : (int)a->kind - (int)b->kind;
+}
+
+static void collect_asset_outputs(AssetOutputs *outputs, const Program *program)
+{
+    for (size_t i = 0; i < program->references.count; ++i) {
+        const SemanticReference *write = program->references.data + i;
+        if (!write->asset_path || !(write->asset_path->flags & ASSET_PATH_OUTPUT)) continue;
+        unsigned kinds = write->asset_path->flags;
+        for (unsigned kind = ASSET_PATH_FILE; kind <= ASSET_PATH_DIRECTORY; kind <<= 1) {
+            if (!(kinds & kind)) continue;
+            char *path = asset_path_destination(write->asset_path, program->root, write->asset_root,
+                                                write->name, kind == ASSET_PATH_DIRECTORY);
+            if (path && !VECTOR_PUSH(outputs, ((AssetOutput){path, kind}))) free(path);
+        }
+    }
+    if (outputs->count > 1) qsort(outputs->data, outputs->count, sizeof *outputs->data, compare_outputs);
+    outputs->collected = true;
+}
+
+static bool missing_local_asset(const Program *program, const SemanticReference *reference, AssetOutputs *outputs)
+{
+    const NativeAssetPath *path = reference->asset_path;
+    if (!(path->flags & ASSET_PATH_REQUIRE_LOCAL) || !reference->name.length) return false;
+    char *location = lsp_asset_location(program, reference);
+    bool missing = !location && (errno == ENOENT || errno == ENOTDIR);
+    free(location);
+    if (!missing) return false;
+    bool directory = !(path->flags & ASSET_PATH_FILE);
+    unsigned kind = directory ? ASSET_PATH_DIRECTORY : ASSET_PATH_FILE;
+    char *expected = asset_path_destination(path, program->root, reference->asset_root, reference->name, directory);
+    if (!expected) return true;
+    if (!outputs->collected) collect_asset_outputs(outputs, program);
+    AssetOutput key = {expected, kind};
+    missing = !outputs->count || !bsearch(&key, outputs->data, outputs->count, sizeof key, compare_outputs);
+    free(expected);
+    return missing;
+}
+
 static bool publish(LanguageServer *server, const EditorDocument *doc, bool clear)
 {
     WireOutput out = {0};
@@ -143,10 +213,11 @@ static bool publish(LanguageServer *server, const EditorDocument *doc, bool clea
     }
     wire_raw(&out, ",\"diagnostics\":[");
     if (!clear) {
-        Program program = {0};
+        Program program = {.analyze_assets = true};
         Diagnostic diag = {0};
         Source source = lsp_source(doc);
-        lsp_compile(server, doc->path, false, &program, &diag);
+        bool complete = lsp_compile(server, doc->path, true, &program, &diag);
+        AssetOutputs outputs = {0};
         bool comma = false;
         for (size_t i = 0; i < program.warnings.count; ++i) {
             const Diagnostic *warning = &program.warnings.data[i];
@@ -158,12 +229,25 @@ static bool publish(LanguageServer *server, const EditorDocument *doc, bool clea
                 comma = true;
             }
         }
+        for (size_t i = 0; complete && i < program.references.count; ++i) {
+            const SemanticReference *ref = program.references.data + i;
+            if (ref->asset_path && !strcmp(ref->source->path, doc->path) && missing_local_asset(&program, ref, &outputs)) {
+                Diagnostic missing = {0};
+                diagnostic_set(&missing, ref->source, ref->span, "BL3101", "local asset path does not exist");
+                missing.warning = true;
+                if (comma) wire_raw(&out, ",");
+                diagnostic_code(&out, &missing, &source);
+                comma = true;
+            }
+        }
         if (diag.code) {
             if (comma) {
                 wire_raw(&out, ",");
             }
             diagnostic_code(&out, &diag, &source);
         }
+        for (size_t i = 0; i < outputs.count; ++i) free(outputs.data[i].path);
+        free(outputs.data);
         program_destroy(&program);
     }
     wire_raw(&out, "]}}");
@@ -295,6 +379,14 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
     if (uri.length && !server->root) {
         return send_error(id, -32602, "workspace root must be an existing local directory");
     }
+    Value options = wire_get(heap, params, "initializationOptions");
+    Value builtins = wire_get(heap, options, "builtinDocuments");
+    server->builtin_documents = builtins.kind == VALUE_BOOL && builtins.as.boolean;
+    Value path_command = wire_get(heap, options, "assetPathCompletionCommand");
+    if (wire_text(path_command).length) {
+        value_retain(path_command);
+        server->asset_path_completion_command = path_command;
+    }
     server->initialized = true;
     WireOutput out = {0};
     response(&out, id);
@@ -302,7 +394,7 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
                    "\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},"
                    "\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,"
                    "\"renameProvider\":{\"prepareProvider\":true},\"documentFormattingProvider\":true,"
-                   "\"completionProvider\":{\"triggerCharacters\":[\".\",\"/\",\"\\\"\"]},"
+                   "\"completionProvider\":{\"triggerCharacters\":[\".\",\"/\",\"\\\"\",\",\",\"=\"]},"
                    "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]}}}}");
     return wire_send(stdout, &out);
 }
@@ -338,6 +430,16 @@ static bool dispatch(LanguageServer *server, Heap *heap, Value root, bool *exit)
     if (equals(method, "shutdown")) {
         server->shutdown = true;
         wire_raw(&out, "null");
+    } else if (equals(method, "blit/builtinReference")) {
+        WireOutput markdown = {0};
+        bool found = lsp_builtin_reference(wire_text(wire_get(heap, params, "type")), &markdown);
+        if (!found || markdown.failed) {
+            string_builder_destroy(&markdown.builder);
+            string_builder_destroy(&out.builder);
+            return send_error(id, found ? -32603 : -32602, found ? "cannot build reference" : "unknown built-in type");
+        }
+        wire_string(&out, string_text(markdown.builder.string));
+        string_builder_destroy(&markdown.builder);
     } else {
         Value object = wire_get(heap, params, "textDocument");
         Text uri = wire_text(wire_get(heap, object, "uri"));
@@ -355,13 +457,27 @@ static bool dispatch(LanguageServer *server, Heap *heap, Value root, bool *exit)
 
 int blit_cli(int argc, char **argv)
 {
+    if (argc == 3 && strcmp(argv[1], "--builtin") == 0) {
+        WireOutput markdown = {0};
+        bool found = lsp_builtin_reference(text_from_cstr(argv[2]), &markdown);
+        if (found && !markdown.failed) {
+            Text contents = string_text(markdown.builder.string);
+            size_t written = fwrite(contents.data, 1, contents.length, stdout);
+            string_builder_destroy(&markdown.builder);
+            return written == contents.length ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        string_builder_destroy(&markdown.builder);
+        fputs(found ? "cannot build reference\n" : "unknown built-in type\n", stderr);
+        return EXIT_FAILURE;
+    }
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {
         fputs("Usage: blitls [--stdio]\n"
-              "Run the Blit language server using JSON-RPC over standard input and output.\n", stdout);
+              "       blitls --builtin TYPE\n"
+              "Run the language server over standard input and output or print a built-in API reference.\n", stdout);
         return EXIT_SUCCESS;
     }
     if (argc != 1 && (argc != 2 || strcmp(argv[1], "--stdio") != 0)) {
-        fputs("Usage: blitls [--stdio]\n", stderr);
+        fputs("Usage: blitls [--stdio]\n       blitls --builtin TYPE\n", stderr);
         return 2;
     }
     if (!wire_binary_stdio()) {
@@ -400,6 +516,7 @@ int blit_cli(int argc, char **argv)
     }
     free(server.data);
     free(server.root);
+    value_release(server.asset_path_completion_command);
     free(buffer);
     return exit && server.shutdown ? EXIT_SUCCESS : EXIT_FAILURE;
 }

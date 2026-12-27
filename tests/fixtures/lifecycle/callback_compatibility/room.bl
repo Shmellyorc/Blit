@@ -1,0 +1,17 @@
+import "./ordinary.bl" as ordinary
+item := ordinary.actor()
+fn enter()
+    ordinary.scene_entered()
+end
+fn update(dt : number)
+    assert(item.updates == 0 and item.draws == 0)
+    ordinary.scene_updated()
+end
+fn draw()
+    assert(item.updates == 0 and item.draws == 0)
+    ordinary.scene_drawn()
+end
+fn exit()
+    assert(item.updates == 0 and item.draws == 0)
+    ordinary.scene_exited()
+end

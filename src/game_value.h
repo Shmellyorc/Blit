@@ -6,11 +6,12 @@
 bool game_value_type(Type type);
 Value value_vec2(double x, double y);
 Value value_color(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+const char *color_constructor_error(unsigned channels);
 uint32_t color_lerp(uint32_t from, uint32_t to, double ratio);
 uint32_t color_multiply(uint32_t first, uint32_t second);
 Value color_literal(Text text);
-Type game_member_type(Type type, Text name);
 NativeMember game_member_at(Type type, size_t index);
+const struct ParameterInfo *game_vector_parameter(VectorMethod method);
 size_t game_member_count(Type type);
 double vec2_distance(Vec2 first, Vec2 second);
 const char *game_member(Value receiver, Text name, Value *result);

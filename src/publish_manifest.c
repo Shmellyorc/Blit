@@ -2,6 +2,7 @@
 #include "archive.h"
 #include "paths.h"
 #include "platform.h"
+#include "project_manifest.h"
 #include "semver.h"
 #include "wire.h"
 
@@ -17,6 +18,8 @@ static const char *const target_names[] = {
     [PUBLISH_WINDOWS_X64] = "windows-x64",
     [PUBLISH_WINDOWS_ARM64] = "windows-arm64",
     [PUBLISH_MACOS_UNIVERSAL] = "macos-universal",
+    [PUBLISH_WEB_WASM32] = "web-wasm32",
+    [PUBLISH_WEB_WASM64] = "web-wasm64",
 };
 
 const char *publish_target_name(PublishTarget target)
@@ -54,6 +57,7 @@ HostPlatform publish_target_platform(PublishTarget target)
     case PUBLISH_LINUX_X64: case PUBLISH_LINUX_ARM64: return HOST_LINUX;
     case PUBLISH_WINDOWS_X64: case PUBLISH_WINDOWS_ARM64: return HOST_WINDOWS;
     case PUBLISH_MACOS_UNIVERSAL: return HOST_MACOS;
+    case PUBLISH_WEB_WASM32: case PUBLISH_WEB_WASM64: return HOST_WEB;
     default: return HOST_UNKNOWN;
     }
 }
@@ -295,11 +299,51 @@ static bool profile_name_valid(Text name)
     return true;
 }
 
+static const struct {
+    const char *name;
+    uint32_t mib[2];
+} memory_modes[PUBLISH_MEMORY_COUNT] = {
+#define BLIT_WEB_MEMORY(id, name, wasm32, wasm64) [PUBLISH_MEMORY_##id] = {#name, {wasm32, wasm64}},
+#include "publish_memory.def"
+#undef BLIT_WEB_MEMORY
+};
+
+const char *publish_memory_name(PublishMemory memory)
+{
+    return memory_modes[memory].name;
+}
+
+uint32_t publish_memory_pages(PublishTarget target, PublishMemory memory)
+{
+    return memory_modes[memory].mib[target == PUBLISH_WEB_WASM64] * 16;
+}
+
+PublishMemory publish_memory_variant(PublishTarget target, PublishMemory memory)
+{
+    uint32_t pages = publish_memory_pages(target, memory);
+    for (PublishMemory mode = PUBLISH_MEMORY_NORMAL; mode < memory; ++mode) {
+        if (publish_memory_pages(target, mode) == pages) {
+            return mode;
+        }
+    }
+    return memory;
+}
+
+static PublishMemory parse_memory_mode(Text name)
+{
+    for (PublishMemory mode = PUBLISH_MEMORY_NORMAL; mode < PUBLISH_MEMORY_COUNT; ++mode) {
+        if (text_equal(name, text_from_cstr(publish_memory_name(mode)))) {
+            return mode;
+        }
+    }
+    return PUBLISH_MEMORY_COUNT;
+}
+
 static bool read_profiles(PublishManifest *m, Value object, Diagnostic *diag)
 {
     static const ManifestField fields[] = {
         {"target", VALUE_STRING}, {"tags", VALUE_ARRAY}, {"entry", VALUE_STRING}, {"mode", VALUE_STRING},
-        {"assets", VALUE_DICT}, {"package", VALUE_DICT}, {"scripts", VALUE_ARRAY},
+        {"assets", VALUE_DICT}, {"package", VALUE_DICT}, {"scripts", VALUE_ARRAY}, {"memory", VALUE_STRING},
     };
     Heap *heap = &m->heap;
     size_t count = wire_count(heap, object);
@@ -333,6 +377,18 @@ static bool read_profiles(PublishManifest *m, Value object, Diagnostic *diag)
         }
         PublishProfile *profile = &profiles[i];
         *profile = (PublishProfile){.name = name, .target = target, .settings = m->settings};
+        Value memory = wire_get(heap, entry.value, "memory");
+        if (memory.kind != VALUE_NIL) {
+            char memory_field[sizeof field + sizeof ".memory"];
+            snprintf(memory_field, sizeof memory_field, "%s.memory", field);
+            if (publish_target_platform(target) != HOST_WEB) {
+                return invalid(m, diag, memory_field, "is only supported for browser targets");
+            }
+            profile->settings.memory = parse_memory_mode(wire_text(memory));
+            if (profile->settings.memory == PUBLISH_MEMORY_COUNT) {
+                return invalid(m, diag, memory_field, "must be low, normal, high or maximum");
+            }
+        }
         const char *error = feature_tags_read(heap, &m->arena, wire_get(heap, entry.value, "tags"),
                                               publish_target_platform(target), false, &profile->tags);
         if (error) {
@@ -436,6 +492,7 @@ static bool read_manifest(PublishManifest *m, Value object, bool xpack, Diagnost
         {"description", VALUE_STRING}, {"icon", VALUE_STRING}, {"entry", VALUE_STRING}, {"output", VALUE_STRING},
         {"mode", VALUE_STRING}, {"targets", VALUE_ARRAY}, {"assets", VALUE_DICT}, {"package", VALUE_DICT},
         {"windows", VALUE_DICT}, {"macos", VALUE_DICT}, {"scripts", VALUE_ARRAY},
+        {"$schema", VALUE_STRING}, {"ui", VALUE_DICT},
     };
     static const ManifestField pack_fields[] = {
         {"name", VALUE_STRING}, {"id", VALUE_STRING}, {"version", VALUE_STRING}, {"author", VALUE_STRING},
@@ -447,7 +504,7 @@ static bool read_manifest(PublishManifest *m, Value object, bool xpack, Diagnost
     static const ManifestField windows_fields[] = {{"console", VALUE_BOOL}};
     static const ManifestField mac_fields[] = {{"category", VALUE_STRING}};
     if (xpack ? !VALID_OBJECT(m, object, "xpack.json", pack_fields, diag) :
-                !VALID_OBJECT(m, object, "publish.json", main_fields, diag)) {
+                !VALID_OBJECT(m, object, "project manifest", main_fields, diag)) {
         return false;
     }
     Heap *heap = &m->heap;
@@ -519,7 +576,7 @@ bool publish_manifest_load(PublishManifest *m, const char *path, Text default_na
     FileStream input;
     int error = file_open(path, FILE_MODE_READ, &input);
     if (error == ENOENT) {
-        return !xpack || invalid(m, diag, "xpack.json", "is required to build an XPack");
+        return (!xpack && !project_manifest_canonical(path)) || invalid(m, diag, path, "does not exist");
     }
     FileBytes bytes = {0};
     if (!error) {
@@ -547,6 +604,10 @@ bool publish_manifest_decode(PublishManifest *m, const char *path, FileBytes byt
     }
     m->source.data = (const char *)m->bytes.data;
     m->source.length = m->bytes.count;
+    if (m->source.length >= 3 && memcmp(m->source.data, "\xef\xbb\xbf", 3) == 0) {
+        m->source.data += 3;
+        m->source.length -= 3;
+    }
     Value object;
     size_t position = 0;
     const char *failure = json_parse(&m->heap, (Text){m->source.data, m->source.length}, 0,
@@ -555,6 +616,7 @@ bool publish_manifest_decode(PublishManifest *m, const char *path, FileBytes byt
         diagnostic_set(diag, &m->source, (Span){position, position}, "BL4101", "%s", failure);
         return false;
     }
+    m->document = object;
     return read_manifest(m, object, xpack, diag);
 }
 

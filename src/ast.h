@@ -25,6 +25,7 @@ typedef struct Parameter {
     Text name;
     Type type;
     Span span;
+    Node *default_value;
     struct Parameter *next;
 } Parameter;
 
@@ -39,8 +40,11 @@ typedef struct Field {
     Text name;
     Span span;
     Type type;
-    Node *key;
-    Node *value;
+    union {
+        Node *key;
+        const struct Symbol *included;
+    };
+    Node *value; // NULL for a named dictionary inclusion; type is its target.
     struct Field *next;
 } Field;
 
@@ -60,7 +64,6 @@ struct Node {
     union {
         Text text;
         bool boolean;
-        Type default_type;
         struct { TokenKind op; Span op_span; Node *operand; } unary;
         struct { TokenKind op; Span op_span; Node *left; Node *right; } binary;
         struct { Node *object; Text name; Span name_span; } member;
@@ -76,6 +79,7 @@ struct Node {
             Span owner_span;
             Parameter *parameters;
             Type result;
+            bool receiver;
             bool implicit_result;
             Node *body;
             bool exported;
@@ -90,7 +94,7 @@ struct Node {
         } declaration;
         struct { Node *target; TokenKind op; Span op_span; Node *value; } assignment;
         Node *expression;
-        struct { Node *condition; Node *yes; Node *no; } branch;
+        struct { Node *condition; Node *yes; Node *no; Node *else_if; } branch;
         struct { Node *selector; SwitchCase *cases; Node *otherwise; } selection;
         struct { Node *body; Node *handler; Text name; Span name_span; } attempt;
         struct {
@@ -117,10 +121,28 @@ typedef struct {
 typedef struct {
     SyntaxSpans blocks;
     SyntaxSpans prefix_operators;
+    SyntaxSpans receiver_modifiers;
 } SourceLayout;
 
+typedef struct {
+    Span span;
+    Type type;
+} BuiltinTypeUse;
+
+typedef struct {
+    BuiltinTypeUse *data;
+    size_t count;
+    size_t capacity;
+} BuiltinTypeUses;
+
+typedef struct {
+    SourceLayout *layout;
+    BuiltinTypeUses *builtin_types;
+    bool recover_calls;
+} SourceParseOptions;
+
 bool parse_source(const Source *source, Arena *arena, Types *types, Diagnostic *diag, Node **statements);
-bool parse_source_layout(const Source *source, Arena *arena, Types *types, Diagnostic *diag,
-                         Node **statements, SourceLayout *layout);
+bool parse_source_options(const Source *source, Arena *arena, Types *types, Diagnostic *diag,
+                          Node **statements, SourceParseOptions options);
 
 #endif

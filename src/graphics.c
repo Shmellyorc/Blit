@@ -17,9 +17,31 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/html5.h>
+#include "webgl_draw.h"
+
+typedef enum {
+    WEBGPU_NO_API,
+    WEBGPU_NO_ADAPTER,
+    WEBGPU_HAS_ADAPTER,
+} BrowserWebGPU;
+
+EM_JS(int, browser_webgpu_support, (int no_api, int no_adapter, int has_adapter), {
+    if (!navigator.gpu) {
+        return no_api;
+    }
+    return Module['blitWebGL'] ? no_adapter : has_adapter;
+})
+#endif
+
 typedef struct ClipLayer {
     GpuTexture *texture;
     uint8_t *pixels;
+    SDL_Rect coverage;
+    ClipSpec spec;
+    void *geometry;
     struct ClipLayer *next;
 } ClipLayer;
 
@@ -30,15 +52,19 @@ typedef struct {
     uint64_t generation;
     int width;
     int height;
+    Vec2 scale;
     GpuBlend blend;
-    SDL_Rect scissor;
+    Rect scissor;
     bool scissor_enabled;
 } RenderSurface;
 
 struct Canvas {
     Graphics *graphics;
     RenderSurface surface;
-    bool linear;
+    int logical_width;
+    int logical_height;
+    CanvasResolution resolution;
+    ViewportFilter filter;
 };
 
 struct Graphics {
@@ -49,10 +75,15 @@ struct Graphics {
     SDL_Cursor *cursor;
     SDL_GPUDevice *device;
     RenderSurface screen;
+    Viewport viewport;
+    SDL_Rect screen_area; // Drawable pixel coordinates of the window raster.
     Canvas *canvas;
     Canvas filter;
+    Canvas filter_spare;
     CameraTransform transform;
     SDL_GPUCommandBuffer *commands;
+    uint64_t first_command_draw;
+    unsigned command_draw_limit;
     GpuDraw drawing;
     Atlas atlas;
     GpuVertex *vertices;
@@ -70,9 +101,13 @@ struct Graphics {
 
 static const char *no_window = "no window is open";
 
-enum { VERTEX_BATCH_LIMIT = 32766 };
+enum { VERTEX_BATCH_LIMIT = 32766, D3D12_SAMPLER_HEAP_SIZE = 2048, BLUR_SPARE_PIXEL_LIMIT = 256 * 256 };
 static const char *flush_batch(Graphics *graphics);
 static void drop_window(Graphics *graphics);
+static const char *configure_screen(Graphics *graphics, int width, int height, ViewportMode mode);
+static const char *sync_screen(Graphics *graphics);
+static const char *sync_canvas(Canvas *canvas);
+static int scissor_edge(double edge, int limit);
 
 static const char *gpu_error(Graphics *graphics)
 {
@@ -95,9 +130,18 @@ static void free_clips(ClipLayer *clip)
         ClipLayer *next = clip->next;
         gpu_texture_release(clip->texture);
         free(clip->pixels);
+        free(clip->geometry);
         free(clip);
         clip = next;
     }
+}
+
+static void release_surface(RenderSurface *surface)
+{
+    gpu_texture_release(surface->texture);
+    gpu_texture_release(surface->backdrop);
+    free_clips(surface->clips);
+    *surface = (RenderSurface){0};
 }
 
 static SDL_FColor rgba(uint32_t color)
@@ -121,7 +165,7 @@ static GpuTexture *create_target_texture(Graphics *graphics, int width, int heig
         .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
         .width = (Uint32)width, .height = (Uint32)height, .layer_count_or_depth = 1, .num_levels = 1,
     };
-    return gpu_texture_create(graphics->device, &info);
+    return gpu_texture_create(&graphics->drawing, &info);
 }
 
 static RenderSurface *drawing_surface(Graphics *graphics)
@@ -129,13 +173,20 @@ static RenderSurface *drawing_surface(Graphics *graphics)
     if (!graphics) {
         return NULL;
     }
-    return graphics->canvas ? &graphics->canvas->surface : graphics->screen.texture ? &graphics->screen : NULL;
+    if (graphics->canvas) return &graphics->canvas->surface;
+    return graphics->screen.texture ? &graphics->screen : NULL;
 }
 
 static const char *record(Graphics *graphics)
 {
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        return NULL;
+    }
+#endif
     if (!graphics->commands) {
         graphics->commands = SDL_AcquireGPUCommandBuffer(graphics->device);
+        graphics->first_command_draw = graphics->drawing.draw_calls;
     }
     return graphics->commands ? NULL : gpu_error(graphics);
 }
@@ -155,6 +206,18 @@ static void record_completion(Graphics *graphics, bool timed, uint64_t started, 
 
 static const char *submit(Graphics *graphics)
 {
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        if (graphics->atlas.recording) {
+            // The next upload runs after earlier draws on the same GL command stream.
+            graphics->atlas.completed = ++graphics->atlas.submitted;
+            graphics->atlas.recording = false;
+        }
+        bool ok = webgl_context_alive(graphics->drawing.webgl);
+        record_completion(graphics, false, 0, ok);
+        return ok ? NULL : gpu_error(graphics);
+    }
+#endif
     SDL_GPUCommandBuffer *commands = graphics->commands;
     graphics->commands = NULL;
     if (!commands) {
@@ -187,9 +250,23 @@ static const char *submit(Graphics *graphics)
     return gpu_error(graphics);
 }
 
+static const char *reserve_command_draws(Graphics *graphics, unsigned count)
+{
+    if (!graphics->command_draw_limit || !graphics->commands ||
+        graphics->drawing.draw_calls - graphics->first_command_draw + count <= graphics->command_draw_limit) {
+        return NULL;
+    }
+    const char *failure = submit(graphics);
+    return failure ? failure : record(graphics);
+}
+
 bool graphics_start_video(void)
 {
     SDL_SetMainReady();
+    SDL_SetHintWithPriority(SDL_HINT_IME_IMPLEMENTED_UI, "composition", SDL_HINT_DEFAULT);
+#ifdef __EMSCRIPTEN__
+    SDL_SetHintWithPriority(SDL_HINT_EMSCRIPTEN_CANVAS_SELECTOR, "#blit-canvas", SDL_HINT_DEFAULT);
+#endif
     return SDL_InitSubSystem(SDL_INIT_VIDEO);
 }
 
@@ -213,12 +290,47 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
         free(graphics);
         return false;
     }
+#ifdef __EMSCRIPTEN__
+    BrowserWebGPU support = (BrowserWebGPU)browser_webgpu_support(WEBGPU_NO_API, WEBGPU_NO_ADAPTER, WEBGPU_HAS_ADAPTER);
+    if (support == WEBGPU_HAS_ADAPTER) {
+        graphics->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_WGSL, false, "webgpu");
+        if (!graphics->device) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "WebGPU device unavailable, trying WebGL 2: %s", SDL_GetError());
+        }
+    }
+    bool ready;
+    if (graphics->device) {
+        ready = gpu_draw_init(&graphics->drawing, graphics->device);
+    } else {
+        graphics->drawing.webgl = webgl_create();
+        ready = graphics->drawing.webgl != NULL;
+    }
+#else
     graphics->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL |
                                            SDL_GPU_SHADERFORMAT_MSL, false, NULL);
-    if (!graphics->device || !gpu_draw_init(&graphics->drawing, graphics->device)) {
+    bool ready = graphics->device && gpu_draw_init(&graphics->drawing, graphics->device);
+#endif
+    if (!ready) {
+#ifdef __EMSCRIPTEN__
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", SDL_GetError());
+        const char *message = "The game could not initialize WebGPU.";
+        if (support == WEBGPU_NO_API) {
+            message = "WebGPU is unavailable in this browser. WebGL 2 could not start.";
+        } else if (support == WEBGPU_NO_ADAPTER) {
+            message = "The browser could not find a compatible WebGPU adapter. WebGL 2 could not start.";
+        } else if (!graphics->device) {
+            message = "The game could not initialize WebGPU. WebGL 2 could not start.";
+        }
+        snprintf(error, capacity, "%s", message);
+#else
         snprintf(error, capacity, "%s", SDL_GetError());
+#endif
         graphics_destroy(graphics);
         return false;
+    }
+    if (graphics->device && strcmp(SDL_GetGPUDeviceDriver(graphics->device), "direct3d12") == 0) {
+        // SDL 3.4.22 can overrun the sampler heap when only part of a draw's table fits.
+        graphics->command_draw_limit = D3D12_SAMPLER_HEAP_SIZE / GPU_DRAW_SAMPLERS;
     }
     graphics->generation = 1;
     graphics->atlas.draw = &graphics->drawing;
@@ -228,6 +340,15 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
 
 static const char *present_mode(Graphics *graphics, bool vsync)
 {
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        if (!vsync) {
+            return "this display requires VSync";
+        }
+        graphics->presentation.vsync = true;
+        return NULL;
+    }
+#endif
     SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
     if (!vsync) {
         mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
@@ -263,9 +384,14 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
         return false;
     }
     SDL_WindowFlags flags = SDL_WINDOW_HIDDEN;
+#ifdef __EMSCRIPTEN__
+    // Match the canvas backing size to the browser content area as it changes.
+    flags |= SDL_WINDOW_RESIZABLE;
+#else
     if (config->resizable) {
         flags |= SDL_WINDOW_RESIZABLE;
     }
+#endif
     if (config->high_dpi) {
         flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
     }
@@ -275,20 +401,25 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
         failure = gpu_error(graphics);
     }
     if (!failure) {
-        if (!SDL_ClaimWindowForGPUDevice(graphics->device, window)) {
+        if (graphics->device && !SDL_ClaimWindowForGPUDevice(graphics->device, window)) {
+#ifdef __EMSCRIPTEN__
+            SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", SDL_GetError());
+            failure = "The game could not initialize the GPU.";
+#else
             failure = gpu_error(graphics);
+#endif
         } else {
             graphics->window = window;
-            if (!config->vsync) {
+            if (!config->vsync && graphics->device) {
                 failure = present_mode(graphics, false);
             }
         }
     }
+    if (!failure && !config->hidden && !SDL_ShowWindow(window)) {
+        failure = gpu_error(graphics);
+    }
     if (!failure) {
-        graphics->screen.texture = create_target_texture(graphics, config->logical_width, config->logical_height);
-        if (!graphics->screen.texture || (!config->hidden && !SDL_ShowWindow(window))) {
-            failure = gpu_error(graphics);
-        }
+        failure = configure_screen(graphics, config->logical_width, config->logical_height, config->mode);
     }
     if (failure) {
         snprintf(error, capacity, "%s", failure);
@@ -302,9 +433,7 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
         }
         return false;
     }
-    graphics->screen.width = config->logical_width;
-    graphics->screen.height = config->logical_height;
-    graphics->presentation = (WindowPresentation){.scale = config->mode, .vsync = config->vsync};
+    graphics->presentation = (WindowPresentation){.scale = config->mode, .vsync = !graphics->device || config->vsync};
     graphics->viewport_filter = config->has_filter ? config->filter : VIEWPORT_FILTER_NEAREST;
     graphics->display = SDL_GetDisplayForWindow(window);
     graphics->defer_close = false;
@@ -324,18 +453,17 @@ static void drop_window(Graphics *graphics)
     if (!graphics_is_open(graphics)) {
         return;
     }
-    if (graphics->screen.texture) {
-        gpu_texture_release(graphics->screen.texture);
-        gpu_texture_release(graphics->screen.backdrop);
-        free_clips(graphics->screen.clips);
-        graphics->screen = (RenderSurface){0};
-    }
+    release_surface(&graphics->screen);
+    graphics->viewport = (Viewport){0};
+    graphics->screen_area = (SDL_Rect){0};
     if (graphics->cursor) {
         SDL_SetCursor(SDL_GetDefaultCursor());
         SDL_DestroyCursor(graphics->cursor);
         graphics->cursor = NULL;
     }
-    SDL_ReleaseWindowFromGPUDevice(graphics->device, graphics->window);
+    if (graphics->device) {
+        SDL_ReleaseWindowFromGPUDevice(graphics->device, graphics->window);
+    }
     SDL_DestroyWindow(graphics->window);
     graphics->window = NULL;
     graphics->display = 0;
@@ -366,10 +494,11 @@ void graphics_destroy(Graphics *graphics)
         }
         discard_batch(graphics);
         drop_window(graphics);
+        release_surface(&graphics->filter.surface);
+        release_surface(&graphics->filter_spare.surface);
+        atlas_destroy(&graphics->atlas);
+        gpu_draw_destroy(&graphics->drawing);
         if (graphics->device) {
-            gpu_texture_release(graphics->filter.surface.texture);
-            atlas_destroy(&graphics->atlas);
-            gpu_draw_destroy(&graphics->drawing);
             SDL_DestroyGPUDevice(graphics->device);
         }
         free(graphics->vertices);
@@ -511,7 +640,11 @@ static const char *poll_events(Graphics *graphics, Input *input, VideoEvents *ev
             return failure;
         }
     }
+#ifdef __EMSCRIPTEN__
+    return input_browser_gamepad_axes(input, trace);
+#else
     return NULL;
+#endif
 }
 
 const char *graphics_poll_traced(Graphics *graphics, Input *input, VideoEvents *events, bool *open,
@@ -522,6 +655,9 @@ const char *graphics_poll_traced(Graphics *graphics, Input *input, VideoEvents *
     const char *error = recording ? input_trace_begin(trace, now) : NULL;
     if (!error) {
         error = poll_events(graphics, input, events, open, trace);
+    }
+    if (!error && *open) {
+        error = sync_screen(graphics);
     }
     if (error || !trace) {
         return error;
@@ -555,6 +691,13 @@ static const char *clear_surface(Graphics *graphics, RenderSurface *surface, uin
     if (failure) {
         return failure;
     }
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        webgl_clear(surface->texture, rgba(color));
+        surface->generation = graphics->generation;
+        return NULL;
+    }
+#endif
     SDL_GPUColorTargetInfo target = {
         .texture = surface->texture->handle, .clear_color = rgba(color), .load_op = SDL_GPU_LOADOP_CLEAR,
         .store_op = SDL_GPU_STOREOP_STORE, .cycle = true,
@@ -586,7 +729,7 @@ static const char *ensure_surface(Graphics *graphics, RenderSurface *surface)
     return surface->generation == graphics->generation ? record(graphics) : clear_surface(graphics, surface, 0);
 }
 
-static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, bool *visible)
+static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, SDL_Rect clip, bool *visible)
 {
     const GpuVertex *vertices = graphics->vertices;
     float left = vertices[0].x, right = left, top = vertices[0].y, bottom = top;
@@ -597,10 +740,10 @@ static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, bool *visi
         bottom = fminf(bottom, vertices[i].y);
     }
     double xscale = surface->width * 0.5, yscale = surface->height * 0.5;
-    Uint32 x = (Uint32)floor(fmax(0, fmin(surface->width, (1.0 + left) * xscale)));
-    Uint32 y = (Uint32)floor(fmax(0, fmin(surface->height, (1.0 - top) * yscale)));
-    Uint32 end_x = (Uint32)ceil(fmax(0, fmin(surface->width, (1.0 + right) * xscale)));
-    Uint32 end_y = (Uint32)ceil(fmax(0, fmin(surface->height, (1.0 - bottom) * yscale)));
+    Uint32 x = (Uint32)floor(fmax(clip.x, fmin(clip.x + clip.w, (1.0 + left) * xscale)));
+    Uint32 y = (Uint32)floor(fmax(clip.y, fmin(clip.y + clip.h, (1.0 - top) * yscale)));
+    Uint32 end_x = (Uint32)ceil(fmax(clip.x, fmin(clip.x + clip.w, (1.0 + right) * xscale)));
+    Uint32 end_y = (Uint32)ceil(fmax(clip.y, fmin(clip.y + clip.h, (1.0 - bottom) * yscale)));
     *visible = x < end_x && y < end_y;
     if (!*visible) {
         return true;
@@ -611,11 +754,17 @@ static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, bool *visi
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)surface->width, .height = (Uint32)surface->height,
             .layer_count_or_depth = 1, .num_levels = 1,
         };
-        surface->backdrop = gpu_texture_create(graphics->device, &info);
+        surface->backdrop = gpu_texture_create(&graphics->drawing, &info);
         if (!surface->backdrop) {
             return false;
         }
     }
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        webgl_copy(surface->texture, surface->backdrop, (int)x, (int)y, (int)(end_x - x), (int)(end_y - y));
+        return true;
+    }
+#endif
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(graphics->commands);
     if (!copy) {
         return false;
@@ -627,6 +776,57 @@ static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, bool *visi
     return true;
 }
 
+static Vec2 raster_origin(const Graphics *graphics)
+{
+    return (Vec2){graphics->viewport.frame.x - graphics->screen_area.x,
+                  graphics->viewport.frame.y - graphics->screen_area.y};
+}
+
+Vec2 graphics_align_to_raster(Graphics *graphics, Vec2 position)
+{
+    Vec2 origin = {0}, scale = {1, 1};
+    const RenderSurface *surface = drawing_surface(graphics);
+    if (surface) {
+        scale = surface->scale;
+        if (surface == &graphics->screen) {
+            origin = raster_origin(graphics);
+        }
+    }
+    return (Vec2){(floor(origin.x + position.x * scale.x + 0.5) - origin.x) / scale.x,
+                  (floor(origin.y + position.y * scale.y + 0.5) - origin.y) / scale.y};
+}
+
+static Vec2 raster_point(const Graphics *graphics, const RenderSurface *surface, Vec2 logical)
+{
+    Vec2 origin = surface == &graphics->screen ? raster_origin(graphics) : (Vec2){0};
+    return (Vec2){origin.x + logical.x * surface->scale.x,
+                  origin.y + logical.y * surface->scale.y};
+}
+
+static SDL_Rect surface_scissor(const Graphics *graphics, const RenderSurface *surface)
+{
+    Rect bounds = surface->scissor;
+    Vec2 first = raster_point(graphics, surface, (Vec2){bounds.x, bounds.y});
+    Vec2 last = raster_point(graphics, surface, (Vec2){bounds.x + bounds.width, bounds.y + bounds.height});
+    int x = scissor_edge(first.x, surface->width), y = scissor_edge(first.y, surface->height);
+    return (SDL_Rect){x, y, scissor_edge(last.x, surface->width) - x, scissor_edge(last.y, surface->height) - y};
+}
+
+static SDL_Rect intersect_clip(SDL_Rect first, SDL_Rect second)
+{
+    SDL_Rect intersection;
+    return SDL_GetRectIntersection(&first, &second, &intersection) ? intersection : (SDL_Rect){0};
+}
+
+static SDL_Rect drawing_clip(const Graphics *graphics, const RenderSurface *surface)
+{
+    if (surface->scissor_enabled) {
+        SDL_Rect scissor = surface_scissor(graphics, surface);
+        return surface->clips ? intersect_clip(scissor, surface->clips->coverage) : scissor;
+    }
+    return surface->clips ? surface->clips->coverage : (SDL_Rect){0, 0, surface->width, surface->height};
+}
+
 static const char *flush_effect(Graphics *graphics, const float *effect)
 {
     if (!graphics->vertex_count) {
@@ -634,19 +834,21 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
         return NULL;
     }
     RenderSurface *surface = drawing_surface(graphics);
-    if (surface->scissor_enabled && (!surface->scissor.w || !surface->scissor.h)) {
+    SDL_Rect scissor = drawing_clip(graphics, surface);
+    if (!scissor.w || !scissor.h) {
         discard_batch(graphics);
         return NULL;
     }
-    const char *failure = ensure_surface(graphics, surface);
+    const char *failure = reserve_command_draws(graphics, 1);
+    if (!failure) {
+        failure = ensure_surface(graphics, surface);
+    }
     if (failure) {
         return failure;
     }
-    SDL_GPUColorTargetInfo target = {
-        .texture = surface->texture->handle, .load_op = SDL_GPU_LOADOP_LOAD, .store_op = SDL_GPU_STOREOP_STORE,
-    };
+    GpuTarget target = {.texture = surface->texture, .width = surface->width, .height = surface->height};
     bool visible = true;
-    if (surface->blend >= BLEND_REPLACE && !copy_backdrop(graphics, surface, &visible)) {
+    if (surface->blend >= BLEND_REPLACE && !copy_backdrop(graphics, surface, scissor, &visible)) {
         return gpu_error(graphics);
     }
     if (!visible) {
@@ -657,7 +859,7 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
         .clip = surface->clips ? surface->clips->texture : NULL,
         .backdrop = surface->blend >= BLEND_REPLACE ? surface->backdrop : NULL,
         .width = surface->width, .height = surface->height, .blend = surface->blend, .effect = effect,
-        .scissor = surface->scissor_enabled ? &surface->scissor : NULL,
+        .scissor = surface->scissor_enabled || surface->clips ? &scissor : NULL,
     };
     if (!gpu_draw_triangles(&graphics->drawing, graphics->commands, target, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
                             graphics->sources, graphics->source_count, false, &composition,
@@ -721,19 +923,74 @@ static const char *reserve_batch(Graphics *graphics, size_t count, GpuTexture *t
     return NULL;
 }
 
-static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int texture_width, int texture_height,
-                               Rect source, bool rotated, const SpriteDraw *options)
+static unsigned clip_edges(SDL_Rect clip, Vec2 point)
 {
-    RenderSurface *surface = drawing_surface(graphics);
-    double cosine = 1, sine = 0;
-    if (options->rotation != 0) {
-        double radians = fmod(options->rotation, 360) * (3.14159265358979323846 / 180);
-        cosine = cos(radians);
-        sine = sin(radians);
+    // Keep edge pixels even when conversion to GPU float positions rounds outwards.
+    double left = clip.x - 1.0, top = clip.y - 1.0;
+    double right = clip.x + clip.w + 1.0, bottom = clip.y + clip.h + 1.0;
+    return (point.x < left ? 1u : 0u) | (point.x > right ? 2u : 0u) |
+           (point.y < top ? 4u : 0u) | (point.y > bottom ? 8u : 0u);
+}
+
+static const char *sprite_points(const Graphics *graphics, const RenderSurface *surface, Vec2 dimensions,
+                                 const SpriteDraw *options, Vec2 crop, Vec2 points[4], bool *visible)
+{
+    if (crop.x > 0) {
+        dimensions.x *= crop.x;
     }
-    Vec2 dimensions = rotated ? (Vec2){source.height, source.width} : (Vec2){source.width, source.height};
-    Vec2 corners[] = {{0, 0}, {dimensions.x, 0}, dimensions, {0, dimensions.y}};
-    GpuVertex vertices[4];
+    if (crop.y > 0) {
+        dimensions.y *= crop.y;
+    }
+    Vec2 first = {-options->origin.x * options->scale.x, -options->origin.y * options->scale.y};
+    Vec2 last = {(dimensions.x - options->origin.x) * options->scale.x,
+                 (dimensions.y - options->origin.y) * options->scale.y};
+    if (options->rotation == 0 && graphics->transform.zoom == 0) {
+        first.x += options->position.x;
+        first.y += options->position.y;
+        last.x += options->position.x;
+        last.y += options->position.y;
+        if (!(fabs(first.x) <= 1e9 && fabs(first.y) <= 1e9 && fabs(last.x) <= 1e9 && fabs(last.y) <= 1e9)) {
+            return "sprite coordinate exceeds the supported range";
+        }
+        first = raster_point(graphics, surface, first);
+        last = raster_point(graphics, surface, last);
+        points[0] = first;
+        points[1] = (Vec2){last.x, first.y};
+        points[2] = last;
+        points[3] = (Vec2){first.x, last.y};
+    } else {
+        double cosine = 1, sine = 0;
+        if (options->rotation != 0) {
+            double radians = fmod(options->rotation, 360) * (3.14159265358979323846 / 180);
+            cosine = cos(radians);
+            sine = sin(radians);
+        }
+        Vec2 corners[] = {first, {last.x, first.y}, last, {first.x, last.y}};
+        for (size_t i = 0; i < 4; ++i) {
+            double x = corners[i].x, y = corners[i].y;
+            Vec2 point = {options->position.x + x * cosine - y * sine, options->position.y + x * sine + y * cosine};
+            if (graphics->transform.zoom != 0) {
+                point = camera_world_to_screen(&graphics->transform, point);
+            }
+            if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
+                return "sprite coordinate exceeds the supported range";
+            }
+            points[i] = raster_point(graphics, surface, point);
+        }
+    }
+    SDL_Rect clip = drawing_clip(graphics, surface);
+    unsigned outside = clip_edges(clip, points[0]);
+    for (size_t i = 1; i < 4 && outside; ++i) {
+        outside &= clip_edges(clip, points[i]);
+    }
+    *visible = !outside && clip.w && clip.h;
+    return NULL;
+}
+
+static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface, GpuTexture *texture,
+                               int texture_width, int texture_height, Rect source, bool rotated,
+                               const SpriteDraw *options, Vec2 crop, const Vec2 points[4])
+{
     Vec2 start = {source.x / texture_width, source.y / texture_height};
     Vec2 end = {(source.x + source.width) / texture_width, (source.y + source.height) / texture_height};
     Vec2 right_top = {end.x, start.y};
@@ -742,22 +999,25 @@ static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int text
         rotated ? right_top : start, rotated ? end : right_top,
         rotated ? left_bottom : end, rotated ? start : left_bottom,
     };
+    // Shorten the quad and its UVs while keeping the full sampling bounds.
+    if (crop.x > 0 || crop.y > 0) {
+        double x = crop.x > 0 ? crop.x : 1;
+        double y = crop.y > 0 ? crop.y : 1;
+        uv[1] = (Vec2){uv[0].x + (uv[1].x - uv[0].x) * x, uv[0].y + (uv[1].y - uv[0].y) * x};
+        uv[3] = (Vec2){uv[0].x + (uv[3].x - uv[0].x) * y, uv[0].y + (uv[3].y - uv[0].y) * y};
+        uv[2] = (Vec2){uv[1].x + uv[3].x - uv[0].x, uv[1].y + uv[3].y - uv[0].y};
+    }
+    GpuVertex vertices[4];
     GpuVertex base = gpu_vertex((Vec2){0, 0}, 0, 0, 1, 1, options->tint);
     if (options->distance_field) {
         double camera_zoom = graphics->transform.zoom == 0 ? 1 : graphics->transform.zoom;
-        double scale = fmin(fabs(options->scale.x), fabs(options->scale.y)) * camera_zoom;
+        Vec2 raster_scale = surface->scale;
+        double scale = fmin(fabs(options->scale.x * raster_scale.x), fabs(options->scale.y * raster_scale.y)) *
+                       camera_zoom;
         base.distance_smoothing = (float)fmin(0.49, fmax(1.0 / 255.0, 1.0 / (32 * scale)));
     }
     for (size_t i = 0; i < 4; ++i) {
-        double x = (corners[i].x - options->origin.x) * options->scale.x;
-        double y = (corners[i].y - options->origin.y) * options->scale.y;
-        Vec2 point = {options->position.x + x * cosine - y * sine, options->position.y + x * sine + y * cosine};
-        if (graphics->transform.zoom != 0) {
-            point = camera_world_to_screen(&graphics->transform, point);
-        }
-        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
-            return "sprite coordinate exceeds the supported range";
-        }
+        Vec2 point = points[i];
         vertices[i] = base;
         vertices[i].x = (float)(point.x * 2.0 / surface->width - 1.0);
         vertices[i].y = (float)(1.0 - point.y * 2.0 / surface->height);
@@ -786,6 +1046,12 @@ static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int text
     return finish_draw(graphics, surface);
 }
 
+bool graphics_target_linear(const Graphics *graphics)
+{
+    return graphics && (graphics->canvas ? canvas_linear(graphics->canvas) :
+                        graphics->viewport_filter == VIEWPORT_FILTER_LINEAR);
+}
+
 static bool sprite_region(const SpriteDraw *options, int width, int height, Rect *result)
 {
     Rect region = options->has_region ? options->region : (Rect){0, 0, width, height};
@@ -794,12 +1060,17 @@ static bool sprite_region(const SpriteDraw *options, int width, int height, Rect
            region.width <= width - region.x && region.height <= height - region.y;
 }
 
-const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options)
+static const char *blit_image_region(Graphics *graphics, Image *image, const SpriteDraw *options, Vec2 crop)
 {
     RenderSurface *surface = drawing_surface(graphics);
     if (!surface) {
         return no_window;
     }
+    SpriteDraw config = *options;
+    if (!config.has_filter && !config.linear) {
+        config.linear = graphics_target_linear(graphics);
+    }
+    options = &config;
     ImageView view = image_view(image);
     Rect region;
     if (!sprite_region(options, view.width, view.height, &region)) {
@@ -809,15 +1080,23 @@ const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDr
         options->scale.x == 0 || options->scale.y == 0) {
         return NULL;
     }
+    Vec2 points[4];
+    bool visible;
+    const char *failure = sprite_points(graphics, surface, (Vec2){region.width, region.height},
+                                        options, crop, points, &visible);
+    if (failure || !visible) {
+        return failure;
+    }
     ImageView backing;
     int x, y;
     GpuImage *gpu = image_gpu_view(image, &backing, &x, &y);
-    const char *failure = ensure_surface(graphics, surface);
+    failure = ensure_surface(graphics, surface);
     if (failure) {
         return failure;
     }
+    bool resident = gpu->texture && gpu->texture->owner == &graphics->drawing;
     AtlasLocation placed;
-    if (atlas_place(&graphics->atlas, graphics->commands, gpu, backing,
+    if ((gpu->placements || !resident) && atlas_place(&graphics->atlas, graphics->commands, gpu, backing,
                     (PixelRect){x, y, view.width, view.height}, &placed)) {
         Rect relative = region;
         int left = placed.rectangle.x, top = placed.rectangle.y;
@@ -828,7 +1107,8 @@ const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDr
             region.x += left;
             region.y += top;
         }
-        return draw_sprite(graphics, placed.texture, placed.page_size, placed.page_size, region, placed.rotated, options);
+        return draw_sprite(graphics, surface, placed.texture, placed.page_size, placed.page_size,
+                           region, placed.rotated, options, crop, points);
     }
     if (gpu->texture && gpu->dirty) {
         for (size_t slot = 0; slot < graphics->source_count; ++slot) {
@@ -841,15 +1121,21 @@ const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDr
             }
         }
     }
-    if (!gpu_image_prepare(&graphics->drawing, gpu, backing)) {
+    if ((!resident || gpu->dirty) && !gpu_image_prepare(&graphics->drawing, gpu, backing)) {
         return gpu_error(graphics);
     }
     region.x += x;
     region.y += y;
-    return draw_sprite(graphics, gpu->texture, backing.width, backing.height, region, false, options);
+    return draw_sprite(graphics, surface, gpu->texture, backing.width, backing.height,
+                       region, false, options, crop, points);
 }
 
-const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options)
+const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options)
+{
+    return blit_image_region(graphics, image, options, (Vec2){0});
+}
+
+static const char *blit_canvas_region(Graphics *graphics, Canvas *canvas, const SpriteDraw *options, Vec2 crop)
 {
     RenderSurface *destination = drawing_surface(graphics);
     if (!destination) {
@@ -863,25 +1149,190 @@ const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const Sprit
     }
     RenderSurface *source = &canvas->surface;
     Rect region;
-    if (!sprite_region(options, source->width, source->height, &region)) {
+    if (!sprite_region(options, canvas->logical_width, canvas->logical_height, &region)) {
         return "sprite region is outside the source bounds";
     }
     if ((!(options->tint & 255) && destination->blend != BLEND_REPLACE) ||
         options->scale.x == 0 || options->scale.y == 0) {
         return NULL;
     }
-    const char *failure = ensure_surface(graphics, source);
+    const char *failure = sync_canvas(canvas);
+    if (failure) {
+        return failure;
+    }
+    SpriteDraw config = *options;
+    if (!config.has_filter) {
+        config.linear = graphics_target_linear(graphics);
+    }
+    Vec2 density = source->scale;
+    region = (Rect){region.x * density.x, region.y * density.y,
+                    region.width * density.x, region.height * density.y};
+    config.origin = (Vec2){config.origin.x * density.x, config.origin.y * density.y};
+    config.scale = (Vec2){config.scale.x / density.x, config.scale.y / density.y};
+    Vec2 points[4];
+    bool visible;
+    failure = sprite_points(graphics, destination, (Vec2){region.width, region.height}, &config, crop, points, &visible);
+    if (failure || !visible) {
+        return failure;
+    }
+    failure = ensure_surface(graphics, source);
     if (!failure) {
         failure = ensure_surface(graphics, destination);
     }
     if (failure) {
         return failure;
     }
-    SpriteDraw config = *options;
-    if (!config.has_filter) {
-        config.linear = canvas->linear;
+    return draw_sprite(graphics, destination, source->texture, source->width, source->height,
+                       region, false, &config, crop, points);
+}
+
+const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options)
+{
+    return blit_canvas_region(graphics, canvas, options, (Vec2){0});
+}
+
+typedef struct {
+    Rect source;
+    Rect destination;
+    size_t columns;
+    size_t rows;
+    bool tile_x;
+    bool tile_y;
+} PatchSlice;
+
+static void patch_axis(double length, double first, double last, double scale, double edges[4])
+{
+    edges[0] = 0;
+    edges[1] = first * scale;
+    edges[2] = fmax(edges[1], length - last * scale);
+    edges[3] = length;
+}
+
+static Rect patch_cell(const double x[4], const double y[4], size_t column, size_t row)
+{
+    return (Rect){x[column], y[row], x[column + 1] - x[column], y[row + 1] - y[row]};
+}
+
+static const char *draw_patch_slice(Graphics *graphics, TextureSource source, const PatchDraw *options,
+                                    PatchSlice slice)
+{
+    double step_x = slice.tile_x ? slice.source.width : slice.destination.width;
+    double step_y = slice.tile_y ? slice.source.height : slice.destination.height;
+    for (size_t row = 0; row < slice.rows; ++row) {
+        double y = (double)row * step_y;
+        double height = fmin(step_y, slice.destination.height - y);
+        for (size_t column = 0; column < slice.columns; ++column) {
+            double x = (double)column * step_x;
+            double width = fmin(step_x, slice.destination.width - x);
+            if (width <= 0 || height <= 0) {
+                continue;
+            }
+            Vec2 scale = {slice.tile_x ? 1 : width / slice.source.width,
+                          slice.tile_y ? 1 : height / slice.source.height};
+            SpriteDraw sprite = {
+                .position = {options->bounds.x, options->bounds.y},
+                .origin = {(options->origin.x - slice.destination.x - x) / scale.x,
+                           (options->origin.y - slice.destination.y - y) / scale.y},
+                .scale = scale, .region = slice.source, .has_region = true,
+                .rotation = options->rotation, .tint = options->tint,
+            };
+            Vec2 crop = {width < step_x ? width / step_x : 0, height < step_y ? height / step_y : 0};
+            const char *failure = source.canvas ? blit_canvas_region(graphics, source.canvas, &sprite, crop) :
+                                                  blit_image_region(graphics, source.image, &sprite, crop);
+            if (failure) {
+                return failure;
+            }
+        }
     }
-    return draw_sprite(graphics, source->texture, source->width, source->height, region, false, &config);
+    return NULL;
+}
+
+const char *graphics_draw_ninepatch(Graphics *graphics, TextureSource source, Ninepatch patch, const PatchDraw *options)
+{
+    const Rect bounds = options->bounds, region = patch.source;
+    if (!(fabs(bounds.x) <= 1e9 && fabs(bounds.y) <= 1e9 &&
+          bounds.width > 0 && bounds.width <= 1e9 && bounds.height > 0 && bounds.height <= 1e9 &&
+          fabs(options->origin.x) <= 1e9 && fabs(options->origin.y) <= 1e9 && isfinite(options->rotation))) {
+        return "invalid ninepatch drawing bounds, origin, or rotation";
+    }
+    if ((unsigned)patch.mode >= PATCH_MODE_COUNT || (unsigned)patch.edges >= PATCH_FILL_COUNT ||
+        (unsigned)patch.center >= PATCH_FILL_COUNT) {
+        return "invalid ninepatch mode or fill";
+    }
+    if (!source.image && !source.canvas) {
+        return "ninepatch requires an image or canvas";
+    }
+    Vec2 size = graphics_source_size(source);
+    if (!(region.x >= 0 && region.y >= 0 && region.width > 0 && region.height > 0 &&
+          region.width <= size.x - region.x && region.height <= size.y - region.y)) {
+        return "ninepatch source region is outside the texture";
+    }
+    Rect b = patch.borders;
+    if (!(b.x >= 0 && b.y >= 0 && b.width >= 0 && b.height >= 0 &&
+          isfinite(b.x + b.width) && isfinite(b.y + b.height))) {
+        return "ninepatch borders must be finite and nonnegative";
+    }
+    if (patch.mode == PATCH_HORIZONTAL) b.y = b.height = 0;
+    if (patch.mode == PATCH_VERTICAL) b.x = b.width = 0;
+    double width = b.x + b.width, height = b.y + b.height;
+    if (width > region.width || height > region.height) {
+        return "ninepatch borders exceed source dimensions";
+    }
+    double scale = 1;
+    if (width > bounds.width) scale = bounds.width / width;
+    if (height > bounds.height) scale = fmin(scale, bounds.height / height);
+    double sx[4], sy[4], dx[4], dy[4];
+    patch_axis(region.width, b.x, b.width, 1, sx);
+    patch_axis(region.height, b.y, b.height, 1, sy);
+    patch_axis(bounds.width, b.x, b.width, scale, dx);
+    patch_axis(bounds.height, b.y, b.height, scale, dy);
+
+    enum { PATCH_TILE_LIMIT = 65536 };
+    PatchSlice slices[9];
+    size_t count = 0, quads = 0;
+    for (size_t row = 0; row < 3; ++row) {
+        for (size_t column = 0; column < 3; ++column) {
+            Rect input = patch_cell(sx, sy, column, row);
+            Rect output = patch_cell(dx, dy, column, row);
+            if (fmin(input.width, input.height) <= 0 || fmin(output.width, output.height) <= 0) continue;
+            bool mid_x = column == 1, mid_y = row == 1;
+            bool center = mid_x && mid_y;
+            PatchFill fill = center ? patch.center : (mid_x || mid_y) && patch.mode == PATCH_NINE ?
+                patch.edges : PATCH_STRETCH;
+            if (fill == PATCH_NONE) continue;
+            bool tile_x = fill == PATCH_TILE && mid_x && patch.mode != PATCH_VERTICAL;
+            bool tile_y = fill == PATCH_TILE && mid_y && patch.mode != PATCH_HORIZONTAL;
+            double columns = tile_x ? ceil(output.width / input.width) : 1;
+            double rows = tile_y ? ceil(output.height / input.height) : 1;
+            if (columns * rows > (double)(PATCH_TILE_LIMIT - quads)) {
+                return "ninepatch exceeds the drawing tile limit";
+            }
+            quads += (size_t)columns * (size_t)rows;
+            input.x += region.x;
+            input.y += region.y;
+            slices[count++] = (PatchSlice){input, output, (size_t)columns, (size_t)rows, tile_x, tile_y};
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const char *failure = draw_patch_slice(graphics, source, options, slices[i]);
+        if (failure) return failure;
+    }
+    return NULL;
+}
+
+const char *graphics_draw_legacy_ninepatch(Graphics *graphics, TextureSource source, Rect borders, const PatchDraw *options)
+{
+    if (source.canvas && source.canvas->resolution == CANVAS_WINDOW_DENSITY) {
+        Vec2 size = canvas_size(source.canvas);
+        Ninepatch patch = {.source = {0, 0, size.x, size.y}, .borders = borders,
+                           .mode = PATCH_NINE, .edges = PATCH_STRETCH, .center = PATCH_STRETCH};
+        return graphics_draw_ninepatch(graphics, source, patch, options);
+    }
+    TextureDraw legacy = {.mode = TEXTURE_NINEPATCH, .bounds = options->bounds,
+        .tint = options->tint, .linear = graphics_target_linear(graphics),
+        .parameters = {{(float)borders.x, (float)borders.y, (float)borders.width, (float)borders.height}},
+    };
+    return graphics_draw_texture(graphics, source, (TextureSource){0}, &legacy);
 }
 
 typedef struct {
@@ -890,18 +1341,30 @@ typedef struct {
     float uv[4];
 } TextureInput;
 
+static const char *texture_source_error(const Graphics *graphics, TextureSource source)
+{
+    if (source.canvas && source.canvas->graphics != graphics) {
+        return "canvas belongs to a different GPU device";
+    }
+    if (source.canvas && source.canvas == graphics->canvas) {
+        return "cannot sample the active drawing target";
+    }
+    return NULL;
+}
+
 static const char *texture_input(Graphics *graphics, TextureSource source, TextureInput *input)
 {
     *input = (TextureInput){.width = 1, .height = 1, .uv = {0, 0, 1, 1}};
+    const char *failure = texture_source_error(graphics, source);
+    if (failure) {
+        return failure;
+    }
     if (source.canvas) {
-        if (source.canvas->graphics != graphics) {
-            return "canvas belongs to a different GPU device";
-        }
-        if (graphics->canvas == source.canvas) {
-            return "cannot sample the active drawing target";
-        }
         RenderSurface *surface = &source.canvas->surface;
-        const char *failure = ensure_surface(graphics, surface);
+        failure = sync_canvas(source.canvas);
+        if (!failure) {
+            failure = ensure_surface(graphics, surface);
+        }
         if (failure) {
             return failure;
         }
@@ -912,18 +1375,62 @@ static const char *texture_input(Graphics *graphics, TextureSource source, Textu
         ImageView backing, view = image_view(source.image);
         int x, y;
         GpuImage *gpu = image_gpu_view(source.image, &backing, &x, &y);
-        if (!gpu_image_prepare(&graphics->drawing, gpu, backing)) {
-            return gpu_error(graphics);
+        AtlasLocation placed;
+        int width = backing.width, height = backing.height;
+        if (atlas_find(&graphics->atlas, gpu, (PixelRect){x, y, view.width, view.height}, false, &placed)) {
+            input->texture = placed.texture;
+            x = placed.rectangle.x;
+            y = placed.rectangle.y;
+            width = height = placed.page_size;
+        } else {
+            if (!gpu_image_prepare(&graphics->drawing, gpu, backing)) {
+                return gpu_error(graphics);
+            }
+            input->texture = gpu->texture;
         }
-        input->texture = gpu->texture;
         input->width = view.width;
         input->height = view.height;
-        input->uv[0] = (float)((double)x / backing.width);
-        input->uv[1] = (float)((double)y / backing.height);
-        input->uv[2] = (float)((double)(x + view.width) / backing.width);
-        input->uv[3] = (float)((double)(y + view.height) / backing.height);
+        input->uv[0] = (float)((double)x / width);
+        input->uv[1] = (float)((double)y / height);
+        input->uv[2] = (float)((double)(x + view.width) / width);
+        input->uv[3] = (float)((double)(y + view.height) / height);
     }
     return NULL;
+}
+
+static const char *effect_quad(Rect bounds, TexturePoint points[6])
+{
+    if (!(bounds.width > 0 && bounds.height > 0 && bounds.width <= 1e9 && bounds.height <= 1e9)) {
+        return "effect bounds must have positive dimensions";
+    }
+    Vec2 corners[] = {
+        {bounds.x, bounds.y}, {bounds.x + bounds.width, bounds.y},
+        {bounds.x + bounds.width, bounds.y + bounds.height}, {bounds.x, bounds.y + bounds.height},
+    };
+    return texture_quad(corners, false, points);
+}
+
+static bool effect_outside(const Graphics *graphics, const RenderSurface *surface,
+                           const TexturePoint *points, size_t count)
+{
+    SDL_Rect clip = drawing_clip(graphics, surface);
+    unsigned outside = 15u;
+    for (size_t i = 0; i < count; ++i) {
+        Vec2 point = points[i].position, uv = points[i].uv;
+        if (graphics->transform.zoom != 0) {
+            point = camera_world_to_screen(&graphics->transform, point);
+        }
+        // Let the drawing path report invalid geometry, even outside the viewport.
+        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9 && fabs(uv.x) <= 1e6 && fabs(uv.y) <= 1e6 &&
+              points[i].weight > 0 && isfinite(points[i].weight))) {
+            return false;
+        }
+        outside &= clip_edges(clip, raster_point(graphics, surface, point));
+        if (!outside && clip.w && clip.h) {
+            return false;
+        }
+    }
+    return outside || !clip.w || !clip.h;
 }
 
 const char *graphics_draw_texture(Graphics *graphics, TextureSource source, TextureSource map, const TextureDraw *options)
@@ -937,14 +1444,7 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
     size_t count = options->count;
     const TexturePoint *points = options->points;
     if (!points) {
-        if (!(bounds.width > 0 && bounds.height > 0 && bounds.width <= 1e9 && bounds.height <= 1e9)) {
-            return "effect bounds must have positive dimensions";
-        }
-        Vec2 corners[] = {
-            {bounds.x, bounds.y}, {bounds.x + bounds.width, bounds.y},
-            {bounds.x + bounds.width, bounds.y + bounds.height}, {bounds.x, bounds.y + bounds.height},
-        };
-        const char *failure = texture_quad(corners, false, quad);
+        const char *failure = effect_quad(bounds, quad);
         if (failure) {
             return failure;
         }
@@ -953,6 +1453,10 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
     }
     if (!count || count % 3 || count > VERTEX_BATCH_LIMIT) {
         return "invalid number of texture vertices";
+    }
+    if (options->mode != TEXTURE_NINEPATCH && effect_outside(graphics, surface, points, count)) {
+        const char *failure = texture_source_error(graphics, source);
+        return failure ? failure : texture_source_error(graphics, map);
     }
     const char *failure = flush_batch(graphics);
     TextureInput texture, displacement;
@@ -970,6 +1474,13 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
         {(float)texture.width, (float)texture.height, (float)displacement.width, (float)displacement.height},
     };
     memcpy(effect + 2, options->parameters, sizeof options->parameters);
+    if (options->mode == TEXTURE_REPEAT && source.canvas) {
+        Vec2 density = source.canvas->surface.scale;
+        effect[2][0] /= (float)density.x;
+        effect[2][1] /= (float)density.y;
+        effect[2][2] *= (float)density.x;
+        effect[2][3] *= (float)density.y;
+    }
     memcpy(effect[5], displacement.uv, sizeof displacement.uv);
     if (options->mode == TEXTURE_NINEPATCH &&
         (effect[2][0] + effect[2][2] > effect[1][0] || effect[2][1] + effect[2][3] > effect[1][1])) {
@@ -995,6 +1506,7 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
             discard_batch(graphics);
             return "invalid texture vertex position, UV, or weight";
         }
+        point = raster_point(graphics, surface, point);
         GpuVertex vertex = gpu_vertex(point, (float)uv.x, (float)uv.y, surface->width, surface->height, options->tint);
         vertex.source = texture_slot;
         vertex.weight = points[i].weight;
@@ -1021,22 +1533,55 @@ Vec2 graphics_source_size(TextureSource source)
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, int radius, Vec2 offset,
                                   bool shadow, uint32_t tint)
 {
-    if (!drawing_surface(graphics)) {
+    RenderSurface *surface = drawing_surface(graphics);
+    if (!surface) {
         return no_window;
     }
-    if (source.canvas && source.canvas == graphics->canvas) {
-        return "cannot sample the active drawing target";
+    const char *failure = texture_source_error(graphics, source);
+    if (failure) {
+        return failure;
     }
-    Vec2 size = graphics_source_size(source);
+    Vec2 size;
+    if (source.canvas) {
+        failure = canvas_pixel_size(source.canvas, &size);
+        if (failure) {
+            return failure;
+        }
+    } else {
+        size = graphics_source_size(source);
+    }
     int width = (int)size.x + 2 * radius, height = (int)size.y + 2 * radius;
     if (!image_dimensions(width, height)) {
         return "padded filter texture dimensions exceed the supported range";
     }
+    double xpad = radius * bounds.width / size.x, ypad = radius * bounds.height / size.y;
+    TextureDraw vertical = {
+        .mode = TEXTURE_BLUR, .tint = tint, .linear = graphics_target_linear(graphics),
+        .bounds = {bounds.x + offset.x - xpad, bounds.y + offset.y - ypad,
+                   bounds.width + 2 * xpad, bounds.height + 2 * ypad},
+        .parameters = {{(float)radius, 0, 1, 0}, {shadow}},
+    };
+    TexturePoint quad[6];
+    failure = effect_quad(vertical.bounds, quad);
+    if (failure || effect_outside(graphics, surface, quad, sizeof quad / sizeof quad[0])) {
+        return failure;
+    }
+    vertical.points = quad;
+    vertical.count = sizeof quad / sizeof quad[0];
     Canvas *previous = graphics->canvas;
     CameraTransform transform = graphics->transform;
     Canvas *scratch = &graphics->filter;
+    if ((width != scratch->logical_width || height != scratch->logical_height) &&
+        (size_t)width * (size_t)height <= BLUR_SPARE_PIXEL_LIMIT &&
+        (size_t)scratch->logical_width * (size_t)scratch->logical_height <= BLUR_SPARE_PIXEL_LIMIT) {
+        // Reuse the other small size without retaining a second large render target.
+        Canvas prior = *scratch;
+        *scratch = graphics->filter_spare;
+        graphics->filter_spare = prior;
+    }
     scratch->graphics = graphics;
-    const char *failure = canvas_resize(scratch, width, height);
+    scratch->resolution = CANVAS_FIXED;
+    failure = canvas_resize(scratch, width, height);
     if (!failure) {
         failure = graphics_set_target(graphics, scratch);
     }
@@ -1057,13 +1602,6 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
     if (failure) {
         return failure;
     }
-    double xpad = radius * bounds.width / size.x, ypad = radius * bounds.height / size.y;
-    TextureDraw vertical = {
-        .mode = TEXTURE_BLUR, .tint = tint, .linear = true,
-        .bounds = {bounds.x + offset.x - xpad, bounds.y + offset.y - ypad,
-                   bounds.width + 2 * xpad, bounds.height + 2 * ypad},
-        .parameters = {{(float)radius, 0, 1, 0}, {shadow}},
-    };
     return graphics_draw_texture(graphics, (TextureSource){.canvas = scratch}, (TextureSource){0}, &vertical);
 }
 
@@ -1072,10 +1610,16 @@ const char *graphics_set_target(Graphics *graphics, Canvas *canvas)
     if (canvas && canvas->graphics != graphics) {
         return "canvas belongs to a different GPU device";
     }
-    if (!graphics || graphics->canvas == canvas) {
+    if (!graphics) {
         return NULL;
     }
+    if (graphics->canvas == canvas) {
+        return canvas ? sync_canvas(canvas) : NULL;
+    }
     const char *failure = flush_batch(graphics);
+    if (!failure && canvas) {
+        failure = sync_canvas(canvas);
+    }
     if (!failure) {
         graphics->canvas = canvas;
     }
@@ -1084,24 +1628,17 @@ const char *graphics_set_target(Graphics *graphics, Canvas *canvas)
 
 const char *graphics_set_camera(Graphics *graphics, const Camera *camera)
 {
-    RenderSurface *surface = drawing_surface(graphics);
-    if (!surface) {
+    Vec2 size;
+    if (!graphics_target_size(graphics, &size)) {
         return NULL;
     }
     CameraTransform next = {0};
     if (camera) {
-        camera_transform(camera, (Vec2){surface->width, surface->height}, &next);
+        camera_transform(camera, size, &next);
     }
-    CameraTransform current = graphics->transform;
-    if (current.cosine == next.cosine && current.sine == next.sine && current.zoom == next.zoom &&
-        current.translation.x == next.translation.x && current.translation.y == next.translation.y) {
-        return NULL;
-    }
-    const char *failure = flush_batch(graphics);
-    if (!failure) {
-        graphics->transform = next;
-    }
-    return failure;
+    // Pending vertices already use the camera that was active when they were added.
+    graphics->transform = next;
+    return NULL;
 }
 
 bool graphics_target_size(Graphics *graphics, Vec2 *size)
@@ -1110,7 +1647,9 @@ bool graphics_target_size(Graphics *graphics, Vec2 *size)
     if (!surface) {
         return false;
     }
-    *size = (Vec2){surface->width, surface->height};
+    *size = surface == &graphics->screen ?
+        (Vec2){graphics->viewport.logical_width, graphics->viewport.logical_height} :
+        canvas_size(graphics->canvas);
     return true;
 }
 
@@ -1124,32 +1663,61 @@ const Canvas *graphics_active_canvas(const Graphics *graphics)
     return graphics ? graphics->canvas : NULL;
 }
 
-const char *graphics_push_clip(Graphics *graphics, const ClipSpec *spec)
+static bool save_clip_geometry(ClipLayer *layer, const ClipSpec *spec)
 {
-    RenderSurface *surface = drawing_surface(graphics);
-    if (!surface) {
-        return no_window;
+    layer->spec = *spec;
+    if (spec->kind == CLIP_POLYGON) {
+        size_t bytes = spec->count * sizeof *spec->vertices;
+        layer->geometry = malloc(bytes);
+        if (!layer->geometry) {
+            return false;
+        }
+        memcpy(layer->geometry, spec->vertices, bytes);
+        layer->spec.vertices = layer->geometry;
+    } else if (spec->kind == CLIP_IMAGE) {
+        size_t stride = (size_t)spec->image.width * 4;
+        uint8_t *pixels = malloc(stride * (size_t)spec->image.height);
+        if (!pixels) {
+            return false;
+        }
+        for (int row = 0; row < spec->image.height; ++row) {
+            memcpy(pixels + (size_t)row * stride, spec->image.pixels + (size_t)row * spec->image.stride, stride);
+        }
+        layer->geometry = pixels;
+        layer->spec.image.pixels = pixels;
+        layer->spec.image.stride = stride;
     }
+    return true;
+}
+
+static const char *make_clip_layer(Graphics *graphics, RenderSurface *surface, const ClipSpec *spec,
+                                   Vec2 origin, Vec2 scale, bool retain_geometry)
+{
     ClipLayer *layer = calloc(1, sizeof *layer);
     if (!layer) {
         return "out of memory allocating clip layer";
     }
-    const char *failure = clip_rasterize(spec, surface->width, surface->height,
-                                        surface->clips ? surface->clips->pixels : NULL, &layer->pixels);
+    Rect coverage;
+    const char *failure = clip_rasterize(spec, surface->width, surface->height, origin, scale,
+                                        surface->clips ? surface->clips->pixels : NULL, &layer->pixels, &coverage);
+    if (!failure && retain_geometry && !save_clip_geometry(layer, spec)) {
+        failure = "out of memory storing clip geometry";
+    }
     if (!failure) {
+        layer->coverage = (SDL_Rect){(int)coverage.x, (int)coverage.y, (int)coverage.width, (int)coverage.height};
+        if (surface->clips) {
+            layer->coverage = intersect_clip(layer->coverage, surface->clips->coverage);
+        }
         SDL_GPUTextureCreateInfo info = {
             .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)surface->width, .height = (Uint32)surface->height,
             .layer_count_or_depth = 1, .num_levels = 1,
         };
-        layer->texture = gpu_texture_create(graphics->device, &info);
+        layer->texture = gpu_texture_create(&graphics->drawing, &info);
         ImageView view = {layer->pixels, (size_t)surface->width * 4, surface->width, surface->height};
         if (!layer->texture || !gpu_texture_upload(&graphics->drawing, layer->texture, view, (GpuUploadRegion){0}, NULL)) {
             failure = gpu_error(graphics);
         }
-    }
-    if (!failure) {
-        failure = flush_batch(graphics);
     }
     if (failure) {
         free_clips(layer);
@@ -1158,6 +1726,22 @@ const char *graphics_push_clip(Graphics *graphics, const ClipSpec *spec)
     layer->next = surface->clips;
     surface->clips = layer;
     return NULL;
+}
+
+const char *graphics_push_clip(Graphics *graphics, const ClipSpec *spec)
+{
+    RenderSurface *surface = drawing_surface(graphics);
+    if (!surface) {
+        return no_window;
+    }
+    const char *failure = flush_batch(graphics);
+    if (failure) {
+        return failure;
+    }
+    bool screen = surface == &graphics->screen;
+    Vec2 origin = screen ? raster_origin(graphics) : (Vec2){0};
+    bool preserve = screen || graphics->canvas->resolution == CANVAS_WINDOW_DENSITY;
+    return make_clip_layer(graphics, surface, spec, origin, surface->scale, preserve);
 }
 
 const char *graphics_pop_clip(Graphics *graphics)
@@ -1202,8 +1786,7 @@ bool graphics_scissor(Graphics *graphics, Rect *bounds)
     if (!surface || !surface->scissor_enabled) {
         return false;
     }
-    SDL_Rect clip = surface->scissor;
-    *bounds = (Rect){clip.x, clip.y, clip.w, clip.h};
+    *bounds = surface->scissor;
     return true;
 }
 
@@ -1218,21 +1801,18 @@ const char *graphics_set_scissor(Graphics *graphics, const Rect *bounds)
     if (!surface) {
         return no_window;
     }
-    SDL_Rect clip = {0};
+    Rect clip = {0};
     if (bounds) {
         if (!(isfinite(bounds->x) && isfinite(bounds->y) && isfinite(bounds->width) && isfinite(bounds->height) &&
               bounds->width >= 0 && bounds->height >= 0)) {
             return "invalid scissor rectangle";
         }
-        clip.x = scissor_edge(bounds->x, surface->width);
-        clip.y = scissor_edge(bounds->y, surface->height);
-        clip.w = scissor_edge(bounds->x + bounds->width, surface->width) - clip.x;
-        clip.h = scissor_edge(bounds->y + bounds->height, surface->height) - clip.y;
+        clip = *bounds;
     }
     bool enabled = bounds != NULL;
-    SDL_Rect old = surface->scissor;
+    Rect old = surface->scissor;
     if (surface->scissor_enabled == enabled && (!enabled ||
-        (old.x == clip.x && old.y == clip.y && old.w == clip.w && old.h == clip.h))) {
+        (old.x == clip.x && old.y == clip.y && old.width == clip.width && old.height == clip.height))) {
         return NULL;
     }
     const char *failure = flush_batch(graphics);
@@ -1280,7 +1860,9 @@ const char *graphics_trail(Graphics *graphics, double retention)
     CameraTransform transform = graphics->transform;
     surface->blend = BLEND_ERASE;
     graphics->transform = (CameraTransform){0};
-    double width = surface->width, height = surface->height;
+    Vec2 size = {0};
+    graphics_target_size(graphics, &size);
+    double width = size.x, height = size.y;
     Vec2 area[] = {{0, 0}, {width, 0}, {width, height}, {0, 0}, {width, height}, {0, height}};
     failure = graphics_triangles(graphics, area, sizeof area / sizeof area[0], erase);
     if (!failure) {
@@ -1290,6 +1872,28 @@ const char *graphics_trail(Graphics *graphics, double retention)
     surface->blend = blend;
     graphics->transform = transform;
     return failure;
+}
+
+const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uint32_t color,
+                                  bool *visible, double *scale)
+{
+    RenderSurface *surface = drawing_surface(graphics);
+    if (!surface) return no_window;
+    *visible = false;
+    if (!(color & 255) && surface->blend != BLEND_REPLACE) return NULL;
+    SDL_Rect clip = drawing_clip(graphics, surface);
+    unsigned outside = 15u;
+    double zoom = graphics->transform.zoom;
+    for (size_t i = 0; i < 4; ++i) {
+        Vec2 point = zoom != 0 ? camera_world_to_screen(&graphics->transform, corners[i]) : corners[i];
+        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
+            return "drawing coordinate exceeds the supported range";
+        }
+        outside &= clip_edges(clip, raster_point(graphics, surface, point));
+    }
+    *visible = !outside && clip.w && clip.h;
+    *scale = (zoom != 0 ? fabs(zoom) : 1.0) * fmax(surface->scale.x, surface->scale.y);
+    return NULL;
 }
 
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color)
@@ -1304,6 +1908,22 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
     if (count % 3 || count > VERTEX_BATCH_LIMIT) {
         return "invalid number of triangle vertices";
     }
+    SDL_Rect clip = drawing_clip(graphics, surface);
+    unsigned outside = 15u;
+    for (size_t i = 0; i < count; ++i) {
+        Vec2 point = graphics->transform.zoom != 0 ?
+            camera_world_to_screen(&graphics->transform, points[i]) : points[i];
+        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
+            return "drawing coordinate exceeds the supported range";
+        }
+        outside &= clip_edges(clip, raster_point(graphics, surface, point));
+        if (!outside && clip.w && clip.h) {
+            break;
+        }
+    }
+    if (outside || !clip.w || !clip.h) {
+        return NULL;
+    }
     const char *failure = ensure_surface(graphics, surface);
     uint32_t slot;
     if (!failure) {
@@ -1312,28 +1932,31 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
     if (failure) {
         return failure;
     }
+    GpuVertex vertex = gpu_vertex((Vec2){0}, 0.5f, 0.5f, 1, 1, color);
+    vertex.source = slot;
     for (size_t i = 0; i < count; ++i) {
         Vec2 point = graphics->transform.zoom != 0 ?
             camera_world_to_screen(&graphics->transform, points[i]) : points[i];
         if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
             return "drawing coordinate exceeds the supported range";
         }
-        GpuVertex vertex = gpu_vertex(point, 0.5f, 0.5f, surface->width, surface->height, color);
-        vertex.source = slot;
+        point = raster_point(graphics, surface, point);
+        vertex.x = (float)(point.x * 2.0 / surface->width - 1.0);
+        vertex.y = (float)(1.0 - point.y * 2.0 / surface->height);
         graphics->vertices[graphics->vertex_count + i] = vertex;
     }
     graphics->vertex_count += count;
     return finish_draw(graphics, surface);
 }
 
-static bool present_viewport(Graphics *graphics, SDL_GPUTexture *swapchain, const Viewport *viewport)
+static bool composite_surface(Graphics *graphics, GpuTarget target, SDL_GPUTextureFormat format,
+                              Rect frame, GpuTexture *texture, bool linear)
 {
-    Rect frame = viewport->frame;
     Vec2 left_top = {frame.x, frame.y}, right_top = {frame.x + frame.width, frame.y};
     Vec2 left_bottom = {frame.x, frame.y + frame.height};
     Vec2 right_bottom = {right_top.x, left_bottom.y};
-    double width = viewport->pixel_width;
-    double height = viewport->pixel_height;
+    double width = target.width;
+    double height = target.height;
     GpuVertex quad[] = {
         gpu_vertex(left_top, 0, 0, width, height, UINT32_MAX),
         gpu_vertex(right_top, 1, 0, width, height, UINT32_MAX),
@@ -1342,14 +1965,36 @@ static bool present_viewport(Graphics *graphics, SDL_GPUTexture *swapchain, cons
         gpu_vertex(right_bottom, 1, 1, width, height, UINT32_MAX),
         gpu_vertex(left_bottom, 0, 1, width, height, UINT32_MAX),
     };
-    SDL_GPUColorTargetInfo target = {
-        .texture = swapchain, .clear_color = graphics->letterbox,
-        .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE,
-    };
-    SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(graphics->device, graphics->window);
-    GpuDrawSource source = {graphics->screen.texture, graphics->viewport_filter == VIEWPORT_FILTER_LINEAR};
-    return gpu_draw_triangles(&graphics->drawing, graphics->commands, target, format, &source, 1, true,
+    GpuDrawSource source = {texture, linear};
+    return gpu_draw_triangles(&graphics->drawing, graphics->commands, target, format, &source, 1, !target.texture,
                               NULL, quad, sizeof quad / sizeof quad[0]);
+}
+
+static Rect screen_in_viewport(const Graphics *graphics, const Viewport *viewport)
+{
+    Vec2 origin = raster_origin(graphics);
+    Vec2 ratio = {viewport->scale.x / graphics->viewport.scale.x, viewport->scale.y / graphics->viewport.scale.y};
+    return (Rect){viewport->frame.x - origin.x * ratio.x, viewport->frame.y - origin.y * ratio.y,
+                  graphics->screen.width * ratio.x, graphics->screen.height * ratio.y};
+}
+
+static const char *present_surfaces(Graphics *graphics, SDL_GPUTexture *target, SDL_GPUTextureFormat format,
+                                   int width, int height)
+{
+    Viewport viewport;
+    if (!viewport_set(&viewport, graphics->viewport.logical_width, graphics->viewport.logical_height,
+                      width, height, graphics->presentation.scale)) {
+        return "invalid drawable dimensions";
+    }
+    GpuTarget output = {
+        .swapchain = target, .clear_color = graphics->letterbox, .width = width, .height = height, .clear = true,
+    };
+    Rect frame = screen_in_viewport(graphics, &viewport);
+    if (!composite_surface(graphics, output, format, frame, graphics->screen.texture,
+                           graphics->viewport_filter == VIEWPORT_FILTER_LINEAR)) {
+        return gpu_error(graphics);
+    }
+    return NULL;
 }
 
 const char *graphics_present(Graphics *graphics)
@@ -1361,26 +2006,45 @@ const char *graphics_present(Graphics *graphics)
     if (!failure) {
         failure = flush_batch(graphics);
     }
+    if (!failure) {
+        failure = reserve_command_draws(graphics, 1);
+    }
     if (failure) {
         return failure;
     }
-    SDL_GPUTexture *swapchain;
-    Uint32 width, height;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(graphics->commands, graphics->window, &swapchain, &width, &height)) {
+    SDL_GPUTexture *swapchain = NULL;
+    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    int width = 0, height = 0;
+    bool acquired, drawable;
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        acquired = SDL_GetWindowSizeInPixels(graphics->window, &width, &height);
+        drawable = acquired && width > 0 && height > 0;
+    } else
+#endif
+    {
+        Uint32 pixel_width, pixel_height;
+#ifdef __EMSCRIPTEN__
+        acquired = SDL_AcquireGPUSwapchainTexture(graphics->commands, graphics->window,
+                                                  &swapchain, &pixel_width, &pixel_height);
+#else
+        acquired = SDL_WaitAndAcquireGPUSwapchainTexture(graphics->commands, graphics->window,
+                                                         &swapchain, &pixel_width, &pixel_height);
+#endif
+        drawable = acquired && swapchain;
+        if (drawable) {
+            width = (int)pixel_width;
+            height = (int)pixel_height;
+            format = SDL_GetGPUSwapchainTextureFormat(graphics->device, graphics->window);
+        }
+    }
+    if (!acquired) {
         failure = gpu_error(graphics);
         const char *submission = submit(graphics);
         return submission ? submission : failure;
     }
-    if (swapchain) {
-        Viewport viewport;
-        if (!viewport_set(&viewport, graphics->screen.width, graphics->screen.height,
-                          (int)width, (int)height, graphics->presentation.scale)) {
-            failure = submit(graphics);
-            return failure ? failure : "invalid drawable dimensions";
-        }
-        if (!present_viewport(graphics, swapchain, &viewport)) {
-            failure = gpu_error(graphics);
-        }
+    if (drawable) {
+        failure = present_surfaces(graphics, swapchain, format, width, height);
     }
     const char *submission = submit(graphics);
     if (!submission && !failure) {
@@ -1406,10 +2070,34 @@ static const char *capture_surface(Graphics *graphics, RenderSurface *surface, u
 {
     Uint32 width = (Uint32)surface->width;
     Uint32 height = (Uint32)surface->height;
+#ifdef __EMSCRIPTEN__
+    // SDL's WebGPU backend removes its internal row padding on download.
+    Uint32 pitch = width * 4;
+#else
     Uint32 pitch = (width * 4 + 255) & ~UINT32_C(255);
-    if (!rgba_bytes || capacity < (size_t)width * height * 4) {
+#endif
+    if (!rgba_bytes || capacity < (size_t)width * (size_t)height * 4) {
         return "screenshot buffer is too small";
     }
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        const char *failure = ensure_surface(graphics, surface);
+        if (!failure) {
+            failure = flush_batch(graphics);
+        }
+        if (!failure && !webgl_read(surface->texture, (int)width, (int)height, rgba_bytes)) {
+            failure = gpu_error(graphics);
+        }
+        if (!failure) {
+            straight_alpha(rgba_bytes, (size_t)width * (size_t)height * 4);
+            failure = submit(graphics);
+        }
+        if (!failure) {
+            atlas_maintain(&graphics->atlas);
+        }
+        return failure;
+    }
+#endif
     SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = pitch * height};
     SDL_GPUTransferBuffer *buffer = SDL_CreateGPUTransferBuffer(graphics->device, &info);
     if (!buffer) {
@@ -1450,7 +2138,7 @@ static const char *capture_surface(Graphics *graphics, RenderSurface *surface, u
                         memcpy(rgba_bytes + (size_t)row * width * 4, data + (size_t)row * pitch, (size_t)width * 4);
                     }
                     SDL_UnmapGPUTransferBuffer(graphics->device, buffer);
-                    straight_alpha(rgba_bytes, (size_t)width * height * 4);
+                    straight_alpha(rgba_bytes, (size_t)width * (size_t)height * 4);
                 }
             }
             if (graphics->atlas.recording) {
@@ -1469,7 +2157,47 @@ static const char *capture_surface(Graphics *graphics, RenderSurface *surface, u
 
 const char *graphics_capture(Graphics *graphics, unsigned char *rgba_bytes, size_t capacity)
 {
-    return graphics_is_open(graphics) ? capture_surface(graphics, &graphics->screen, rgba_bytes, capacity) : no_window;
+    if (!graphics_is_open(graphics)) {
+        return no_window;
+    }
+    RenderSurface *screen = &graphics->screen;
+    int width = graphics->viewport.logical_width;
+    int height = graphics->viewport.logical_height;
+    if (!rgba_bytes || capacity < (size_t)width * (size_t)height * 4) {
+        return "screenshot buffer is too small";
+    }
+    Viewport logical;
+    viewport_set(&logical, width, height, width, height, VIEWPORT_NONE);
+    Rect frame = screen_in_viewport(graphics, &logical);
+    if (frame.x == 0 && frame.y == 0 && screen->width == width && screen->height == height &&
+        frame.width == width && frame.height == height) {
+        return capture_surface(graphics, screen, rgba_bytes, capacity);
+    }
+    const char *failure = ensure_surface(graphics, screen);
+    if (!failure) {
+        failure = flush_batch(graphics);
+    }
+    if (!failure) {
+        failure = reserve_command_draws(graphics, 1);
+    }
+    if (failure) {
+        return failure;
+    }
+    GpuTexture *texture = create_target_texture(graphics, width, height);
+    if (!texture) {
+        return gpu_error(graphics);
+    }
+    GpuTarget output = {.texture = texture, .width = width, .height = height, .clear = true};
+    if (composite_surface(graphics, output, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, frame, screen->texture, false)) {
+        RenderSurface logical_surface = {
+            .texture = texture, .width = width, .height = height, .generation = graphics->generation,
+        };
+        failure = capture_surface(graphics, &logical_surface, rgba_bytes, capacity);
+    } else {
+        failure = gpu_error(graphics);
+    }
+    gpu_texture_release(texture);
+    return failure;
 }
 
 static const char *capture_image(Graphics *graphics, RenderSurface *surface, Image **result)
@@ -1490,9 +2218,31 @@ static const char *capture_image(Graphics *graphics, RenderSurface *surface, Ima
     return image_take_pixels(surface->width, surface->height, pixels, result);
 }
 
-const char *graphics_screenshot(Graphics *graphics, Image **result)
+const char *graphics_capture_raster(Graphics *graphics, Image **result)
 {
     return graphics_is_open(graphics) ? capture_image(graphics, &graphics->screen, result) : no_window;
+}
+
+const char *graphics_screenshot(Graphics *graphics, Image **result)
+{
+    if (!graphics_is_open(graphics)) {
+        return no_window;
+    }
+    int width = graphics->viewport.logical_width, height = graphics->viewport.logical_height;
+    if (!image_dimensions(width, height)) {
+        return "drawing surface exceeds the image size limit";
+    }
+    size_t size = (size_t)width * (size_t)height * 4;
+    unsigned char *pixels = malloc(size);
+    if (!pixels) {
+        return "out of memory allocating screenshot pixels";
+    }
+    const char *failure = graphics_capture(graphics, pixels, size);
+    if (failure) {
+        free(pixels);
+        return failure;
+    }
+    return image_take_pixels(width, height, pixels, result);
 }
 
 const char *graphics_icon(Graphics *graphics, const Image *image)
@@ -1542,27 +2292,155 @@ const char *graphics_viewport(Graphics *graphics, Viewport *viewport)
     if (failure) {
         return failure;
     }
-    return viewport_set(viewport, graphics->screen.width, graphics->screen.height, (int)pixels.x, (int)pixels.y,
-                        graphics->presentation.scale) ? NULL : "invalid drawable dimensions";
+    return viewport_set(viewport, graphics->viewport.logical_width, graphics->viewport.logical_height,
+                        (int)pixels.x, (int)pixels.y, graphics->presentation.scale)
+        ? NULL : "invalid drawable dimensions";
 }
 
-static const char *resize_surface(Graphics *graphics, RenderSurface *surface, int width, int height)
+static SDL_Rect screen_area(const Viewport *viewport)
 {
-    if (width == surface->width && height == surface->height) {
+    Rect frame = viewport->frame;
+    // Allocate the pixel centers covered by the frame, omitting the letterbox.
+    int x = (int)ceil(frame.x - 0.5), y = (int)ceil(frame.y - 0.5);
+    int width = (int)ceil(frame.x + frame.width - 0.5) - x;
+    int height = (int)ceil(frame.y + frame.height - 0.5) - y;
+    if (valid_screen(width, height) && (size_t)width * (size_t)height <=
+        fmax(16 * 1024 * 1024, (double)viewport->pixel_width * viewport->pixel_height)) {
+        return (SDL_Rect){x, y, width, height};
+    }
+    // Bound the cropped surface when an extreme aspect ratio projects a much larger frame.
+    x = scissor_edge(frame.x, viewport->pixel_width);
+    y = scissor_edge(frame.y, viewport->pixel_height);
+    width = scissor_edge(frame.x + frame.width, viewport->pixel_width) - x;
+    height = scissor_edge(frame.y + frame.height, viewport->pixel_height) - y;
+    return (SDL_Rect){x, y, width > 0 ? width : 1, height > 0 ? height : 1};
+}
+
+static const char *rebuild_clips(Graphics *graphics, RenderSurface *next, const ClipLayer *clips,
+                                        Vec2 origin, Vec2 scale)
+{
+    size_t count = 0;
+    for (const ClipLayer *layer = clips; layer; layer = layer->next) {
+        ++count;
+    }
+    const ClipLayer **ordered = malloc(count * sizeof *ordered);
+    if (!ordered) {
+        return "out of memory refreshing clips";
+    }
+    size_t index = count;
+    for (const ClipLayer *layer = clips; layer; layer = layer->next) {
+        ordered[--index] = layer;
+    }
+    const char *failure = NULL;
+    while (index < count && !failure) {
+        failure = make_clip_layer(graphics, next, &ordered[index++]->spec, origin, scale, true);
+    }
+    free(ordered);
+    return failure;
+}
+
+static const char *reproject_surface(Graphics *graphics, RenderSurface *source, RenderSurface *destination,
+                                     Rect frame, bool linear)
+{
+    if (!source->texture || source->generation != graphics->generation) {
         return NULL;
     }
-    GpuTexture *texture = create_target_texture(graphics, width, height);
+    const char *failure = drawing_surface(graphics) == source ? flush_batch(graphics) : NULL;
+    if (!failure) {
+        failure = record(graphics);
+    }
+    if (!failure) {
+        failure = reserve_command_draws(graphics, 1);
+    }
+    if (!failure) {
+        GpuTarget target = {.texture = destination->texture, .width = destination->width,
+                            .height = destination->height, .clear = true};
+        if (!composite_surface(graphics, target, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                               frame, source->texture, linear)) {
+            failure = gpu_error(graphics);
+        } else {
+            destination->generation = graphics->generation;
+        }
+    }
+    return failure;
+}
+
+static const char *configure_screen(Graphics *graphics, int width, int height, ViewportMode mode)
+{
+    int pixel_width, pixel_height;
+    if (!SDL_GetWindowSizeInPixels(graphics->window, &pixel_width, &pixel_height)) {
+        return gpu_error(graphics);
+    }
+    if (!valid_screen(pixel_width, pixel_height)) {
+        return "drawable dimensions exceed the supported range";
+    }
+    Viewport next;
+    viewport_set(&next, width, height, pixel_width, pixel_height, mode);
+    SDL_Rect area = screen_area(&next);
+    RenderSurface *screen = &graphics->screen;
+    Viewport current = graphics->viewport;
+    Vec2 origin = raster_origin(graphics);
+    bool same_logical = width == current.logical_width && height == current.logical_height;
+    if (same_logical && area.w == screen->width && area.h == screen->height &&
+        next.scale.x == current.scale.x && next.scale.y == current.scale.y &&
+        next.frame.x - area.x == origin.x && next.frame.y - area.y == origin.y) {
+        graphics->viewport = next;
+        graphics->screen_area = area;
+        return NULL;
+    }
+    GpuTexture *texture = create_target_texture(graphics, area.w, area.h);
     if (!texture) {
         return gpu_error(graphics);
     }
-    gpu_texture_release(surface->texture);
-    gpu_texture_release(surface->backdrop);
-    free_clips(surface->clips);
-    if (drawing_surface(graphics) == surface) {
+    RenderSurface replacement = {.texture = texture, .width = area.w, .height = area.h,
+                                 .scale = next.scale, .blend = screen->blend};
+    const char *failure = NULL;
+    if (same_logical && screen->clips) {
+        Vec2 next_origin = {next.frame.x - area.x, next.frame.y - area.y};
+        failure = rebuild_clips(graphics, &replacement, screen->clips, next_origin, next.scale);
+    }
+    if (!failure && same_logical) {
+        Viewport local = next;
+        local.frame.x -= area.x;
+        local.frame.y -= area.y;
+        failure = reproject_surface(graphics, screen, &replacement, screen_in_viewport(graphics, &local),
+                                    graphics->viewport_filter == VIEWPORT_FILTER_LINEAR);
+    }
+    if (!failure && graphics->canvas) {
+        graphics->viewport = next;
+        failure = sync_canvas(graphics->canvas);
+        graphics->viewport = current;
+    }
+    if (failure) {
+        release_surface(&replacement);
+        return failure;
+    }
+    if (same_logical) {
+        replacement.scissor = screen->scissor;
+        replacement.scissor_enabled = screen->scissor_enabled;
+    }
+    if (drawing_surface(graphics) == screen) {
         discard_batch(graphics);
     }
-    *surface = (RenderSurface){.texture = texture, .width = width, .height = height, .blend = surface->blend};
+    release_surface(screen);
+    *screen = replacement;
+    graphics->viewport = next;
+    graphics->screen_area = area;
     return NULL;
+}
+
+static const char *sync_screen(Graphics *graphics)
+{
+    int width, height;
+    if (!SDL_GetWindowSizeInPixels(graphics->window, &width, &height)) {
+        return gpu_error(graphics);
+    }
+    if (width <= 0 || height <= 0 ||
+        (width == graphics->viewport.pixel_width && height == graphics->viewport.pixel_height)) {
+        return NULL;
+    }
+    return configure_screen(graphics, graphics->viewport.logical_width, graphics->viewport.logical_height,
+                            graphics->presentation.scale);
 }
 
 const char *graphics_set_viewport(Graphics *graphics, int width, int height, ViewportMode mode)
@@ -1573,11 +2451,23 @@ const char *graphics_set_viewport(Graphics *graphics, int width, int height, Vie
     if (!valid_screen(width, height) || (unsigned)mode > VIEWPORT_V3_PIXEL_PERFECT) {
         return "invalid logical viewport size or mode";
     }
-    const char *failure = resize_surface(graphics, &graphics->screen, width, height);
+    const char *failure = configure_screen(graphics, width, height, mode);
     if (!failure) {
         graphics->presentation.scale = mode;
     }
     return failure;
+}
+
+static const char *mouse_pixels(Graphics *graphics, const Viewport *viewport, Vec2 *pixels)
+{
+    Vec2 window;
+    const char *failure = graphics_window_size(graphics, false, &window);
+    if (failure) return failure;
+    if (window.x <= 0 || window.y <= 0) return "invalid window dimensions";
+    float x, y;
+    SDL_GetMouseState(&x, &y);
+    *pixels = viewport_window_to_pixels(viewport, window, (Vec2){x, y});
+    return NULL;
 }
 
 bool graphics_viewport_filter(const Graphics *graphics, ViewportFilter *filter)
@@ -1658,7 +2548,8 @@ static const char *logical_to_window(Graphics *graphics, Vec2 *points, size_t co
     return NULL;
 }
 
-static const char *logical_input_rect(Graphics *graphics, const Rect *area, double caret, SDL_Rect *rectangle, int *cursor)
+static const char *logical_input_rect(Graphics *graphics, const Rect *area, double caret,
+                                      SDL_Rect *rectangle, int *cursor)
 {
     if (!(area->width > 0 && area->height > 0 && caret >= 0 && caret <= area->width)) {
         return "input area must be nonempty with a caret inside its width";
@@ -1827,7 +2718,15 @@ const char *graphics_resize(Graphics *graphics, int width, int height)
     if (width <= 0 || height <= 0) {
         return "window dimensions must be positive";
     }
-    return SDL_SetWindowSize(graphics->window, width, height) ? NULL : gpu_error(graphics);
+#ifdef __EMSCRIPTEN__
+    double css_width, css_height;
+    if (emscripten_get_element_css_size("#blit-canvas", &css_width, &css_height) == EMSCRIPTEN_RESULT_SUCCESS &&
+        css_width >= 1 && css_width <= INT_MAX && css_height >= 1 && css_height <= INT_MAX) {
+        width = (int)lround(css_width);
+        height = (int)lround(css_height);
+    }
+#endif
+    return SDL_SetWindowSize(graphics->window, width, height) ? sync_screen(graphics) : gpu_error(graphics);
 }
 
 const char *graphics_set_title(Graphics *graphics, const char *title)
@@ -2043,18 +2942,18 @@ const char *graphics_set_monitor(Graphics *graphics, uint32_t id)
     return SDL_SetWindowPosition(graphics->window, (int)x, (int)y) ? NULL : gpu_error(graphics);
 }
 
+bool graphics_has_mouse_focus(const Graphics *graphics)
+{
+    return graphics_is_open(graphics) && SDL_GetMouseFocus() == graphics->window;
+}
+
 const char *graphics_mouse(Graphics *graphics, Vec2 *position)
 {
-    if (!graphics_is_open(graphics)) {
-        return no_window;
-    }
-    float x, y;
-    SDL_GetMouseState(&x, &y);
-    Vec2 pixels;
-    const char *failure = graphics_window_to_pixels(graphics, (Vec2){x, y}, &pixels);
     Viewport viewport;
+    Vec2 pixels;
+    const char *failure = graphics_viewport(graphics, &viewport);
     if (!failure) {
-        failure = graphics_viewport(graphics, &viewport);
+        failure = mouse_pixels(graphics, &viewport, &pixels);
     }
     if (!failure) {
         *position = viewport_from_pixels(&viewport, pixels);
@@ -2105,6 +3004,11 @@ uint64_t graphics_frame_interval(const Graphics *graphics)
 
 const char *graphics_driver(const Graphics *graphics)
 {
+#ifdef __EMSCRIPTEN__
+    if (graphics && graphics->drawing.webgl) {
+        return "webgl2";
+    }
+#endif
     return graphics && graphics->device ? SDL_GetGPUDeviceDriver(graphics->device) : NULL;
 }
 
@@ -2143,11 +3047,75 @@ uint64_t graphics_atlas_reclaims(const Graphics *graphics)
     return graphics ? graphics->atlas.reclaims : 0;
 }
 
-bool canvas_create(Graphics **slot, int width, int height, bool linear, Canvas **result,
-                   char *error, size_t capacity)
+static const char *configure_canvas(Canvas *canvas, int width, int height, bool preserve)
 {
     if (!image_dimensions(width, height)) {
-        snprintf(error, capacity, "canvas dimensions exceed the supported range");
+        return "canvas dimensions exceed the supported range";
+    }
+    Graphics *graphics = canvas->graphics;
+    RenderSurface *surface = &canvas->surface;
+    Vec2 density = {1, 1};
+    if (canvas->resolution == CANVAS_WINDOW_DENSITY) {
+        if (graphics->viewport.scale.x > 0 && graphics->viewport.scale.y > 0) {
+            density = graphics->viewport.scale;
+        } else if (surface->texture) {
+            density = surface->scale;
+        }
+    }
+    double raster_width = fmax(1, round(width * density.x));
+    double raster_height = fmax(1, round(height * density.y));
+    if (raster_width > INT_MAX || raster_height > INT_MAX ||
+        !image_dimensions((int)raster_width, (int)raster_height)) {
+        return "canvas backing dimensions exceed the supported range";
+    }
+    int columns = (int)raster_width, rows = (int)raster_height;
+    if (preserve && surface->texture && columns == surface->width && rows == surface->height) {
+        return NULL;
+    }
+
+    GpuTexture *texture = create_target_texture(graphics, columns, rows);
+    if (!texture) {
+        return gpu_error(graphics);
+    }
+    RenderSurface next = {.texture = texture, .width = columns, .height = rows,
+                          .scale = {raster_width / width, raster_height / height}, .blend = surface->blend};
+    const char *failure = NULL;
+    if (preserve && surface->clips) {
+        failure = rebuild_clips(graphics, &next, surface->clips, (Vec2){0}, next.scale);
+    }
+    if (!failure && preserve) {
+        failure = reproject_surface(graphics, surface, &next, (Rect){0, 0, columns, rows},
+                                    canvas_linear(canvas));
+    }
+    if (failure) {
+        release_surface(&next);
+        return failure;
+    }
+    if (preserve) {
+        next.scissor = surface->scissor;
+        next.scissor_enabled = surface->scissor_enabled;
+    }
+    if (drawing_surface(graphics) == surface) {
+        discard_batch(graphics);
+    }
+    release_surface(surface);
+    *surface = next;
+    canvas->logical_width = width;
+    canvas->logical_height = height;
+    return NULL;
+}
+
+static const char *sync_canvas(Canvas *canvas)
+{
+    return canvas->resolution == CANVAS_FIXED ? NULL :
+        configure_canvas(canvas, canvas->logical_width, canvas->logical_height, true);
+}
+
+bool canvas_create(Graphics **slot, int width, int height, CanvasResolution resolution, ViewportFilter filter,
+                   Canvas **result, char *error, size_t capacity)
+{
+    if (!image_dimensions(width, height) || (unsigned)resolution >= CANVAS_RESOLUTION_COUNT || (unsigned)filter > VIEWPORT_FILTER_COUNT) {
+        snprintf(error, capacity, "invalid canvas dimensions, resolution mode or filter");
         return false;
     }
     bool created = *slot == NULL;
@@ -2159,15 +3127,14 @@ bool canvas_create(Graphics **slot, int width, int height, bool linear, Canvas *
     if (!canvas) {
         snprintf(error, capacity, "out of memory allocating canvas");
     } else {
-        GpuTexture *texture = create_target_texture(graphics, width, height);
-        if (texture) {
-            *canvas = (Canvas){.graphics = graphics, .surface = {.texture = texture, .width = width, .height = height},
-                               .linear = linear};
+        *canvas = (Canvas){.graphics = graphics, .resolution = resolution, .filter = filter};
+        const char *failure = configure_canvas(canvas, width, height, false);
+        if (!failure) {
             *slot = graphics;
             *result = canvas;
             return true;
         }
-        snprintf(error, capacity, "%s", SDL_GetError());
+        snprintf(error, capacity, "%s", failure);
         free(canvas);
     }
     if (created) {
@@ -2176,43 +3143,66 @@ bool canvas_create(Graphics **slot, int width, int height, bool linear, Canvas *
     return false;
 }
 
+static void canvas_unbind(Canvas *canvas)
+{
+    Graphics *graphics = canvas->graphics;
+    if (graphics->canvas == canvas) {
+        graphics->canvas = NULL;
+        discard_batch(graphics);
+    }
+}
+
 void canvas_destroy(Canvas *canvas)
 {
     if (canvas) {
-        Graphics *graphics = canvas->graphics;
-        if (graphics->canvas == canvas) {
-            graphics->canvas = NULL;
-            discard_batch(graphics);
-        }
-        gpu_texture_release(canvas->surface.texture);
-        gpu_texture_release(canvas->surface.backdrop);
-        free_clips(canvas->surface.clips);
+        canvas_unbind(canvas);
+        release_surface(&canvas->surface);
         free(canvas);
     }
 }
 
+void canvas_release_handle(Canvas *canvas)
+{
+    if (canvas) canvas_unbind(canvas);
+    canvas_destroy(canvas);
+}
+
 Vec2 canvas_size(const Canvas *canvas)
 {
-    return (Vec2){canvas->surface.width, canvas->surface.height};
+    return (Vec2){canvas->logical_width, canvas->logical_height};
+}
+
+const char *canvas_pixel_size(Canvas *canvas, Vec2 *size)
+{
+    const char *failure = sync_canvas(canvas);
+    if (!failure) {
+        *size = (Vec2){canvas->surface.width, canvas->surface.height};
+    }
+    return failure;
 }
 
 bool canvas_linear(const Canvas *canvas)
 {
-    return canvas->linear;
+    ViewportFilter filter = canvas->filter == VIEWPORT_FILTER_COUNT ?
+        canvas->graphics->viewport_filter : canvas->filter;
+    return filter == VIEWPORT_FILTER_LINEAR;
 }
 
 const char *canvas_resize(Canvas *canvas, int width, int height)
 {
-    return image_dimensions(width, height) ? resize_surface(canvas->graphics, &canvas->surface, width, height)
-                                          : "canvas dimensions exceed the supported range";
+    if (width == canvas->logical_width && height == canvas->logical_height) {
+        return sync_canvas(canvas);
+    }
+    return configure_canvas(canvas, width, height, false);
 }
 
-void canvas_set_filter(Canvas *canvas, bool linear)
+void canvas_set_filter(Canvas *canvas, ViewportFilter filter)
 {
-    canvas->linear = linear;
+    canvas->filter = filter;
 }
 
 const char *canvas_to_image(Canvas *canvas, Image **result)
 {
-    return capture_image(canvas->graphics, &canvas->surface, result);
+    const char *failure = sync_canvas(canvas);
+    return failure ? failure : capture_image(canvas->graphics, &canvas->surface, result);
 }

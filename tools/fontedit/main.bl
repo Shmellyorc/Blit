@@ -1,0 +1,651 @@
+import canvas
+import draw
+import font
+import image
+import input
+import math
+import path
+import system
+import text
+import window
+import "./document" as document
+
+const title := "Texture Font Editor"
+const foreground := #e5eaf2
+const muted := #a0abc0
+const panel := #202632
+const accent := #8fcaff
+const margin := 20
+const minimum_width := 720
+const minimum_height := 560
+const glyph_row_height := 23
+layout_size := vec2.ZERO
+source_box := rect(0, 0, 0, 0)
+mapping_box := rect(0, 0, 0, 0)
+order_box := rect(0, 0, 0, 0)
+spacing_box := rect(0, 0, 0, 0)
+line_box := rect(0, 0, 0, 0)
+sample_box := rect(0, 0, 0, 0)
+preview_box := rect(0, 0, 0, 0)
+preset_y := 0
+glyph_rows := 0
+
+presets := [font.charset.ASCII, font.charset.UPPERCASE, font.charset.LOWERCASE,
+    font.charset.DIGITS, font.charset.ALPHANUMERIC, font.charset.RAYLIB]
+preset_names := ["ASCII", "Uppercase", "Lowercase", "Digits", "Alphanumeric", "Raylib"]
+fields := [font.charset.ASCII, "1", "2", "Hello World!  Score: 012345"]
+undo_history := []
+redo_history := []
+saved_fields := ["", "", ""]
+png_path := ""
+descriptor_path := ""
+loaded_revision : any
+sheet : any
+cells : any
+face : any
+source_canvas : any
+sample_canvas : any
+source_changed := true
+sample_changed := true
+notice := "Open or drop a PNG or texture font to begin."
+problem := ""
+dirty := false
+refresh := false
+dialog := false
+field := -1
+caret := 0
+anchor := 0
+history_field := -1
+first_glyph := 0
+selected := -1
+zoom := 1.0
+pan := vec2(0, 0)
+
+fn field_box(index : int) -> rect
+    if index == 0 then return order_box end
+    if index == 1 then return spacing_box end
+    if index == 2 then return line_box end
+    return sample_box
+end
+
+fn contains(bounds : rect, point : vec2) -> bool
+    return point.x >= bounds.x and point.y >= bounds.y and
+        point.x < bounds.x + bounds.width and point.y < bounds.y + bounds.height
+end
+
+fn clamp_glyph_scroll(row : float) -> int
+    if cells == nil then return 0 end
+    return convert(math.max(0, math.min(row, count(cells) - glyph_rows)), "int")
+end
+
+fn resize_workspace()
+    size := window.size()
+    width := convert(math.max(minimum_width, size.x), "int")
+    height := convert(math.max(minimum_height, size.y), "int")
+    if layout_size == vec2(width, height) then return end
+    if window.logical_size() != vec2(width, height) then window.set_viewport(width, height) end
+    layout_size = vec2(width, height)
+
+    content_width := width - 2 * margin
+    list_width := convert(math.floor(content_width * 0.30), "int")
+    workspace_top := 132
+    controls_height := 214
+    preview_bottom := height - 55
+    panel_space := preview_bottom - workspace_top - controls_height
+    workspace_height := convert(math.ceil(panel_space * 0.72), "int")
+    source_box = rect(margin, workspace_top, content_width - list_width - 14, workspace_height)
+    mapping_box = rect(width - margin - list_width, source_box.y, list_width, workspace_height)
+    keep_selected := selected >= first_glyph and selected < first_glyph + glyph_rows
+    glyph_rows = convert(math.floor(workspace_height / glyph_row_height), "int")
+    first_glyph = clamp_glyph_scroll(first_glyph)
+    if keep_selected and selected >= first_glyph + glyph_rows then
+        first_glyph = clamp_glyph_scroll(selected - glyph_rows + 1)
+    end
+
+    preset_y = workspace_top + workspace_height + 14
+    order_box = rect(margin, preset_y + 49, content_width, 28)
+    spacing_box = rect(margin, preset_y + 106, 204, 28)
+    line_box = rect(margin + 216, spacing_box.y, 204, 28)
+    sample_box = rect(margin, preset_y + 163, content_width, 28)
+    preview_y := workspace_top + workspace_height + controls_height
+    preview_box = rect(margin, preview_y, content_width, preview_bottom - preview_y)
+    source_width := convert(source_box.width, "int")
+    preview_height := convert(preview_box.height, "int")
+    if source_canvas == nil then
+        source_canvas = canvas.create(source_width, workspace_height)
+        sample_canvas = canvas.create(content_width, preview_height)
+    else
+        canvas.resize(source_canvas, source_width, workspace_height)
+        canvas.resize(sample_canvas, content_width, preview_height)
+    end
+    source_changed = true
+    sample_changed = true
+    if field >= 0 then input.text_start(field_box(field)) end
+end
+
+fn mark_clean()
+    for index in count(saved_fields) then saved_fields[index] = fields[index] end
+    dirty = false
+end
+
+fn field_changed(index : int)
+    if index == 3 then
+        sample_changed = true
+        return
+    end
+    if sheet == nil then return end
+    refresh = true
+    dirty = fields[0] != saved_fields[0]
+    if dirty or (fields[1] == saved_fields[1] and fields[2] == saved_fields[2]) then return end
+    try
+        dirty = convert(fields[1], "float") != convert(saved_fields[1], "float") or
+            convert(fields[2], "float") != convert(saved_fields[2], "float")
+    catch message
+        dirty = true
+    end
+end
+
+fn release_preview()
+    if face != nil then free(face) face = nil end
+    if cells != nil then free(cells) cells = nil end
+    if sheet != nil then free(sheet) sheet = nil end
+end
+
+fn update_font()
+    refresh = false
+    sample_changed = true
+    if face != nil then free(face) face = nil end
+    problem = ""
+    if sheet == nil then return end
+    try
+        spacing := convert(fields[1], "float")
+        line_spacing := convert(fields[2], "float")
+        face = font.from_image(sheet, fields[0], spacing = spacing, line_spacing = line_spacing)
+    catch message
+        problem = message
+    end
+end
+
+fn open_document(file : string)
+    selected_path := path.resolve(file)
+    suffix := text.lower(path.extension(selected_path))
+    png := selected_path
+    order := font.charset.ASCII
+    spacing := "1"
+    line_spacing := "2"
+    new_descriptor := ""
+    revision : any = nil
+    if suffix == "texturefont" then
+        settings := document.read(selected_path)
+        defer free(settings)
+        png = settings.source
+        order = settings.characters
+        spacing = convert(settings.spacing, "string")
+        line_spacing = convert(settings.line_spacing, "string")
+        revision = settings.revision
+        new_descriptor = selected_path
+    else if suffix != "png" then
+        throw "Choose a PNG or a .texturefont file"
+    end
+    // Keep the current document intact until the replacement is ready to open.
+    pending := {sheet := image.load(png)}
+    defer free(pending)
+    pending.cells = font.texture_cells(pending.sheet)
+    if count(pending.cells) == 0 then throw "Texture font sheet has no glyph cells" end
+    if new_descriptor != "" then
+        pending.face = font.from_image(pending.sheet, order,
+            spacing = convert(spacing, "float"), line_spacing = convert(line_spacing, "float"))
+    end
+    release_preview()
+    sheet = remove(pending, "sheet")
+    cells = remove(pending, "cells")
+    png_path = png
+    descriptor_path = new_descriptor
+    loaded_revision = revision
+    fields[0] = order
+    fields[1] = spacing
+    fields[2] = line_spacing
+    mark_clean()
+    free(undo_history)
+    free(redo_history)
+    undo_history = []
+    redo_history = []
+    source_changed = true
+    selected = -1
+    first_glyph = 0
+    zoom = 1
+    pan = vec2(0, 0)
+    field = -1
+    history_field = -1
+    if window.is_open() then input.text_stop() end
+    notice = path.basename(selected_path)
+    if new_descriptor == "" then
+        update_font()
+    else
+        face = remove(pending, "face")
+        problem = ""
+        sample_changed = true
+        refresh = false
+    end
+end
+
+// The action owns the dialog lock until all prompts and writes finish.
+fn save_font(choose_destination : bool) -> bool
+    if sheet == nil then return false end
+    if refresh then update_font() end
+    if face == nil then return false end
+    history_field = -1
+    try
+        file := descriptor_path
+        previous : any = loaded_revision
+        if choose_destination or file == "" then
+            suggested := file
+            if suggested == "" then
+                name := path.basename(png_path)
+                stem := text.substring(name, 0, count(name) - 4)
+                suggested = path.join(path.dirname(png_path), "{stem}.texturefont")
+            end
+            chosen := await system.save_file("Save texture font", location = suggested,
+                filter = "Texture font", pattern = "texturefont")
+            if chosen == nil then return false end
+            file = path.resolve(chosen)
+            extension := text.lower(path.extension(file))
+            if extension == "" then
+                file = "{file}.texturefont"
+            else if extension != "texturefont" then
+                throw "Choose a .texturefont destination"
+            end
+            if file != descriptor_path then previous = document.revision(file) end
+        end
+        written := document.save(file, png_path, fields[0], convert(fields[1], "float"),
+            convert(fields[2], "float"), previous)
+        descriptor_path = file
+        loaded_revision = written
+        mark_clean()
+        problem = ""
+        notice = "Saved {path.basename(file)}"
+        return true
+    catch message
+        problem = message
+        return false
+    end
+end
+
+fn save_current(choose_destination : bool)
+    if dialog or sheet == nil then return end
+    dialog = true
+    defer then dialog = false end
+    await save_font(choose_destination)
+end
+
+fn may_replace() -> bool
+    if not dirty then return true end
+    response := await system.confirm("Save changes to this texture font before continuing? No discards the edits.", title)
+    if response == nil then return false end
+    if response == false then return true end
+    return await save_font(false)
+end
+
+fn choose_open()
+    if dialog then return end
+    dialog = true
+    defer then dialog = false end
+    try
+        file := await system.open_file("Open a texture font or PNG", filter = "Texture fonts and PNG", pattern = "texturefont;png")
+        if file != nil and await may_replace() then open_document(file) end
+    catch message
+        problem = message
+    end
+end
+
+fn changed(index : int, value : string, typing : bool)
+    if fields[index] == value then return end
+    if history_field != index or not typing then
+        add(undo_history, {index := index, value := fields[index]})
+        if count(undo_history) > 128 then free(remove(undo_history, 0)) end
+    end
+    if typing then history_field = index else history_field = -1 end
+    free(redo_history)
+    redo_history = []
+    fields[index] = value
+    field_changed(index)
+end
+
+fn history(redo : bool)
+    history_field = -1
+    from := undo_history
+    to := redo_history
+    if redo then from = redo_history to = undo_history end
+    if count(from) == 0 then return end
+    entry := remove(from, count(from) - 1)
+    defer free(entry)
+    add(to, {index := entry.index, value := fields[entry.index]})
+    fields[entry.index] = entry.value
+    field_changed(entry.index)
+    if field == entry.index then caret = count(entry.value) anchor = caret end
+end
+
+fn put(value : string)
+    if count(fields[field]) + count(value) > 4096 then return end
+    a := convert(math.min(anchor, caret), "int")
+    b := convert(math.max(anchor, caret), "int")
+    draft := fields[field]
+    before := text.substring(draft, 0, a)
+    after := text.substring(draft, b, count(draft) - b)
+    next := "{before}{value}{after}"
+    changed(field, next, true)
+    caret = a + count(value)
+    anchor = caret
+end
+
+fn focus(index : int)
+    field = index
+    history_field = -1
+    if index < 0 then input.text_stop() return end
+    caret = count(fields[index])
+    anchor = caret
+    input.text_start(field_box(index))
+end
+
+fn edit()
+    if input.key_pressed("Escape") or input.key_pressed("Return") then focus(-1) return end
+    if input.key_pressed("Tab") then focus((field + 1) % count(fields)) return end
+    draft := fields[field]
+    if input.key_pressed("A", shortcut = true) then anchor = 0 caret = count(draft) end
+    if input.key_pressed("C", shortcut = true) or input.key_pressed("X", shortcut = true) then
+        first := convert(math.min(anchor, caret), "int")
+        last := convert(math.max(anchor, caret), "int")
+        if last > first then
+            system.set_clipboard(text.substring(draft, first, last - first))
+            if input.key_pressed("X", shortcut = true) then put("") end
+        end
+        return
+    end
+    if input.key_pressed("V", shortcut = true) then put(system.get_clipboard()) return end
+    if input.key_pressed("Backspace") or input.key_pressed("Delete") then
+        if caret == anchor then
+            if input.key_pressed("Backspace") and caret > 0 then anchor -= 1 end
+            if input.key_pressed("Delete") and caret < count(draft) then anchor += 1 end
+        end
+        put("")
+        return
+    end
+    shift := input.key_down("Left Shift") or input.key_down("Right Shift")
+    if input.key_pressed("Left") then caret = convert(math.max(0, caret - 1), "int") end
+    if input.key_pressed("Right") then caret = convert(math.min(count(draft), caret + 1), "int") end
+    if input.key_pressed("Home") then caret = 0 end
+    if input.key_pressed("End") then caret = count(draft) end
+    committed := input.text()
+    if committed != "" then put(committed) end
+    if not shift and (input.key_pressed("Left") or input.key_pressed("Right") or
+        input.key_pressed("Home") or input.key_pressed("End")) then anchor = caret end
+end
+
+fn image_scale() -> float
+    size := image.size(sheet)
+    fitted := math.min(source_box.width / size.x, source_box.height / size.y)
+    if fitted >= 1 then fitted = math.floor(fitted) end
+    return fitted * zoom
+end
+
+fn image_origin(scale : float) -> vec2
+    return vec2(source_box.x, source_box.y) + (vec2(source_box.width, source_box.height) - image.size(sheet) * scale) * 0.5 + pan
+end
+
+fn step_zoom(amount : float)
+    zoom = math.max(0.25, math.min(16, zoom * math.pow(1.25, amount)))
+    source_changed = true
+end
+
+fn button_at(x : float, width : float) -> rect
+    return rect(x, 45, width, 30)
+end
+
+fn zoom_button(offset : float, width : float) -> rect
+    return rect(source_box.x + source_box.width - offset, 82, width, 28)
+end
+
+fn preset_box(index : int) -> rect
+    width := math.min(110, math.floor((order_box.width - 25) / count(presets)))
+    return rect(margin + index * (width + 5), preset_y, width, 28)
+end
+
+fn click(point : vec2)
+    if contains(button_at(20, 100), point) then focus(-1) await choose_open() return end
+    if contains(button_at(130, 100), point) then focus(-1) await save_current(false) return end
+    if contains(button_at(240, 100), point) then focus(-1) await save_current(true) return end
+    if sheet != nil and contains(zoom_button(140, 40), point) then step_zoom(-1) return end
+    if sheet != nil and contains(zoom_button(96, 40), point) then step_zoom(1) return end
+    if sheet != nil and contains(zoom_button(52, 52), point) then zoom = 1 pan = vec2(0, 0) source_changed = true return end
+    for i in count(fields) then
+        if contains(field_box(i), point) then focus(i) return end
+    end
+    for i in count(presets) then
+        if contains(preset_box(i), point) then
+            changed(0, presets[i], false)
+            focus(-1)
+            return
+        end
+    end
+    if cells != nil and contains(mapping_box, point) then
+        row := convert(math.floor((point.y - mapping_box.y) / glyph_row_height), "int")
+        next := first_glyph + row
+        if row < glyph_rows and next < count(cells) then selected = next source_changed = true end
+    else if sheet != nil and contains(source_box, point) then
+        scale := image_scale()
+        at := (point - image_origin(scale)) / scale
+        for i, cell in cells then
+            if contains(cell, at) then
+                selected = i
+                source_changed = true
+                first_glyph = clamp_glyph_scroll(i)
+                break
+            end
+        end
+    end
+    focus(-1)
+end
+
+fn enter()
+    window.create(896, 692, title, filter = window.filter.NEAREST)
+    window.set_minimum_size(minimum_width, minimum_height)
+    window.defer_close(true)
+    resize_workspace()
+    arguments := system.arguments()
+    defer free(arguments)
+    if count(arguments) > 0 then
+        try
+            open_document(arguments[0])
+        catch message
+            problem = message
+        end
+    end
+end
+
+fn open_dropped(file : string)
+    dialog = true
+    defer then dialog = false end
+    try
+        if await may_replace() then open_document(file) end
+    catch message
+        problem = message
+    end
+end
+
+fn close_editor()
+    dialog = true
+    defer then dialog = false end
+    try
+        if await may_replace() then window.close() end
+    catch message
+        problem = message
+    end
+end
+
+fn update(delta : float)
+    resize_workspace()
+    if dialog then return end
+    events := window.events()
+    defer free(events)
+    for event in events then
+        if event.kind == window.event_kind.CLOSE_REQUESTED then close_editor() return end
+    end
+    if input.key_pressed("Q", shortcut = true) then close_editor() return end
+    if input.key_pressed("O", shortcut = true) then choose_open() return end
+    if input.key_pressed("S", shortcut = true) then
+        save_current(input.key_down("Left Shift") or input.key_down("Right Shift"))
+        return
+    end
+    if input.key_pressed("Z", shortcut = true) then
+        history(input.key_down("Left Shift") or input.key_down("Right Shift"))
+    end
+    if input.key_pressed("Y", shortcut = true) then history(true) end
+    dropped := input.dropped_files()
+    defer free(dropped)
+    try
+        if count(dropped) > 0 then open_dropped(dropped[0]) return end
+        if field >= 0 then edit() end
+        point := input.mouse_position()
+        wheel := input.mouse_wheel().y
+        if contains(source_box, point) then
+            if wheel != 0 then step_zoom(wheel) end
+            if input.mouse_down("middle") and input.mouse_delta() != vec2(0, 0) then
+                pan += input.mouse_delta()
+                source_changed = true
+            end
+        else if cells != nil and contains(mapping_box, point) and wheel != 0 then
+            first_glyph = clamp_glyph_scroll(first_glyph - math.round(wheel) * 3)
+        end
+        if input.mouse_pressed("left") then click(point) end
+    catch message
+        problem = message
+    end
+    if refresh then update_font() end
+end
+
+fn caption(value : string, position : vec2, ink : color, size : float)
+    draw.text(value, position, size = size, color = ink)
+end
+
+fn button(bounds : rect, label : string, active : bool, label_size : float = 15)
+    fill := panel
+    if active or contains(bounds, input.mouse_position()) then fill = #354c66 end
+    draw.rect(bounds, fill)
+    caption(label, vec2(bounds.x + 9, bounds.y + 5), foreground, label_size)
+end
+
+fn paint_field(index : int, label : string)
+    bounds := field_box(index)
+    caption(label, vec2(bounds.x, bounds.y - 20), muted, 13)
+    draw.rect(bounds, panel)
+    if index == field then draw.rect(bounds, accent, false) end
+    draft := fields[index]
+    columns := convert(math.floor((bounds.width - 20) / 15), "int")
+    first := 0
+    if index == field and caret > columns then first = caret - columns end
+    last := convert(math.min(count(draft), first + columns), "int")
+    visible := text.substring(draft, first, last - first)
+    left := bounds.x + 8
+    if index == field then
+        a := convert(math.max(first, math.min(anchor, caret)), "int")
+        b := convert(math.min(last, math.max(anchor, caret)), "int")
+        x := font.measure(text.substring(draft, first, a - first), vec2(0, 0), size = 15).x
+        if b > a then
+            right := font.measure(text.substring(draft, first, b - first), vec2(0, 0), size = 15).x
+            draw.rect(rect(left + x, bounds.y + 3, right - x, 21), #355e84)
+        else if a == b then
+            draw.rect(rect(left + x, bounds.y + 4, 1, 19), accent)
+        end
+    end
+    caption(visible, vec2(left, bounds.y + 4), foreground, 15)
+end
+
+fn refresh_previews()
+    if source_changed then
+        source_changed = false
+        draw.target(source_canvas)
+        draw.clear(panel)
+        if sheet != nil then
+            scale := image_scale()
+            origin := image_origin(scale) - vec2(source_box.x, source_box.y)
+            draw.blit(sheet, origin, scale = vec2(scale, scale))
+            for i, cell in cells then
+                ink := #dc9eff
+                if i == selected then ink = #ffe067 end
+                draw.rect(rect(origin.x + cell.x * scale, origin.y + cell.y * scale,
+                    cell.width * scale, cell.height * scale), ink, false)
+            end
+        end
+    end
+    if sample_changed then
+        sample_changed = false
+        draw.target(sample_canvas)
+        draw.clear(panel)
+        if face != nil then
+            metrics := font.metrics(face)
+            defer free(metrics)
+            native := math.max(1, metrics.ascent)
+            size := native * math.max(1, math.floor(22 / native))
+            draw.text(fields[3], rect(8, 8, preview_box.width - 16, preview_box.height - 16), font = face, size = size)
+        end
+    end
+    draw.target(nil)
+end
+
+fn draw()
+    refresh_previews()
+    draw.clear(#11151d)
+    caption(title, vec2(20, 13), foreground, 24)
+    button(button_at(20, 100), "Open…", false)
+    button(button_at(130, 100), "Save", false)
+    button(button_at(240, 100), "Save as…", false)
+    draw.text(notice, rect(356, 50, layout_size.x - 376, 25), size = 15, color = muted)
+    draw.blit(source_canvas, vec2(source_box.x, source_box.y))
+    draw.rect(mapping_box, panel)
+    draw.blit(sample_canvas, vec2(preview_box.x, preview_box.y))
+    caption("Source PNG", vec2(source_box.x, 86), muted, 15)
+    caption("Detected glyphs", vec2(mapping_box.x, 108), muted, 15)
+    if sheet != nil then
+        button(zoom_button(140, 40), "−", false)
+        button(zoom_button(96, 40), "+", false)
+        button(zoom_button(52, 52), "Fit", false)
+        caption("{count(cells)} cells · {count(fields[0])} characters · Separator {image.get_pixel(sheet, 0, 0)}",
+            vec2(source_box.x, 110), muted, 13)
+        for row in glyph_rows then
+            i := first_glyph + row
+            if i >= count(cells) then break end
+            y := mapping_box.y + row * glyph_row_height
+            if i == selected then draw.rect(rect(mapping_box.x, y, mapping_box.width, glyph_row_height), #354c66) end
+            glyph := "Unmapped"
+            if i < count(fields[0]) then glyph = fields[0][i] end
+            if glyph == " " then glyph = "Space" end
+            cell := cells[i]
+            caption("{i + 1}  {glyph}  ·  {cell.width} × {cell.height}", vec2(mapping_box.x + 9, y + 2), foreground, 15)
+        end
+    end
+    for i in count(presets) then
+        button(preset_box(i), preset_names[i], fields[0] == presets[i], label_size = 14)
+    end
+    paint_field(0, "Character order")
+    paint_field(1, "Glyph spacing")
+    paint_field(2, "Line spacing")
+    paint_field(3, "Sample text")
+    if problem == "" then
+        caption("Scroll to zoom or browse glyphs. Middle-drag to pan.", vec2(margin, layout_size.y - 33), muted, 13)
+    else
+        draw.text(problem, rect(margin, layout_size.y - 47, order_box.width, 44), size = 14, color = #ffb4a0)
+    end
+end
+
+fn exit()
+    if window.is_open() then input.text_stop() end
+    release_preview()
+    free(undo_history)
+    free(redo_history)
+    free(fields)
+    free(saved_fields)
+    free(presets)
+    free(preset_names)
+    free(source_canvas)
+    free(sample_canvas)
+end

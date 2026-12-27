@@ -1,0 +1,53 @@
+fn backend_probe(n : int) -> int
+    return n * n
+end
+assert(backend_probe(7) == 49)
+import "./actors.bl" as actors
+
+entities : array[actors.actor] = []
+fn remove_first(value : int)
+    if value == 1 then free(remove(entities, 0)) end
+end
+
+fn enter()
+    actors.moved.connect(remove_first)
+    add(entities, actors.create(1))
+    add(entities, actors.actor(id = 2))
+    actors.verify(2, 0, 0)
+    entities[1].enter()
+    actors.verify(2, 0, 0)
+    // Free an actor before its pending listener is reached in the emission.
+    actors.moved.emit(1)
+    actors.verify(2, 1, 0)
+    actors.moved.disconnect(remove_first)
+    actors.moved.emit(2)
+    actors.verify(2, 1, 1)
+    // An independent deep copy owns its own payload and listener identity.
+    duplicate := copy(entities[0], deep = true)
+    actors.verify(3, 1, 1)
+    actors.moved.emit(2)
+    actors.verify(3, 1, 3)
+    clear(entities)
+    actors.verify(3, 2, 3)
+    assert(duplicate.payload[1] == 11)
+    actors.moved.emit(2)
+    actors.verify(3, 2, 4)
+    duplicate.exit()
+    duplicate.exit()
+    free(duplicate)
+    actors.verify(3, 3, 4)
+    // Assignment destroys the owned prior entry; clear destroys the replacement.
+    nested := {group := {item := actors.create(3)}}
+    actors.verify(4, 3, 4)
+    nested.group.item = actors.actor(id = 4)
+    actors.verify(5, 4, 4)
+    clear(nested.group)
+    actors.verify(5, 5, 4)
+    actors.moved.emit(3)
+    actors.moved.emit(4)
+    actors.verify(5, 5, 4)
+    free(nested)
+end
+fn exit()
+    free(entities)
+end

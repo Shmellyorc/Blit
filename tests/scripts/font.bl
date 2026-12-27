@@ -1,16 +1,17 @@
 import font
 import image
+import text
 
 regular := font.default()
 assert(type(regular) == "font")
 defer free(regular)
 disk : font = font.load("assets/fonts/DejaVuSans.ttf")
 defer free(disk)
-assert(font.measure("Bézier", regular, 16) == font.measure("Bézier", disk, 16))
-assert(font.measure("سلام", regular, 26).x > 30)
+assert(font.measure("Bézier", vec2(0, 0), regular, 16) == font.measure("Bézier", vec2(0, 0), disk, 16))
+assert(font.measure("سلام", vec2(0, 0), regular, 26).x > 30)
 direction : font.direction = font.direction.RTL
-assert(font.measure("אבג", regular, 20, direction = direction).x > 20)
-one_line := font.measure("hello", regular, 16)
+assert(font.measure("אבג", vec2(0, 0), regular, 20, direction = direction).x > 20)
+one_line := font.measure("hello", vec2(0, 0), regular, 16)
 assert(font.has_glyph(regular, "é"))
 metrics := font.metrics(regular)
 assert(metrics.ascent > 0 and metrics.descent >= 0 and metrics.line_height == one_line.y)
@@ -21,33 +22,185 @@ try
 catch message
     assert(message == "font.has_glyph: expected one Unicode scalar")
 end
-two_lines := font.measure("hello\nhello", regular, 16)
+two_lines := font.measure("hello\nhello", vec2(0, 0), regular, 16)
 assert(one_line.x == two_lines.x and two_lines.y == 2 * one_line.y)
-wrapped := font.measure("hello hello", regular, 16, wrap = one_line.x + 3)
-assert(wrapped.y == two_lines.y)
-assert(font.measure("hello hello", regular, 16, wrap = one_line.x + 3, align = font.align.RIGHT) == wrapped)
+wrapped := font.measure("hello hello", rect(0, 0, one_line.x + 3, 0), regular, 16)
+assert(wrapped == two_lines)
+assert(font.measure("hello hello", rect(0, 0, one_line.x + 3, 0), regular, 16, align = font.align.TOP_RIGHT) == wrapped)
 rich := [{text := "hello", color := #ff0000}, {text := " hello", color := #00ff00}]
 defer free(rich)
-assert(font.measure(rich, regular, 16) == font.measure("hello hello", regular, 16))
+assert(font.measure(rich, vec2(0, 0), regular, 16) == font.measure("hello hello", vec2(0, 0), regular, 16))
 
-sheet := image.create(8, 5, #ff00ff)
+sheet := image.create(15, 5, #ff00ff)
 defer free(sheet)
 for y in 3 then
-    for x in 2 then image.set_pixel(sheet, x + 1, y + 1, #ffffff00) end
-    for x in 3 then image.set_pixel(sheet, x + 4, y + 1, #11aaee) end
+    image.set_pixel(sheet, 1, y + 1, #00000000)
+    for x in 3 then image.set_pixel(sheet, x + 3, y + 1, #00000000) end
+    for x in 4 then image.set_pixel(sheet, x + 10, y + 1, #00000000) end
 end
 image.set_pixel(sheet, 1, 1, #112233)
-image.set_pixel(sheet, 2, 3, #ddccbb)
-bitmap := font.from_image(sheet, "AB", spacing = 0, line_spacing = 1, space_width = 3)
+image.set_pixel(sheet, 1, 3, #ddccbb)
+image.set_pixel(sheet, 8, 3, #11aaee)
+bitmap := font.from_image(sheet, "i .🚀", spacing = 0, line_spacing = 1)
 defer free(bitmap)
-assert(font.measure("AB A", bitmap) == vec2(10, 4))
-assert(font.has_glyph(bitmap, "A") and font.has_glyph(bitmap, " ") and not font.has_glyph(bitmap, "Z"))
+assert(font.measure("i .🚀i", vec2(0, 0), bitmap) == vec2(10, 4))
+assert(font.measure("i .🚀i", vec2(0, 0), bitmap, size = 6) == vec2(20, 8))
+assert(font.measure(" ", vec2(0, 0), bitmap) == vec2(3, 4))
+assert(font.measure("🚀", vec2(0, 0), bitmap) == vec2(4, 4))
+assert(font.has_glyph(bitmap, "i") and font.has_glyph(bitmap, " ") and font.has_glyph(bitmap, "🚀"))
+assert(not font.has_glyph(bitmap, "Z"))
+for y in 3 then
+    for x in 4 then image.set_pixel(sheet, x + 3, y + 1, #000000) end
+end
+wider := font.from_image(sheet, "i .🚀", spacing = 2, line_spacing = 1)
+defer free(wider)
+assert(font.measure(" ", vec2(0, 0), wider) == vec2(6, 4))
+assert(font.measure("i .🚀i", vec2(0, 0), wider) == vec2(21, 4))
+assert(font.measure("i .🚀i", vec2(0, 0), wider, size = 6, spacing = 1) == vec2(46, 8))
+assert(font.measure(" ", vec2(0, 0), bitmap) == vec2(3, 4))
 bitmap_metrics := font.metrics(bitmap)
 assert(bitmap_metrics.ascent == 3 and bitmap_metrics.descent == 0 and bitmap_metrics.line_height == 4)
 free(bitmap_metrics)
+compact_sheet := image.create(7, 7, #ff00ff)
+for y in 5 then
+    for x in 3 then image.set_pixel(compact_sheet, x + 1, y + 1, #ffffff) end
+    image.set_pixel(compact_sheet, 5, y + 1, #ffffff)
+end
+compact := font.from_image(compact_sheet, "Xi", spacing = -1, line_spacing = -2)
+assert(font.measure("XXX", vec2(0, 0), compact) == vec2(7, 5))
+assert(font.measure("X\nX", vec2(0, 0), compact) == vec2(3, 8))
+assert(font.measure("XXX", rect(0, 0, 5, 0), compact) == vec2(5, 8))
+assert(font.measure("iii", vec2(0, 0), compact) == vec2(3, 5))
+compact_metrics := font.metrics(compact)
+assert(compact_metrics.line_height == 3 and compact_metrics.ascent == 5)
+free(compact_metrics)
+extreme := font.from_image(compact_sheet, "Xi", spacing = -1024, line_spacing = -1024)
+assert(font.measure("XXX", vec2(0, 0), extreme) == vec2(5, 5))
+assert(font.measure("X\nX", vec2(0, 0), extreme) == vec2(3, 6))
+free(extreme)
+free(compact)
+free(compact_sheet)
+
 clone := font.copy(bitmap)
 defer free(clone)
 font.add_fallback(clone, disk)
 assert(font.has_glyph(clone, "Z") and not font.has_glyph(bitmap, "Z"))
-assert(font.measure("Z", clone, 20).x > 10)
+assert(font.measure("Z", vec2(0, 0), clone, 20).x > 10)
+
+ascii := " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz\{|\}~"
+assert(font.charset.ASCII == ascii and font.charset.RAYLIB == ascii)
+assert(font.charset.UPPERCASE == "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+assert(font.charset.LOWERCASE == "abcdefghijklmnopqrstuvwxyz")
+assert(font.charset.DIGITS == "0123456789")
+assert(font.charset.ALPHANUMERIC == " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+
+fn verify_order(chars : string)
+    cells := count(chars)
+    fixture := image.create(cells * 3 + 1, 3, #ff00ff)
+    defer free(fixture)
+    for i in cells then
+        image.set_pixel(fixture, i * 3 + 1, 1, #00000000)
+        if i % 2 == 0 then image.set_pixel(fixture, i * 3 + 2, 1, #000000) end
+    end
+    detected := font.texture_cells(fixture)
+    defer free(detected)
+    assert(count(detected) == cells)
+    for i in cells then
+        assert(detected[i] == rect(i * 3 + 1, 1, 2 - i % 2, 1))
+    end
+    face := font.from_image(fixture, chars, spacing = 0, line_spacing = 0)
+    defer free(face)
+    for i in cells then
+        character := text.substring(chars, i, 1)
+        assert(font.has_glyph(face, character))
+        assert(font.measure(character, vec2(0, 0), face) == vec2(2 - i % 2, 1))
+    end
+end
+
+verify_order(font.charset.ASCII)
+verify_order(font.charset.RAYLIB)
+verify_order(font.charset.UPPERCASE)
+verify_order(font.charset.LOWERCASE)
+verify_order(font.charset.DIGITS)
+verify_order(font.charset.ALPHANUMERIC)
+
+fn assert_cells(sheet : image, expected : array[rect])
+    cells := font.texture_cells(sheet)
+    defer free(cells)
+    assert(count(cells) == count(expected))
+    for i, cell in cells then assert(cell == expected[i]) end
+end
+
+fn paint_cell(sheet : image, x : int, y : int, width : int, height : int, fill : color)
+    for row in height then
+        for column in width then image.set_pixel(sheet, x + column, y + row, fill) end
+    end
+end
+
+fn verify_cell_layouts()
+    offset := image.create(9, 8, #ff00ff)
+    defer free(offset)
+    paint_cell(offset, 1, 3, 2, 2, #ffffff)
+    paint_cell(offset, 4, 1, 3, 5, #ffffff)
+    offset_cells := [rect(1, 3, 2, 2), rect(4, 1, 3, 5)]
+    assert_cells(offset, offset_cells)
+    free(offset_cells)
+
+    stacked := image.create(10, 8, #ff00ff)
+    defer free(stacked)
+    paint_cell(stacked, 1, 1, 2, 2, #ffffff)
+    paint_cell(stacked, 6, 1, 3, 6, #2244ff)
+    paint_cell(stacked, 2, 4, 3, 2, #ff00ff00)
+    stacked_cells := [rect(1, 1, 2, 2), rect(6, 1, 3, 6), rect(2, 4, 3, 2)]
+    assert_cells(stacked, stacked_cells)
+    free(stacked_cells)
+    face := font.from_image(stacked, "AB ", spacing = 1, line_spacing = -1)
+    defer free(face)
+    assert(font.measure("A", vec2.ZERO, face) == vec2(3, 6))
+    assert(font.measure("B ", vec2.ZERO, face) == vec2(8, 6))
+    assert(font.measure("A\nB", vec2.ZERO, face) == vec2(4, 11))
+
+    diagonal := image.create(8, 8, #00000000)
+    defer free(diagonal)
+    paint_cell(diagonal, 4, 1, 2, 2, #ffffff)
+    paint_cell(diagonal, 2, 3, 2, 3, #ffffff)
+    paint_cell(diagonal, 1, 6, 1, 1, #ffffff)
+    diagonal_cells := [rect(4, 1, 2, 2), rect(2, 3, 2, 3), rect(1, 6, 1, 1)]
+    assert_cells(diagonal, diagonal_cells)
+    free(diagonal_cells)
+    image.set_pixel(diagonal, 3, 2, #ffffff)
+    try
+        free(font.texture_cells(diagonal))
+        assert(false)
+    catch message
+        assert(message == "separator color occurs inside a texture font glyph cell")
+    end
+end
+
+verify_cell_layouts()
+
+malformed := image.create(4, 4, #ff00ff)
+defer free(malformed)
+image.set_pixel(malformed, 1, 1, #00000000)
+image.set_pixel(malformed, 1, 2, #00000000)
+image.set_pixel(malformed, 2, 2, #00000000)
+try
+    free(font.from_image(malformed, " "))
+    assert(false)
+catch message
+    assert(message == "font.from_image: separator color occurs inside a texture font glyph cell")
+end
+image.set_pixel(malformed, 0, 1, #00000000)
+try
+    free(font.from_image(malformed, " "))
+    assert(false)
+catch message
+    assert(message == "font.from_image: texture font needs a complete separator border")
+end
+try
+    free(font.from_image(sheet, "ii"))
+    assert(false)
+catch message
+    assert(message == "font.from_image: texture font glyph order requires unique printable characters")
+end
 print("fonts verified")

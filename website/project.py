@@ -9,7 +9,11 @@ from ui import (
     DOC,
     GIT,
     LIB,
+    PUBLISHED_VERSION,
+    RELEASE_PENDING,
     ROOT,
+    SDK_VERSION,
+    VERSION,
     banner,
     button,
     icon,
@@ -21,7 +25,12 @@ from ui import (
 
 def downloads(items):
     url = GIT + "/releases"
-    hero = banner("Downloads", "Get Blit for your platform.", "headland")
+    summary = "Get Blit for your platform."
+    if RELEASE_PENDING:
+        summary = f"Blit {VERSION} downloads will be available after publication."
+        if PUBLISHED_VERSION:
+            summary += f" The published downloads below are for Blit {PUBLISHED_VERSION}."
+    hero = banner("Downloads", summary)
     notes = release_notes(items)
     build = """<section id="source" class="source ruled"><h2>Build from source</h2><div class="steps">"""
     for ic, t, d, u in [
@@ -61,7 +70,7 @@ def downloads(items):
         (notes or "<p>GitHub has no published releases yet.</p>")
         + "<nav>"
         + link(url, "All releases on GitHub")
-        + link(DOC + "migration/", "Migrating from Blit 0.1.0")
+        + link(DOC + "migration/", f"Migrating to Blit {SDK_VERSION}")
         + "</nav>",
     )
 
@@ -71,7 +80,7 @@ def project_page(url, title, desc, body, pic="books"):
         url,
         title,
         desc,
-        banner(title, desc, pic) + f'<article class="reading">{body}</article>',
+        banner(title, desc) + f'<article class="reading">{body}</article>',
         picture=pic,
     )
 

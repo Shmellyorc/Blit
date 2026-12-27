@@ -1,0 +1,620 @@
+{
+  "jsonVersion": "1.5.3",
+  "defaultGridSize": 16,
+  "defs": {
+    "tilesets": []
+  },
+  "levels": [
+    {
+      "identifier": "Mill",
+      "iid": "grove",
+      "pxWid": 256,
+      "pxHei": 128,
+      "layerInstances": [
+        {
+          "__identifier": "Scenery",
+          "__type": "Entities",
+          "__gridSize": 16,
+          "entityInstances": [
+            {
+              "__identifier": "Tree",
+              "iid": "grove-0",
+              "px": [
+                13,
+                13
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-1",
+              "px": [
+                128,
+                14
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-2",
+              "px": [
+                188,
+                14
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-3",
+              "px": [
+                243,
+                14
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-4",
+              "px": [
+                94,
+                16
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-5",
+              "px": [
+                148,
+                16
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-6",
+              "px": [
+                208,
+                17
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-7",
+              "px": [
+                263,
+                17
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-8",
+              "px": [
+                108,
+                19
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-9",
+              "px": [
+                168,
+                19
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-10",
+              "px": [
+                223,
+                19
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-11",
+              "px": [
+                15,
+                29
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-12",
+              "px": [
+                130,
+                30
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-13",
+              "px": [
+                184,
+                30
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-14",
+              "px": [
+                245,
+                30
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-15",
+              "px": [
+                90,
+                32
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-16",
+              "px": [
+                150,
+                32
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-17",
+              "px": [
+                204,
+                33
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-18",
+              "px": [
+                265,
+                33
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-19",
+              "px": [
+                110,
+                35
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-20",
+              "px": [
+                170,
+                35
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-21",
+              "px": [
+                225,
+                35
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-22",
+              "px": [
+                18,
+                44
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-23",
+              "px": [
+                127,
+                45
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-24",
+              "px": [
+                187,
+                45
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-25",
+              "px": [
+                242,
+                45
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-26",
+              "px": [
+                93,
+                47
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-27",
+              "px": [
+                147,
+                47
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-28",
+              "px": [
+                207,
+                48
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-29",
+              "px": [
+                262,
+                48
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-30",
+              "px": [
+                113,
+                50
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-31",
+              "px": [
+                167,
+                50
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-32",
+              "px": [
+                222,
+                50
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-33",
+              "px": [
+                15,
+                65
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-34",
+              "px": [
+                245,
+                66
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-35",
+              "px": [
+                265,
+                69
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Fence",
+              "iid": "grove-36",
+              "px": [
+                85,
+                75
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Fence",
+              "iid": "grove-37",
+              "px": [
+                186,
+                79
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-38",
+              "px": [
+                246,
+                83
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-39",
+              "px": [
+                260,
+                86
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Cabin",
+              "iid": "grove-40",
+              "px": [
+                118,
+                88
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Bridge",
+              "iid": "grove-41",
+              "px": [
+                41,
+                90
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-42",
+              "px": [
+                245,
+                102
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-43",
+              "px": [
+                265,
+                105
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Fence",
+              "iid": "grove-44",
+              "px": [
+                178,
+                117
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-45",
+              "px": [
+                15,
+                119
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-46",
+              "px": [
+                245,
+                120
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-47",
+              "px": [
+                90,
+                122
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-48",
+              "px": [
+                204,
+                123
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-49",
+              "px": [
+                265,
+                123
+              ],
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Tree",
+              "iid": "grove-50",
+              "px": [
+                225,
+                125
+              ],
+              "fieldInstances": []
+            }
+          ]
+        },
+        {
+          "__identifier": "Stream",
+          "__type": "IntGrid",
+          "__gridSize": 16,
+          "__cWid": 16,
+          "__cHei": 8,
+          "intGridCsv": [
+            0,
+            0,
+            1,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

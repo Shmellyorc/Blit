@@ -9,6 +9,14 @@ embedded header after edits to the runtime shader files with
 generated data to the checked-in header. The current header was generated with
 DirectX Shader Compiler v1.8.2505.1. Ordinary Blit builds use the embedded data.
 
+The WebAssembly player also embeds WGSL for SDL_GPU's WebGPU backend. Include
+`--tint /path/to/tint` when regenerating or checking browser shaders. The
+current browser shaders use Tint at Dawn revision `1a75cb7f` to convert the
+same SPIR-V stages, with each sampled texture followed by its sampler.
+Include `--spirv-cross /path/to/spirv-cross` to generate or check the WebGL 2
+GLSL ES 3.00 shaders from the same drawing source. The shader translators
+are used offline and ordinary builds embed the generated files.
+
 The lexer recognizes UTF-8 source and records half-open byte spans. The parser builds an arena-backed AST. Module loading resolves the import graph in dependency order. The compiler registers module declarations and generates per-function register bytecode with a parallel source map. Pure scalar expressions can fold at compile time. Arithmetic on known integral bindings uses a specialized opcode.
 
 Before execution, bytecode validation checks instruction operands, branch targets, call and range metadata, source maps and register initialization across reachable paths. The VM keeps frames and registers on growable stacks and uses a shared constant pool. Its call limit is 1024 frames. The frontend diagnoses expression, block and import nesting beyond its supported depth of 128.
@@ -31,10 +39,11 @@ lifecycle names with ordinary signatures.
 | BL1001 | The source contains invalid UTF-8 or a NUL byte. |
 | BL1002 | A token, numeric exponent, string or escape is malformed. |
 | BL1003 | Syntax is invalid or nesting exceeds the parser’s capacity. |
-| BL2001 | A type, conversion, return path or numeric literal is invalid. It also reports an enum initializer with no default member. |
-| BL2002 | A declaration, binding, call or control-flow statement is invalid. |
+| BL2001 | A type, conversion, return path or numeric literal is invalid. It also reports a `using` target that is not a named dictionary or an enum initializer with no default member. |
+| BL2002 | A declaration, binding, call or control-flow statement is invalid. This includes duplicate named dictionary fields and circular `using` declarations. |
 | BL2003 | A discarded collection result may leak. |
 | BL3001 | A source file, import or export is invalid or inaccessible. |
+| BL3101 | The language server found a literal path to a missing file or directory that the API requires locally. |
 | BL4001 | An internal bytecode invariant failed validation. |
 | BL4002 | A compiled program could not be read, decoded or matched to the player ABI. |
 | BL4101 | A publishing option, project file or packaged game could not be processed. |
@@ -58,10 +67,20 @@ failure. A fatal error keeps its original location and stack trace as the
 runtime unwinds defers. Fatal errors and forced debugger termination suppress
 leak warnings.
 
+BL5001 identifies borrowed releases, repeated releases and stale access when
+those operations can be distinguished. BL5002 identifies a remaining owning
+allocation, including temporary owning arguments passed straight to a borrowed
+script parameter. Keep the original owner accessible, or create the resource
+inside the factory that returns its owner. Use `--debug-memory` to include
+available previous release and ownership transfer locations, including the
+owning collection's allocation site.
+
 `blit --diagnostics=json FILE.bl` emits one UTF-8 JSON object per diagnostic on
 standard error, including compiler warnings. Script output continues to use standard
 output. Each event has `version` (currently `1`), `severity` (`error` or `warning`),
 `code`, `message`, `location`, `help`, `nativeOperation`, `related`, and `trace`.
+Memory diagnostics can also include `resourceKind`, `memoryOperation` and
+`lifetime` when the runtime has that information.
 `help`, `nativeOperation` and `location` can be `null`. A location has `file`,
 `start`, and exclusive `end`. Each position has a zero-based `byte` offset and
 one-based `line`, `column` (Unicode code points), and `utf16Column` values.
@@ -97,8 +116,14 @@ ownership warnings and related locations for errors in imported modules.
 Open editor buffers take priority over disk files, including imported files that
 have yet to be saved. Use an existing directory as the project root. Completion
 suggests native libraries, quoted project paths, module exports, enum members and
-named dictionary fields. `textDocument/formatting` honors the client's indent
+typed fields and methods. `textDocument/formatting` honors the client's indent
 width from 1 to 16 and its choice of spaces or tabs.
+
+Clients with a read-only Markdown provider can set `builtinDocuments: true`
+in `initializationOptions`. Go to Definition on a built-in type returns a
+`blit-builtin` URI. Request its content with `blit/builtinReference` and a
+`type` string such as `vec2`. The same SDK reference is available through
+`blitls --builtin TYPE`.
 
 References and rename use compiler bindings, including closure captures, named
 arguments and other files under the project root. Workspace scans skip hidden
@@ -154,6 +179,8 @@ executable line is reached. Expand collections, scene handles, and supported
 native resources to inspect their fields and properties. The
 `unhandled` exception filter stops on uncaught VM errors before the active frames
 are unwound. Native operation names are available in exception details when known.
+Breakpoints also work inside automatic instance and module lifecycle callbacks,
+including before an exiting instance's owned resources are released.
 
 Conditions and evaluation accept read-only expressions over literals, variables,
 operators, and array or dictionary entries. Breakpoints stop before the line executes.
@@ -165,7 +192,7 @@ and allocation and release sites when known. Live collection entries include
 their sizes. The response includes allocation and native-resource counts, total
 tracked bytes, and whether the release history is complete. Managed values in
 the variable view show whether their binding or containing collection owns the
-reference. Tracked bytes cover heap slots and their Blit-owned backing storage.
+reference. The byte count includes heap slots and the data Blit stores for them.
 
 ## Crash reports
 

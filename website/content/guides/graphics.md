@@ -31,6 +31,47 @@ fn draw()
 end
 ```
 
+### Draw a rounded panel
+
+Use the same bounds for the fill and outline. The outline stays inside
+the rectangle, and the radius automatically fits its shorter side.
+
+```blit
+import draw as paint
+import window
+
+window.create(320, 180, "Rounded panel", hidden = true)
+panel := rect(32, 24, 120, 48)
+paint.clear(color.BLACK)
+paint.rounded_rect(panel, color(48), radius = 6)
+paint.rounded_rect(panel, color.WHITE.with_alpha(160), radius = 6, filled = false, thickness = 2)
+window.close()
+```
+
+### Draw a custom polygon
+
+The outline and fill use the same concave contour. The final edge runs
+from the last point back to the first.
+
+```blit
+import draw
+import window
+
+window.create(320, 180, "Arrow")
+arrow := [vec2(62, 78), vec2(130, 78), vec2(130, 55), vec2(170, 90),
+          vec2(130, 125), vec2(130, 102), vec2(62, 102)]
+
+fn draw()
+    draw.clear(#101113)
+    draw.polygon(arrow, #348467)
+    draw.polygon(arrow, #acd9bb, filled = false, thickness = 2)
+end
+
+fn exit()
+    free(arrow)
+end
+```
+
 ## Window and drawing surface / Window modes
 
 ### Check the current mode
@@ -127,7 +168,7 @@ free(layer)
 
 ### Draw a badge once
 
-Restore the window target before sampling the badge. Each frame reuses the same offscreen drawing.
+Restore the window target before sampling the badge. A position draws it at its original size, and a destination rectangle scales it. Both draws reuse the same offscreen surface.
 
 ```blit
 import window
@@ -143,12 +184,33 @@ draw.target(nil)
 fn draw()
     draw.clear(#101113)
     draw.blit(badge, vec2(30, 20))
-    draw.blit(badge, vec2(90, 20))
+    draw.blit(badge, rect(90, 20, 64, 64))
 end
 
 fn exit()
     free(badge)
 end
+```
+
+### Compare logical and backing sizes
+
+A canvas uses the window density by default. In a 1280×720 drawable with a
+320×180 logical viewport, the first canvas has a 1280×720 backing texture.
+The second stays at 320×180 for pixel-based rendering. Both use 320×180
+drawing coordinates.
+
+```blit
+import canvas
+import window
+
+window.create(1280, 720, "Canvas density", 320, 180, window.scale.STRETCH)
+layer := canvas.create(320, 180)
+pixel_layer := canvas.create(320, 180, canvas.resolution.FIXED, window.filter.NEAREST)
+print(canvas.size(layer), canvas.pixel_size(layer))
+print(canvas.size(pixel_layer), canvas.pixel_size(pixel_layer))
+free(pixel_layer)
+free(layer)
+window.close()
 ```
 
 ### Read a pixel back
@@ -160,7 +222,7 @@ import canvas
 import draw
 import image
 
-layer := canvas.create(8, 8)
+layer := canvas.create(8, 8, canvas.resolution.FIXED)
 draw.target(layer)
 draw.clear(#1488ff)
 draw.target(nil)
@@ -198,6 +260,29 @@ size := vec2(320, 180)
 click := vec2(180, 90)
 print(camera.screen_to_world(view, click, size))
 free(view)
+```
+
+### Ease up to the map edge
+
+Set map boundaries in world coordinates. The camera eases toward the
+nearest allowed center. Query the configured bounds and the actual view
+separately. The automatic window loop advances the camera each frame.
+This offscreen example advances it explicitly.
+
+```blit
+import camera
+import canvas
+import draw
+
+surface := canvas.create(160, 90, canvas.resolution.FIXED)
+draw.target(surface)
+view := camera.create(vec2(160, 90), smoothing = 8)
+camera.set_bounds(view, rect(0, 0, 640, 480))
+camera.follow(view, vec2(800, 90))
+camera.update(view, 0.25)
+print(camera.bounds(view), camera.visible_bounds(view))
+free(view)
+free(surface)
 ```
 
 ### Keep the HUD still
@@ -405,6 +490,42 @@ end
 
 ## Texture mapping
 
+### Draw independent sprites
+
+Blit automatically packs eligible small images into shared atlas textures.
+Load or create sprites individually, then draw them in the order you want.
+Large or frequently updated images use dedicated textures. You can inspect
+atlas activity with `runtime.stats()`.
+
+This example draws two original sprites with ordinary blitting into an
+offscreen canvas. Each image remains a separate owned resource.
+
+```blit
+import canvas
+import draw
+import image
+import runtime
+
+runtime.measure()
+target := canvas.create(64, 32)
+first := image.create(16, 16, #ff912d)
+second := image.create(16, 16, #1488ff)
+draw.target(target)
+draw.clear(#101625)
+draw.blit(first, vec2(8, 8))
+draw.blit(second, vec2(32, 8))
+draw.target(nil)
+
+free(first)
+free(second)
+free(target)
+runtime.measure(enabled = false)
+```
+
+When an image is released, Blit waits for outstanding GPU draws before it
+reclaims the atlas region. Use [runtime statistics](/docs/next/tools/runtime-statistics/)
+to inspect atlas occupancy and resource use in a running game.
+
 ### Repeat a stripe
 
 The two source pixels become alternating eight-pixel stripes across the panel.
@@ -457,7 +578,62 @@ fn exit()
 end
 ```
 
+### Draw a tiled panel
+
+Select a region of the source image and keep the corners at their original size. The edge tiles stop at the border of the next corner. The center stays transparent.
+
+```blit
+import blit
+import canvas
+import draw
+import image
+import patch
+
+sheet := image.create(8, 8, #68a4e8)
+frame := ninepatch(rect(1, 1, 6, 6), rect(1, 1, 1, 1),
+    edges = patch.fill.TILE, center = patch.fill.NONE)
+
+target := canvas.create(18, 12)
+draw.target(target)
+blit.patch(sheet, frame, rect(0, 0, 18, 12))
+
+pixels := canvas.to_image(target)
+assert(image.get_pixel(pixels, 0, 0) == #68a4e8)
+assert(image.get_pixel(pixels, 4, 4) == #00000000)
+free(pixels)
+free(target)
+free(sheet)
+```
+
 ## Image effects
+
+### Outline the current animation frame
+
+Pass the animator directly to the effect. The outline and the normal
+draw use the same current frame and destination rectangle.
+
+```blit
+import animation
+import blit
+import canvas
+import draw
+import image
+
+tile := image.create(12, 12, #1488ff)
+clip := animation.create(tile, 12, 12)
+free(tile)
+animation.add(clip, "idle", [0])
+actor := animation.instance(clip)
+animation.play(actor, "idle")
+surface := canvas.create(64, 64, canvas.resolution.FIXED)
+draw.target(surface)
+bounds := rect(vec2(12, 12), vec2(36, 36))
+blit.outline(actor, bounds, color.WHITE)
+draw.blit(actor, bounds)
+free(surface)
+free(actor)
+free(clip)
+```
 
 ### Shift the hue
 
@@ -554,10 +730,25 @@ Extract a 16-pixel square from the right side of a 32-pixel sheet.
 import image
 
 sheet := image.create(32, 16, #1488ff)
-tile := image.crop(sheet, 16, 0, 16, 16)
+tile := image.crop(sheet, rect(16, 0, 16, 16))
 free(sheet)
 print(image.size(tile))
 free(tile)
+```
+
+### Find the opaque artwork in an SVG
+
+The SVG loads as an ordinary image. `image.alpha_bounds` encloses every
+pixel with nonzero alpha, so space around the mark stays outside the bounds.
+
+```blit
+import fs
+import image
+
+fs.write_text("badge.svg", "<svg viewBox='0 0 16 16'><rect x='3' y='4' width='10' height='8' fill='#1488ff'/></svg>")
+badge := image.load("badge.svg")
+print(image.size(badge), image.alpha_bounds(badge))
+free(badge)
 ```
 
 ### Save and reload
@@ -612,6 +803,7 @@ actor := animation.instance(hero, automatic = false)
 animation.event(actor).connect(on_frame)
 animation.play(actor, "walk")
 animation.update(actor, 0.25)
+print(animation.size(actor), animation.duration(hero, "walk"))
 free(actor)
 free(hero)
 ```

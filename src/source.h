@@ -46,11 +46,14 @@ typedef struct {
     Span span;
     const char *code;
     bool warning;
-    DiagnosticNote notes[2];
+    DiagnosticNote notes[4];
     size_t note_count;
     char message[512];
     const char *help;
     Text native_operation;
+    const char *resource_kind;
+    const char *memory_operation;
+    const char *lifetime;
 } Diagnostic;
 
 typedef struct {
@@ -80,6 +83,7 @@ size_t utf8_width(const char *text, size_t length);
 
 bool text_equal(Text a, Text b);
 Text text_from_cstr(const char *str);
+bool source_identifier(Text text);
 
 bool reserve(void *data, size_t *capacity, size_t needed, size_t element_size);
 #define VECTOR_PUSH(vector, value) \

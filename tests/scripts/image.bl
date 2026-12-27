@@ -1,5 +1,6 @@
 import image
 import archive
+import fs
 
 raster : image = image.create(4, 3, #22448880)
 assert(type(raster) == "image" and image.size(raster) == vec2(4, 3))
@@ -21,6 +22,50 @@ assert(image.get_pixel(raster, 0, 0) == #44ffee and image.get_pixel(raster, 1, 1
 assert(image.get_pixel(slice, 0, 0) == #101010 and image.get_pixel(crop, 0, 0) == #221100)
 free(slice)
 free(crop)
+
+alpha := image.create(6, 5)
+assert(image.alpha_bounds(alpha) == rect(0, 0, 0, 0))
+image.set_pixel(alpha, 1, 1, #ffffff00)
+image.set_pixel(alpha, 2, 1, #ffffff01)
+image.set_pixel(alpha, 4, 3, #3399ff)
+assert(image.alpha_bounds(alpha) == rect(2, 1, 3, 3))
+alpha_slice := image.slice(alpha, rect(1, 1, 3, 3))
+alpha_copy := image.crop(alpha, bounds = rect(2, 1, 3, 3))
+assert(image.alpha_bounds(alpha_slice) == rect(1, 0, 1, 1))
+assert(image.alpha_bounds(alpha_copy) == rect(0, 0, 3, 3))
+image.fill(alpha_slice, #ffffff)
+image.set_pixel(alpha_copy, 0, 0, #00000000)
+assert(image.get_pixel(alpha, 2, 1) == #ffffff01)
+assert(image.alpha_bounds(alpha_copy) == rect(2, 2, 1, 1))
+try
+    image.slice(alpha, rect(1.5, 0, 2, 2))
+    assert(false)
+catch message
+    assert(message == "image.slice: image rectangle requires nonnegative integer pixel coordinates and dimensions")
+end
+free(alpha_slice)
+free(alpha_copy)
+free(alpha)
+
+badge := image.load("badge.svg")
+assert(image.size(badge) == vec2(8, 6))
+assert(image.alpha_bounds(badge) == rect(1, 1, 6, 4))
+assert(image.get_pixel(badge, 1, 1) == #ff0000)
+assert(image.get_pixel(badge, 5, 3).b == 255)
+assert(image.get_pixel(badge, 5, 3).a >= 127 and image.get_pixel(badge, 5, 3).a <= 128)
+svg_bytes := fs.read_bytes("badge.svg")
+svg_copy := image.decode(svg_bytes)
+assert(image.get_pixel(svg_copy, 1, 1) == #ff0000)
+free(svg_bytes)
+free(svg_copy)
+free(badge)
+fs.write_text("oversized.svg", "<svg width='32768' height='32768'><rect width='1' height='1'/></svg>")
+try
+    image.load("oversized.svg")
+    assert(false)
+catch message
+    assert(message == "image.load: SVG image exceeds its dimension or pixel limit")
+end
 
 rotated := image.rotate(raster, -90)
 assert(image.size(rotated) == vec2(3, 4))

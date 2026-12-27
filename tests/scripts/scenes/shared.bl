@@ -1,6 +1,7 @@
 import scene
 
 trail := ""
+entered := false
 serial := 0
 signal ping(value : int)
 sender : any = nil
@@ -8,6 +9,7 @@ saved : any = nil
 tracked : any = nil
 
 export fn record(mark : string)
+    assert(entered)
     trail = "{trail}{mark} "
 end
 
@@ -55,9 +57,11 @@ export fn shared_listener(value : int)
 end
 
 fn enter()
-    assert(false, "ordinary module received enter")
+    assert(not entered)
+    entered = true
 end
 
 fn exit()
-    assert(false, "ordinary module received exit")
+    assert(entered)
+    entered = false
 end

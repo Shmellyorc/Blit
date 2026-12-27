@@ -10,8 +10,13 @@ from urllib.robotparser import RobotFileParser
 
 from lxml import etree, html
 
+from examples import WEB_FILES
 from manual import DIAGS, signature
-from ui import BASE, CATALOG, DOC, DOMAIN, OUT, ROOT, SYMBOLS, VERSION
+from releases import packages, releases
+from ui import (
+    BASE, CATALOG, DOC, DOMAIN, LIB, OUT, PUBLISHED_VERSION, RELEASE_PENDING, ROOT,
+    SITE_VERSION, SYMBOLS, VERSION, sym, version_label,
+)
 
 
 def check_metadata(doc, url, schema):
@@ -74,9 +79,21 @@ def check_deployment():
     assert "binding" not in assets and not assets.get("run_worker_first")
     assert assets["html_handling"] == "auto-trailing-slash"
     assert assets["not_found_handling"] == "404-page" and (OUT / "404.html").is_file()
-    for name in ("_headers", "_redirects"):
-        if name == "_headers" or (BASE / name).exists() or (OUT / name).exists():
-            assert (BASE / name).read_bytes() == (OUT / name).read_bytes(), name
+    assert (BASE / "_headers").read_bytes() == (OUT / "_headers").read_bytes()
+    redirects = OUT / "_redirects"
+    rules = redirects.read_text().splitlines() if redirects.is_file() else []
+    authored = BASE / "_redirects"
+    if authored.is_file():
+        original = authored.read_text().splitlines()
+        assert rules[:len(original)] == original
+        rules = rules[len(original):]
+    if VERSION == "next":
+        assert not rules
+    else:
+        assert set(rules) == {
+            "/docs/next " + DOC + " 302", "/docs/next/* " + DOC + ":splat 302",
+            "/stdlib/next " + LIB + " 302", "/stdlib/next/* " + LIB + ":splat 302",
+        }
     for name in ("wrangler.jsonc", "cloudflare-redirects.csv", "_worker.js"):
         assert not (OUT / name).exists(), name
 
@@ -84,8 +101,24 @@ def check_deployment():
 def check_downloads():
     home = html.parse(OUT / "index.html")
     downloads = html.parse(OUT / "downloads/index.html")
-    targets = json.loads(home.xpath("//a/@data-download")[0])
-    expected = {(os, cpu): url for os, files in targets.items() for cpu, url in files.items()}
+    stable, targets = packages(releases(False))
+    assert home.xpath('//header//a[@href="/downloads/"]/@class') == ["btn header-download"]
+    assert not home.xpath('//section[contains(@class, "hero")]//a[starts-with(@href, "/downloads/")]')
+    assert home.xpath('//header//span[@class="sdk-release"]/text()') == (
+        [version_label(SITE_VERSION)] if SITE_VERSION else []
+    )
+    about = json.loads(home.xpath('//script[@type="application/ld+json"]/text()')[0])["about"]
+    assert about.get("softwareVersion") == SITE_VERSION
+    if SITE_VERSION:
+        assert f"Blit {SITE_VERSION}" in home.xpath('//section[contains(@class, "hero")]//p[@class="facts"]')[0].text_content()
+    assert ("downloadUrl" in about) == bool(SITE_VERSION and SITE_VERSION == PUBLISHED_VERSION)
+    if RELEASE_PENDING:
+        message = f"Blit {VERSION} downloads will be available after publication."
+        assert message in downloads.xpath("//main")[0].text_content()
+    if stable:
+        assert downloads.xpath('//div[@class="platforms"]/aside/h2/text()') == [stable["tag_name"]]
+    expected = {(os, cpu): item["browser_download_url"] for os, files in targets.items()
+                for cpu, item in files.items()}
     buttons = downloads.xpath("//a[@data-cpu]")
     actual = {(a.getparent().get("id"), a.get("data-cpu")): a.get("href") for a in buttons}
     assert len(buttons) == len(expected) and actual == expected, "SDK selection mismatch"
@@ -98,6 +131,7 @@ def check_downloads():
 def validate():
     check_deployment()
     check_downloads()
+    enum_groups = {sym(mod, name.partition(".")[0]) for mod, name, kind, *_ in CATALOG if kind == "enum"}
     ids = {}
     links = defaultdict(set)
     counts = Counter()
@@ -111,11 +145,21 @@ def validate():
             if term:
                 assert term.casefold() not in raw.casefold(), url
         doc = html.fromstring(raw)
+        if file.relative_to(OUT).parts[0] == "play":
+            assert re.fullmatch(r"/play/[a-z0-9-]+/", url), url
+            assert {p.name for p in file.parent.iterdir() if p.is_file()} == set(WEB_FILES), url
+            assert doc.xpath('//canvas[@id="blit-canvas"]'), url
+            ids[url] = set(doc.xpath("//@id"))
+            links[url].update(src for src in doc.xpath("//@href|//@src") if src != "data:,")
+            continue
         version = doc.xpath("//body/@data-version")[0]
         archive = version != VERSION
         if url == "/docs/" or (url.startswith(DOC) and url != DOC):
             assert len(doc.xpath("//article//pre")) >= 3, (url, "too few worked examples")
             assert not doc.xpath("//article//details//pre"), (url, "hidden code example")
+        if url == "/stdlib/":
+            directory = doc.xpath('//div[@class="module-directory"]/a/@href')
+            assert Counter(directory) == Counter(LIB + module + "/" for module in {row[0] for row in CATALOG})
         ids[url] = set(doc.xpath("//@id"))
         assert len(ids[url]) == len(doc.xpath("//@id")), (
             url,
@@ -152,6 +196,7 @@ def validate():
             assert int(img.get("width")) > 0 and int(img.get("height")) > 0
         for a in doc.xpath("//a"):
             assert a.text_content().strip() or a.xpath('.//img[@alt!=""]'), (url, a.attrib)
+            assert not re.search(r"[←→↑↓↖↗↘↙⇐⇒⟵⟶➜➝➔➡⬅]", a.text_content()), (url, a.text_content())
         for dst in doc.xpath('//@href|//@src|//@srcset|//meta[@property="og:image"]/@content'):
             links[url].add(dst)
         for node in doc.xpath('//code[@class="signature"]'):
@@ -160,7 +205,7 @@ def validate():
         for entry in doc.xpath('//section[@class="entry"]'):
             if not archive:
                 assert any(p.text_content().strip() for p in entry.xpath("./p")), (url, entry.get("data-symbol"))
-                if entry.xpath('./code[@class="signature" and @id]'):
+                if entry.get("data-symbol") in enum_groups:
                     assert entry.xpath('./p[@class="enum-note"]'), (url, entry.get("data-symbol"))
     expected = Counter(signature(row) for row in CATALOG)
     assert signatures == expected, (expected - signatures, signatures - expected)

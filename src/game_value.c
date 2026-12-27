@@ -1,4 +1,5 @@
 #include "game_value.h"
+#include "bytecode.h"
 #include "geometry.h"
 #include "math_library.h"
 
@@ -71,18 +72,25 @@ typedef struct {
     const char *name;
     Type type;
     Type call_result;
+    bool read_only;
 } Member;
 
 static const Member vector_members[] = {
     {.name = "x", .type = TYPE_NUMBER}, {.name = "y", .type = TYPE_NUMBER},
-    {"length", TYPE_FN, TYPE_NUMBER}, {"normalized", TYPE_FN, TYPE_VEC2},
-    {"angle", TYPE_FN, TYPE_NUMBER}, {"dot", TYPE_FN, TYPE_NUMBER}, {"rotated", TYPE_FN, TYPE_VEC2},
+    {"length", TYPE_FN, TYPE_NUMBER, false}, {"normalized", TYPE_FN, TYPE_VEC2, false},
+    {"angle", TYPE_FN, TYPE_NUMBER, false}, {"dot", TYPE_FN, TYPE_NUMBER, false}, {"rotated", TYPE_FN, TYPE_VEC2, false},
 };
 
+enum { RECT_X, RECT_Y, RECT_WIDTH, RECT_HEIGHT, RECT_POSITION, RECT_SIZE, RECT_LEFT, RECT_RIGHT, RECT_TOP, RECT_BOTTOM };
+
 static const Member rect_members[] = {
-    {.name = "x", .type = TYPE_NUMBER}, {.name = "y", .type = TYPE_NUMBER},
-    {.name = "width", .type = TYPE_NUMBER}, {.name = "height", .type = TYPE_NUMBER},
-    {.name = "position", .type = TYPE_VEC2}, {.name = "size", .type = TYPE_VEC2},
+    [RECT_X] = {.name = "x", .type = TYPE_NUMBER}, [RECT_Y] = {.name = "y", .type = TYPE_NUMBER},
+    [RECT_WIDTH] = {.name = "width", .type = TYPE_NUMBER}, [RECT_HEIGHT] = {.name = "height", .type = TYPE_NUMBER},
+    [RECT_POSITION] = {.name = "position", .type = TYPE_VEC2}, [RECT_SIZE] = {.name = "size", .type = TYPE_VEC2},
+    [RECT_LEFT] = {.name = "left", .type = TYPE_NUMBER, .read_only = true},
+    [RECT_RIGHT] = {.name = "right", .type = TYPE_NUMBER, .read_only = true},
+    [RECT_TOP] = {.name = "top", .type = TYPE_NUMBER, .read_only = true},
+    [RECT_BOTTOM] = {.name = "bottom", .type = TYPE_NUMBER, .read_only = true},
 };
 
 static const Member color_members[] = {
@@ -90,9 +98,15 @@ static const Member color_members[] = {
     {.name = "b", .type = TYPE_NUMBER}, {.name = "a", .type = TYPE_NUMBER},
 };
 
+static const Member patch_members[] = {
+    {.name = "source", .type = TYPE_RECT}, {.name = "borders", .type = TYPE_RECT},
+    {.name = "mode", .type = TYPE_PATCH_MODE}, {.name = "edges", .type = TYPE_PATCH_FILL},
+    {.name = "center", .type = TYPE_PATCH_FILL},
+};
+
 bool game_value_type(Type type)
 {
-    return type >= TYPE_VEC2 && type <= TYPE_COLOR;
+    return (type >= TYPE_VEC2 && type <= TYPE_COLOR) || type == TYPE_NINEPATCH;
 }
 
 Value value_vec2(double x, double y)
@@ -104,6 +118,16 @@ Value value_color(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     return (Value){VALUE_COLOR, {.color = (uint32_t)r << 24 | (uint32_t)g << 16 |
                                         (uint32_t)b << 8 | a}};
+}
+
+const char *color_constructor_error(unsigned channels)
+{
+    bool red = (channels & 1u) != 0, green = (channels & 2u) != 0;
+    bool blue = (channels & 4u) != 0, alpha = (channels & 8u) != 0;
+    if (!red) return "color requires a red or grayscale channel";
+    if (blue && !green) return "RGB color requires a green channel";
+    if (!blue && green && alpha) return "grayscale color alpha was supplied twice";
+    return NULL;
 }
 
 Value color_literal(Text text)
@@ -122,6 +146,7 @@ static const Member *game_members(Type type, size_t *count)
     switch (type) {
     case TYPE_VEC2: *count = sizeof vector_members / sizeof *vector_members; return vector_members;
     case TYPE_RECT: *count = sizeof rect_members / sizeof *rect_members; return rect_members;
+    case TYPE_NINEPATCH: *count = sizeof patch_members / sizeof *patch_members; return patch_members;
     case TYPE_COLOR: *count = sizeof color_members / sizeof *color_members; return color_members;
     default: *count = 0; return NULL;
     }
@@ -131,9 +156,21 @@ NativeMember game_member_at(Type type, size_t index)
 {
     size_t count;
     const Member *members = game_members(type, &count);
-    return index < count ? (NativeMember){text_from_cstr(members[index].name), members[index].type,
-                                         members[index].call_result} :
-                           (NativeMember){0};
+    if (index >= count) return (NativeMember){0};
+    const Member *member = &members[index];
+    const ParameterInfo *parameter = type == TYPE_VEC2 && member->type == TYPE_FN ?
+        game_vector_parameter((VectorMethod)(index - 2)) : NULL;
+    return (NativeMember){.name = text_from_cstr(member->name), .type = member->type,
+                          .call_result = member->call_result, .parameters = parameter,
+                          .parameter_count = parameter ? 1 : 0, .minimum_arguments = parameter ? 1 : 0,
+                          .read_only = member->read_only};
+}
+
+const ParameterInfo *game_vector_parameter(VectorMethod method)
+{
+    static const ParameterInfo dot = {.name = {"other", 5}, .type = TYPE_VEC2};
+    static const ParameterInfo rotated = {.name = {"angle", 5}, .type = TYPE_NUMBER};
+    return method == VECTOR_DOT ? &dot : method == VECTOR_ROTATED ? &rotated : NULL;
 }
 
 size_t game_member_count(Type type)
@@ -156,13 +193,6 @@ static const Member *find_member(Type type, Text name, size_t *index)
     return NULL;
 }
 
-Type game_member_type(Type type, Text name)
-{
-    size_t index;
-    const Member *member = find_member(type, name, &index);
-    return member ? member->type : TYPE_INFER;
-}
-
 static Value decimal(double value)
 {
     return (Value){VALUE_FLOAT, {.decimal = value}};
@@ -181,15 +211,31 @@ const char *game_member(Value receiver, Text name, Value *result)
         } else {
             *result = (Value){VALUE_VECTOR_METHOD, {.vector_method = {vector, (VectorMethod)(index - 2)}}};
         }
+    } else if (receiver.kind == VALUE_NINEPATCH) {
+        Ninepatch patch = ninepatch_geometry(receiver.as.ninepatch);
+        switch (index) {
+        case 0: *result = (Value){VALUE_RECT, {.rect = patch.source}}; break;
+        case 1: *result = (Value){VALUE_RECT, {.rect = patch.borders}}; break;
+        case 2: *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_PATCH_MODE, patch.mode}}}; break;
+        case 3: *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_PATCH_FILL, patch.edges}}}; break;
+        default: *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_PATCH_FILL, patch.center}}}; break;
+        }
     } else if (receiver.kind == VALUE_RECT) {
         Rect rect = receiver.as.rect;
         switch (index) {
-        case 0: *result = decimal(rect.x); break;
-        case 1: *result = decimal(rect.y); break;
-        case 2: *result = decimal(rect.width); break;
-        case 3: *result = decimal(rect.height); break;
-        case 4: *result = value_vec2(rect.x, rect.y); break;
-        default: *result = value_vec2(rect.width, rect.height); break;
+        case RECT_X: case RECT_LEFT: *result = decimal(rect.x); break;
+        case RECT_Y: case RECT_TOP: *result = decimal(rect.y); break;
+        case RECT_WIDTH: *result = decimal(rect.width); break;
+        case RECT_HEIGHT: *result = decimal(rect.height); break;
+        case RECT_POSITION: *result = value_vec2(rect.x, rect.y); break;
+        case RECT_SIZE: *result = value_vec2(rect.width, rect.height); break;
+        case RECT_RIGHT: case RECT_BOTTOM: {
+            double edge = index == RECT_RIGHT ? rect.x + rect.width : rect.y + rect.height;
+            if (!isfinite(edge)) return "rectangle edge is outside the finite binary64 range";
+            *result = decimal(edge);
+            break;
+        }
+        default: return "unknown rectangle property";
         }
     } else {
         *result = value_integer((receiver.as.color >> (24 - (unsigned)index * 8)) & UINT32_C(255));
@@ -204,8 +250,24 @@ const char *game_member_set(Value receiver, Text name, Value input, Value *resul
     if (!member || member->type == TYPE_FN) {
         return "game value has no writable member with that name";
     }
+    if (member->read_only) return "game value property is read-only";
     *result = receiver;
     Value cast;
+    if (receiver.kind == VALUE_NINEPATCH) {
+        const char *failure = value_coerce(input, member->type, &cast);
+        if (failure) {
+            return failure;
+        }
+        Ninepatch patch = ninepatch_geometry(receiver.as.ninepatch);
+        switch (index) {
+        case 0: patch.source = cast.as.rect; break;
+        case 1: patch.borders = cast.as.rect; break;
+        case 2: patch.mode = (PatchMode)cast.as.enumeration.integer; break;
+        case 3: patch.edges = (PatchFill)cast.as.enumeration.integer; break;
+        default: patch.center = (PatchFill)cast.as.enumeration.integer; break;
+        }
+        return value_ninepatch(patch, result);
+    }
     if (receiver.kind == VALUE_COLOR) {
         const char *failure = value_coerce(input, TYPE_BYTE, &cast);
         if (failure) {
@@ -229,12 +291,13 @@ const char *game_member_set(Value receiver, Text name, Value input, Value *resul
         return NULL;
     }
     switch (index) {
-    case 0: result->as.rect.x = cast.as.decimal; break;
-    case 1: result->as.rect.y = cast.as.decimal; break;
-    case 2: result->as.rect.width = cast.as.decimal; break;
-    case 3: result->as.rect.height = cast.as.decimal; break;
-    case 4: result->as.rect.x = cast.as.vec2.x; result->as.rect.y = cast.as.vec2.y; break;
-    default: result->as.rect.width = cast.as.vec2.x; result->as.rect.height = cast.as.vec2.y; break;
+    case RECT_X: result->as.rect.x = cast.as.decimal; break;
+    case RECT_Y: result->as.rect.y = cast.as.decimal; break;
+    case RECT_WIDTH: result->as.rect.width = cast.as.decimal; break;
+    case RECT_HEIGHT: result->as.rect.height = cast.as.decimal; break;
+    case RECT_POSITION: result->as.rect.x = cast.as.vec2.x; result->as.rect.y = cast.as.vec2.y; break;
+    case RECT_SIZE: result->as.rect.width = cast.as.vec2.x; result->as.rect.height = cast.as.vec2.y; break;
+    default: return "game value property is read-only";
     }
     return result->as.rect.width < 0 || result->as.rect.height < 0 ?
         "rectangle dimensions must be nonnegative" : NULL;

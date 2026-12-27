@@ -1,8 +1,9 @@
 #include "language_server.h"
+#include "asset_paths.h"
 #include "file_system.h"
 #include "formatter.h"
 #include "paths.h"
-#include "ui.h"
+#include "platform.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -67,7 +68,7 @@ static const SemanticReference *symbol_at(const Program *program, const Source *
             continue;
         }
         if (!best || (offset < ref->span.end && offset == best->span.end) ||
-            (ref->span.end - ref->span.start < best->span.end - best->span.start)) {
+            ref->span.end - ref->span.start < best->span.end - best->span.start) {
             best = ref;
         }
     }
@@ -81,19 +82,75 @@ typedef struct {
     Type result;
     const Native *native;
     Type enum_conversion;
+    const Parameter *syntax;
+    const Source *source;
 } Signature;
 
 static Signature signature(const Program *program, uint32_t callable, bool native)
 {
     if (native && callable < NATIVE_COUNT) {
         const Native *fn = &natives[callable];
-        return (Signature){fn->parameters, fn->parameter_count, fn->minimum_arguments, fn->result, fn, TYPE_INFER};
+        return (Signature){.parameters = fn->parameters, .count = fn->parameter_count,
+                           .required = fn->minimum_arguments, .result = fn->result, .native = fn};
     }
     if (!native && callable < program->functions.count) {
         const Function *fn = program->functions.data[callable];
-        return (Signature){fn->parameters, fn->parameter_count, fn->parameter_count, fn->result, NULL, TYPE_INFER};
+        return (Signature){.parameters = fn->parameters, .count = fn->parameter_count,
+                           .required = fn->parameter_count - fn->default_count, .result = fn->result,
+                           .syntax = fn->declaration ? fn->declaration->as.function.parameters : NULL,
+                           .source = &fn->module->source};
     }
     return (Signature){.result = TYPE_INFER};
+}
+
+static Signature reference_signature(Signature sig, const SemanticReference *ref)
+{
+    if (!ref) return sig;
+    sig.enum_conversion = ref->enum_conversion;
+    if (ref->receiver_method && sig.count) {
+        ++sig.parameters;
+        if (sig.syntax) sig.syntax = sig.syntax->next;
+        --sig.count;
+        if (sig.required) --sig.required;
+    }
+    return sig;
+}
+
+static Signature member_signature(NativeMember member)
+{
+    return (Signature){.parameters = member.parameters, .count = member.parameter_count,
+                       .required = member.minimum_arguments, .result = member.call_result};
+}
+
+static Signature resolved_signature(const Program *program, const SemanticReference *ref)
+{
+    if (!ref) return (Signature){.result = TYPE_INFER};
+    if (ref->callable != NO_INDEX) {
+        return reference_signature(signature(program, ref->callable, ref->native), ref);
+    }
+    if (ref->kind == SEMANTIC_MEMBER && ref->type == TYPE_FN && !ref->record_field) {
+        for (size_t i = 0;; ++i) {
+            NativeMember member = native_member_at(ref->receiver_type, i);
+            if (!member.name.length) break;
+            if (member.type == TYPE_FN && text_equal(member.name, ref->name)) return member_signature(member);
+        }
+    }
+    return (Signature){.result = TYPE_INFER};
+}
+
+static NativeId signature_native_id(Signature sig)
+{
+    return sig.native && sig.native != &native_dict_add ? (NativeId)(sig.native - natives) : NATIVE_COUNT;
+}
+
+static Signature coordinate_signature(Signature sig)
+{
+    const Native *form = native_coordinate_signature(signature_native_id(sig));
+    if (!form) return (Signature){0};
+    sig.parameters = form->parameters;
+    sig.count = form->parameter_count;
+    sig.required = form->minimum_arguments;
+    return sig;
 }
 
 static void signature_label(WireOutput *label, const Program *program, Text name, Signature sig)
@@ -104,7 +161,8 @@ static void signature_label(WireOutput *label, const Program *program, Text name
     if (sig.count == NO_INDEX) {
         wire_raw(label, "values : any...");
     } else {
-        for (uint32_t i = 0; i < sig.count; ++i) {
+        const Parameter *syntax = sig.syntax;
+        for (uint32_t i = 0; i < sig.count; ++i, syntax = syntax ? syntax->next : NULL) {
             if (i) {
                 wire_raw(label, ", ");
             }
@@ -112,18 +170,182 @@ static void signature_label(WireOutput *label, const Program *program, Text name
             wire_append(label, param->name);
             wire_raw(label, " : ");
             const char *type = types_name(&program->types, param->type);
+            if (native_draw_source_argument(signature_native_id(sig), i)) type = "image or canvas or animator";
             if (sig.enum_conversion) {
                 type = i == 0 ? "string or number" : sig.enum_conversion == TYPE_ENUM ? "enum type" :
                     types_name(&program->types, sig.enum_conversion);
             }
             wire_raw(label, type);
+            if (param->element) {
+                wire_raw(label, "[");
+                wire_raw(label, type_name(param->element));
+                wire_raw(label, "]");
+            }
+            if (param->alternate) {
+                wire_raw(label, " or ");
+                wire_raw(label, type_name(param->alternate));
+            }
             if (i >= sig.required) {
-                wire_raw(label, " = optional");
+                wire_raw(label, " = ");
+                if (syntax && syntax->default_value) {
+                    wire_append(label, slice(sig.source, syntax->default_value->span));
+                } else {
+                    wire_raw(label, "optional");
+                }
             }
         }
     }
     wire_raw(label, ") -> ");
     wire_raw(label, types_name(&program->types, sig.enum_conversion ? sig.enum_conversion : sig.result));
+}
+
+static void reference_callable(WireOutput *markdown, const Program *program, Text name, Signature sig)
+{
+    wire_raw(markdown, "- `");
+    signature_label(markdown, program, name, sig);
+    wire_raw(markdown, "`\n");
+}
+
+bool lsp_builtin_reference(Text name, WireOutput *markdown)
+{
+    Type type = TYPE_ANY;
+    while (type < TYPE_BUILTIN_COUNT && (!types_known(NULL, type) || !equals(name, type_name(type)))) ++type;
+    if (type == TYPE_BUILTIN_COUNT) return false;
+
+    Program program = {0};
+    wire_raw(markdown, "# ");
+    wire_append(markdown, name);
+    wire_raw(markdown, "\n\n");
+    NativeId ctor = native_type_constructor(type);
+    if (ctor != NATIVE_COUNT) {
+        wire_raw(markdown, "## Constructor\n\n");
+        Signature primary = signature(&program, ctor, true);
+        reference_callable(markdown, &program, name, primary);
+        Signature coordinate = coordinate_signature(primary);
+        if (coordinate.count) reference_callable(markdown, &program, name, coordinate);
+        wire_raw(markdown, "\n");
+    }
+    for (size_t i = 0;; ++i) {
+        const NativeConstant *constant = native_static_constant_at(type, i);
+        if (!constant) break;
+        if (!i) wire_raw(markdown, "## Constants\n\n");
+        wire_raw(markdown, "- `");
+        wire_append(markdown, name);
+        wire_raw(markdown, ".");
+        wire_append(markdown, constant->name);
+        wire_raw(markdown, " = ");
+        wire_raw(markdown, constant->description);
+        wire_raw(markdown, "`\n");
+    }
+    for (size_t i = 0;; ++i) {
+        NativeId id = native_static_method_at(type, i);
+        if (id == NATIVE_COUNT) break;
+        if (!i) wire_raw(markdown, "## Static methods\n\n");
+        WireOutput member = {0};
+        wire_append(&member, name);
+        wire_raw(&member, ".");
+        wire_append(&member, natives[id].name);
+        if (member.failed) markdown->failed = true;
+        else reference_callable(markdown, &program, string_text(member.builder.string), signature(&program, id, true));
+        string_builder_destroy(&member.builder);
+    }
+    for (size_t i = 0;; ++i) {
+        NativeMember member = native_member_at(type, i);
+        if (!member.name.length) break;
+        if (!i) wire_raw(markdown, "\n## Instance members\n\n");
+        if (member.type == TYPE_FN) {
+            reference_callable(markdown, &program, member.name, member_signature(member));
+        } else {
+            wire_raw(markdown, "- `");
+            wire_append(markdown, member.name);
+            wire_raw(markdown, " : ");
+            wire_raw(markdown, type_name(member.type));
+            wire_raw(markdown, member.read_only ? "` (read-only)\n" : "`\n");
+        }
+    }
+    const NativeEnum *enumeration = native_enum(type);
+    if (enumeration) {
+        wire_raw(markdown, "\n## Values\n\n");
+        for (size_t i = 0; i < enumeration->count; ++i) {
+            if (!enumeration->names[i].length) continue;
+            wire_raw(markdown, "- `");
+            wire_append(markdown, enumeration->names[i]);
+            wire_raw(markdown, "`\n");
+        }
+    }
+    const NativeLibrary *library = native_library(name);
+    if (library) {
+        wire_raw(markdown, "\n## Module functions\n\n");
+        for (size_t i = 0;; ++i) {
+            NativeLibraryFunction function = native_library_function_at(library, i);
+            if (function.id == NATIVE_COUNT) break;
+            reference_callable(markdown, &program, function.name, signature(&program, function.id, true));
+        }
+    }
+    return true;
+}
+
+static Type builtin_reference_type(const Program *program, const SemanticReference *ref)
+{
+    if (!ref) return TYPE_INFER;
+    if (ref->kind == SEMANTIC_TYPE && !ref->target && ref->type < TYPE_BUILTIN_COUNT) return ref->type;
+    if (ref->native && ref->callable < NATIVE_COUNT) {
+        Type result = natives[ref->callable].result;
+        if (ref->callable == native_type_constructor(result)) return result;
+    }
+    if (ref->receiver_type != TYPE_INFER && ref->type != TYPE_INFER &&
+        !types_shape(&program->types, ref->receiver_type)) return type_base(ref->receiver_type);
+    return TYPE_INFER;
+}
+
+static void builtin_location(const LanguageServer *server, WireOutput *out, Type type)
+{
+    if (server->builtin_documents) {
+        wire_raw(out, "{\"uri\":\"blit-builtin:///");
+        wire_raw(out, type_name(type));
+        wire_raw(out, ".md\",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}}}");
+        return;
+    }
+    char *raw = platform_executable();
+    char *executable = raw ? path_real(raw, false) : NULL;
+    free(raw);
+    char *directory = executable ? path_directory(executable) : NULL;
+    char *candidate = directory ? path_combine(directory, text_from_cstr("../share/blit/reference/language.md")) : NULL;
+    char *path = candidate ? path_real(candidate, false) : NULL;
+    if (path) editor_location(out, &(Source){.path = path}, (Span){0});
+    else wire_raw(out, "null");
+    free(executable);
+    free(directory);
+    free(candidate);
+    free(path);
+}
+
+static const char charset_parameter_doc[] =
+    "Glyph order as a custom string or a font.charset constant. Supply one character per cell.";
+
+static const NativeConstantGroup *argument_constants(Signature sig, size_t parameter)
+{
+    if (parameter == 1 && (sig.native == &natives[NATIVE_FONT_CREATE] ||
+                           sig.native == &natives[NATIVE_FONT_FROM_IMAGE])) {
+        return native_constant_group(native_library(text_from_cstr("font")), text_from_cstr("charset"));
+    }
+    return NULL;
+}
+
+static void constant_documentation(WireOutput *out, const NativeConstant *constant)
+{
+    wire_raw(out, constant->description);
+    if (value_type(constant->value) != TYPE_STRING) return;
+    Text order = value_string_text(constant->value);
+    size_t glyphs = 0;
+    for (size_t i = 0; i < order.length; ++i) {
+        glyphs += ((unsigned char)order.data[i] & 0xc0) != 0x80;
+    }
+    wire_raw(out, "\nGlyph order\n[");
+    wire_append(out, order);
+    wire_raw(out, "]\n");
+    wire_int(out, (int64_t)glyphs);
+    wire_raw(out, " glyph cells");
 }
 
 static void hover(WireOutput *out, const Program *program, const SemanticReference *ref)
@@ -133,10 +355,27 @@ static void hover(WireOutput *out, const Program *program, const SemanticReferen
         return;
     }
     WireOutput label = {0};
-    if (ref->callable != NO_INDEX) {
-        Signature sig = signature(program, ref->callable, ref->native);
-        sig.enum_conversion = ref->enum_conversion;
+    Signature sig = resolved_signature(program, ref);
+    if (sig.result != TYPE_INFER) {
+        if (ref->receiver_method && ref->declaration) {
+            const ParameterInfo *receiver = program->functions.data[ref->callable]->parameters;
+            if (ref->exported) wire_raw(&label, "export ");
+            wire_raw(&label, "(");
+            wire_append(&label, receiver->name);
+            wire_raw(&label, " : ");
+            wire_raw(&label, types_name(&program->types, receiver->type));
+            wire_raw(&label, ") ");
+        }
         signature_label(&label, program, ref->name, sig);
+        Signature coordinate = coordinate_signature(sig);
+        if (coordinate.count) {
+            wire_raw(&label, "\n");
+            signature_label(&label, program, ref->name, coordinate);
+        }
+        if (argument_constants(sig, 1)) {
+            wire_raw(&label, "\n");
+            wire_raw(&label, charset_parameter_doc);
+        }
         if (sig.native == &natives[NATIVE_CONVERT] && !sig.enum_conversion) {
             wire_raw(&label, "\n");
             sig.enum_conversion = TYPE_ENUM;
@@ -149,6 +388,14 @@ static void hover(WireOutput *out, const Program *program, const SemanticReferen
         } else {
             wire_raw(&label, " : ");
             wire_raw(&label, types_name(&program->types, ref->type == TYPE_INFER ? TYPE_ANY : ref->type));
+        }
+        if (ref->constant && ref->constant->description) {
+            wire_raw(&label, "\n");
+            constant_documentation(&label, ref->constant);
+        }
+        if (ref->documentation.length) {
+            wire_raw(&label, "\n");
+            wire_append(&label, ref->documentation);
         }
     }
     wire_raw(out, "{\"contents\":{\"kind\":\"plaintext\",\"value\":");
@@ -173,6 +420,9 @@ typedef struct {
     WireOutput *out;
     const Source *source;
     Span prefix;
+    Text decoded_prefix;
+    Text asset_path_command;
+    size_t edit_start;
     size_t edit_end;
     CompletionNames names;
     bool any;
@@ -181,7 +431,7 @@ typedef struct {
 
 static bool completion_prefix(const Completion *list, Text name)
 {
-    Text prefix = slice(list->source, list->prefix);
+    Text prefix = list->decoded_prefix.data ? list->decoded_prefix : slice(list->source, list->prefix);
     if (!list->fold_prefix) {
         return starts_with(name, prefix);
     }
@@ -196,9 +446,10 @@ static bool completion_prefix(const Completion *list, Text name)
     return true;
 }
 
-static void complete(Completion *list, Text name, int kind, const char *detail)
+static void complete_item(Completion *list, Text name, Text label, Text insertion, int kind, Text detail,
+                          const NativeConstant *constant, Text command)
 {
-    if (!name.length || !completion_prefix(list, name)) {
+    if (!name.length || (!completion_prefix(list, name) && !completion_prefix(list, label))) {
         return;
     }
     for (size_t i = 0; i < list->names.count; ++i) {
@@ -214,23 +465,60 @@ static void complete(Completion *list, Text name, int kind, const char *detail)
         wire_raw(list->out, ",");
     }
     wire_raw(list->out, "{\"label\":");
-    wire_string(list->out, name);
+    wire_string(list->out, label);
     wire_raw(list->out, ",\"kind\":");
     wire_int(list->out, kind);
-    if (detail) {
+    if (detail.data) {
         wire_raw(list->out, ",\"detail\":");
-        wire_cstr(list->out, detail);
+        wire_string(list->out, detail);
+    }
+    if (constant && constant->description) {
+        WireOutput docs = {0};
+        constant_documentation(&docs, constant);
+        wire_raw(list->out, ",\"documentation\":{\"kind\":\"plaintext\",\"value\":");
+        if (docs.failed) list->out->failed = true;
+        else wire_string(list->out, string_text(docs.builder.string));
+        string_builder_destroy(&docs.builder);
+        wire_raw(list->out, "}");
+    }
+    if (command.length) {
+        wire_raw(list->out, ",\"command\":{\"title\":\"Suggest directory contents\",\"command\":");
+        wire_string(list->out, command);
+        wire_raw(list->out, "}");
     }
     wire_raw(list->out, ",\"textEdit\":{\"range\":");
     Span edit = list->prefix;
+    if (list->edit_start) {
+        edit.start = list->edit_start;
+    }
     if (list->edit_end) {
         edit.end = list->edit_end;
     }
     editor_range(list->out, list->source, edit);
     wire_raw(list->out, ",\"newText\":");
-    wire_string(list->out, name);
+    wire_string(list->out, insertion);
     wire_raw(list->out, "}}");
     list->any = true;
+}
+
+static void complete(Completion *list, Text name, int kind, const char *detail)
+{
+    complete_item(list, name, name, name, kind, detail ? text_from_cstr(detail) : (Text){0}, NULL, (Text){0});
+}
+
+static void complete_callable(Completion *list, const Program *program, Text name, int kind, Signature sig)
+{
+    if (!completion_prefix(list, name)) return;
+    WireOutput label = {0};
+    signature_label(&label, program, name, sig);
+    Signature coordinate = coordinate_signature(sig);
+    if (coordinate.count) {
+        wire_raw(&label, "\n");
+        signature_label(&label, program, name, coordinate);
+    }
+    if (label.failed) list->out->failed = true;
+    else complete_item(list, name, name, name, kind, string_text(label.builder.string), NULL, (Text){0});
+    string_builder_destroy(&label.builder);
 }
 
 static int completion_kind(SemanticKind kind)
@@ -248,9 +536,13 @@ static void complete_module(Completion *list, const Program *program, const Modu
 {
     for (const Symbol *symbol = module ? module->symbols : NULL; symbol; symbol = symbol->next) {
         if (!exported_only || symbol->exported) {
-            SemanticKind kind = symbol->global == NO_INDEX ? SEMANTIC_TYPE :
-                symbol->function != NO_INDEX ? SEMANTIC_FUNCTION : SEMANTIC_VALUE;
-            complete(list, symbol->name, completion_kind(kind), types_name(&program->types, symbol->type));
+            if (symbol->function != NO_INDEX) {
+                complete_callable(list, program, symbol->name, completion_kind(SEMANTIC_FUNCTION),
+                                  signature(program, symbol->function, false));
+            } else {
+                SemanticKind kind = symbol->global == NO_INDEX ? SEMANTIC_TYPE : SEMANTIC_VALUE;
+                complete(list, symbol->name, completion_kind(kind), types_name(&program->types, symbol->type));
+            }
         }
     }
 }
@@ -283,32 +575,39 @@ static const SemanticReference *receiver_reference(const Program *program, const
     return ref;
 }
 
-static void complete_typed_members(Completion *list, const Program *program, Type type, unsigned ui_kind)
+static void complete_typed_members(Completion *list, const Program *program, const Module *module,
+                                   Type type)
 {
     const RecordShape *shape = types_shape(&program->types, type);
     if (shape) {
         for (size_t i = 0; i < shape->count; ++i) {
             complete(list, shape->fields[i].name, 5, types_name(&program->types, shape->fields[i].type));
         }
+        const Module *owner = types_nominal_module(&program->types, type);
+        for (size_t i = 0; i < shape->method_count; ++i) {
+            const RecordMethod *method = &shape->methods[i];
+            if (method->exported || owner == module) {
+                Signature sig = reference_signature(signature(program, method->function, false),
+                                                     &(SemanticReference){.receiver_method = true});
+                complete_callable(list, program, method->name, 2, sig);
+            }
+        }
     }
     for (size_t i = 0;; ++i) {
         NativeMember member = native_member_at(type, i);
-        if (!member.name.length) {
-            break;
-        }
-        if (ui_kind && !ui_event_supported((UiKind)(ui_kind - 1), (UiEvent)i)) {
+        if (!member.name.length) break;
+        if (member.type == TYPE_FN) {
+            complete_callable(list, program, member.name, 2, member_signature(member));
             continue;
         }
-        const char *detail = type_base(type) == TYPE_UI_NODE && !ui_kind ? "signal (depends on control)" :
-                             types_name(&program->types, member.type);
-        complete(list, member.name, member.type == TYPE_FN ? 2 : 5, detail);
+        complete(list, member.name, 5, types_name(&program->types, member.type));
     }
 }
 
 static void complete_enum_type_methods(Completion *list, const Program *program)
 {
     for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id) {
-        complete(list, natives[id].name, 2, types_name(&program->types, natives[id].result));
+        complete_callable(list, program, natives[id].name, 2, signature(program, id, true));
     }
 }
 
@@ -319,30 +618,63 @@ static bool followed_by_declaration(const Source *source, size_t offset)
     return lexer_next(&lexer).kind == TOK_DECLARE;
 }
 
+static Type static_receiver(const Program *program, const Source *source, Span receiver, bool qualified,
+                            const Module *module)
+{
+    if (qualified) return TYPE_INFER;
+    const SemanticReference *ref = receiver_reference(program, source, receiver, false);
+    if ((!ref && module && module_symbol(module, slice(source, receiver))) || (ref && !ref->native)) return TYPE_INFER;
+    Type type = native_static_type(slice(source, receiver));
+    return !ref || ref->kind == SEMANTIC_TYPE || ref->callable == native_type_constructor(type) ? type : TYPE_INFER;
+}
+
 static void complete_members(Completion *list, const Program *program, const Module *module)
 {
-    const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
-    if (access) {
-        complete_typed_members(list, program, access->receiver_type, access->receiver_ui_kind);
-        return;
-    }
     size_t operator = list->prefix.start - 1;
     Span receiver = word_at(list->source, operator);
     Text name = slice(list->source, receiver);
     bool qualified = receiver.start && list->source->data[receiver.start - 1] == '.';
+    Type static_type = static_receiver(program, list->source, receiver, qualified, module);
+    if (static_type != TYPE_INFER) {
+        for (size_t i = 0;; ++i) {
+            const NativeConstant *constant = native_static_constant_at(static_type, i);
+            if (!constant) break;
+            complete_item(list, constant->name, constant->name, constant->name, 21,
+                          text_from_cstr(type_name(static_type)), constant, (Text){0});
+        }
+        for (size_t i = 0;; ++i) {
+            NativeId id = native_static_method_at(static_type, i);
+            if (id == NATIVE_COUNT) break;
+            complete_callable(list, program, natives[id].name, 3, signature(program, id, true));
+        }
+        return;
+    }
+    const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
+    if (access) {
+        complete_typed_members(list, program, module, access->receiver_type);
+        return;
+    }
     const Import *import = module && !qualified ? module_import(module, name) : NULL;
     if (import && import->library) {
         for (size_t i = 0;; ++i) {
-            NativeId id = native_library_function_at(import->library, i);
-            if (id == NATIVE_COUNT) {
+            NativeLibraryFunction function = native_library_function_at(import->library, i);
+            if (function.id == NATIVE_COUNT) {
                 break;
             }
-            complete(list, natives[id].name, 3, types_name(&program->types, natives[id].result));
+            complete_callable(list, program, function.name, 3, signature(program, function.id, true));
         }
         size_t count;
-        const NativeConstant *constants = native_library_constants(import->library, &count);
+        const NativeConstantGroup *groups = native_constant_groups(import->library, &count);
         for (size_t i = 0; i < count; ++i) {
-            complete(list, constants[i].name, 21, types_name(&program->types, value_type(constants[i].value)));
+            const NativeConstantGroup *group = groups + i;
+            if (group->name.length) {
+                complete(list, group->name, 9, "constants");
+                continue;
+            }
+            for (size_t field = 0; field < group->count; ++field) {
+                const NativeConstant *member = group->members + field;
+                complete(list, member->name, 21, types_name(&program->types, value_type(member->value)));
+            }
         }
         const NativeEnum *enums = native_enums(&count);
         for (size_t i = 0; i < count; ++i) {
@@ -362,6 +694,16 @@ static void complete_members(Completion *list, const Program *program, const Mod
         const Import *target = module_import(module, qualifier);
         owner = target ? target->module : NULL;
         if (target && target->library) {
+            const NativeConstantGroup *constants = native_constant_group(target->library, name);
+            if (constants) {
+                for (size_t field = 0; field < constants->count; ++field) {
+                    const NativeConstant *member = constants->members + field;
+                    complete_item(list, member->name, member->name, member->name, 21,
+                                  text_from_cstr(types_name(&program->types, value_type(member->value))),
+                                  member, (Text){0});
+                }
+                return;
+            }
             const NativeEnum *entry = native_enum_group(target->library, name);
             if (entry) {
                 for (size_t field = 0; field < entry->count; ++field) {
@@ -376,11 +718,6 @@ static void complete_members(Completion *list, const Program *program, const Mod
     }
     const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
     const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);
-    if (!qualified && text_equal(name, natives[NATIVE_COLOR].name) &&
-        ((!ref && !symbol) || (ref && ref->native && ref->callable == NATIVE_COLOR))) {
-        complete(list, natives[NATIVE_COLOR_FROM_HSV].name, 3, "color");
-        return;
-    }
     if (symbol && symbol->global == NO_INDEX && symbol->function == NO_INDEX &&
         (!ref || ref->kind == SEMANTIC_TYPE) && (!qualified || symbol->exported) && type_base(symbol->type) == TYPE_ENUM) {
         size_t count;
@@ -398,14 +735,107 @@ static void complete_members(Completion *list, const Program *program, const Mod
             for (const RecordFactory *factory = symbol->record->factories; factory; factory = factory->next) {
                 if (!qualified || factory->exported) {
                     Signature sig = signature(program, factory->function, false);
-                    complete(list, factory->name, 3, types_name(&program->types, sig.result));
+                    complete_callable(list, program, factory->name, 3, sig);
                 }
             }
         }
         return;
     }
     Type type = ref ? ref->type : symbol ? symbol->type : TYPE_INFER;
-    complete_typed_members(list, program, type, 0);
+    complete_typed_members(list, program, module, type);
+}
+
+static size_t source_path_separator(const Source *source, size_t at, size_t end)
+{
+    if (source->data[at] == '/') return 1;
+    return source->data[at] == '\\' && at + 1 < end && source->data[at + 1] == '\\' ? 2 : 0;
+}
+
+static void complete_asset_entry(Completion *list, Text name, Text separator)
+{
+    WireOutput insertion = {0};
+    for (size_t i = 0; i < name.length; ++i) {
+        char byte = name.data[i];
+        switch (byte) {
+        case '\n': wire_raw(&insertion, "\\n"); break;
+        case '\r': wire_raw(&insertion, "\\r"); break;
+        case '\t': wire_raw(&insertion, "\\t"); break;
+        default:
+            if (byte == '"' || byte == '{' || byte == '}') wire_raw(&insertion, "\\");
+            wire_append(&insertion, (Text){&byte, 1});
+        }
+    }
+    if (separator.length) wire_append(&insertion, separator);
+    if (insertion.failed) list->out->failed = true;
+    else {
+        bool directory = separator.length != 0;
+        complete_item(list, name, name, string_text(insertion.builder.string), directory ? 19 : 17,
+                      text_from_cstr(directory ? "folder" : "file"), NULL,
+                      directory ? list->asset_path_command : (Text){0});
+    }
+    string_builder_destroy(&insertion.builder);
+}
+
+static void complete_asset_path(Completion *list, const Program *program, const NativeAssetPath *metadata,
+                                Text root, size_t quote, size_t offset)
+{
+    const Source *source = list->source;
+    size_t leaf = quote;
+    for (size_t i = quote; i < offset; ++i) {
+        size_t width = source_path_separator(source, i, offset);
+        if (width) {
+            leaf = i + width;
+            i += width - 1;
+        } else if (source->data[i] == '\\') {
+            if (++i == offset) return;
+        }
+    }
+    Arena decoded = {0};
+    Diagnostic diag = {0};
+    Text path;
+    Token partial = {.kind = TOK_STRING, .span = {quote - 1, offset + 1}};
+    if (!string_decode(source, partial, &decoded, &diag, &path)) {
+        arena_destroy(&decoded);
+        return;
+    }
+    size_t component = path.length;
+    while (component && path.data[component - 1] != '/' && path.data[component - 1] != '\\') --component;
+    Text directory = component ? (Text){path.data, component} : text_from_cstr(".");
+    char *actual = asset_path_resolve(metadata, program->root, root, directory, true);
+    if (actual) {
+        list->decoded_prefix = (Text){path.data + component, path.length - component};
+        list->prefix = (Span){leaf, offset};
+        size_t end = offset;
+        while (end < source->length && !source_path_separator(source, end, source->length) &&
+               !strchr("\"{\r\n", source->data[end])) {
+            if (source->data[end] == '\\' && end + 1 < source->length) ++end;
+            ++end;
+        }
+        size_t separator_width = end < source->length ? source_path_separator(source, end, source->length) : 0;
+        list->edit_end = end + separator_width;
+        Text separator = separator_width ? slice(source, (Span){end, end + separator_width}) : text_from_cstr("/");
+        FileNames entries = {0};
+        if (!file_list(actual, &entries)) {
+            for (size_t i = 0; i < entries.count; ++i) {
+                const char *entry = entries.data[i];
+                Text name = text_from_cstr(entry);
+                if (!completion_prefix(list, name) || strchr(entry, '\\') ||
+                    (entry[0] == '.' && (!list->decoded_prefix.length || list->decoded_prefix.data[0] != '.'))) continue;
+                char *entry_path = path_combine(actual, name);
+                FileInfo info;
+                if (entry_path && !(metadata->base == ASSET_PATH_RELATIVE
+                    ? file_info_nofollow(entry_path, &info) : file_info(entry_path, &info))) {
+                    if (info.kind == FILE_DIRECTORY) complete_asset_entry(list, name, separator);
+                    else if (!separator_width && info.kind == FILE_REGULAR && (metadata->flags & ASSET_PATH_FILE) &&
+                             asset_path_extension(metadata, entry)) complete_asset_entry(list, name, (Text){0});
+                }
+                free(entry_path);
+            }
+        }
+        file_names_destroy(&entries);
+    }
+    free(actual);
+    arena_destroy(&decoded);
 }
 
 static bool language_file(Text name)
@@ -508,15 +938,18 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
     return true;
 }
 
-static bool complete_string_argument(Completion *list, const Program *program, const Module *module, size_t offset);
+static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
+                                   const Module *module, size_t offset);
 
 static void completion(LanguageServer *server, const Program *program, const Source *source,
                        size_t offset, WireOutput *out)
 {
     wire_raw(out, "[");
-    Completion list = {.out = out, .source = source, .prefix = word_at(source, offset)};
+    Completion list = {.out = out, .source = source, .prefix = word_at(source, offset),
+                       .asset_path_command = wire_text(server->asset_path_completion_command)};
     const Module *module = find_module(program, source->path);
-    if (!complete_import(&list, server, offset) && !complete_string_argument(&list, program, module, offset)) {
+    if (!complete_import(&list, server, offset) &&
+        !complete_call_argument(&list, server, program, module, offset)) {
         if (list.prefix.start && source->data[list.prefix.start - 1] == '.') {
             complete_members(&list, program, module);
         } else {
@@ -531,10 +964,11 @@ static void completion(LanguageServer *server, const Program *program, const Sou
             for (const Import *import = module ? module->imports : NULL; import; import = import->next) {
                 complete(&list, import->alias, 9, "module");
             }
-            for (uint32_t id = 0; id < NATIVE_MATH_DIV; ++id) {
+            for (size_t i = 0; native_builtin_at(i) != NATIVE_COUNT; ++i) {
+                NativeId id = native_builtin_at(i);
                 complete(&list, natives[id].name, 3, types_name(&program->types, natives[id].result));
             }
-            for (TokenKind kind = TOK_CONST; kind <= TOK_CASE; ++kind) {
+            for (TokenKind kind = TOK_CONST; kind <= TOK_USING; ++kind) {
                 complete(&list, text_from_cstr(token_name(kind)), 14, NULL);
             }
         }
@@ -545,9 +979,14 @@ static void completion(LanguageServer *server, const Program *program, const Sou
 
 typedef struct {
     Token open;
-    size_t argument;
+    size_t positional;
     size_t argument_start;
+    size_t coordinate_start;
+    Token array;
+    size_t item_start;
+    size_t argument_tokens;
     bool call;
+    bool named;
 } CallContext;
 
 static CallContext enclosing_call(const Source *source, size_t offset)
@@ -562,6 +1001,11 @@ static CallContext enclosing_call(const Source *source, size_t offset)
         if (token.kind == TOK_EOF || token.kind == TOK_ERROR || token.span.start >= offset) {
             break;
         }
+        if (depth && token.kind != TOK_COMMA) {
+            CallContext *frame = stack + depth - 1;
+            if (frame->argument_tokens == 1 && previous == TOK_NAME && token.kind == TOK_ASSIGN) frame->named = true;
+            ++frame->argument_tokens;
+        }
         if (token.kind == TOK_LPAREN || token.kind == TOK_LBRACKET || token.kind == TOK_LBRACE ||
             token.kind == TOK_STRING_START) {
             if (depth == sizeof stack / sizeof *stack) {
@@ -574,14 +1018,22 @@ static CallContext enclosing_call(const Source *source, size_t offset)
                     token.kind == TOK_RBRACE || token.kind == TOK_STRING_END) && depth) {
             --depth;
         } else if (token.kind == TOK_COMMA && depth) {
-            ++stack[depth - 1].argument;
-            stack[depth - 1].argument_start = token.span.end;
+            CallContext *frame = stack + depth - 1;
+            if (!frame->named && ++frame->positional == 1) frame->coordinate_start = token.span.end;
+            frame->argument_start = token.span.end;
+            frame->argument_tokens = 0;
+            frame->named = false;
         }
         previous = token.kind;
     }
+    size_t innermost = depth;
     while (depth) {
         CallContext context = stack[--depth];
         if (context.call) {
+            if (depth + 1 < innermost && stack[depth + 1].open.kind == TOK_LBRACKET) {
+                context.array = stack[depth + 1].open;
+                context.item_start = stack[depth + 1].argument_start;
+            }
             return context;
         }
     }
@@ -601,7 +1053,7 @@ static size_t active_parameter(const Source *source, CallContext call, Signature
             }
         }
     }
-    return call.argument < sig.count ? call.argument : sig.count - 1;
+    return call.positional < sig.count ? call.positional : sig.count - 1;
 }
 
 static const Symbol *call_factory_type(const Program *program, const Source *source,
@@ -635,6 +1087,16 @@ static Signature call_signature(const Program *program, const Source *source, co
 {
     Text name = slice(source, word);
     const SemanticReference *ref = symbol_at(program, source, word.end);
+    Signature known = resolved_signature(program, ref);
+    if (known.result != TYPE_INFER) return known;
+    bool dotted = word.start && source->data[word.start - 1] == '.';
+    if (dotted) {
+        Span receiver = word_at(source, word.start - 1);
+        bool qualified = receiver.start && source->data[receiver.start - 1] == '.';
+        Type type = static_receiver(program, source, receiver, qualified, module);
+        NativeId id = native_static_method(type, name);
+        if (id != NATIVE_COUNT) return signature(program, id, true);
+    }
     uint32_t callable = ref ? ref->callable : NO_INDEX;
     bool native = ref && ref->native;
     if (callable == NO_INDEX && name.length) {
@@ -646,8 +1108,9 @@ static Signature call_signature(const Program *program, const Source *source, co
             }
             callable = factory->function;
         }
-        const Import *import = module && word.start && source->data[word.start - 1] == '.' ?
+        const Import *import = module && dotted ?
             module_import(module, slice(source, word_at(source, word.start - 1))) : NULL;
+        if (!type && !import && dotted) return (Signature){.result = TYPE_INFER};
         const Module *owner = import ? import->module : module;
         const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
         if (callable == NO_INDEX && symbol && (!import || symbol->exported)) {
@@ -659,8 +1122,9 @@ static Signature call_signature(const Program *program, const Source *source, co
             if (!native) {
                 callable = NO_INDEX;
             }
-        } else {
-            for (uint32_t id = 0; callable == NO_INDEX && id < NATIVE_MATH_DIV; ++id) {
+        } else if (!dotted) {
+            for (size_t i = 0; callable == NO_INDEX && native_builtin_at(i) != NATIVE_COUNT; ++i) {
+                NativeId id = native_builtin_at(i);
                 if (text_equal(natives[id].name, name)) {
                     callable = id;
                     native = true;
@@ -668,39 +1132,189 @@ static Signature call_signature(const Program *program, const Source *source, co
             }
         }
     }
-    Signature result = signature(program, callable, native);
-    result.enum_conversion = ref ? ref->enum_conversion : TYPE_INFER;
-    return result;
+    return reference_signature(signature(program, callable, native), ref);
 }
 
-static bool complete_string_argument(Completion *list, const Program *program, const Module *module, size_t offset)
+static bool qualified_name_byte(unsigned char byte)
+{
+    return identifier_byte(byte) || byte == '.';
+}
+
+static const Import *charset_import(const Source *source, const Module *module, Span callee)
+{
+    if (!module) return NULL;
+    const NativeLibrary *font = native_library(text_from_cstr("font"));
+    if (callee.start && source->data[callee.start - 1] == '.') {
+        Text alias = slice(source, word_at(source, callee.start - 1));
+        const Import *import = module_import(module, alias);
+        if (import && import->library == font) return import;
+    }
+    for (const Import *import = module->imports; import; import = import->next) {
+        if (import->library == font) return import;
+    }
+    return NULL;
+}
+
+static void complete_argument_constants(Completion *list, const NativeConstantGroup *group, Text alias,
+                                        Span prefix, Span edit)
+{
+    Span saved_prefix = list->prefix;
+    list->prefix = prefix;
+    list->edit_start = edit.start;
+    list->edit_end = edit.end;
+    list->fold_prefix = true;
+    for (size_t i = 0; i < group->count; ++i) {
+        const NativeConstant *member = group->members + i;
+        WireOutput label = {0};
+        wire_append(&label, alias);
+        wire_raw(&label, ".");
+        wire_append(&label, group->name);
+        wire_raw(&label, ".");
+        wire_append(&label, member->name);
+        if (label.failed) list->out->failed = true;
+        else {
+            Text qualified = string_text(label.builder.string);
+            Text detail = member->description ? text_from_cstr(member->description) : (Text){0};
+            complete_item(list, member->name, qualified, qualified, 21, detail, member, (Text){0});
+        }
+        string_builder_destroy(&label.builder);
+    }
+    list->prefix = saved_prefix;
+    list->edit_start = 0;
+    list->edit_end = 0;
+    list->fold_prefix = false;
+}
+
+static bool literal_base(const Source *source, CallContext call, Signature sig, unsigned index,
+                         Arena *arena, Text *root)
+{
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.open.span.end};
+    unsigned positional = 0;
+    size_t depth = 0;
+    bool argument_start = true;
+    for (;;) {
+        Token token = lexer_next(&lexer);
+        if (token.kind == TOK_ERROR || token.kind == TOK_EOF || (!depth && token.kind == TOK_RPAREN)) return true;
+        if (argument_start) {
+            Lexer peek = lexer;
+            Token next = lexer_next(&peek);
+            bool named = token.kind == TOK_NAME && next.kind == TOK_ASSIGN;
+            bool match = named ? text_equal(token_text(source, token), sig.parameters[index].name) : positional++ == index;
+            if (named) {
+                lexer = peek;
+                token = lexer_next(&lexer);
+            }
+            if (match) {
+                peek = lexer;
+                next = lexer_next(&peek);
+                return token.kind == TOK_STRING && (next.kind == TOK_COMMA || next.kind == TOK_RPAREN || next.kind == TOK_EOF) &&
+                       string_decode(source, token, arena, &diag, root);
+            }
+        }
+        if (token.kind == TOK_LPAREN || token.kind == TOK_LBRACKET || token.kind == TOK_LBRACE ||
+            token.kind == TOK_STRING_START) ++depth;
+        if (depth && (token.kind == TOK_RPAREN || token.kind == TOK_RBRACKET ||
+                      token.kind == TOK_RBRACE || token.kind == TOK_STRING_END)) --depth;
+        argument_start = !depth && token.kind == TOK_COMMA;
+    }
+}
+
+static void complete_unterminated_asset_root(Completion *list, LanguageServer *server, const NativeAssetPath *path,
+                                             size_t start, size_t offset)
 {
     const Source *source = list->source;
-    size_t quote = offset;
-    while (quote && source->data[quote - 1] != '"' && source->data[quote - 1] != '\n') {
-        --quote;
+    if (offset < source->length && source->data[offset] != '\r' && source->data[offset] != '\n') return;
+    const char end[] = "\")";
+    size_t added = sizeof end - 1;
+    if (source->length > SIZE_MAX - added) return;
+    char *text = malloc(source->length + added);
+    if (!text) return;
+    memcpy(text, source->data, offset);
+    memcpy(text + offset, end, added);
+    memcpy(text + offset + added, source->data + offset, source->length - offset);
+    Source repaired = {.path = source->path, .data = text, .length = source->length + added};
+    Program alternative = {.recover_syntax = true};
+    Diagnostic diag = {0};
+    lsp_compile_override(server, &repaired, &alternative, &diag);
+    const SemanticReference *reference = symbol_at(&alternative, source, start + 1);
+    if (reference && reference->asset_path == path && reference->span.start == start) {
+        complete_asset_path(list, &alternative, path, reference->asset_root, start + 1, offset);
     }
-    if (!quote || source->data[quote - 1] != '"' || offset - quote >= 64) {
-        return false;
-    }
+    program_destroy(&alternative);
+    free(text);
+}
+
+static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
+                                   const Module *module, size_t offset)
+{
+    const Source *source = list->source;
     CallContext call = enclosing_call(source, offset);
-    if (call.open.kind != TOK_LPAREN || call.argument_start >= quote) {
-        return false;
-    }
+    if (call.open.kind != TOK_LPAREN) return false;
+    Span callee = call_word(source, call);
+    Signature sig = call_signature(program, source, module, callee);
+    if (!sig.native || !sig.count || sig.count == NO_INDEX) return false;
+    size_t parameter = active_parameter(source, call, sig, offset);
+    NativeId callable = (NativeId)(sig.native - natives);
+    const NativeAssetPath *path = native_asset_path(callable, parameter);
+
     Diagnostic diag = {0};
     Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
     Token first = lexer_next(&lexer);
-    if (first.kind == TOK_NAME && lexer_next(&lexer).kind == TOK_ASSIGN) {
+    size_t start = call.argument_start;
+    if (first.kind == TOK_NAME) {
+        Token assignment = lexer_next(&lexer);
+        if (assignment.kind == TOK_ASSIGN && assignment.span.end <= offset) {
+            start = assignment.span.end;
+            first = lexer_next(&lexer);
+        }
+    }
+    if (path && (path->flags & ASSET_PATH_ARRAY)) {
+        if (first.kind != TOK_LBRACKET || first.span.start != call.array.span.start || !call.item_start) return false;
+        start = call.item_start;
+        lexer = (Lexer){.source = source, .diag = &diag, .cursor = start};
         first = lexer_next(&lexer);
     }
-    if (first.span.start + 1 != quote || (first.kind != TOK_STRING && first.kind != TOK_ERROR)) {
-        return false;
+    while (start < offset && isspace((unsigned char)source->data[start])) ++start;
+    bool quoted = first.span.start == start && start < offset && source->data[start] == '"' &&
+        (((first.kind == TOK_STRING || first.kind == TOK_STRING_START) && offset < first.span.end) || first.kind == TOK_ERROR);
+    size_t quote = start + 1;
+    if (quoted && (offset - quote >= 4096 ||
+        memchr(source->data + quote, '\n', offset - quote))) return false;
+
+    const NativeConstantGroup *constants = argument_constants(sig, parameter);
+    if (constants) {
+        const Import *import = charset_import(source, module, callee);
+        if (!import) return false;
+        size_t end = offset;
+        if (quoted) {
+            if (first.kind == TOK_STRING) end = first.span.end;
+        } else {
+            for (size_t i = start; i < offset; ++i) {
+                if (!qualified_name_byte((unsigned char)source->data[i])) return false;
+            }
+            while (end < source->length && qualified_name_byte((unsigned char)source->data[end])) ++end;
+        }
+        complete_argument_constants(list, constants, import->alias,
+                                    (Span){quoted ? quote : start, offset}, (Span){start, end});
+        return quoted;
     }
-    Signature sig = call_signature(program, source, module, call_word(source, call));
-    if (!sig.native || !sig.count || sig.count == NO_INDEX) {
-        return false;
+    if (!quoted) return false;
+    if (path) {
+        if (path->base == ASSET_PATH_VIRTUAL) return true;
+        Arena arena = {0};
+        Text root = {0};
+        const SemanticReference *reference = path->root_argument ? symbol_at(program, source, quote) : NULL;
+        if (reference && reference->asset_path == path && reference->span.start == start) {
+            complete_asset_path(list, program, path, reference->asset_root, quote, offset);
+        } else if (!path->root_argument || literal_base(source, call, sig, path->root_argument - 1, &arena, &root)) {
+            complete_asset_path(list, program, path, root, quote, offset);
+        } else if (first.kind == TOK_ERROR) {
+            complete_unterminated_asset_root(list, server, path, start, offset);
+        }
+        arena_destroy(&arena);
+        return true;
     }
-    size_t parameter = active_parameter(source, call, sig, offset);
     if (sig.enum_conversion && parameter == 0) {
         const NativeEnum *native = native_enum(sig.enum_conversion);
         size_t count = native ? native->count : 0;
@@ -715,7 +1329,6 @@ static bool complete_string_argument(Completion *list, const Program *program, c
         }
         return true;
     }
-    NativeId callable = (NativeId)(sig.native - natives);
     Text option = native_input_option(callable, parameter, 0);
     if (!option.data) {
         return false;
@@ -750,10 +1363,43 @@ static void write_signature(WireOutput *out, const Program *program, Text name, 
             }
             wire_raw(out, "{\"label\":");
             wire_string(out, sig.parameters[i].name);
+            if (argument_constants(sig, i)) {
+                wire_raw(out, ",\"documentation\":");
+                wire_cstr(out, charset_parameter_doc);
+            }
             wire_raw(out, "}");
         }
     }
     wire_raw(out, "]}");
+}
+
+static bool uses_coordinate_form(const Program *program, const Source *source, CallContext call, Signature coordinate)
+{
+    NativeId id = signature_native_id(coordinate);
+    uint32_t index = native_coordinate_parameter(id);
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
+    Token name = lexer_next(&lexer);
+    if (name.kind == TOK_NAME && lexer_next(&lexer).kind == TOK_ASSIGN) {
+        Text argument = token_text(source, name);
+        if (text_equal(argument, coordinate.parameters[index].name) ||
+            (id == NATIVE_RECT && text_equal(argument, coordinate.parameters[1].name))) return true;
+    }
+    size_t start = index == 0 ? call.open.span.end : call.coordinate_start;
+    if (!start) return false;
+    lexer = (Lexer){.source = source, .diag = &diag, .cursor = start};
+    name = lexer_next(&lexer);
+    if (name.kind != TOK_NAME) return false;
+    Type type = coordinate.parameters[index].type;
+    const SemanticReference *ref = symbol_at(program, source, name.span.start);
+    if (ref && ref->type == type) return true;
+    if (!equals(token_text(source, name), type_name(type))) return false;
+    Token next = lexer_next(&lexer);
+    if (next.kind == TOK_LPAREN) return true;
+    if (next.kind != TOK_DOT) return false;
+    Token member = lexer_next(&lexer);
+    ref = member.kind == TOK_NAME ? symbol_at(program, source, member.span.start) : NULL;
+    return ref && ref->type == type;
 }
 
 static void signature_help(const Program *program, const Source *source, size_t offset, WireOutput *out)
@@ -770,12 +1416,14 @@ static void signature_help(const Program *program, const Source *source, size_t 
         return;
     }
     Text name = slice(source, word);
+    bool alternate_active = false;
     wire_raw(out, "{\"signatures\":[");
     write_signature(out, program, name, sig);
     if (sig.native == &natives[NATIVE_ADD]) {
         const Native *dictionary = &native_dict_add;
-        Signature alternate = {dictionary->parameters, dictionary->parameter_count, dictionary->minimum_arguments,
-                               dictionary->result, dictionary, TYPE_INFER};
+        Signature alternate = {.parameters = dictionary->parameters, .count = dictionary->parameter_count,
+                               .required = dictionary->minimum_arguments, .result = dictionary->result,
+                               .native = dictionary};
         wire_raw(out, ",");
         write_signature(out, program, name, alternate);
     } else if (sig.native == &natives[NATIVE_CONVERT]) {
@@ -783,8 +1431,17 @@ static void signature_help(const Program *program, const Source *source, size_t 
         alternate.enum_conversion = sig.enum_conversion ? TYPE_INFER : TYPE_ENUM;
         wire_raw(out, ",");
         write_signature(out, program, name, alternate);
+    } else {
+        Signature coordinate = coordinate_signature(sig);
+        if (coordinate.count) {
+            wire_raw(out, ",");
+            write_signature(out, program, name, coordinate);
+            alternate_active = uses_coordinate_form(program, source, call, coordinate);
+            if (alternate_active) sig = coordinate;
+        }
     }
-    wire_raw(out, "],\"activeSignature\":0");
+    wire_raw(out, "],\"activeSignature\":");
+    wire_int(out, alternate_active ? 1 : 0);
     if (sig.count && sig.count != NO_INDEX) {
         wire_raw(out, ",\"activeParameter\":");
         wire_int(out, (int64_t)active_parameter(source, call, sig, offset));
@@ -907,6 +1564,25 @@ static bool same_target(const SemanticReference *ref, const SemanticReference *s
            ref->kind != SEMANTIC_IMPORT_PATH;
 }
 
+static bool record_rename_conflicts(const Program *program, const SemanticReference *selected, Text rename)
+{
+    for (const Module *module = program->modules; module; module = module->next) {
+        for (const Symbol *symbol = module->symbols; symbol; symbol = symbol->next) {
+            const RecordDefinition *record = symbol->record;
+            if (!record || !record->default_functions) continue;
+            bool has_name = false, has_target = false;
+            for (size_t i = 0; i < record->shape->count; ++i) {
+                const Function *origin = program->functions.data[record->default_functions[i]];
+                has_name |= text_equal(origin->name, rename);
+                has_target |= same_file(&origin->module->source, selected->target) &&
+                              same_span(origin->default_syntax->span, selected->target_span);
+            }
+            if (has_name && has_target) return true;
+        }
+    }
+    return false;
+}
+
 static bool add_edit(Edits *edits, const SemanticReference *ref)
 {
     for (size_t i = 0; i < edits->count; ++i) {
@@ -928,6 +1604,10 @@ static bool add_edit(Edits *edits, const SemanticReference *ref)
 static bool collect_edits(const Program *program, const SemanticReference *selected,
                           bool include_declaration, Text rename, Edits *edits)
 {
+    if (rename.length && selected->record_field && record_rename_conflicts(program, selected, rename)) {
+        edits->conflict = true;
+        return true;
+    }
     for (size_t i = 0; i < program->references.count; ++i) {
         const SemanticReference *ref = &program->references.data[i];
         if (!same_target(ref, selected) || (!include_declaration && ref->declaration)) {
@@ -936,7 +1616,7 @@ static bool collect_edits(const Program *program, const SemanticReference *selec
         if (!add_edit(edits, ref)) {
             return false;
         }
-        if (!rename.length) {
+        if (!rename.length || selected->record_field) {
             continue;
         }
         for (size_t j = 0; j < program->references.count; ++j) {
@@ -1039,7 +1719,7 @@ static void references(LanguageServer *server, const Program *program, const Sem
     Edits edits = {0};
     const char *root = program->root;
     bool ok = collect_edits(program, ref, include_declaration, rename, &edits);
-    if (ok && !edits.conflict && root && (ref->exported || ref->kind == SEMANTIC_VALUE ||
+    if (ok && !edits.conflict && root && (ref->exported || ref->record_field || ref->kind == SEMANTIC_VALUE ||
                                           !same_file(ref->source, ref->target))) {
         ok = list_sources(root, root, &files, &directories, 0);
         for (size_t i = 0; ok && i < server->count; ++i) {
@@ -1102,7 +1782,7 @@ static void repair_completion(LanguageServer *server, const Source *source, size
     memcpy(copy, source->data, source->length);
     memset(copy + start, ' ', end - start);
     Source repaired = {.path = source->path, .data = copy, .length = source->length};
-    Program alternative = {0};
+    Program alternative = {.discover_members = program->discover_members};
     Diagnostic diag = {0};
     if (lsp_compile_override(server, &repaired, &alternative, &diag) &&
         alternative.references.count >= program->references.count) {
@@ -1123,6 +1803,11 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     if (member_receiver(program, source, prefix.start)) {
         return true;
     }
+    const SemanticReference *receiver = symbol_at(program, source, prefix.start - 1);
+    if (receiver && receiver->span.end == prefix.start - 1 &&
+        (receiver->kind == SEMANTIC_MODULE || receiver->kind == SEMANTIC_IMPORT_PATH)) {
+        return true;
+    }
     bool missing_name = prefix.start == prefix.end;
     bool dictionary_key = followed_by_declaration(source, prefix.end);
     if (dictionary_key && !missing_name) {
@@ -1141,10 +1826,10 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     memcpy(copy + offset, suffix.data, suffix.length);
     memcpy(copy + offset + suffix.length, source->data + offset, source->length - offset);
     Source repaired = {.path = source->path, .data = copy, .length = source->length + suffix.length};
-    Program alternative = {.recover_syntax = true};
+    Program alternative = {.recover_syntax = true, .discover_members = program->discover_members};
     Diagnostic diag = {0};
     lsp_compile_override(server, &repaired, &alternative, &diag);
-    const SemanticReference *receiver = symbol_at(&alternative, source, prefix.start - 1);
+    receiver = symbol_at(&alternative, source, prefix.start - 1);
     bool found = member_receiver(&alternative, source, prefix.start) != NULL ||
                  (receiver && receiver->kind == SEMANTIC_TYPE);
     if (found) {
@@ -1217,7 +1902,8 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         *error = "position must identify a UTF-16 boundary in this document";
         return true;
     }
-    Program program = {.recover_syntax = is_completion || is_signature};
+    Program program = {.recover_syntax = is_completion || is_signature,
+                       .discover_members = is_completion || is_signature || is_hover || is_definition};
     Diagnostic diag = {0};
     bool compiled = lsp_compile(server, doc->path, true, &program, &diag);
     const SemanticReference *ref = symbol_at(&program, &source, offset);
@@ -1231,8 +1917,20 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     } else if (is_hover) {
         hover(out, &program, ref);
     } else if (is_definition) {
+        Type builtin = builtin_reference_type(&program, ref);
         if (ref && ref->target) {
             editor_location(out, ref->target, ref->target_span);
+        } else if (ref && ref->asset_path) {
+            char *path = lsp_asset_location(&program, ref);
+            if (path) {
+                Source asset = {.path = path};
+                editor_location(out, &asset, (Span){0});
+            } else {
+                wire_raw(out, "null");
+            }
+            free(path);
+        } else if (builtin > TYPE_INFER && builtin < TYPE_BUILTIN_COUNT) {
+            builtin_location(server, out, builtin);
         } else {
             wire_raw(out, "null");
         }

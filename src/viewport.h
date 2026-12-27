@@ -20,6 +20,7 @@ typedef struct {
 bool viewport_set(Viewport *viewport, int logical_width, int logical_height, int pixel_width, int pixel_height,
                   ViewportMode mode);
 Vec2 viewport_to_pixels(const Viewport *viewport, Vec2 point);
+Vec2 viewport_window_to_pixels(const Viewport *viewport, Vec2 window_size, Vec2 point);
 Vec2 viewport_from_pixels(const Viewport *viewport, Vec2 point);
 bool viewport_contains(const Viewport *viewport, Vec2 pixels);
 void viewport_clip(const Viewport *viewport, Rect *source, Rect *destination);

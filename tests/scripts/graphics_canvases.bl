@@ -19,7 +19,7 @@ end
 draw.target(nil)
 free(protected_targets)
 
-first : canvas = canvas.create(12, 10, linear = true)
+first : canvas = canvas.create(12, 10, canvas.resolution.FIXED, window.filter.LINEAR)
 assert(not window.is_open() and canvas.size(first) == vec2(12, 10))
 before := resource.info(first)
 assert(before.kind == "canvas" and before.size == vec2(12, 10) and before.linear)
@@ -36,10 +36,10 @@ try
 catch message
     assert(message == "draw.blit: cannot sample the active drawing target")
 end
-second := canvas.create(8, 6)
+second := canvas.create(8, 6, canvas.resolution.FIXED)
 draw.target(second)
 draw.clear(#0000ff)
-canvas.set_filter(first, false)
+canvas.set_filter(first, window.filter.NEAREST)
 after := resource.info(first)
 assert(not after.linear)
 free(after)

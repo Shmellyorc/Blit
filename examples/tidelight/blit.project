@@ -1,0 +1,7 @@
+{
+  "name": "Tidelight Survey",
+  "id": "org.blit.tidelight",
+  "version": "1.0.0",
+  "entry": "main.bl",
+  "assets": {"include": []}
+}

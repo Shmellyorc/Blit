@@ -11,6 +11,7 @@ enum { FONT_FALLBACK_LIMIT = 8 };
 
 typedef struct {
     uint32_t codepoint;
+    int top;
     Image *image;
     double advance;
 } BitmapGlyph;
@@ -20,6 +21,7 @@ typedef struct {
     double left;
     double top;
     double scale;
+    int padding;
 } FontGlyph;
 
 typedef struct {
@@ -28,12 +30,14 @@ typedef struct {
     int size;
     int stroke;
     bool occupied;
+    bool hard_outline;
 } FontGlyphCache;
 
 struct FontBacking {
     FontStore *store;
     FontBacking *previous;
     FontBacking *next;
+    AssetIdle idle;
     uint8_t digest[32];
     FileBytes bytes;
     unsigned index;
@@ -59,6 +63,7 @@ struct Font {
     FontBacking *primary;
     FontBacking *fallbacks[FONT_FALLBACK_LIMIT];
     size_t fallback_count;
+    uint64_t revision;
 };
 
 const char *font_builtin(FontStore *store, Font **result);
@@ -68,6 +73,7 @@ FontMetrics font_metrics(const FontBacking *face, double size);
 FontBacking *font_pick(const Font *font, uint32_t codepoint, FontBacking *previous);
 uint32_t font_bitmap_index(const FontBacking *face, uint32_t codepoint);
 bool font_can_use_sdf(const FontBacking *face);
-const char *font_glyph(FontBacking *face, uint32_t index, double size, double stroke, bool sdf, FontGlyph *result);
+const char *font_glyph(FontBacking *face, uint32_t index, double size, double stroke, bool sdf,
+                       bool hard_outline, FontGlyph *result);
 
 #endif

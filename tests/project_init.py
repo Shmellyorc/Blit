@@ -1,11 +1,16 @@
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 
+from publish_support import executable
+
 
 BLIT = Path(sys.argv[1]).resolve()
+SCHEMA = sys.argv[2]
+PACKAGE = {"embedded": False, "compression": True, "encryption": False}
 
 
 def command(*arguments, expected=0, cwd=None):
@@ -18,11 +23,13 @@ with tempfile.TemporaryDirectory() as name:
     root = Path(name)
     destination = root / "Maze ζ Runner"
     command("new", destination)
-    files = {"main.bl", "publish.json", "assets"}
+    files = {"main.bl", "blit.project", "assets"}
     assert {file.name for file in destination.iterdir()} == files
-    manifest = json.loads((destination / "publish.json").read_text(encoding="utf-8"))
+    manifest = json.loads((destination / "blit.project").read_text(encoding="utf-8"))
     assert manifest == {
+        "$schema": SCHEMA,
         "name": "Maze ζ Runner", "id": "com.blit.maze-runner", "version": "1.0.0", "entry": "main.bl",
+        "package": PACKAGE,
     }, manifest
     assert (destination / "assets").is_dir()
     command("--check", destination / manifest["entry"])
@@ -39,7 +46,40 @@ with tempfile.TemporaryDirectory() as name:
     command("init", prepared)
     assert command(prepared / "main.bl").stdout.replace(b"\r\n", b"\n") == b"original\n"
     assert (prepared / "assets" / "keep.txt").read_bytes() == b"keep"
-    assert json.loads((prepared / "publish.json").read_text())["entry"] == "main.bl"
+    initialized = json.loads((prepared / "blit.project").read_text(encoding="utf-8"))
+    assert initialized["entry"] == "main.bl" and initialized["$schema"] == SCHEMA
+    assert initialized["package"] == PACKAGE
+
+    # Both commands use the same template. Keep the manifests unedited
+    # and let discovery find an asset without an explicit include list.
+    for project in (destination, prepared):
+        (project / "assets" / "level.txt").write_bytes(b"first level")
+        (project / "main.bl").write_text(
+            'import fs\nassert(fs.read_text("assets/level.txt") == "first level")\nprint("loaded")\n',
+            encoding="utf-8")
+        artifact = Path(command("build", "--backend", "vm", cwd=project).stdout.decode().strip())
+        moved = root / (project.name + " relocated")
+        artifact.parent.rename(moved)
+        shutil.rmtree(project)
+        game = moved / artifact.name
+        pack = moved / (game.name + ".blpk")
+        assert pack.is_file() and not list(moved.rglob("level.txt"))
+        result = subprocess.run([executable(game)], cwd=root, capture_output=True, timeout=15)
+        assert result.returncode == 0 and result.stdout.splitlines() == [b"loaded"], result
+        pack.unlink()
+        assert subprocess.run([executable(game)], cwd=root, capture_output=True, timeout=15).returncode != 0
+
+    legacy = root / "legacy"
+    legacy.mkdir()
+    old = legacy / "publish.json"
+    settings = b'{ "package": { "embedded": true, "compression": false } }\n'
+    old.write_bytes(settings)
+    command("init", legacy, expected=1)
+    assert old.read_bytes() == settings and not (legacy / "blit.project").exists()
+    current = legacy / "blit.project"
+    current.write_bytes(settings)
+    command("init", legacy)
+    assert current.read_bytes() == old.read_bytes() == settings
 
     conflict = root / "conflict"
     conflict.mkdir()

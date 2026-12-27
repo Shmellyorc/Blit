@@ -49,6 +49,7 @@ typedef struct {
     int64_t id;
     Vec2 position;
     Vec2 delta;
+    Vec2 normalized;
     double pressure;
     InputTouchKind kind;
 } InputTouch;
@@ -64,11 +65,17 @@ void input_begin_fixed(Input *input);
 void input_end_fixed(Input *input);
 void input_track_fixed(Input *input, bool enabled);
 const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Event *event);
+#ifdef __EMSCRIPTEN__
+struct InputTrace;
+const char *input_browser_gamepad_axes(Input *input, struct InputTrace *trace);
+#endif
 const char *input_handle_touch(Input *input, const SDL_TouchFingerEvent *event, const Viewport *viewport);
 const char *input_window_closed(Input *input);
 const char *input_key(const Input *input, Text name, InputQuery query, bool *result);
 bool input_key_chord(const Input *input, Text name, SDL_Keymod modifiers);
 const char *input_mouse_button(const Input *input, Text name, InputQuery query, bool *result);
+bool input_pointer_canceled(const Input *input);
+const Text *input_dropped_files(const Input *input, size_t *count);
 Vec2 input_mouse_delta(const Input *input);
 Vec2 input_mouse_wheel(const Input *input);
 const char *input_start_gamepads(Input *input);
@@ -109,6 +116,8 @@ const char *input_context_enable(Input *input, Text name, bool enabled);
 const char *input_context_enabled(const Input *input, Text name, bool *enabled);
 Text input_text(const Input *input);
 Text input_text_editing(const Input *input, int64_t *start, int64_t *length);
+bool input_composing(const Input *input);
+bool input_composition_input(const Input *input);
 void input_clear_editing(Input *input);
 size_t input_touch_count(const Input *input);
 InputTouch input_touch_at(const Input *input, size_t index);

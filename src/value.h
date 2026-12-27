@@ -11,12 +11,13 @@ typedef enum {
     VALUE_BYTE, VALUE_SHORT, VALUE_INT, VALUE_FLOAT, VALUE_IMAGE, VALUE_CANVAS, VALUE_CAMERA, VALUE_FONT,
     VALUE_PHYSICS_WORLD, VALUE_PHYSICS_BODY, VALUE_PHYSICS_JOINT,
     VALUE_SOUND, VALUE_VOICE, VALUE_ANIMATION, VALUE_ANIMATOR, VALUE_TWEEN, VALUE_TILEMAP, VALUE_PATH_GRID, VALUE_PARTICLE_EMITTER,
-    VALUE_UI_NODE, VALUE_SCENE, VALUE_NET_HOST, VALUE_NET_PEER, VALUE_SOCKET, VALUE_HTTP_REQUEST, VALUE_WEBSOCKET,
+    VALUE_SCENE = 44, VALUE_NET_HOST, VALUE_NET_PEER, VALUE_SOCKET, VALUE_HTTP_REQUEST, VALUE_WEBSOCKET,
     VALUE_TILE_COLLISION, VALUE_TILE_WORLD, VALUE_ROOM_STREAM, VALUE_TILE_ROOM,
-    VALUE_UI_THEME, VALUE_STRING_METHOD, VALUE_ENUM_METHOD,
+    VALUE_STRING_METHOD = 55, VALUE_ENUM_METHOD,
     VALUE_RECT_CENTER_METHOD, VALUE_RECT_CONTAINS_METHOD, VALUE_RECT_INTERSECTS_METHOD,
     VALUE_RECT_INTERSECTION_METHOD, VALUE_RECT_MERGE_METHOD, VALUE_RECT_GROW_METHOD, VALUE_COLOR_METHOD,
-    VALUE_CHECKED_BINARY, VALUE_SPATIAL_INDEX, VALUE_PRELOAD_BATCH,
+    VALUE_CHECKED_BINARY, VALUE_SPATIAL_INDEX, VALUE_PRELOAD_BATCH, VALUE_NINEPATCH,
+    VALUE_RECORD_METHOD = 70,
 } ValueKind;
 
 typedef struct String String;
@@ -64,6 +65,12 @@ typedef struct {
 } BoundObjectMethod;
 
 typedef struct {
+    ObjectHandle handle;
+    uint32_t function;
+    uint64_t scene;
+} BoundRecordMethod;
+
+typedef struct {
     Text text;
     String *storage;
     uint32_t native;
@@ -81,6 +88,28 @@ typedef struct {
     double height;
 } Rect;
 
+typedef enum {
+    PATCH_NINE, PATCH_HORIZONTAL, PATCH_VERTICAL, PATCH_MODE_COUNT,
+} PatchMode;
+
+typedef enum {
+    PATCH_STRETCH, PATCH_TILE, PATCH_NONE, PATCH_FILL_COUNT,
+} PatchFill;
+
+typedef struct {
+    Rect source;
+    Rect borders;
+    PatchMode mode;
+    PatchFill edges;
+    PatchFill center;
+} Ninepatch;
+
+typedef struct {
+    uint16_t source[4];
+    uint16_t borders[4];
+    uint8_t mode, edges, center;
+} NinepatchValue;
+
 typedef struct {
     int64_t timestamp;
     int32_t offset;
@@ -91,6 +120,7 @@ typedef enum {
     VECTOR_LENGTH, VECTOR_NORMALIZED, VECTOR_ANGLE, VECTOR_DOT, VECTOR_ROTATED,
     VECTOR_LENGTH_SQUARED, VECTOR_DISTANCE, VECTOR_DISTANCE_SQUARED, VECTOR_DIRECTION_TO,
     VECTOR_ANGLE_TO, VECTOR_LERP, VECTOR_MOVE_TOWARD, VECTOR_CROSS, VECTOR_REFLECT,
+    VECTOR_ABS, VECTOR_FLOOR, VECTOR_CEIL, VECTOR_ROUND, VECTOR_TRUNC, VECTOR_PERPENDICULAR,
 } VectorMethod;
 
 typedef struct {
@@ -118,9 +148,11 @@ typedef struct {
         BoundEnumMethod enum_method;
         BoundSignalMethod signal_method;
         BoundObjectMethod object_method;
+        BoundRecordMethod record_method;
         BoundStringMethod string_method;
         Vec2 vec2;
         Rect rect;
+        NinepatchValue ninepatch;
         DateValue date;
         uint32_t color;
         BoundVectorMethod vector_method;
@@ -137,6 +169,8 @@ typedef struct {
 
 _Static_assert(sizeof(((Value *)0)->as) == sizeof(Rect), "Value payload must remain rectangle-sized");
 
+const char *value_ninepatch(Ninepatch patch, Value *result);
+Ninepatch ninepatch_geometry(NinepatchValue value);
 Value value_integer(int64_t integer);
 Value value_bool(bool boolean);
 Value value_string(Text string);

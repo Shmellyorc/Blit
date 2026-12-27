@@ -4,7 +4,7 @@ import json
 import re
 import zipfile
 
-from ui import BASE, DATA, OUT, VERSION, VERSIONS, version_links
+from ui import BASE, DATA, FAVICON_LINK, GIT, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, edition_links, icon, site_header
 
 EDITIONS = BASE / "editions"
 
@@ -30,6 +30,12 @@ def snapshot():
     print(f"Saved {len(paths)} files for Blit {VERSION}")
 
 
+def archived_turn(match):
+    # Keep the archived titles, targets and source archives intact.
+    links = re.sub(r"(<a\b[^>]*>)← ", lambda m: m[1] + icon("arrow-left"), match[0])
+    return re.sub(r" →(</a>)", lambda m: icon("arrow-right") + m[1], links)
+
+
 def restore(items):
     stable = [row["tag_name"].removeprefix("v") for row in items if not row["prerelease"]]
     archives = {}
@@ -42,24 +48,36 @@ def restore(items):
         if not archive.exists():
             raise ValueError(f"Missing archived manual for Blit {version}")
         archives[version] = archive
-    VERSIONS[:] = list(dict.fromkeys(stable + [VERSION])) if stable else [VERSION]
+    editions = stable + [VERSION] if VERSION == "next" else [VERSION] + stable
+    VERSIONS[:] = list(dict.fromkeys(editions))
     for version, archive in archives.items():
+        historical_example = f"{GIT}/blob/v{version}/examples/ui_showcase.bl"
         with zipfile.ZipFile(archive) as bundle:
             for name in bundle.namelist():
                 data = bundle.read(name)
-                if name != f"search-{version}.json":
+                if name == f"search-{version}.json":
+                    rows = json.loads(data)
+                    for row in rows:
+                        if row[1] == "/examples/ui-showcase/":
+                            row[1] = historical_example
+                    data = json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()
+                else:
                     if not re.fullmatch(
                         r"(docs|stdlib)/" + re.escape(version) + r"/([a-z0-9_-]+/)*index.html", name
                     ):
                         raise ValueError(f"Unexpected manual entry {name}")
                     text = data.decode().replace("<head>", '<head><meta name="robots" content="noindex">', 1)
+                    text = text.replace('<link rel="icon" href="/assets/mark.svg">', FAVICON_LINK, 1)
                     section = "/" + name.split("/")[0] + "/"
-                    text = re.sub(
-                        r'(<details class="versions">.*?<div>).*?(?=<a href="/changelog/")',
-                        lambda m: m[1] + version_links(section),
-                        text,
-                        count=1,
-                    )
+                    url = "/" + name.removesuffix("index.html")
+                    text = re.sub(r"<header(?: [^>]*)?>.*?</header>",
+                                  lambda _: site_header(url, section) + edition_links(section, url), text, count=1, flags=re.S)
+                    text = re.sub(r"/assets/style\.css\?v=[a-f0-9]+", "/assets/style.css?v=" + STYLE_HASH, text)
+                    text = re.sub(r"/assets/site\.js\?v=[a-f0-9]+", "/assets/site.js?v=" + SCRIPT_HASH, text)
+                    text = re.sub(r'<nav class="turn"[^>]*>.*?</nav>', archived_turn, text, flags=re.S)
+                    # The historical manual links to this example's source at its release tag.
+                    text = text.replace('href="/examples/ui-showcase/"',
+                                        f'href="{historical_example}"')
                     data = text.encode()
                 dest = OUT / name
                 dest.parent.mkdir(parents=True, exist_ok=True)

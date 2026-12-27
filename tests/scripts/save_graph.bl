@@ -1,5 +1,7 @@
 import binary
 import fs
+import patch
+import text
 import "./enum_data" as phases
 import "./record_data" as records
 
@@ -52,14 +54,33 @@ assert(reloaded.aliases[1] == reloaded and reloaded.aliases[0] == reloaded.sprit
 free(reloaded)
 fs.remove("save.bls")
 
+sample := ninepatch(rect(5, 9, 18, 24), rect(1, 3, 5, 7), mode = patch.mode.VERTICAL,
+    edges = patch.fill.TILE, center = patch.fill.NONE)
 scalars := [nil, true, 0, 65535, -9223372036854775808, 5.25, "é", #112233,
-            vec2(-3, 9), rect(1, 2, 3, 4), phases.phase.PAUSED]
+    vec2(-3, 9), rect(1, 2, 3, 4), phases.phase.PAUSED, sample]
 for scalar in scalars then
     storage := binary.encode(scalar)
     assert(binary.decode(storage) == scalar)
     free(storage)
 end
 free(scalars)
+
+patches : array[ninepatch] = [sample]
+encoded_patches := binary.encode(patches)
+loaded_patches := binary.decode(encoded_patches)
+assert(type(loaded_patches) == "array[ninepatch]" and loaded_patches[0] == sample)
+free(loaded_patches)
+free(encoded_patches)
+free(patches)
+damaged_patch := binary.encode(sample)
+binary.write_u8(damaged_patch, count(damaged_patch) - 3, 255)
+try
+    binary.decode(damaged_patch)
+    assert(false)
+catch message
+    assert(text.ends_with(message, "invalid ninepatch mode or fill"))
+end
+free(damaged_patch)
 
 outside := [1]
 holders := []

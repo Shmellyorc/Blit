@@ -39,7 +39,7 @@ def check(blit, display):
                     ).strip()
                     (Path(path) / "bonus.xpack").write_bytes(Path(target).read_bytes())
                     assert "org.blit.demo.bonus" in run(file)
-                elif key in {"first-blit", "first-game", "watch", "ui_showcase"}:
+                elif key in {"first-blit", "first-game", "watch"}:
                     if not display:
                         continue
                     with subprocess.Popen([blit, file], cwd=path, stderr=subprocess.PIPE) as proc:
@@ -57,6 +57,7 @@ def check(blit, display):
                 elif key in {
                     "platformer",
                     "isometric",
+                    "grid_entities/main",
                     "mine/main",
                     "observatory",
                     "blit_showcase",

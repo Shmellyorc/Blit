@@ -1,41 +1,229 @@
+import draw
 import input
 import locale
+import math
+import monitor
 import system
-import ui
-import "ui_showcase.bl" as console
+import text
+import window
+
+const target_field := rect(20, 111, 168, 24)
+const notes_field := rect(20, 155, 168, 35)
+const scan_button := rect(20, 203, 168, 24)
+const band_field := rect(20, 57, 88, 23)
+const scope := rect(208, 61, 230, 151)
+const gain_track := rect(20, 87, 112, 12)
+const controls := rect(245, 14, 192, 23)
+
+bands := ["Hydrogen", "Continuum", "Pulsar"]
+band := 0
+gain := 28.0
+tracking := true
+target := "NGC 7000"
+notes := "Sweep the northern edge."
+field := 0
+capturing := false
+status := "Ready"
+phase := 0.0
+scan := 0.0
+sweeping := false
+submitted := ""
+submitted_band := ""
+smoke := false
+frames := 0
+
+fn focus(index : int)
+    field = index
+    if index == 1 then input.text_start(target_field)
+    else if index == 2 then input.text_start(notes_field)
+    else input.text_stop() end
+end
+
+fn start_scan()
+    if target == "" then
+        status = "Enter a target to begin"
+        focus(1)
+        return
+    end
+    submitted = target
+    submitted_band = bands[band]
+    scan = 0
+    sweeping = true
+    status = "Acquiring {submitted} / {submitted_band}"
+end
+
+fn change_monitor()
+    ids := monitor.list()
+    defer free(ids)
+    if count(ids) == 0 then return end
+    index := find(ids, window.monitor())
+    if index == nil then index = -1 end
+    id := ids[(index + 1) % count(ids)]
+    if window.set_monitor(id) then status = monitor.name(id) end
+end
+
+fn change_resolution()
+    if window.get_mode() == window.mode.WINDOWED then
+        if window.size().x > 800 then window.resize(790, 520)
+        else window.resize(920, 540) end
+        return
+    end
+    id := window.monitor()
+    if id == nil then return end
+    modes := monitor.modes(id)
+    defer free(modes)
+    if count(modes) == 0 then return end
+    mode := modes[count(modes) - 1]
+    if window.set_mode(window.mode.FULLSCREEN, id, mode.width, mode.height, mode.refresh_rate) then
+        status = "Display mode {mode.width} × {mode.height}"
+    end
+end
+
+fn click(point : vec2)
+    focus(0)
+    if target_field.contains(point) then focus(1)
+    else if notes_field.contains(point) then focus(2)
+    else if scan_button.contains(point) then start_scan()
+    else if band_field.contains(point) then band = (band + 1) % count(bands)
+    else if rect(121, 57, 67, 23).contains(point) then tracking = not tracking
+    else if controls.contains(point) then
+        if point.x < 290 then change_monitor()
+        else if point.x < 348 then change_resolution()
+        else if point.x < 385 then
+            if window.get_mode() == window.mode.WINDOWED then window.set_mode(window.mode.BORDERLESS)
+            else window.set_mode(window.mode.WINDOWED) end
+        else
+            input.capture_control()
+            capturing = true
+            status = "Press a key or gamepad control for Scan"
+        end
+    end
+end
 
 export fn enter()
-    console.enter()
     locale.load("assets/observatory-en.json")
     locale.load("assets/observatory-fr.json")
     locale.use("en")
-    button := console.scan_button()
-    locale.bind(button, "scan")
     args := system.arguments()
-    if find(args, "--smoke") != nil then
-        languages := locale.languages()
-        assert(languages.contains("en") and languages.contains("fr"))
-        free(languages)
-        assert(locale.has_text("scan"))
-        locale.use("fr")
-        assert(ui.text(button) == "Lancer le balayage")
-        locale.use("en")
-        assert(ui.text(button) == "Begin scan")
-    end
+    smoke = find(args, "--smoke") != nil
     free(args)
+    window.create(920, 540, "Observatory Console", 460, 270, hidden = smoke)
+    window.set_minimum_size(690, 405)
+    window.set_fps_cap(60)
+    keys := ["key:F5"]
+    input.bind("scan", keys)
+    free(keys)
 end
 
-export fn update(seconds : float)
+export fn update(delta : float)
+    if input.key_pressed("Escape") then window.close() return end
     if input.key_pressed("F6") then
         if locale.language() == "en" then locale.use("fr") else locale.use("en") end
     end
-    console.update(seconds)
+    phase += delta * (0.3 + gain * 0.008)
+    point := input.mouse_position()
+    if input.mouse_pressed("left") then click(point) end
+    if input.mouse_down("left") and gain_track.contains(point) then
+        gain = math.round((point.x - gain_track.x) * 100 / gain_track.width)
+    end
+    if field != 0 then
+        value := target
+        if field == 2 then value = notes end
+        entered := input.text()
+        if count(value) + count(entered) <= 100 then value = "{value}{entered}" end
+        if input.key_pressed("Backspace") and count(value) > 0 then value = text.substring(value, 0, count(value) - 1) end
+        if field == 1 then target = value else notes = value end
+    end
+    if capturing then
+        control := input.next_control()
+        if control != nil then
+            input.rebind("scan", 0, control)
+            capturing = false
+            status = "Scan bound to {control}"
+        end
+    else if input.action_pressed("scan") or input.key_pressed("Return") then
+        start_scan()
+    end
+    if sweeping then
+        scan = math.min(100, scan + delta * (32 + gain * 0.65))
+        if scan == 100 then
+            sweeping = false
+            status = "{submitted} / {submitted_band} scan complete"
+        end
+    end
+    if smoke then
+        frames += 1
+        if frames == 1 then
+            assert(locale.text("scan") == "Begin scan")
+            locale.use("fr")
+            assert(locale.text("scan") == "Lancer le balayage")
+            target = "M31"
+            band = 2
+            gain = 90
+            start_scan()
+        else if frames == 30 then
+            window.resize(790, 520)
+        else if frames == 120 then
+            assert(scan == 100 and status == "M31 / Pulsar scan complete")
+            print("observatory language switch and scan verified")
+            window.close()
+        end
+    end
 end
 
 export fn draw()
-    console.draw()
+    draw.clear(#0c1817)
+    draw.text("OBSERVATORY CONSOLE", vec2(20, 11), #e0eeda, size = 19)
+    draw.rect(controls, #233b33)
+    draw.text("Monitor    Resolution    Mode    Rebind", vec2(250, 21), #b2cfb6, size = 10)
+    draw.rect(rect(12, 42, 185, 199), #162e29)
+    draw.rect(rect(200, 42, 246, 199), #162e29)
+    draw.rect(band_field, #294a40)
+    draw.text(bands[band], vec2(26, 62), #d5edcf, size = 12)
+    track := "Tracking"
+    if not tracking then track = "Track off" end
+    draw.text(track, vec2(124, 61), #b2cfb6, size = 11)
+    draw.rect(gain_track, #334f42)
+    draw.rect(rect(20, 87, 1 + gain * 1.1, 12), #72996d)
+    draw.text("Gain {convert(gain, "int")}%", vec2(138, 86), #b2cfb6, size = 11)
+    draw.rect(target_field, #213d34)
+    draw.rect(notes_field, #213d34)
+    draw.text(target, rect(26, 116, 156, 42), #d5edcf, size = 13)
+    draw.text(notes, rect(26, 160, 156, 48), #b2cfb6, size = 11)
+    draw.rect(scan_button, #45664d)
+    draw.text(locale.text("scan"), vec2(26, 208), #e0eeda, size = 13)
+    draw.text("SIGNAL MONITOR", vec2(208, 45), #a1dda9, size = 12)
+    draw.rect(scope, #0c211d)
+    for row in 1..8 then
+        y := scope.y + scope.height * row / 8
+        draw.line(vec2(scope.x, y), vec2(scope.x + scope.width, y), #1e3f33)
+    end
+    for column in 1..12 then
+        x := scope.x + scope.width * column / 12
+        draw.line(vec2(x, scope.y), vec2(x, scope.y + scope.height), #1e3f33)
+    end
+    middle := scope.y + scope.height / 2
+    if tracking then
+        amplitude := scope.height * (0.055 + gain * 0.0025)
+        previous := vec2(scope.x, middle)
+        for sample in 1..121 then
+            fraction := sample / 120.0
+            wave := math.sin(fraction * 1150 - phase * 360) * (0.44 + 0.50 * math.sin(fraction * 420 + phase * 105))
+            point := vec2(scope.x + scope.width * fraction, middle + wave * amplitude)
+            draw.line(previous, point, #a9e898)
+            previous = point
+        end
+    end
+    if sweeping then
+        cursor := scope.x + scope.width * scan / 100
+        draw.line(vec2(cursor, scope.y), vec2(cursor, scope.y + scope.height), #f1cf89)
+    end
+    draw.rect(rect(208, 221, 230, 8), #334f42)
+    if scan > 0 then draw.rect(rect(208, 221, 230 * scan / 100, 8), #72996d) end
+    draw.text(status, vec2(20, 245), #b2cfb6, size = 12)
+    draw.text("F6   EN / FR", vec2(365, 245), #b2cfb6, size = 11)
 end
 
 export fn exit()
-    console.exit()
+    free(bands)
 end

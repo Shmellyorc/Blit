@@ -92,9 +92,45 @@ scene.clear()
     reproduced = command(PLAYER, "--virtual-time", "--bytecode", image)
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
+    method = temporary / "method.bl"
+    for version, default, argument in ((5, "", "2"), (6, " = 2", "")):
+        method.write_text(f"""counter := dict {{ value : int }}
+(self : counter) fn add_to(amount : int{default}) -> int
+    return self.value + amount
+end
+item := counter(value = 40)
+print(item.add_to({argument}))
+free(item)
+""", encoding="utf-8")
+        command(EMITTER, method, alternate)
+        method.unlink()
+        assert struct.unpack_from("<I", alternate.read_bytes(), 8)[0] == version
+        played = command(PLAYER, "--bytecode", alternate)
+        assert played.stdout.splitlines() == [b"42"] and not played.stderr, played
+
+    prior_count = 1010  # Earlier version 4 native table.
+    for table_size in (prior_count, 1027):  # Also accept the table before static geometry.
+        prior_image = bytearray(raw)
+        struct.pack_into("<I", prior_image, 12, table_size)
+        struct.pack_into("<I", prior_image, 20, 113)
+        alternate.write_bytes(check_crc(prior_image))
+        prior = command(PLAYER, "--virtual-time", "--bytecode", alternate)
+        assert prior.stdout == baseline.stdout and not prior.stderr, prior
+
+    new_native = temporary / "static_length.bl"
+    new_native.write_text("assert(vec2.length(vec2(3, 4)) == 5)\n", encoding="utf-8")
+    command(EMITTER, new_native, alternate)
+    newest = bytearray(alternate.read_bytes())
+    struct.pack_into("<I", newest, 12, prior_count)
+    struct.pack_into("<I", newest, 20, 113)
+    alternate.write_bytes(check_crc(newest))
+    result = command(PLAYER, "--diagnostics=json", "--bytecode", alternate, status=1)
+    diagnostic = json.loads(result.stderr)
+    assert diagnostic["code"] == "BL4002" and "identifier is unavailable" in diagnostic["message"], result
+
     for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "binary",
                      "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "pathfinding",
-                     "particles", "ui_layout", "compression", "noise", "tilemap_edit"):
+                     "particles", "compression", "noise", "tilemap_edit", "game_values"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
         local = assetless / f"{filename}.blc"
         command(EMITTER, entry, local)
@@ -116,6 +152,17 @@ scene.clear()
     assert not list(room_player.rglob("*.bl"))
     played = command(PLAYER, "--bytecode", room_image)
     assert played.stdout.replace(b"\r\n", b"\n") == b"tile_rooms verified\n" and not played.stderr, played
+
+    prior_render_source = temporary / "prior_canvas.bl"
+    prior_render_source.write_text("import canvas\nsurface := canvas.create(8, 8)\nfree(surface)\n", encoding="utf-8")
+    command(EMITTER, prior_render_source, alternate)
+    prior_render = bytearray(alternate.read_bytes())
+    struct.pack_into("<I", prior_render, 12, 1075)
+    struct.pack_into("<I", prior_render, 20, 113)
+    alternate.write_bytes(check_crc(prior_render))
+    result = command(PLAYER, "--diagnostics=json", "--bytecode", alternate, status=1)
+    diagnostic = json.loads(result.stderr)
+    assert diagnostic["code"] == "BL4002" and "earlier rendering signatures" in diagnostic["message"], result
 
     corrupt = assetless / "bad.blc"
     legacy = bytearray(raw)

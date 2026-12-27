@@ -15,12 +15,13 @@ def fingerprint():
     digest = hashlib.sha256()
     for name in [
         "src/native.c",
+        "src/static_methods.def",
+        "src/value_methods.def",
         "src/bytecode.h",
         "src/types.c",
         "src/types.h",
         "src/game_value.c",
         "src/date.c",
-        "src/ui.c",
         "website/catalog.c",
         "website/content/catalog.tsv",
     ]:

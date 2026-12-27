@@ -8,14 +8,15 @@ from PIL import ImageGrab
 from input_x11 import exercise
 
 
-PROGRAM = """import draw
+PROGRAM = """import canvas
+import draw
 import fs
 import time
 import window
 
-fn sample(stage : string)
+fn sample(stage : string, source : canvas)
     draw.clear(#ff0000)
-    draw.rect(rect(1, 0, 1, 2), #0000ff)
+    draw.blit(source, vec2(0, 0))
     window.present()
     fs.write_text("phase", stage)
     acknowledgment := "{stage}.ack"
@@ -41,26 +42,33 @@ assert(window.set_position(vec2(24, 24)))
 window.set_letterbox(#00ff00)
 assert(window.get_filter() == window.filter.NEAREST)
 assert(window.viewport() == rect(16, 0, 64, 64))
-await sample("fit-nearest")
+// Primitives already rasterize at drawable density. Use a fixed source to exercise sampling.
+source := canvas.create(2, 2, canvas.resolution.FIXED)
+draw.target(source)
+draw.clear(#ff0000)
+draw.rect(rect(1, 0, 1, 2), #0000ff)
+draw.target(nil)
+await sample("fit-nearest", source)
 
 assert(window.set_filter(window.filter.LINEAR))
 assert(window.viewport() == rect(16, 0, 64, 64))
-await sample("fit-linear")
+await sample("fit-linear", source)
 
 window.set_viewport(2, 2, window.scale.STRETCH)
 assert(window.get_scale() == window.scale.STRETCH and window.viewport_scale() == vec2(48, 32))
 assert(window.get_filter() == window.filter.LINEAR)
 assert(window.viewport() == rect(0, 0, 96, 64))
 assert(window.to_logical(vec2(48, 32)) == vec2(1, 1))
-await sample("stretch-linear")
+await sample("stretch-linear", source)
 
 assert(window.set_filter(window.filter.NEAREST))
-await sample("stretch-nearest")
+await sample("stretch-nearest", source)
 
 window.set_viewport(2, 2, window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
 assert(window.get_filter() == window.filter.NEAREST)
 assert(window.to_logical(vec2(48, 32)) == vec2(1, 1))
-await sample("pixel-perfect-nearest")
+await sample("pixel-perfect-nearest", source)
+free(source)
 window.close()
 assert(window.get_scale() == nil and window.get_vsync() == nil and window.get_fps_cap() == nil)
 print("viewport filters verified")

@@ -22,6 +22,37 @@ for (const button of all(".copy")) {
   });
 }
 
+for (const row of all(".site-header nav")) {
+  row.addEventListener("focusin", ({ target }) => {
+    const link = target.getBoundingClientRect();
+    const rail = row.getBoundingClientRect();
+    if (link.left < rail.left + 4 || link.right > rail.right - 4)
+      target.scrollIntoView({ block: "nearest", inline: "center" });
+  });
+}
+
+const showcaseFilters = one("[data-showcase-filters]");
+if (showcaseFilters) {
+  const projects = all("[data-project-kind]");
+  const filters = [...showcaseFilters.querySelectorAll("[data-filter]")];
+  showcaseFilters.hidden = false;
+  for (const button of filters) {
+    button.addEventListener("click", () => {
+      const filter = button.dataset.filter;
+      for (const project of projects) {
+        const matches =
+          filter === "browser"
+            ? project.hasAttribute("data-browser-game")
+            : filter === "all" || project.dataset.projectKind === filter;
+        project.hidden = !matches;
+      }
+      for (const item of filters) {
+        item.setAttribute("aria-pressed", String(item === button));
+      }
+    });
+  }
+}
+
 const menus = all("header details");
 document.addEventListener("click", (e) => {
   for (const menu of menus) if (!menu.contains(e.target)) menu.open = false;
@@ -35,7 +66,8 @@ narrow.addEventListener("change", adapt);
 for (const group of all("[data-group]")) {
   const key = "blit:" + group.dataset.group;
   try {
-    if (sessionStorage.getItem(key) === "open") group.open = true;
+    const saved = sessionStorage.getItem(key);
+    if (saved === "open") group.open = true;
     group.addEventListener("toggle", () =>
       sessionStorage.setItem(key, group.open ? "open" : "closed"),
     );
@@ -45,23 +77,52 @@ for (const group of all("[data-group]")) {
 }
 const active = one(".contents .selected");
 if (active) {
-  const nav = active.closest("nav");
-  if (active.offsetTop > nav.offsetHeight)
+  const nav = active.closest(".contents");
+  if (active.offsetTop > nav.offsetHeight) {
     nav.scrollTop = active.offsetTop - nav.offsetHeight / 2;
+  }
 }
-const jumps = all(".onpage a");
+const jumps = all(".onpage nav a");
 if (jumps.length) {
   const headings = jumps.map((a) => document.getElementById(a.hash.slice(1)));
+  const outline = jumps[0].closest(".onpage");
+  let selected = -1;
   let ticking = false;
+
+  function reveal(link, panel) {
+    if (panel.scrollHeight <= panel.clientHeight) return;
+    const bounds = panel.getBoundingClientRect();
+    const top = Math.max(0, bounds.top + panel.clientTop);
+    const bottom = Math.min(innerHeight, bounds.top + panel.clientTop + panel.clientHeight);
+    if (bottom <= top) return;
+    const item = link.getBoundingClientRect();
+    if (item.top < top) panel.scrollTop += item.top - top;
+    else if (item.bottom > bottom) panel.scrollTop += item.bottom - bottom;
+  }
+
   function track() {
     ticking = false;
-    const current = headings.findLastIndex(
+    const current = Math.max(0, headings.findLastIndex(
       (h) => h && h.getBoundingClientRect().top < 130,
-    );
+    ));
+    if (current === selected) return;
+    selected = current;
     jumps.forEach((a, i) => {
-      if (i === current) a.setAttribute("aria-current", "location");
+      if (i === selected) a.setAttribute("aria-current", "location");
       else a.removeAttribute("aria-current");
     });
+    if (outline.open) {
+      const active = jumps[selected];
+      const nav = active.closest("nav");
+      // Move only the outline's own scroll containers, never the article.
+      if (selected === 0) {
+        nav.scrollTop = 0;
+        outline.scrollTop = 0;
+      } else {
+        reveal(active, nav);
+        reveal(active, outline);
+      }
+    }
   }
   addEventListener(
     "scroll",
@@ -125,6 +186,7 @@ function search() {
     .split(/\s+/)
     .filter((t) => !["the", "a", "how", "to", "in"].includes(t));
   const hits = [];
+  const library = one("main.library");
   for (const row of index) {
     if (!words.every((w) => row.text.includes(w))) continue;
     let score =
@@ -139,6 +201,9 @@ function search() {
               : row.text.includes(query)
                 ? 30
                 : 0;
+    if (library && row.url.startsWith("/stdlib/")) {
+      score += row.key === query + " · stdlib" ? 50 : 10;
+    }
     if (row.url.endsWith("#" + query)) score += 15;
     score += words.filter((w) => row.key.includes(w)).length * 5;
     hits.push({ row, score });
@@ -179,7 +244,11 @@ for (const a of all('.find,a[href="/search/"]'))
 input.addEventListener("input", search);
 document.addEventListener("keydown", (e) => {
   if (!dialog.open) {
-    if (e.key === "/" && !e.ctrlKey && !e.metaKey) openSearch(e);
+    if (
+      (e.key === "/" && !e.ctrlKey && !e.metaKey) ||
+      (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))
+    )
+      openSearch(e);
     if (e.key === "Escape")
       for (const menu of menus)
         if (menu.open) {
@@ -207,27 +276,39 @@ if (location.pathname === "/search/") openSearch({ preventDefault() {} });
 
 // Leave every platform available, even when client hints are missing or blocked.
 async function recommendDownload() {
-  const home = one("[data-download]");
-  if (!home && !one(".platforms")) return;
+  if (!one(".platforms")) return;
   const hints = navigator.userAgentData;
-  if (hints?.mobile || /Android|iPhone|iPad|iPod|CrOS|Mobile/i.test(navigator.userAgent)) return;
+  if (
+    hints?.mobile ||
+    /Android|iPhone|iPad|iPod|CrOS|Mobile/i.test(navigator.userAgent)
+  )
+    return;
   const platform = hints?.platform || navigator.platform;
   if (/Mac/i.test(platform) && navigator.maxTouchPoints > 1) return;
-  const os = /^Win/i.test(platform) ? "windows" :
-    /^Linux/i.test(platform) ? "linux" : /^Mac/i.test(platform) ? "macos" : null;
+  const os = /^Win/i.test(platform)
+    ? "windows"
+    : /^Linux/i.test(platform)
+      ? "linux"
+      : /^Mac/i.test(platform)
+        ? "macos"
+        : null;
   if (!os) return;
   const card = one("#" + os + ".platform");
-  const files = home ? JSON.parse(home.dataset.download)[os] :
-    Object.fromEntries(all("#" + os + " [data-cpu]").map((a) => [a.dataset.cpu, a.href]));
-  if (!files || !Object.keys(files).length) return;
-  const label = { windows: "Windows", linux: "Linux", macos: "macOS" }[os];
-  card?.classList.add("recommended");
+  if (!card) return;
+  const files = Object.fromEntries(
+    [...card.querySelectorAll("[data-cpu]")].map((a) => [a.dataset.cpu, a]),
+  );
+  if (!Object.keys(files).length) return;
+  card.classList.add("recommended");
   let cpu;
   if (files.universal) {
     cpu = "universal";
   } else if (hints?.getHighEntropyValues) {
     try {
-      const { architecture, bitness } = await hints.getHighEntropyValues(["architecture", "bitness"]);
+      const { architecture, bitness } = await hints.getHighEntropyValues([
+        "architecture",
+        "bitness",
+      ]);
       if (bitness === "64") {
         if (architecture === "x86") cpu = "x64";
         if (architecture === "arm") cpu = "arm64";
@@ -237,18 +318,13 @@ async function recommendDownload() {
     }
   }
   const match = cpu && files[cpu];
-  const title = match ? label + " " + { x64: "x64", arm64: "ARM64", universal: "Universal" }[cpu] : label;
-  if (home) {
-    home.href = match || "/downloads/#" + os;
-    one("span", home).textContent = match ? title : "Get " + label;
-    home.setAttribute("aria-label", (match ? "Download Blit for " : "Choose an SDK for ") + title);
-    home.title = home.getAttribute("aria-label");
-  } else {
-    const recommendation = document.createElement("p");
-    recommendation.className = "recommendation";
-    recommendation.textContent = match ? "Recommended · " + { x64: "x64", arm64: "ARM64", universal: "Universal" }[cpu] : "Choose your architecture";
-    card.prepend(recommendation);
-    if (match) one('[data-cpu="' + cpu + '"]', card).classList.add("recommended");
-  }
+  const recommendation = document.createElement("p");
+  recommendation.className = "recommendation";
+  recommendation.textContent = match
+    ? "Recommended · " +
+      { x64: "x64", arm64: "ARM64", universal: "Universal" }[cpu]
+    : "Choose your architecture";
+  card.prepend(recommendation);
+  if (match) match.classList.add("recommended");
 }
 recommendDownload();

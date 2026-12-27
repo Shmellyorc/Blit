@@ -75,8 +75,19 @@ async function activate(context) {
             documentSelector: [{ scheme: "file", language: "blit" }],
             workspaceFolder: folder,
             outputChannel: output,
+            initializationOptions: {
+                builtinDocuments: true,
+                assetPathCompletionCommand: "editor.action.triggerSuggest",
+            },
         },
     );
+    context.subscriptions.push(
+        vscode.workspace.registerTextDocumentContentProvider("blit-builtin", {
+            provideTextDocumentContent(uri, token) {
+                const type = uri.path.replace(/^\//, "").replace(/\.md$/, "");
+                return client.sendRequest("blit/builtinReference", { type }, token);
+            },
+        }));
     try {
         await client.start();
     } catch (error) {

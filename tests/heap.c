@@ -124,6 +124,84 @@ static void unwinding(void)
     heap_destroy(&heap);
 }
 
+static void journal_unwinding(void)
+{
+    Heap heap = {0};
+    Value parent = array(&heap, 1);
+    Value child = array(&heap, 1);
+    Value transferred = array(&heap, 1);
+    OK(heap_array_add(&heap, parent, child, true));
+
+    HeapRootJournal outer, inner;
+    heap_begin_root_journal(&heap, &outer, 10, 20);
+    Value temporary[24];
+    for (size_t i = 0; i < 24; ++i) {
+        temporary[i] = array(&heap, 11);
+        if (i < 12) heap_root_scope(&heap, temporary[i], 21);
+    }
+    OK(heap_free(&heap, temporary[0]));
+    Value reused = array(&heap, 11);
+    heap_unwind_scope(&heap, 21);
+    for (size_t i = 0; i < 12; ++i) REQUIRE(heap_check(&heap, temporary[i]) == HEAP_STALE);
+    for (size_t i = 12; i < 24; ++i) OK(heap_check(&heap, temporary[i]));
+    OK(heap_check(&heap, reused));
+
+    heap_begin_root_journal(&heap, &inner, 11, 21);
+    Value detached, returned;
+    OK(heap_array_remove(&heap, parent, 0, 12, &detached));
+    OK(heap_return(&heap, 1, 12, transferred, &returned));
+    heap_unwind(&heap, 12);
+    REQUIRE(heap_check(&heap, detached) == HEAP_STALE && heap_check(&heap, returned) == HEAP_STALE);
+    heap_unwind(&heap, 11);
+    REQUIRE(heap_check(&heap, reused) == HEAP_STALE);
+    for (size_t i = 12; i < 24; ++i) REQUIRE(heap_check(&heap, temporary[i]) == HEAP_STALE);
+    OK(heap_check(&heap, parent));
+    heap_end_root_journal(&heap, &inner);
+    heap_end_root_journal(&heap, &outer);
+    OK(heap_free(&heap, parent));
+    REQUIRE(heap.live == 0);
+    heap_destroy(&heap);
+}
+
+static void usage_matches_live_allocations(const Heap *heap, size_t count, size_t resources)
+{
+    size_t bytes = 0;
+    for (size_t i = 0; i < heap->count; ++i) {
+        HeapAllocation entry;
+        if (heap_live_allocation(heap, i, &entry)) bytes += entry.tracked_bytes;
+    }
+    HeapUsage usage = heap_usage(heap);
+    REQUIRE(usage.allocations == count && usage.resources == resources && usage.bytes == bytes);
+}
+
+static void sparse_usage(bool track_usage)
+{
+    Heap heap = {.track_usage = track_usage};
+    Value parent = array(&heap, 1);
+    Value scratch[96];
+    for (size_t i = 0; i < sizeof scratch / sizeof *scratch; ++i) scratch[i] = array(&heap, 2);
+    Value child = scratch[20];
+    OK(heap_array_add(&heap, parent, child, true));
+    Value generator;
+    OK(heap_make_generator(&heap, (RandomState){0}, 3, (AllocationSite){0}, &generator));
+    usage_matches_live_allocations(&heap, 98, 1);
+
+    heap_unwind(&heap, 2);
+    usage_matches_live_allocations(&heap, 3, 1);
+    Value reused;
+    OK(heap_make_array(&heap, TYPE_BYTE, 24, 4, (AllocationSite){0}, &reused));
+    REQUIRE(reused.as.object.handle.generation > 1);
+    usage_matches_live_allocations(&heap, 4, 1);
+    OK(heap_free(&heap, generator));
+    usage_matches_live_allocations(&heap, 3, 0);
+    OK(heap_free(&heap, parent));
+    REQUIRE(heap_check(&heap, child) == HEAP_STALE);
+    usage_matches_live_allocations(&heap, 1, 0);
+    OK(heap_free(&heap, reused));
+    usage_matches_live_allocations(&heap, 0, 0);
+    heap_destroy(&heap);
+}
+
 static void deep_tree(void)
 {
     Heap heap = {0};
@@ -181,6 +259,9 @@ int main(void)
     replacements();
     packed();
     unwinding();
+    journal_unwinding();
+    sparse_usage(false);
+    sparse_usage(true);
     deep_tree();
     record_shape();
     return 0;

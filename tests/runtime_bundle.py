@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import struct
 import subprocess
 import sys
@@ -108,10 +109,29 @@ with tempfile.TemporaryDirectory(prefix="blit runtime target ") as temporary:
         player.write_bytes(replace_macos_platform(previous))
         refused = command(BLIT, "build", "--target", TARGET, cwd=project, env=env, status=1)
         assert b"different executable format, platform" in refused.stderr
+    if WINDOWS or MACOS:
+        # Keep the import name's size unchanged, including its terminator.
+        # An SDK or host library outside the target cannot repair this bundle.
+        if WINDOWS:
+            # SDL can also contain a copy of a DLL name outside the import table.
+            changed = re.sub(rb"(?i)kernel32[.]dll\x00", b"missingx.dll\0", previous)
+        else:
+            changed = previous.replace(b"/usr/lib/libSystem.B.dylib\0", b"@rpath/missing-libxx.dylib\0")
+        assert changed != previous and len(changed) == len(previous)
+        player.write_bytes(changed)
+        refused = command(BLIT, "build", "--target", TARGET, cwd=project, env=env, status=1)
+        assert (b"missingx.dll" if WINDOWS else b"missing-libxx.dylib") in refused.stderr, refused
     player.write_bytes(previous)
 
+    if TARGET.startswith("linux-"):
+        notice_file = bundle / "DEPENDENCIES.txt"
+        notice_file.rename(area / "saved.txt")
+        refused = command(BLIT, "build", "--target", TARGET, cwd=project, env=env, status=1)
+        assert b"DEPENDENCIES.txt" in refused.stderr
+        (area / "saved.txt").rename(notice_file)
+
     libraries = bundle / "lib"
-    libraries.mkdir()
+    libraries.mkdir(exist_ok=True)
     bad_library = libraries / ("probe.dll" if WINDOWS else "libprobe.dylib" if MACOS else "libprobe.so.1")
     bad_library.write_bytes(b"This is not a shared library")
     refused = command(BLIT, "build", "--target", TARGET, cwd=project, env=env, status=1)
@@ -122,7 +142,8 @@ with tempfile.TemporaryDirectory(prefix="blit runtime target ") as temporary:
     assert f"shared library '{bad_library.name}'".encode() in refused.stderr
     assert not refused.stdout
     bad_library.unlink()
-    libraries.rmdir()
+    if not any(libraries.iterdir()):
+        libraries.rmdir()
 
     assert not (project / "build").exists()
     result = command(BLIT, "build", "--target", TARGET, cwd=project, env=env)

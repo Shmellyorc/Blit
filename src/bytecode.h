@@ -12,13 +12,15 @@ typedef enum {
     OP_SCOPE_ENTER, OP_SCOPE_EXIT, OP_JUMP_UNWIND, OP_TRY, OP_THROW,
     OP_DEFER_CALL, OP_DEFER_BLOCK, OP_DEFER_END,
     OP_CLOSURE, OP_GET_CAPTURE, OP_SET_CAPTURE, OP_SELF, OP_AWAIT_CALL, OP_AWAIT, OP_SIGNAL,
-    OP_WRITE_PATH, OP_SWITCH, OP_METHOD, OP_ENUM_METHOD, OP_DICT_KEYS, OP_COUNT,
+    OP_WRITE_PATH, OP_SWITCH, OP_METHOD, OP_ENUM_METHOD, OP_DICT_KEYS,
+    OP_JUMP_BOUND, OP_BIND_DEFAULT, OP_END_DEFAULTS, OP_COUNT,
 } Opcode;
 
 #define NO_INDEX UINT32_MAX
 
 enum { SWITCH_TABLE_LIMIT = 4096 };
 enum { LOAD_FOR_INSPECTION = 1 };
+enum { RETURN_COLLECTION_POSSIBLE = 1, RETURN_NON_COLLECTION = 2 };
 
 typedef struct {
     uint32_t a;
@@ -47,10 +49,12 @@ typedef struct {
     bool reverse;
 } RangeSite;
 
-typedef struct {
+typedef struct ParameterInfo {
     Text name;
     Type type;
     Span span;
+    Type alternate;
+    Type element;
 } ParameterInfo;
 
 typedef struct SignalInfo {
@@ -188,11 +192,13 @@ typedef struct Function {
     Text name;
     Span span;
     const Node *declaration;
-    const Node *default_value;
+    const Field *default_syntax;
     RecordField *default_field;
     ParameterInfo *parameters;
     uint32_t index;
     uint32_t parameter_count;
+    uint32_t default_count;
+    uint32_t body_ip; // Derived from validated bytecode, never serialized.
     uint32_t register_count;
     uint32_t scope_depth;
     Type result;
@@ -200,6 +206,8 @@ typedef struct Function {
     bool compiled;
     bool local_name;
     bool may_await;
+    bool constructs_result;
+    uint8_t shared_lifecycle; // Module callback role, or zero.
     Instructions instructions;
     SourceMap spans;
     CallSites calls;
@@ -282,7 +290,7 @@ typedef enum {
     NATIVE_WINDOW_GET_MODE, NATIVE_WINDOW_SET_MODE, NATIVE_WINDOW_DEFER_CLOSE, NATIVE_WINDOW_EVENTS,
     NATIVE_WINDOW_GET_FILTER, NATIVE_WINDOW_SET_FILTER,
     NATIVE_DRAW_CLEAR, NATIVE_DRAW_PIXEL, NATIVE_DRAW_LINE, NATIVE_DRAW_RECT, NATIVE_DRAW_TRIANGLE, NATIVE_DRAW_CIRCLE,
-    NATIVE_DRAW_BLIT, NATIVE_DRAW_TARGET, NATIVE_DRAW_CAMERA, NATIVE_DRAW_TEXT,
+    NATIVE_DRAW_BLIT, NATIVE_DRAW_TARGET, NATIVE_DRAW_CAMERA, NATIVE_LEGACY_DRAW_TEXT,
     NATIVE_IMAGE_CREATE, NATIVE_IMAGE_LOAD, NATIVE_IMAGE_DECODE, NATIVE_IMAGE_FROM_PIXELS,
     NATIVE_IMAGE_SAVE, NATIVE_IMAGE_ENCODE, NATIVE_IMAGE_COPY, NATIVE_IMAGE_SIZE, NATIVE_IMAGE_PIXELS,
     NATIVE_IMAGE_GET_PIXEL, NATIVE_IMAGE_SET_PIXEL, NATIVE_IMAGE_FILL, NATIVE_IMAGE_FLOOD_FILL,
@@ -294,8 +302,8 @@ typedef enum {
     NATIVE_CAMERA_SET_BOUNDS, NATIVE_CAMERA_SET_SMOOTHING, NATIVE_CAMERA_SET_PIXEL_SNAP, NATIVE_CAMERA_FOLLOW,
     NATIVE_CAMERA_SHAKE, NATIVE_CAMERA_UPDATE, NATIVE_CAMERA_WORLD_TO_SCREEN, NATIVE_CAMERA_SCREEN_TO_WORLD,
     NATIVE_CAMERA_MOUSE,
-    NATIVE_FONT_DEFAULT, NATIVE_FONT_LOAD, NATIVE_FONT_CREATE, NATIVE_FONT_FROM_IMAGE,
-    NATIVE_FONT_COPY, NATIVE_FONT_ADD_FALLBACK, NATIVE_FONT_MEASURE,
+    NATIVE_FONT_DEFAULT, NATIVE_FONT_LOAD, NATIVE_LEGACY_FONT_CREATE, NATIVE_LEGACY_FONT_FROM_IMAGE,
+    NATIVE_FONT_COPY, NATIVE_FONT_ADD_FALLBACK, NATIVE_LEGACY_FONT_MEASURE,
     NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PUSH_CIRCLE, NATIVE_BLIT_PUSH_POLYGON, NATIVE_BLIT_PUSH_MASK,
     NATIVE_BLIT_POP_CLIP, NATIVE_BLIT_CLEAR_CLIPS,
     NATIVE_BLIT_PALETTE, NATIVE_BLIT_PALETTE_REPLACE, NATIVE_BLIT_PALETTE_SWAP,
@@ -389,23 +397,13 @@ typedef enum {
     NATIVE_PARTICLES_COUNT, NATIVE_PARTICLES_CAPACITY, NATIVE_PARTICLES_BURST, NATIVE_PARTICLES_PEEK, NATIVE_PARTICLES_UPDATE,
     NATIVE_PARTICLES_STYLE, NATIVE_PARTICLES_SPRITES, NATIVE_PARTICLES_CURVE, NATIVE_PARTICLES_DRAW, NATIVE_PARTICLES_DRAWN,
     NATIVE_PARTICLES_COLLISION, NATIVE_PARTICLES_TRAIL,
-    NATIVE_UI_PANEL, NATIVE_UI_STACK, NATIVE_UI_HBOX, NATIVE_UI_VBOX, NATIVE_UI_GRID, NATIVE_UI_ANCHOR,
-    NATIVE_UI_CENTER, NATIVE_UI_PADDING, NATIVE_UI_SCROLL, NATIVE_UI_LISTVIEW, NATIVE_UI_LABEL,
-    NATIVE_UI_IMAGE, NATIVE_UI_BUTTON, NATIVE_UI_TEXTUREBUTTON, NATIVE_UI_CHECKBOX, NATIVE_UI_SLIDER, NATIVE_UI_PROGRESSBAR,
-    NATIVE_UI_TEXTBOX, NATIVE_UI_TEXTAREA, NATIVE_UI_OPTIONBUTTON, NATIVE_UI_NINEPATCH, NATIVE_UI_CUSTOM,
-    NATIVE_UI_ADD, NATIVE_UI_REPARENT, NATIVE_UI_DETACH, NATIVE_UI_FIND, NATIVE_UI_PARENT, NATIVE_UI_CHILD,
-    NATIVE_UI_CHILD_COUNT, NATIVE_UI_NAME, NATIVE_UI_TEXT, NATIVE_UI_SET_TEXT, NATIVE_UI_SET_FONT,
-    NATIVE_UI_STYLE, NATIVE_UI_LAYOUT, NATIVE_UI_BOUNDS, NATIVE_UI_POSITION, NATIVE_UI_SCROLL_OFFSET, NATIVE_UI_SET_SCROLL,
-    NATIVE_UI_THEME, NATIVE_UI_PAINT, NATIVE_UI_SKIN, NATIVE_UI_TYPOGRAPHY, NATIVE_UI_VALUE, NATIVE_UI_SET_VALUE, NATIVE_UI_DRAW,
-    NATIVE_UI_UPDATE, NATIVE_UI_FOCUS, NATIVE_UI_FOCUSED, NATIVE_UI_ACTIVATE,
-    NATIVE_UI_THEME_CREATE, NATIVE_UI_THEME_STYLE, NATIVE_UI_THEME_COLORS, NATIVE_UI_THEME_SKIN, NATIVE_UI_SET_THEME,
-    NATIVE_SCENE_ADD, NATIVE_SCENE_REPLACE, NATIVE_SCENE_REMOVE, NATIVE_SCENE_CLEAR, NATIVE_SCENE_CONFIGURE,
+    NATIVE_SCENE_ADD = 652, NATIVE_SCENE_REPLACE, NATIVE_SCENE_REMOVE, NATIVE_SCENE_CLEAR, NATIVE_SCENE_CONFIGURE,
     NATIVE_SCENE_CURRENT, NATIVE_SCENE_ALIVE, NATIVE_SCENE_FLUSH,
     NATIVE_SCENE_FIXED_UPDATE, NATIVE_SCENE_UPDATE, NATIVE_SCENE_DRAW, NATIVE_SCENE_TRANSITION,
     NATIVE_LOCALE_LOAD, NATIVE_LOCALE_USE, NATIVE_LOCALE_LANGUAGE, NATIVE_LOCALE_SYSTEM_LANGUAGE,
     NATIVE_LOCALE_FALLBACK, NATIVE_LOCALE_TEXT, NATIVE_LOCALE_NUMBER, NATIVE_LOCALE_PLURAL, NATIVE_LOCALE_DIRECTION,
-    NATIVE_LOCALE_FONT, NATIVE_LOCALE_SET_FONT, NATIVE_LOCALE_BIND, NATIVE_LOCALE_UNBIND,
-    NATIVE_NET_SERVER, NATIVE_NET_CLIENT, NATIVE_NET_PORT, NATIVE_NET_CONNECT, NATIVE_NET_ALIVE, NATIVE_NET_STATS,
+    NATIVE_LOCALE_FONT, NATIVE_LOCALE_SET_FONT,
+    NATIVE_NET_SERVER = 677, NATIVE_NET_CLIENT, NATIVE_NET_PORT, NATIVE_NET_CONNECT, NATIVE_NET_ALIVE, NATIVE_NET_STATS,
     NATIVE_NET_SEND, NATIVE_NET_DISCONNECT, NATIVE_NET_TIMEOUT, NATIVE_NET_POLL, NATIVE_NET_FLUSH,
     NATIVE_NET_CONNECTED, NATIVE_NET_DISCONNECTED, NATIVE_NET_RECEIVED, NATIVE_NET_REJECTED,
     NATIVE_TCP_LISTEN, NATIVE_TCP_CONNECT, NATIVE_TCP_ACCEPT, NATIVE_TCP_STATUS,
@@ -476,7 +474,34 @@ typedef enum {
     NATIVE_STEAM_INPUT_START, NATIVE_STEAM_INPUT_BIND, NATIVE_STEAM_INPUT_STOP,
     NATIVE_RESOURCE_WATCH, NATIVE_RESOURCE_UNWATCH,
     NATIVE_DEBUG_DRAW_PERFORMANCE,
-    NATIVE_V3_UI_LABEL, NATIVE_V3_UI_SET_TEXT,
+    NATIVE_NINEPATCH = 917, NATIVE_BLIT_PATCH,
+    NATIVE_FONT_CREATE = 1011, NATIVE_FONT_FROM_IMAGE,
+    NATIVE_INPUT_MOUSE_CANCELED = 1019,
+    NATIVE_SCENE_GET,
+    NATIVE_SYSTEM_START_INSTANCE = 1022, NATIVE_SYSTEM_INSTANCE_STATUS, NATIVE_SYSTEM_STOP_INSTANCE,
+    NATIVE_INPUT_DROPPED_FILES = 1026,
+#define STATIC_METHOD(type, member, name, params, count, result, target) NATIVE_STATIC_##type##_##member,
+#define STATIC_EXISTING(type, id)
+#include "static_methods.def"
+#undef STATIC_EXISTING
+#undef STATIC_METHOD
+    NATIVE_FONT_TEXTURE_CELLS,
+    NATIVE_ANIMATION_SEQUENCE = 1059, NATIVE_ANIMATION_SET_CLIP, NATIVE_ANIMATION_RENAME_CLIP,
+    NATIVE_ANIMATION_DUPLICATE_CLIP, NATIVE_ANIMATION_DELETE_CLIP, NATIVE_ANIMATION_CLIP_INFO,
+    NATIVE_ANIMATION_FRAME_COUNT, NATIVE_ANIMATION_GRID_REGIONS, NATIVE_ANIMATION_SELECT,
+    NATIVE_ANIMATION_DEFINITION, NATIVE_ANIMATION_SET_DEFINITION, NATIVE_ANIMATION_SPEED,
+    NATIVE_CANVAS_PIXEL_SIZE = 1075,
+    NATIVE_DRAW_TEXT, NATIVE_FONT_MEASURE, NATIVE_DRAW_POLYGON,
+    NATIVE_DRAW_ROUNDED_RECT,
+#define VALUE_METHOD(type, member, name, params, required, count, result) NATIVE_##type##_##member,
+#include "value_methods.def"
+#undef VALUE_METHOD
+#define VALUE_METHOD(type, member, name, params, required, count, result) NATIVE_STATIC_##type##_##member,
+#include "value_methods.def"
+#undef VALUE_METHOD
+    NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS,
+    NATIVE_ANIMATION_SIZE, NATIVE_ANIMATION_DURATION,
+    NATIVE_IMAGE_ALPHA_BOUNDS,
     NATIVE_COUNT,
 } NativeId;
 
@@ -490,6 +515,16 @@ typedef struct {
 
 extern const Native natives[NATIVE_COUNT];
 extern const Native native_dict_add;
+extern const Native *const native_coordinate_signatures[NATIVE_COUNT];
+static inline const Native *native_coordinate_signature(NativeId id)
+{
+    return (unsigned)id < NATIVE_COUNT ? native_coordinate_signatures[id] : NULL;
+}
+static inline uint32_t native_coordinate_parameter(NativeId id)
+{
+    return id == NATIVE_RECT ? 0 : 1;
+}
+bool native_draw_source_argument(NativeId id, uint32_t parameter);
 
 typedef struct {
     Text name;
@@ -498,9 +533,21 @@ typedef struct {
 } NativeLibrary;
 
 typedef struct {
+    NativeId id;
+    Text name;
+} NativeLibraryFunction;
+
+typedef struct {
     Text name;
     Value value;
+    const char *description;
 } NativeConstant;
+
+typedef struct {
+    Text name;
+    const NativeConstant *members;
+    size_t count;
+} NativeConstantGroup;
 
 typedef struct {
     NativeId start;
@@ -510,11 +557,14 @@ typedef struct {
     size_t count;
 } NativeEnum;
 
+NativeId native_builtin_at(size_t index);
 const NativeLibrary *native_library(Text name);
 const NativeLibrary *native_libraries(size_t *count);
-NativeId native_library_function_at(const NativeLibrary *library, size_t index);
+NativeLibraryFunction native_library_function_at(const NativeLibrary *library, size_t index);
 NativeId native_library_function(const NativeLibrary *library, Text name);
-const NativeConstant *native_library_constants(const NativeLibrary *library, size_t *count);
+const NativeConstantGroup *native_constant_groups(const NativeLibrary *library, size_t *count);
+const NativeConstantGroup *native_constant_group(const NativeLibrary *library, Text name);
+const NativeConstant *native_constant_member(const NativeConstantGroup *group, Text name);
 const NativeEnum *native_enums(size_t *count);
 Text native_input_option(NativeId id, size_t parameter, size_t index);
 const NativeEnum *native_enum(Type type);
@@ -530,8 +580,16 @@ typedef enum { TIMER_FINISHED, TIMER_RUNNING, TIMER_DURATION, TIMER_REPEAT, TIME
 typedef enum { TILE_ROOM_MAP, TILE_ROOM_DATA, TILE_ROOM_INDEX } TileRoomMember;
 Type native_timer_member(Text name, TimerMember *result);
 bool native_signal_method(Text name, SignalMethod *result);
+extern const ParameterInfo native_signal_listener;
 NativeMember native_member_at(Type type, size_t index);
 NativeId native_method(Type receiver, Text name);
+NativeId native_type_constructor(Type type);
+NativeId native_static_method_at(Type type, size_t index);
+const NativeConstant *native_static_constant_at(Type type, size_t index);
+const NativeConstant *native_static_constant(Type type, Text name);
+Type native_static_type(Text name);
+NativeId native_static_method(Type type, Text name);
+NativeId native_static_method_target(NativeId id);
 
 typedef struct {
     uint32_t functions;
@@ -542,7 +600,7 @@ typedef struct {
     bool initializer;
 } BytecodeLimits;
 
-bool bytecode_validate(const Function *function, BytecodeLimits limits, Diagnostic *diag);
+bool bytecode_validate(Function *function, BytecodeLimits limits, Diagnostic *diag);
 bool operator_unary(TokenKind op);
 bool operator_binary(TokenKind op);
 

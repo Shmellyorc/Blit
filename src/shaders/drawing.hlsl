@@ -19,10 +19,20 @@ struct VertexOutput
     nointerpolation float distance_smoothing : TEXCOORD4;
 };
 
+#ifdef BLIT_WEBGL
+cbuffer WebViewport : register(b0, space1)
+{
+    float4 viewport_transform;
+};
+#endif
+
 VertexOutput draw_vertex(VertexInput input)
 {
     VertexOutput result;
     result.position = float4(input.position * input.weight, 0.0, input.weight);
+#ifdef BLIT_WEBGL
+    result.position.y *= viewport_transform.x;
+#endif
     result.uv = input.uv;
     result.color = input.color;
     result.source = input.source;

@@ -32,6 +32,63 @@ static double angle_difference(double start, double target)
     return delta >= 180.0 ? delta - 360.0 : delta < -180.0 ? delta + 360.0 : delta;
 }
 
+static const double decimal_scales[] = {
+    1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
+    1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+};
+
+const char *math_round_digits(Value value, unsigned *digits)
+{
+    int64_t integer;
+    if (!value_as_integer(value, &integer) || integer < 0 ||
+        (uint64_t)integer >= sizeof decimal_scales / sizeof *decimal_scales) {
+        return "rounding digits must be a whole number in 0..15";
+    }
+    *digits = (unsigned)integer;
+    return NULL;
+}
+
+double math_round_decimal(NativeId operation, double value, unsigned digits)
+{
+    if (!digits) {
+        switch (operation) {
+        case NATIVE_MATH_FLOOR: return floor(value);
+        case NATIVE_MATH_CEIL: return ceil(value);
+        case NATIVE_MATH_ROUND: return round(value);
+        default: return trunc(value);
+        }
+    }
+
+    double scale = decimal_scales[digits];
+    double magnitude = fabs(value);
+    // Beyond this point the decimal step is smaller than the binary64 spacing.
+    // Checking before the multiplication also avoids overflow.
+    if (magnitude >= 0x1p53 / scale) return value;
+    double lower = floor(magnitude * scale);
+    // Use the nearest representation of a decimal boundary, without widening
+    // that boundary to include neighboring binary64 values.
+    if (magnitude < lower / scale) lower -= 1.0;
+    double upper = lower + 1.0;
+    if (magnitude == lower / scale || magnitude == upper / scale) return value;
+    bool up;
+    if (operation == NATIVE_MATH_ROUND) {
+        double half = lower + 0.5;
+        double midpoint;
+        if (half != lower && half != upper) {
+            midpoint = half / scale;
+        } else {
+            // The scaled half step may need 54 bits. Correct the quotient
+            // in the original range so its nearest double still marks the tie.
+            double base = lower / scale;
+            midpoint = base + (fma(-base, scale, lower) + 0.5) / scale;
+        }
+        up = magnitude >= midpoint;
+    } else {
+        up = signbit(value) ? operation == NATIVE_MATH_FLOOR : operation == NATIVE_MATH_CEIL;
+    }
+    return copysign((up ? upper : lower) / scale, value);
+}
+
 const char *math_apply(NativeId operation, const Value *arguments, Value *result)
 {
     if (operation == NATIVE_MATH_DIV) {
@@ -64,12 +121,17 @@ const char *math_apply(NativeId operation, const Value *arguments, Value *result
         *result = value_integer(greater(first, zero) - greater(zero, first));
         return NULL;
     }
-    case NATIVE_MATH_FLOOR: case NATIVE_MATH_CEIL: case NATIVE_MATH_ROUND: case NATIVE_MATH_TRUNC:
-        if (first.kind != VALUE_FLOAT) {
-            *result = first;
-            return NULL;
+    case NATIVE_MATH_FLOOR: case NATIVE_MATH_CEIL: case NATIVE_MATH_ROUND: case NATIVE_MATH_TRUNC: {
+        unsigned digits;
+        const char *failure = math_round_digits(arguments[1], &digits);
+        if (failure) return failure;
+        *result = first;
+        if (first.kind == VALUE_FLOAT) {
+            result->as.decimal = math_round_decimal(operation, first.as.decimal, digits);
+            if (!isfinite(result->as.decimal)) return "math result is outside the finite binary64 range";
         }
-        break;
+        return NULL;
+    }
     default:
         break;
     }
@@ -142,10 +204,6 @@ const char *math_apply(NativeId operation, const Value *arguments, Value *result
         break;
     case NATIVE_MATH_ATAN: value = atan(a[0]) * degrees_per_radian; break;
     case NATIVE_MATH_ATAN2: value = atan2(a[0], a[1]) * degrees_per_radian; break;
-    case NATIVE_MATH_FLOOR: value = floor(a[0]); break;
-    case NATIVE_MATH_CEIL: value = ceil(a[0]); break;
-    case NATIVE_MATH_ROUND: value = round(a[0]); break;
-    case NATIVE_MATH_TRUNC: value = trunc(a[0]); break;
     case NATIVE_MATH_SQRT:
         if (a[0] < 0.0) {
             return "sqrt requires a nonnegative value";

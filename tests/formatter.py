@@ -69,13 +69,36 @@ with tempfile.TemporaryDirectory() as folder:
     assert format_run("-", data=EXPECTED).stdout == EXPECTED
     assert format_run("-", data=b"\n \t\n").stdout == b""
     assert format_run("-", data=b"  // lone comment\r\n\r\n").stdout == b"// lone comment\n"
+    font = b'import font as face\nface.create("atlas.png",chars=face.charset.ASCII,spacing=0)\n'
+    assert format_run("-", data=font).stdout == (
+        b'import font as face\nface.create("atlas.png", chars = face.charset.ASCII, spacing = 0)\n')
     selection = b"switch  value\ncase 0,1 then\n// zero or one\nprint(value)\nelse\nprint(2)\nend\n"
     formatted_selection = (b"switch value\n    case 0, 1 then\n        // zero or one\n"
                            b"        print(value)\n    else\n        print(2)\nend\n")
     assert format_run("-", data=selection).stdout == formatted_selection
     assert format_run("-", data=formatted_selection).stdout == formatted_selection
+    nested = (ROOT / "tests/scripts/nested_control_flow.bl").read_bytes().replace(b"\r\n", b"\n")
+    unindented = b"\r\n".join(line.lstrip() for line in nested.split(b"\n"))
+    assert format_run("-", data=unindented).stdout == nested
+    assert format_run("-", data=nested).stdout == nested
     defaults = b"pos:vec2\nconst quota:number\nitems:array [byte]\n"
     assert format_run("-", data=defaults).stdout == b"pos : vec2\nconst quota : number\nitems : array[byte]\n"
+    parameter_defaults = (b'fn bounds(origin:vec2=vec2.ZERO, size:vec2=vec2(32))->rect\n'
+                          b'return rect(origin,size)\nend\n'
+                          b'fn total(\n// collection to count\nitems:array[int]=[1,2],\n'
+                          b'extra:int=count({value:=vec2(1+2)})\n)->int\nreturn count(items)+extra\nend\n'
+                          b'print(bounds(),total())\n')
+    formatted_parameters = (b'fn bounds(origin : vec2 = vec2.ZERO, size : vec2 = vec2(32)) -> rect\n'
+                            b'    return rect(origin, size)\nend\n'
+                            b'fn total(\n    // collection to count\n    items : array[int] = [1, 2],\n'
+                            b'    extra : int = count({ value := vec2(1 + 2) })\n) -> int\n'
+                            b'    return count(items) + extra\nend\nprint(bounds(), total())\n')
+    assert format_run("-", data=parameter_defaults).stdout == formatted_parameters
+    assert format_run("-", data=formatted_parameters).stdout == formatted_parameters
+    for contents in (parameter_defaults, formatted_parameters):
+        formatted.write_bytes(contents)
+        run = subprocess.run([BLIT, formatted], capture_output=True, encoding="utf-8", check=True, timeout=8)
+        assert run.stdout == "rect(0, 0, 32, 32) 3\n" and not run.stderr, run
     enum_calls = b'record:=dict{type:ores .ore_type}\nore:=convert(to=ores . ore_type,value="Dirt")\n'
     formatted_enum_calls = b'record := dict { type : ores.ore_type }\nore := convert(to = ores.ore_type, value = "Dirt")\n'
     assert format_run("-", data=enum_calls).stdout == formatted_enum_calls
@@ -91,6 +114,14 @@ with tempfile.TemporaryDirectory() as folder:
     assert format_run("-", data=formatted_literal_keys).stdout == formatted_literal_keys
     factory = b"fn model .create(x:number)->model\nreturn model{x=x}\nend\n"
     assert format_run("-", data=factory).stdout == b"fn model.create(x : number) -> model\n    return model { x = x }\nend\n"
+    receivers = (b"export(unit:actor)fn update(delta:number)\nunit.tick()\nend\n"
+                 b"assert(true) (unit:actor)fn tick()->void end\n"
+                 b"callback:=fn (value:number)->number return value end\n")
+    formatted_receivers = (b"export (unit : actor) fn update(delta : number)\n    unit.tick()\nend\n"
+                           b"assert(true) (unit : actor) fn tick() -> void end\n"
+                           b"callback := fn(value : number) -> number return value end\n")
+    assert format_run("-", data=receivers).stdout == formatted_receivers
+    assert format_run("-", data=formatted_receivers).stdout == formatted_receivers
     assert b"needs formatting" in format_run("--check", original, status=1).stderr
 
     formatted.write_bytes(EXPECTED)

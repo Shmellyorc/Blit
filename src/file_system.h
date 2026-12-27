@@ -70,6 +70,7 @@ int file_commit_new(StagedFile *staged, const char *destination);
 void file_discard(StagedFile *staged);
 int file_copy(FileStream *input, const char *destination);
 int file_replace_bytes(const char *path, const uint8_t *data, size_t size);
+char *file_project_asset_path(const char *root, Text name);
 int file_userdata(Text game, char **path);
 
 #endif

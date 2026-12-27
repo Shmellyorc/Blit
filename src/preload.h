@@ -37,6 +37,9 @@ typedef struct {
 const char *preload_create(PreloadSource *sources, size_t count, PreloadBatch **result);
 const char *preload_start(PreloadService **service, PreloadBatch *batch, bool synchronous);
 void preload_service_destroy(PreloadService *service);
+#ifdef __EMSCRIPTEN__
+void preload_browser_step(PreloadService *service);
+#endif
 void preload_cancel(PreloadBatch *batch);
 PreloadProgress preload_progress(PreloadBatch *batch);
 size_t preload_storage_size(PreloadBatch *batch);

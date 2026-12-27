@@ -52,10 +52,22 @@ website/.venv/bin/python website/browser_test.py
 
 The pull-request workflow checks the offline production files. Run the native checks when changing the SDK or examples. Review real page captures, focus order and content in addition to automated tests. After changing art or typography, run `website/previews.py` using the same Python environment with the preview server on port 4173, review the social cards, then rebuild.
 
+## Browser games in the development preview
+
+Publish a Showcase example as `web-wasm32` with the installed matching SDK. Keep the resulting
+package outside the source checkout. Place each package in a directory named after the example's
+URL slug, such as `mine-main` for Switchback Mine. Include its HTML launcher, player, game data and
+licenses. Build the preview with `python website/build.py --browser-games /path/to/packages` and run
+`website/validate.py` as usual. Click Play in the hosted game before sharing the preview. The regular
+website build uses the same Showcase without browser play links.
+
 ## Content updates
 
 - For new or changed public symbols, regenerate with `website/.venv/bin/python website/catalog.py build-release --write`. Review the TSV and input fingerprint. Keep the public library behavior tables current and supply missing descriptions in `content/notes.txt` and enum group usage in `content/enum-notes.txt`. Check defaults, platform availability, required imports, ownership transfer, errors and overloads against the implementation. The inventory check catches missing slots and signature drift. It cannot verify all prose.
 - Add diagnostics to the public compiler table and the cause and repair inventory in `manual.py`. Extend the compiler checks for executable examples.
+- Write a short introduction and a practical tip for each current Guides chapter in `content/lessons.md`. Match the source heading exactly. Include cleanup advice when a chapter creates resources.
+- Use `content/modules.txt` to point each module to a tested chapter listing or use `content/quick.md` for a standalone example. Add plain text hints in `content/parameters.txt`. Use a parameter name for a shared explanation, `module.parameter` for a narrower one or `module.function.parameter` for an exception. The compiler catalog still supplies every signature.
+- Render `road.bl` and `grove.bl` from `content/` in a scratch directory. Keep `grove.ldtk` beside the script. Verify the exported frames against `assets/road.webp` and `assets/signal.webp`. The Signal Ridge platformer has its own capture in `assets/signal-ridge.webp`.
 - Add runnable projects and explicit file lists to `examples.py`. Keep sample assets in the source archive. Use captures from the corresponding program. Only verified examples with images belong in the showcase.
 - Record approved partners in `content/partners.json` with `name`, `url` and `role`. Require owner approval of the description and link. Keep an empty array when none are announced.
 - Keep new links stable. If a chapter moves, add a permanent path redirect in `website/_redirects` and test it with Wrangler. The version selector and search indexes use the CMake project version.
@@ -113,7 +125,14 @@ Wrangler uses directory indexes for clean URLs and `404.html` for missing paths.
 
 ### Release metadata and archived manuals
 
-Publish a stable GitHub release from a tag matching the CMake version, such as `v0.2.0`. Keep the matching website sources on `main` when publishing. Stage all files in the draft before publishing. Include only tested packages named `blit-<platform>-<architecture>-sdk.tar.gz`, the applicable `blit-vscode.vsix`, `INSTALL.md` and `SHA256SUMS`. Generate the manifest with `sha256sum` over every other file. Give each release note section a Markdown level-two heading and use one bullet per line.
+The edition normally follows the latest published release or uses `next` for
+development documentation. For the qualified 0.3.0 SDK, `QUALIFIED_VERSION` in
+`ui.py` enables the numbered manual before publication. The download cards
+still use the verified public release cache. The build redirects former
+`/docs/next/` and `/stdlib/next/` links to the numbered edition while there is
+no separate development edition.
+
+Publish a stable GitHub release from a tag matching the CMake version, such as `v0.2.0`. Keep the matching website sources on `main` when publishing. Qualification builds from the SDK tag use that exact tag in generated `blit.project` schema URLs. When building a release SDK outside the qualification workflow, configure CMake with `-DBLIT_RELEASE_BUILD=ON` and `-DBLIT_RELEASE_TAG` set to the matching tag. For example, after `v0.3.0` has been created, verify that `https://raw.githubusercontent.com/Shmellyorc/Blit/v0.3.0/schemas/blit.project.schema.json` returns the exact schema from that tag. Run `blit new` and `blit init` in scratch projects and check the generated `$schema` field, JSON validation, editor suggestions and the bundled extension schema before publishing. Existing manifests retain their original references. Candidate builds before the tag exists use the fixed, available development schema commit. Stage all files in the draft before publishing. Include only tested packages named `blit-<platform>-<architecture>-sdk.tar.gz`, the applicable `blit-vscode.vsix`, `INSTALL.md` and `SHA256SUMS`. Generate the manifest with `sha256sum` over every other file. Give each release note section a Markdown level-two heading and use one bullet per line.
 
 The [release workflow](../.github/workflows/release-website.yml) checks out the trusted main branch, reads GitHub's published release list and latest stable tag, verifies asset URLs, sizes and hashes against the manifest and validates the generated site. It updates the offline release cache and freezes the matching manual and search data once in `website/editions/`. On later releases the build restores archived manuals under their original URLs with versioned search and a noindex directive. Keep the public assets referenced by older manuals available.
 

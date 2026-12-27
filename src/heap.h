@@ -6,7 +6,6 @@
 #include "file_system.h"
 #include "animation.h"
 #include "tween.h"
-#include "ui.h"
 #include "network.h"
 #include "socket_transport.h"
 #include "web_transport.h"
@@ -19,12 +18,12 @@ typedef enum {
     HEAP_BAD_ITERATOR, HEAP_NOT_COLLECTION, HEAP_NOT_DICT, HEAP_KEY_TYPE, HEAP_FIXED_FIELDS,
     HEAP_UNCOPYABLE_RESOURCE, HEAP_UNCOPYABLE_FILE, HEAP_UNCOPYABLE_ARCHIVE, HEAP_UNCOPYABLE_TIMER, HEAP_UNCOPYABLE_CANVAS,
     HEAP_UNCOPYABLE_PHYSICS, HEAP_UNCOPYABLE_TWEEN, HEAP_UNCOPYABLE_TILEMAP, HEAP_UNCOPYABLE_PATH_GRID,
-    HEAP_UNCOPYABLE_PARTICLE_EMITTER, HEAP_UNCOPYABLE_UI, HEAP_UI_CHILDREN, HEAP_UI_TREE, HEAP_DUPLICATE_KEY,
+    HEAP_UNCOPYABLE_PARTICLE_EMITTER, HEAP_DUPLICATE_KEY,
     HEAP_UNCOPYABLE_TILE_COLLISION,
     HEAP_UNCOPYABLE_TILE_WORLD, HEAP_UNCOPYABLE_ROOM_STREAM, HEAP_UNCOPYABLE_TILE_ROOM,
     HEAP_UNKNOWN_FIELD,
     HEAP_NO_DEFAULT,
-    HEAP_MUTATION_GUARDED,
+    HEAP_MUTATION_GUARDED, HEAP_LIFECYCLE_FAILED, HEAP_LIFECYCLE_REENTRY,
 } HeapStatus;
 
 typedef struct {
@@ -32,6 +31,14 @@ typedef struct {
     uint32_t slot;
     uint64_t scope;
 } RootLocation;
+
+typedef Value (*HeapReadRoot)(void *context, RootLocation location);
+typedef bool (*HeapLifecycleCallback)(void *context, Value receiver, uint32_t function, bool entering,
+                                      uint64_t *scene);
+typedef struct HeapLifecycleGuard {
+    ObjectHandle object;
+    struct HeapLifecycleGuard *previous;
+} HeapLifecycleGuard;
 
 typedef struct {
     const Source *source;
@@ -47,6 +54,8 @@ typedef struct {
     ValueKind kind;
     AllocationSite allocated;
     AllocationSite released;
+    AllocationSite transfer;
+    AllocationSite collection;
 } HeapAllocation;
 
 typedef struct {
@@ -67,6 +76,7 @@ typedef struct ArrayIterator ArrayIterator;
 typedef struct SignalState SignalState;
 typedef struct SignalInfo SignalInfo;
 typedef struct AllocationHistory AllocationHistory;
+typedef struct OwnershipTrace OwnershipTrace;
 
 typedef struct {
     uint64_t allocations;
@@ -109,7 +119,20 @@ typedef struct {
 typedef struct HeapMutationGuard {
     ObjectHandle object;
     struct HeapMutationGuard *previous;
+    ObjectHandle exempt_subtree;
+    bool lifecycle_release;
 } HeapMutationGuard;
+
+typedef struct HeapRootJournal {
+    struct HeapRootJournal *previous;
+    uint64_t after_frame;
+    uint64_t after_scope;
+    size_t count;
+    size_t capacity;
+    ObjectHandle *overflow;
+    ObjectHandle local[16];
+    bool incomplete;
+} HeapRootJournal;
 
 typedef struct {
     Types types;
@@ -118,39 +141,59 @@ typedef struct {
     size_t capacity;
     size_t live;
     uint32_t free_head;
+    uint32_t live_head;
     uint64_t last_claim;
     ArrayIterator *iterators;
     size_t iterator_count;
     size_t iterator_capacity;
     uint32_t iterator_free;
     HeapMutationGuard *mutation_guards;
+    HeapLifecycleGuard *lifecycle_guards;
+    HeapLifecycleCallback lifecycle_callback;
+    void *lifecycle_context;
+    size_t entered_records;
+    HeapRootJournal *root_journals;
     AllocationHistory *history;
+    OwnershipTrace *ownership_traces;
+    size_t ownership_trace_capacity;
     Camera *cameras;
     size_t history_count;
     size_t history_capacity;
     AllocationSite current_site;
     ObjectHandle last_stale;
+    ObjectHandle last_borrowed;
+    ValueKind last_stale_kind;
+    bool repeated_release;
     bool debug;
     bool history_incomplete;
+    bool track_usage; // Set before the first allocation for per-frame profiling.
     HeapMetrics *metrics;
 } Heap;
 
 const char *heap_status_message(HeapStatus status);
 HeapStatus heap_check(Heap *heap, Value value);
 bool heap_mutation_blocked(const Heap *heap, Value value);
+bool heap_signal_disconnect_blocked(const Heap *heap, Value value);
 bool heap_canvas_mutation_blocked(const Heap *heap, const Canvas *canvas);
 HeapStatus heap_guard_collection(Heap *heap, Value collection, HeapMutationGuard *guard);
 void heap_unguard_collection(Heap *heap, HeapMutationGuard *guard);
 bool heap_reference_live(const Heap *heap, Value value);
 void heap_note_stale(const Heap *heap, Diagnostic *diag);
+void heap_note_borrowed_release(const Heap *heap, Diagnostic *diag);
+void heap_note_temporary_borrow(Heap *heap, Value value, uint64_t frame, AllocationSite site);
 HeapStatus heap_value_type(Heap *heap, Value value, Type *type);
+HeapStatus heap_record_type(Heap *heap, Value record, Type *type);
 const char *heap_coerce(Heap *heap, Value value, Type type, Value *result);
 Value heap_borrow(Value value);
+HeapStatus heap_lifecycle_complete(Heap *heap, Value owned);
+HeapStatus heap_lifecycle_explicit(Heap *heap, Value receiver, uint32_t function, bool *handled);
 HeapStatus heap_bind(Heap *heap, RootLocation location, Value prior, Value incoming, Value *result);
 HeapStatus heap_return(Heap *heap, uint64_t from, uint64_t caller, Value input, Value *result);
 void heap_root_scope(Heap *heap, Value value, uint64_t scope);
 HeapStatus heap_free(Heap *heap, Value value);
 void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value);
+HeapStatus heap_borrow_temporary_arguments(Heap *heap, Value arguments, uint64_t frame,
+                                           HeapReadRoot read_root, void *context);
 HeapStatus heap_make_signal(Heap *heap, const SignalInfo *definition, uint64_t frame,
                             AllocationSite site, Value *result);
 SignalState *heap_signal(const Heap *heap, ObjectHandle handle);
@@ -177,7 +220,7 @@ HeapStatus heap_get_canvas(Heap *heap, Value value, Canvas **result);
 HeapStatus heap_make_camera(Heap *heap, const Camera *camera, uint64_t frame, AllocationSite site, Value *result);
 Camera *heap_camera(const Heap *heap, ObjectHandle handle);
 HeapStatus heap_get_camera(Heap *heap, Value value, Camera **result);
-void heap_update_cameras(Heap *heap, double seconds);
+void heap_update_cameras(Heap *heap, double seconds, Vec2 size);
 HeapStatus heap_make_font(Heap *heap, Font *font, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_font(Heap *heap, Value value, Font **result);
 HeapStatus heap_make_physics_world(Heap *heap, PhysicsWorld *world, uint64_t frame, AllocationSite site, Value *result);
@@ -192,8 +235,6 @@ HeapStatus heap_make_sound(Heap *heap, Sound *sound, uint64_t frame, AllocationS
 HeapStatus heap_get_sound(Heap *heap, Value value, Sound **result);
 HeapStatus heap_make_animation(Heap *heap, AnimationDef *definition, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_animation(Heap *heap, Value value, AnimationDef **result);
-HeapStatus heap_make_ui_theme(Heap *heap, UiThemeResource *theme, uint64_t frame, AllocationSite site, Value *result);
-HeapStatus heap_get_ui_theme(Heap *heap, Value value, UiThemeResource **result);
 HeapStatus heap_make_animator(Heap *heap, Animator *player, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_animator(Heap *heap, Value value, Animator **result);
 HeapStatus heap_animator_signal(Heap *heap, Value value, AnimationSignal kind, const SignalInfo *definition,
@@ -220,15 +261,6 @@ HeapStatus heap_make_path_grid(Heap *heap, PathGrid *grid, uint64_t frame, Alloc
 HeapStatus heap_get_path_grid(Heap *heap, Value value, PathGrid **result);
 HeapStatus heap_make_particle_emitter(Heap *heap, ParticleEmitter *emitter, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_particle_emitter(Heap *heap, Value value, ParticleEmitter **result);
-HeapStatus heap_make_ui(Heap *heap, UiNode *node, uint64_t frame, AllocationSite site, Value *result);
-HeapStatus heap_get_ui(Heap *heap, Value value, UiNode **result);
-Value heap_ui_ref(const UiNode *node);
-UiNode *heap_ui_node(const Heap *heap, ObjectHandle handle);
-HeapStatus heap_ui_signal(Heap *heap, Value node, UiEvent event, const SignalInfo *definition,
-                          uint64_t frame, AllocationSite site, Value *result);
-HeapStatus heap_ui_adopt_children(Heap *heap, Value parent, Value children);
-HeapStatus heap_ui_add(Heap *heap, Value parent, Value child, bool reparent);
-HeapStatus heap_ui_detach(Heap *heap, Value parent, Value child, uint64_t frame, Value *result);
 HeapStatus heap_make_network_host(Heap *heap, NetworkHost *host, uint64_t frame, AllocationSite site, Value *result);
 NetworkHost *heap_network_host(const Heap *heap, ObjectHandle handle);
 HeapStatus heap_get_network_host(Heap *heap, Value value, NetworkHost **result);
@@ -247,6 +279,8 @@ HeapStatus heap_clear(Heap *heap, Value collection);
 HeapStatus heap_find(Heap *heap, Value collection, Value target, Value *key);
 HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,
                      AllocationSite site, Value *result);
+void heap_begin_root_journal(Heap *heap, HeapRootJournal *journal, uint64_t after_frame, uint64_t after_scope);
+void heap_end_root_journal(Heap *heap, HeapRootJournal *journal);
 void heap_unwind(Heap *heap, uint64_t frame);
 bool heap_root_iterating(const Heap *heap, uint64_t frame);
 void heap_unwind_globals(Heap *heap, uint32_t first, uint32_t count);
@@ -294,6 +328,9 @@ HeapStatus heap_dict_get_or(Heap *heap, Value dict, Value key, const Value *fall
 HeapStatus heap_dict_contains(Heap *heap, Value dict, Value key, bool *present);
 HeapStatus heap_dict_entries(Heap *heap, Value dict, bool keys, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_dict_set(Heap *heap, Value dict, Value key, Value value, Type field_type);
+HeapStatus heap_dict_set_factory(Heap *heap, Value dict, Value key, Value factory, Value arguments,
+                                 uint64_t frame, AllocationSite site);
+HeapStatus heap_dict_get_factory(Heap *heap, Value dict, Value key, Value *factory, Value *arguments);
 HeapStatus heap_dict_insert(Heap *heap, Value dict, Value key, Value value, Type field_type, bool adopt);
 HeapStatus heap_dict_remove(Heap *heap, Value dict, Value key, uint64_t frame, Value *result);
 HeapStatus heap_iterator_open(Heap *heap, Value array, uint32_t *token);

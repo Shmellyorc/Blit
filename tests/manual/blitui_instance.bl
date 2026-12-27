@@ -1,0 +1,29 @@
+// Run the real-clock instance lifecycle without a graphics device.
+import system
+import time
+
+export fn enter()
+    arguments := system.arguments()
+    defer free(arguments)
+    if count(arguments) > 0 then
+        if arguments[0] == "exit" then system.exit(19) end
+        await time.wait(30)
+        return
+    end
+    child_args := ["exit"]
+    defer free(child_args)
+    system.start_instance(child_args)
+    status : any = nil
+    deadline := time.unscaled_elapsed() + 4
+    for status == nil and time.unscaled_elapsed() < deadline then
+        await time.wait(0.03, unscaled = true)
+        status = system.instance_status()
+    end
+    assert(status == 19)
+    assert(system.instance_status() == nil)
+    child_args[0] = "wait"
+    system.start_instance(child_args)
+    system.stop_instance()
+    assert(system.instance_status() == nil)
+    print("Managed instance completion, stop and restart verified")
+end

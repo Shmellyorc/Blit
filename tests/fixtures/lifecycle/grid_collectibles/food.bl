@@ -1,0 +1,39 @@
+import "./bus.bl" as bus
+import image
+import draw
+
+sheet := image.load("tile.png")
+export food_data := dict { id : int = 0, x : int = 0 }
+export fn create(id : int) -> food_data
+    food := food_data(id = id)
+    food.x = 16 + id
+    return food
+end
+export (self : food_data) fn callback(x : int) -> void
+    if self.x == x then bus.collected() end
+end
+export (self : food_data) fn enter()
+    assert(self.x == 16 + self.id)
+    bus.entity_entered()
+    bus.player_moved.connect(self.callback)
+end
+export (self : food_data) fn exit()
+    assert(image.size(sheet) == vec2(3, 3))
+    bus.player_moved.disconnect(self.callback)
+    bus.entity_exited()
+end
+export (self : food_data) fn draw() -> void
+    draw.blit(sheet, vec2(self.x, 4))
+end
+export fn verify()
+    assert(image.size(sheet) == vec2(3, 3))
+end
+fn enter()
+    verify()
+    bus.module_entered()
+end
+fn exit()
+    free(sheet)
+    bus.module_exited()
+    print("food shutdown verified")
+end

@@ -125,7 +125,7 @@ free(map)
 
 ### Paint a cell
 
-Register an image before writing its tile ID. Read the cell back to confirm the change.
+This map starts with a layer called Ground. Add a tileset, paint a cell using a `vec2`, and read the tile ID back. Cell coordinates start at zero. Tint colors the whole layer when drawn.
 
 ```blit
 import tilemap
@@ -134,8 +134,10 @@ import image
 map := tilemap.create(8, 8, 16, 16)
 tile := image.create(16, 16, #1488ff)
 id := tilemap.add_tileset(map, tile)
-tilemap.set(map, 2, 3, id)
-print(tilemap.get(map, 2, 3))
+cell := vec2(2, 3)
+tilemap.set(map, cell, id, "Ground")
+tilemap.set_layer(map, "Ground", tint = #d0d0d0)
+print(tilemap.get(map, cell, "Ground"))
 free(map)
 free(tile)
 ```
@@ -144,7 +146,7 @@ free(tile)
 
 ### Inspect a level
 
-Extract the [Arena project](/source/actors.zip) and save the script beside its `maps` folder. Compare the dimensions in cells and pixels.
+Extract the [Arena project](/source/actors.zip) and save this script beside the `maps` folder. The first pair of numbers tells you how many cells fit across and down the level. The second pair gives you the size of the same level in pixels.
 
 ```blit
 import tilemap
@@ -199,6 +201,66 @@ free(levels)
 free(world)
 ```
 
+## Tilemaps / Room streaming
+
+### Keep room state until you leave
+
+The stream owns each loaded room. Store room-specific entities, collision
+and other resources in its data dictionary. Keep the persistent player,
+HUD and camera outside the stream.
+
+This example uses the Arena project and its `maps/game.ldtk` file. Load
+a room twice to confirm its state persists, then unload it and check that
+the stream no longer has that room.
+
+```blit
+import tilemap
+
+world := tilemap.load_world("maps/game.ldtk")
+stream := tilemap.room_stream(world)
+room := tilemap.load_room(stream, "Arena")
+room.data.visits = 1
+same := tilemap.load_room(stream, room.index)
+assert(same.data.visits == 1)
+assert(tilemap.unload_room(stream, room.index))
+assert(tilemap.loaded_room(stream, "Arena") == nil)
+free(stream)
+free(world)
+```
+
+Call `tilemap.load_adjacent` to prepare the resolved neighbors when the
+player approaches a transition. The returned array is an owned snapshot of
+borrowed rooms. Free the array after use. Room references become invalid
+once their owners are unloaded.
+
+[Switchback Mine](/examples/mine-main/) demonstrates a persistent player
+that moves between two rooms. Each room owns its collision and entity data.
+
+### Transfer ownership between rooms
+
+Keep the same Arena assets. This example assigns imported actors to the
+room, then removes one before the room unloads. Removing an owned entry
+transfers ownership to its caller. The remaining actors and map belong to
+the old room. Release the transferred actor after the persistent game no
+longer needs it, and free the stream before its world catalog.
+
+```blit
+import tilemap
+
+world := tilemap.load_world("maps/game.ldtk")
+stream := tilemap.room_stream(world)
+room := tilemap.load_room(stream, "Arena")
+room.data.entities = tilemap.entities(room.map, "Actors")
+companion := remove(room.data.entities, 0)
+tilemap.unload_room(stream, room.index)
+print(companion.identifier)
+free(companion)
+free(stream)
+free(world)
+```
+
+### Prepare adjacent rooms
+
 ## Tilemaps / Imported entities
 
 ### Read an LDtk enum field
@@ -216,6 +278,39 @@ for name in entity.fields.Type then
     print(ore)
 end
 free(entity)
+```
+
+## Tilemaps / Entity factories
+
+### Create a physics actor with map context
+
+Pass the map and physics world as additional factory arguments. The map and
+world stay alive until the actor and registry have been released. This example
+supplies the identifier and position that a loaded map would normally provide.
+
+```blit
+import physics
+import tilemap
+
+map := tilemap.create(8, 8, 16, 16, automatic = false)
+world := physics.world(automatic = false)
+registry : dict[string, fn] = {}
+entity := { identifier := "Player", position := vec2(32, 48) }
+
+fn create_player(entity : dict, source : tilemap, space : physics_world) -> physics_body
+    assert(tilemap.tile_size(source) == vec2(16, 16))
+    return physics.create(physics.body.DYNAMIC, entity.position, space)
+end
+
+tilemap.register_entity(registry, "Player", create_player, [map, world])
+
+body : physics_body = tilemap.instantiate(registry, entity)
+assert((physics.position(body) - entity.position).length() < 0.001)
+free(body)
+free(registry)
+free(entity)
+free(world)
+free(map)
 ```
 
 ## Pathfinding

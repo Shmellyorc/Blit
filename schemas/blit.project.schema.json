@@ -1,0 +1,98 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Blit project",
+  "description": "Publishing settings. Paths are relative to the directory containing blit.project. All top-level settings are optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string", "description": "Optional editor schema reference. Blit never fetches it."},
+    "name": {"type": "string", "minLength": 1, "maxLength": 180, "pattern": "^[^\\u0000]+$", "description": "Application display name. Defaults to the project directory name, or Blit Game if that name cannot be used.", "examples": ["DigGame"]},
+    "id": {"$ref": "#/definitions/id"},
+    "version": {
+      "type": "string", "maxLength": 120, "default": "1.0.0",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+      "description": "Application semantic version. Numeric core components cannot exceed 4294967295; Windows publishing further limits them to 65535."
+    },
+    "author": {"type": "string", "maxLength": 256, "pattern": "^[^\\u0000]*$", "default": "", "description": "Author or publisher name in distribution metadata."},
+    "description": {"type": "string", "maxLength": 4096, "pattern": "^[^\\u0000]*$", "default": "", "description": "Application description in distribution metadata."},
+    "icon": {"allOf": [{"$ref": "#/definitions/file"}], "description": "Optional project-relative icon. For example, use a square PNG for Linux desktop integration.", "examples": ["assets/icon.png"]},
+    "entry": {"allOf": [{"$ref": "#/definitions/script"}], "default": "main.bl", "description": "Game entry script. An explicit build entry overrides it."},
+    "output": {"allOf": [{"$ref": "#/definitions/file"}], "pattern": "^[^.]", "default": "build", "description": "Project-relative output directory, not starting with a dot."},
+    "mode": {"allOf": [{"$ref": "#/definitions/mode"}], "default": "release", "description": "Compilation mode. Debug includes additional local-variable metadata."},
+    "scripts": {"allOf": [{"$ref": "#/definitions/scripts"}], "default": [], "description": "Additional scene scripts to compile and make available by path at runtime."},
+    "assets": {"$ref": "#/definitions/assets"},
+    "package": {"$ref": "#/definitions/package"},
+    "targets": {
+      "description": "Select distinct target platforms, or define named publishing profiles. If there is no selection, build for the host. A profile inherits root settings; explicitly supplied arrays replace inherited arrays.",
+      "oneOf": [
+        {"type": "array", "items": {"$ref": "#/definitions/target"}, "minItems": 1, "maxItems": 5, "uniqueItems": true},
+        {"type": "object", "maxProperties": 128, "patternProperties": {"^[a-z0-9][a-z0-9_-]{0,63}$": {"$ref": "#/definitions/profile"}}, "additionalProperties": false}
+      ],
+      "examples": [["linux-x64", "windows-x64"], {"windows-demo": {"target": "windows-x64", "tags": ["demo"]}}]
+    },
+    "windows": {
+      "type": "object", "description": "Windows distribution settings.", "additionalProperties": false,
+      "properties": {"console": {"type": "boolean", "default": false, "description": "Use the console player instead of the GUI player."}}
+    },
+    "macos": {
+      "type": "object", "description": "macOS application bundle settings.", "additionalProperties": false,
+      "properties": {"category": {"type": "string", "pattern": "^[a-z0-9.-]{1,80}$", "default": "games", "description": "Application category using lowercase letters, digits, dots or hyphens."}}
+    }
+  },
+  "examples": [
+    {"name": "DigGame", "entry": "main.bl"},
+    {"name": "DigGame", "id": "com.example.diggame", "targets": {"demo": {"target": "linux-x64", "tags": ["demo"]}}}
+  ],
+  "definitions": {
+    "id": {"type": "string", "maxLength": 96, "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$", "description": "Stable lowercase dotted application ID. Defaults to com.blit. followed by a slug derived from the display name.", "examples": ["com.example.diggame"]},
+    "path": {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": "^(?:(?!\\.{1,2}(?:/|$))[^/\\\\:\\u0000-\\u001f\\u007f]+/)*(?!\\.{1,2}$)[^/\\\\:\\u0000-\\u001f\\u007f]+$", "description": "Forward-slash path relative to the project, without empty, . or .. segments. Blit also enforces the UTF-8 byte length and filesystem containment."},
+    "file": {"allOf": [{"$ref": "#/definitions/path"}], "pattern": "^[^*?]+$"},
+    "script": {"allOf": [{"$ref": "#/definitions/file"}], "pattern": "^.+\\.bl$"},
+    "scripts": {"type": "array", "maxItems": 512, "items": {"$ref": "#/definitions/script"}},
+    "mode": {"type": "string", "enum": ["release", "debug"]},
+    "glob": {"allOf": [{"$ref": "#/definitions/path"}], "pattern": "^(?:\\*\\*|(?:[^*/]|\\*(?!\\*))+)(?:/(?:\\*\\*|(?:[^*/]|\\*(?!\\*))+))*$", "description": "Project-relative glob. * and ? match within a segment, and ** matches across segments only as a complete segment.", "examples": ["assets/**", "**/*.psd"]},
+    "globs": {"type": "array", "maxItems": 512, "items": {"$ref": "#/definitions/glob"}},
+    "assets": {
+      "type": "object", "description": "Publisher file selection.", "additionalProperties": false,
+      "properties": {
+        "include": {"allOf": [{"$ref": "#/definitions/globs"}], "description": "Include patterns. If omitted, use automatic publisher asset selection. An empty list disables automatic selection."},
+        "exclude": {"allOf": [{"$ref": "#/definitions/globs"}], "description": "Exclude patterns, applied after includes. Required texture font sources cannot be excluded."}
+      }
+    },
+    "package": {
+      "type": "object", "description": "Game archive settings.", "additionalProperties": false,
+      "properties": {
+        "embedded": {"type": "boolean", "default": true, "description": "Embed the asset pack in the launcher. If false, distribute the adjacent pack with it."},
+        "compression": {"type": "boolean", "default": true, "description": "Compress assets with Zstandard. Disable to store uncompressed assets."},
+        "encryption": {"type": "boolean", "default": false, "description": "Enable the publisher's existing encrypted-package option."}
+      }
+    },
+    "target": {"type": "string", "enum": ["linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-universal", "web-wasm32", "web-wasm64"]},
+    "profile": {
+      "type": "object", "additionalProperties": false, "required": ["target"],
+      "properties": {
+        "target": {"allOf": [{"$ref": "#/definitions/target"}], "description": "Platform for this publishing profile."},
+        "tags": {"type": "array", "maxItems": 128, "description": "Additional feature tags. Duplicates are removed; the target OS tag comes first. Do not include an OS tag for a different target.", "items": {"type": "string", "pattern": "^[a-z0-9._-]{1,96}$"}, "examples": [["demo"]]},
+        "memory": {
+          "type": "string",
+          "description": "Maximum linear memory growth for a browser target. The initial allocation is independent of this setting.",
+          "default": "normal",
+          "enum": ["low", "normal", "high", "maximum"],
+          "enumDescriptions": [
+            "Up to 512 MiB on WASM32 and WASM64.",
+            "Default. Up to 2 GiB on WASM32 and 4 GiB on WASM64.",
+            "Up to 4 GiB on WASM32 and 8 GiB on WASM64.",
+            "Up to 4 GiB on WASM32 and 16 GiB on WASM64."
+          ]
+        },
+        "entry": {"allOf": [{"$ref": "#/definitions/script"}], "description": "Override the inherited entry."},
+        "mode": {"allOf": [{"$ref": "#/definitions/mode"}], "description": "Override the inherited compilation mode."},
+        "scripts": {"allOf": [{"$ref": "#/definitions/scripts"}], "description": "Replace the inherited scene script list."},
+        "assets": {"$ref": "#/definitions/assets"},
+        "package": {"$ref": "#/definitions/package"}
+      },
+      "if": {"required": ["target"], "properties": {"target": {"enum": ["web-wasm32", "web-wasm64"]}}},
+      "else": {"properties": {"memory": false}}
+    }
+  }
+}

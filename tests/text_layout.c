@@ -17,7 +17,7 @@ static bool texture_font_reuse(void)
     FontStore store = {0};
     Image *sheet = NULL;
     Font *regular = NULL, *first = NULL, *same = NULL, *spaced = NULL, *reordered = NULL, *edited = NULL;
-    TextureFontOptions options = {.space_width = 3};
+    TextureFontOptions options = {0};
     Text letters = text_from_cstr("AB");
     uint32_t pixel;
     CHECK(!image_create(5, 3, UINT32_C(0xff00ffff), &sheet));
@@ -28,7 +28,7 @@ static bool texture_font_reuse(void)
     CHECK(!font_add_fallback(first, regular));
     CHECK(!font_texture(&store, sheet, letters, options, &same));
     CHECK(first != same && first->primary == same->primary && same->fallback_count == 0);
-    CHECK(!font_texture(&store, sheet, letters, (TextureFontOptions){.space_width = 4}, &spaced));
+    CHECK(!font_texture(&store, sheet, letters, (TextureFontOptions){.spacing = 1}, &spaced));
     CHECK(spaced->primary != first->primary);
     CHECK(!font_texture(&store, sheet, text_from_cstr("BA"), options, &reordered));
     CHECK(reordered->primary != first->primary);
@@ -41,6 +41,8 @@ static bool texture_font_reuse(void)
     first = NULL;
     CHECK(!image_get_pixel(same->primary->bitmap[0].image, 0, 0, &pixel) && pixel == UINT32_C(0x111111ff));
     CHECK(!image_get_pixel(edited->primary->bitmap[0].image, 0, 0, &pixel) && pixel == UINT32_MAX);
+    CHECK(!font_add_fallback(same, regular));
+    CHECK(same->fallback_count == 1);
     ok = true;
 
 done:
@@ -52,6 +54,74 @@ done:
     font_destroy(regular);
     image_destroy(sheet);
     font_store_destroy(&store);
+    return ok;
+}
+
+static bool editing_carets(Font *font)
+{
+    bool ok = false;
+    TextLayout layout = {0};
+    TextCaretMap carets = {0};
+    TextLayoutOptions options = {.size = 20};
+    Text logical = text_from_cstr("é🇨🇦👍🏽\r\nX");
+    static const uint32_t graphemes[] = {0, 3, 11, 19, 21, 22};
+    CHECK(!text_edit_layout(font, logical, &options, &layout, &carets));
+    CHECK(carets.count == sizeof graphemes / sizeof *graphemes);
+    for (size_t i = 0; i < carets.count; ++i) {
+        CHECK(carets.stops[i].offset == graphemes[i]);
+    }
+    CHECK(carets.stops[3].position.y < carets.stops[4].position.y);
+    size_t step;
+    CHECK(!text_grapheme_step(logical, 21, false, &step) && step == 19);
+    CHECK(!text_grapheme_step(logical, 3, true, &step) && step == 11);
+    CHECK(!text_grapheme_snap(text_from_cstr("AéZ"), 2, &step) && step == 4);
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+
+    static const uint32_t visual[] = {0, 1, 2, 6, 4, 2, 6, 7, 8};
+    CHECK(!text_edit_layout(font, text_from_cstr("X אב Y"), &options, &layout, &carets));
+    CHECK(carets.count == sizeof visual / sizeof *visual);
+    for (size_t i = 0; i < carets.count; ++i) {
+        CHECK(carets.stops[i].offset == visual[i]);
+        CHECK(!i || carets.stops[i].position.x >= carets.stops[i - 1].position.x);
+    }
+    CHECK(carets.stops[2].position.x == carets.stops[3].position.x);
+    CHECK(carets.stops[5].position.x == carets.stops[6].position.x);
+    CHECK(carets.stops[2].position.x < carets.stops[4].position.x && carets.stops[4].position.x < carets.stops[5].position.x);
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+
+    options.width = 2;
+    options.bounded = true;
+    CHECK(!text_edit_layout(font, text_from_cstr("éé"), &options, &layout, &carets));
+    CHECK(carets.count == 4);
+    CHECK(carets.stops[0].offset == 0 && carets.stops[1].offset == 3);
+    CHECK(carets.stops[2].offset == 3 && carets.stops[3].offset == 6);
+    CHECK(carets.stops[1].position.y < carets.stops[2].position.y);
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+
+    options.bounded = false;
+    Text ascii = text_from_cstr("A\r\nB\tC\rD\nE");
+    CHECK(!text_edit_layout(font, ascii, &options, &layout, &carets));
+    CHECK(carets.count == ascii.length);
+    size_t offset = 0;
+    for (size_t i = 0; i < carets.count; ++i) {
+        CHECK(carets.stops[i].offset == offset);
+        CHECK(!text_grapheme_step(ascii, offset, true, &offset));
+    }
+    CHECK(carets.stops[1].position.y < carets.stops[2].position.y);
+    CHECK(carets.stops[2].position.y == carets.stops[4].position.y);
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+
+    CHECK(text_edit_layout(font, text_from_cstr("A\xe2\x80"), &options, &layout, &carets));
+    CHECK(!layout.count && !carets.count && !layout.glyphs && !carets.stops);
+    ok = true;
+
+done:
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
     return ok;
 }
 
@@ -82,13 +152,15 @@ int main(void)
     text_layout_destroy(&layout);
     CHECK(!text_layout(font, text_from_cstr("hello"), &options, &layout));
     double height = layout.height;
-    options.wrap = layout.width + 3;
-    options.align = TEXT_ALIGN_RIGHT;
+    options.width = layout.width + 3;
+    options.bounded = true;
+    options.align = TEXT_ALIGN_TOP_RIGHT;
     text_layout_destroy(&layout);
     CHECK(!text_layout(font, text_from_cstr("hello hello"), &options, &layout));
     CHECK(layout.count == 10 && fabs(layout.height - height * 2) < 0.001);
     CHECK(layout.glyphs[0].x == 3 && layout.glyphs[5].x == 3);
     CHECK(texture_font_reuse());
+    CHECK(editing_carets(font));
     status = 0;
 
 done:

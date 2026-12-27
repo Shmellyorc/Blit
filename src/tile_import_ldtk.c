@@ -543,10 +543,35 @@ static const char *ldtk_collision_cells(LdtkMap *context, Value source, Value gr
     return NULL;
 }
 
+static Text ldtk_layer_name(LdtkMap *context, Value source, int64_t uid)
+{
+    TileImport *io = context->io;
+    Value definitions = tile_json_get(io, context->definitions, "layers");
+    size_t count;
+    if (uid >= 0 && tile_json_count(io, definitions, 65535, &count)) {
+        for (size_t i = 0; i < count; ++i) {
+            Value definition = tile_json_at(io, definitions, i);
+            int64_t definition_uid;
+            if (tile_json_int(io, definition, "uid", -1, -1, INT32_MAX, &definition_uid) && definition_uid == uid) {
+                Text name = tile_json_text(io, definition, "identifier");
+                if (name.length) {
+                    return name;
+                }
+                break;
+            }
+        }
+    }
+    return tile_json_text(io, source, "__identifier");
+}
+
 static const char *ldtk_layer(LdtkMap *context, Value source)
 {
     TileImport *io = context->io;
-    TileLayerInfo info = {.name = tile_json_text(io, source, "__identifier")};
+    int64_t uid;
+    if (!tile_json_int(io, source, "layerDefUid", -1, -1, INT32_MAX, &uid)) {
+        return "invalid LDtk layer grid information";
+    }
+    TileLayerInfo info = {.name = ldtk_layer_name(context, source, uid)};
     Vec2 offset;
     if (!tile_json_number(io, source, "pxOffsetX", 0, &offset.x) || !tile_json_number(io, source, "pxOffsetY", 0, &offset.y) ||
         !tile_json_number(io, source, "__pxTotalOffsetX", offset.x, &info.offset.x) ||
@@ -556,11 +581,10 @@ static const char *ldtk_layer(LdtkMap *context, Value source)
         return "invalid LDtk layer name, opacity, offset or visibility";
     }
     const TileLevelInfo *level = tilemap_level_info(context->map);
-    int64_t width, height, grid_size, uid;
+    int64_t width, height, grid_size;
     if (!tile_json_int(io, source, "__gridSize", context->grid, 1, 16384, &grid_size) ||
         !tile_json_int(io, source, "__cWid", (int64_t)ceil(level->pixel_size.x / (double)grid_size), 0, INT32_MAX, &width) ||
-        !tile_json_int(io, source, "__cHei", (int64_t)ceil(level->pixel_size.y / (double)grid_size), 0, INT32_MAX, &height) ||
-        !tile_json_int(io, source, "layerDefUid", -1, -1, INT32_MAX, &uid)) {
+        !tile_json_int(io, source, "__cHei", (int64_t)ceil(level->pixel_size.y / (double)grid_size), 0, INT32_MAX, &height)) {
         return "invalid LDtk layer grid information";
     }
     Text type = tile_json_text(io, source, "__type");

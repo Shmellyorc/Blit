@@ -30,6 +30,7 @@ typedef struct {
     size_t length;
     size_t remaining;
     size_t limit;
+    bool pretty;
 } Writer;
 
 enum { JSON_BLOCK = 16384 };
@@ -551,6 +552,14 @@ static const char *write_string(Writer *writer, Text text)
 
 static const char *write_value(Writer *writer, Value value, unsigned depth);
 
+static const char *indent(Writer *writer, unsigned depth)
+{
+    const char *failure = write_token(writer, '\n');
+    for (unsigned i = 0; !failure && i < depth; ++i)
+        failure = write_text(writer, text_from_cstr("  "));
+    return failure;
+}
+
 static const char *write_collection(Writer *writer, Value value, unsigned depth)
 {
     if (depth >= JSON_DEPTH) {
@@ -592,12 +601,14 @@ static const char *write_collection(Writer *writer, Value value, unsigned depth)
         if (separator) {
             failure = write_token(writer, ',');
         }
+        if (!failure && writer->pretty) failure = indent(writer, depth + 1);
         if (!failure && object) {
             failure = value_type(key) == TYPE_STRING ? write_string(writer, value_string_text(key)) :
                                                        "JSON object names must be strings";
             if (!failure) {
                 failure = write_token(writer, ':');
             }
+            if (!failure && writer->pretty) failure = write_token(writer, ' ');
         }
         if (!failure) {
             failure = write_value(writer, entry, depth + 1);
@@ -605,6 +616,7 @@ static const char *write_collection(Writer *writer, Value value, unsigned depth)
         separator = true;
     }
     heap_iterator_close(writer->heap, token);
+    if (!failure && writer->pretty && separator) failure = indent(writer, depth);
     return failure ? failure : write_token(writer, object ? '}' : ']');
 }
 
@@ -630,16 +642,28 @@ static const char *write_value(Writer *writer, Value value, unsigned depth)
     }
 }
 
-const char *json_encode_limit(Heap *heap, Value input, size_t limit, Value *result)
+static const char *encode(Heap *heap, Value input, size_t limit, bool pretty, Value *result)
 {
-    Writer writer = {.heap = heap, .remaining = JSON_VALUES, .limit = limit < JSON_SIZE ? limit : JSON_SIZE};
+    Writer writer = {.heap = heap, .remaining = JSON_VALUES, .limit = limit < JSON_SIZE ? limit : JSON_SIZE,
+                     .pretty = pretty};
     const char *failure = write_value(&writer, input, 0);
+    if (!failure && pretty) failure = write_token(&writer, '\n');
     if (failure) {
         string_builder_destroy(&writer.text);
     } else {
         *result = string_builder_finish(&writer.text);
     }
     return failure;
+}
+
+const char *json_encode_limit(Heap *heap, Value input, size_t limit, Value *result)
+{
+    return encode(heap, input, limit, false, result);
+}
+
+const char *json_encode_pretty(Heap *heap, Value input, size_t limit, Value *result)
+{
+    return encode(heap, input, limit, true, result);
 }
 
 const char *json_encode(Heap *heap, Value input, Value *result)

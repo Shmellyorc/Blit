@@ -1,0 +1,36 @@
+import image
+import resource
+
+fn bundle(texture : image) -> dict
+    return {texture := texture}
+end
+fn lend(texture : image) -> image
+    return texture
+end
+fn check()
+    sheet := image.load("tile.png")
+    alias := sheet
+    a := bundle(sheet)
+    b := {texture := alias}
+    c := {texture := lend(sheet)}
+    free(a)
+    free(b)
+    free(c)
+    assert(resource.valid(sheet))
+    owning := []
+    add(owning, sheet)
+    detached := remove(owning, 0)
+    free(owning)
+    refs := []
+    add(refs, detached, adopt = false)
+    unused := remove(refs, 0)
+    free(refs)
+    assert(resource.valid(unused))
+    target := {texture := detached}
+    free(target)
+    assert(not resource.valid(sheet) and not resource.valid(unused))
+end
+check()
+fn backend_probe(value : int) -> int return value * value end
+assert(backend_probe(7) == 49)
+print("ownership claims verified")

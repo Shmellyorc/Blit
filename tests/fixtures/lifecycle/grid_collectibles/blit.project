@@ -1,0 +1,1 @@
+{"name":"Grid collectibles","id":"org.blit.grid.collectibles","version":"1.0.0","assets":{"include":["tile.png"]},"scripts":["room.bl"]}

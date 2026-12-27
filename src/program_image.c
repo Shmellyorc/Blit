@@ -24,6 +24,8 @@ int program_image_read_file(const char *path, FileBytes *image)
 
 enum {
     IMAGE_VERSION = 4,
+    RECEIVER_IMAGE_VERSION = 5,
+    DEFAULT_IMAGE_VERSION = 6,
     VERSION_3_IMAGE_VERSION = 3,
     VERSION_3_NATIVE_COUNT = 739,
     VERSION_3_OPCODE_COUNT = 48,
@@ -45,7 +47,10 @@ typedef struct {
     const char *error;
     uint32_t native_count;
     uint32_t opcode_count;
+    uint32_t type_count;
     bool version_3;
+    bool receiver_methods;
+    bool parameter_defaults;
 } ImageCodec;
 
 typedef struct {
@@ -109,12 +114,12 @@ static uint32_t u32(ImageCodec *codec, uint32_t value)
 static Type type_id(ImageCodec *codec, Type value)
 {
     Type stored = u32(codec, value);
-    if (codec->version_3) {
+    if (codec->type_count != TYPE_BUILTIN_COUNT) {
         Type base = type_base(stored);
-        if (base == VERSION_3_BUILTIN_TYPE_COUNT && stored != base) {
+        if (base == codec->type_count && stored != base) {
             return types_rebase(stored, TYPE_REFERENCE);
         }
-        if (base >= VERSION_3_BUILTIN_TYPE_COUNT) {
+        if (base >= codec->type_count) {
             fail(codec, "type identifier is unavailable in this compiled image version");
             return TYPE_INFER;
         }
@@ -420,7 +425,7 @@ static bool type_image(ImageCodec *codec, CompoundType *type)
 {
     Arena *arena = &codec->program->types.arena;
     type->kind = u32(codec, type->kind);
-    if (codec->version_3 && type->kind == VERSION_3_BUILTIN_TYPE_COUNT) {
+    if (type->kind == codec->type_count) {
         type->kind = TYPE_REFERENCE;
     }
     Text name = name_text(codec, type->name ? text_from_cstr(type->name) : (Text){0}, arena);
@@ -477,6 +482,23 @@ static bool type_image(ImageCodec *codec, CompoundType *type)
                 return fail(codec, "compiled record field is unnamed");
             }
         }
+        if (codec->receiver_methods) {
+            RecordShape *shape = type->shape;
+            shape->method_count = count(codec, shape->method_count, TABLE_LIMIT);
+            if (codec->input) {
+                shape->methods = allocate(codec, arena, shape->method_count, sizeof *shape->methods, 9);
+            }
+            for (size_t i = 0; i < shape->method_count && !codec->error; ++i) {
+                RecordMethod *method = &shape->methods[i];
+                method->name = name_text(codec, method->name, arena);
+                method->function = u32(codec, method->function);
+                method->exported = flag(codec, method->exported);
+                if (!method->name.length ||
+                    (i && record_method_name_order(shape->methods[i - 1].name, method->name) >= 0)) {
+                    return fail(codec, "invalid compiled receiver method name or order");
+                }
+            }
+        }
     }
     return !codec->error;
 }
@@ -522,6 +544,23 @@ static bool constant_image(ImageCodec *codec, Value *value)
         value->as.rect.width = real(codec, value->as.rect.width);
         value->as.rect.height = real(codec, value->as.rect.height);
         break;
+    case VALUE_NINEPATCH: {
+        if (codec->type_count <= TYPE_NINEPATCH) {
+            return fail(codec, "ninepatch constant is unavailable in this compiled image version");
+        }
+        NinepatchValue *patch = &value->as.ninepatch;
+        for (size_t i = 0; i < 4; ++i) {
+            patch->source[i] = (uint16_t)word(codec, 2, patch->source[i]);
+            patch->borders[i] = (uint16_t)word(codec, 2, patch->borders[i]);
+        }
+        patch->mode = (uint8_t)word(codec, 1, patch->mode);
+        patch->edges = (uint8_t)word(codec, 1, patch->edges);
+        patch->center = (uint8_t)word(codec, 1, patch->center);
+        if (value_ninepatch(ninepatch_geometry(*patch), value)) {
+            return fail(codec, "invalid ninepatch constant");
+        }
+        break;
+    }
     default:
         return fail(codec, "constant cannot be stored in a portable compiled image");
     }
@@ -588,6 +627,30 @@ static bool parameters(ImageCodec *codec, ParameterInfo *parameters, size_t entr
     return !codec->error;
 }
 
+static bool changed_render_signature(NativeId id)
+{
+    switch (id) {
+    case NATIVE_CANVAS_CREATE:
+    case NATIVE_CANVAS_SET_FILTER:
+    case NATIVE_DRAW_BLIT:
+    case NATIVE_BLIT_PUSH_MASK:
+    case NATIVE_BLIT_REPEAT:
+    case NATIVE_BLIT_PATCH:
+    case NATIVE_BLIT_NINEPATCH:
+    case NATIVE_BLIT_WAVE:
+    case NATIVE_BLIT_DISTORT:
+    case NATIVE_BLIT_DISPLACE:
+    case NATIVE_BLIT_MODE7:
+    case NATIVE_BLIT_QUAD:
+    case NATIVE_BLIT_PERSPECTIVE:
+    case NATIVE_BLIT_MESH:
+    case NATIVE_BLIT_PIXELATE:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
 {
     if (!IMAGE_VECTOR(codec, fn->instructions, 30)) {
@@ -610,12 +673,14 @@ static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
             (instruction->op == OP_ENUM_METHOD && instruction->c >= codec->native_count))) {
             return fail(codec, "instruction or native identifier is unavailable in this compiled image version");
         }
+        if (codec->input && codec->type_count <= TYPE_CANVAS_RESOLUTION &&
+            instruction->op == OP_NATIVE && changed_render_signature((NativeId)instruction->b)) {
+            return fail(codec, "compiled image uses earlier rendering signatures; rebuild with this SDK");
+        }
         if (codec->version_3 && instruction->op == OP_NATIVE) {
             static const struct { uint32_t previous, current; } native_aliases[] = {
                 {NATIVE_WINDOW_CREATE, NATIVE_V3_WINDOW_CREATE},
                 {NATIVE_WINDOW_SET_VIEWPORT, NATIVE_V3_WINDOW_SET_VIEWPORT},
-                {NATIVE_UI_LABEL, NATIVE_V3_UI_LABEL},
-                {NATIVE_UI_SET_TEXT, NATIVE_V3_UI_SET_TEXT},
             };
             for (size_t alias = 0; alias < sizeof native_aliases / sizeof *native_aliases; ++alias) {
                 if (instruction->b == native_aliases[alias].previous) {
@@ -804,6 +869,9 @@ static bool function_image(ImageCodec *codec, Function *fn, size_t index)
     fn->local_name = flag(codec, fn->local_name);
     fn->may_await = flag(codec, fn->may_await);
     fn->parameter_count = (uint32_t)count(codec, fn->parameter_count, TABLE_LIMIT);
+    if (codec->parameter_defaults) {
+        fn->default_count = (uint32_t)count(codec, fn->default_count, fn->parameter_count);
+    }
     if (codec->input) {
         fn->parameters = allocate(codec, &program->arena, fn->parameter_count, sizeof *fn->parameters, 24);
         fn->compiled = true;
@@ -833,11 +901,24 @@ static bool validate_types(ImageCodec *codec)
         ++prior.count;
     }
     for (size_t i = 0; i < types->count; ++i) {
-        const RecordShape *shape = types->data[i].shape;
+        const CompoundType *type = &types->data[i];
+        const RecordShape *shape = type->shape;
         for (size_t j = 0; shape && j < shape->count; ++j) {
             Type field = shape->fields[j].type;
             if (!types_valid(types, field) || field == TYPE_VOID) {
                 return fail(codec, "compiled record field refers to an invalid type");
+            }
+            if (record_method(shape, shape->fields[j].name)) {
+                return fail(codec, "compiled receiver method conflicts with a record field");
+            }
+        }
+        for (size_t j = 0; shape && j < shape->method_count; ++j) {
+            const RecordMethod *method = &shape->methods[j];
+            const Functions *functions = &codec->program->functions;
+            const Function *fn = method->function < functions->count ? functions->data[method->function] : NULL;
+            if (!fn || fn->module != type->module || fn->parameter_count <= fn->default_count || fn->lexical_parent ||
+                fn->captures.count || types_shape(types, fn->parameters[0].type) != shape) {
+                return fail(codec, "compiled receiver method refers to an invalid function");
             }
         }
     }
@@ -891,7 +972,7 @@ static bool validate_program(ImageCodec *codec, Diagnostic *diag)
         }
     }
     for (size_t i = 0; i < program->functions.count; ++i) {
-        const Function *fn = program->functions.data[i];
+        Function *fn = program->functions.data[i];
         size_t registers = (size_t)fn->register_count;
         size_t words = registers ? (registers + 63) / 64 : 1;
         if (registers > 65536 || fn->scope_depth > 1024 || fn->result == TYPE_INFER ||
@@ -936,7 +1017,8 @@ static bool validate_program(ImageCodec *codec, Diagnostic *diag)
             return false;
         }
     }
-    return program_callbacks(program, program->entry, program->lifecycle, false, diag);
+    return program_prepare_lifecycles(program, diag) &&
+           program_callbacks(program, program->entry, program->lifecycle, false, diag);
 }
 
 static bool prepare_modules(ImageCodec *codec)
@@ -969,27 +1051,69 @@ static bool prepare_modules(ImageCodec *codec)
     return true;
 }
 
+static uint32_t image_version(const Program *program)
+{
+    for (size_t i = 0; i < program->functions.count; ++i) {
+        if (program->functions.data[i]->default_count) return DEFAULT_IMAGE_VERSION;
+    }
+    for (size_t i = 0; i < program->types.count; ++i) {
+        const RecordShape *shape = program->types.data[i].shape;
+        if (shape && shape->method_count) return RECEIVER_IMAGE_VERSION;
+    }
+    return IMAGE_VERSION;
+}
+
 static bool image_body(ImageCodec *codec)
 {
     Program *program = codec->program;
-    uint32_t version = u32(codec, IMAGE_VERSION);
+    uint32_t version = u32(codec, codec->input ? 0 : image_version(program));
     uint32_t native_count = u32(codec, NATIVE_COUNT);
-    uint32_t opcode_count = u32(codec, OP_COUNT);
+    uint32_t opcode_count = u32(codec, version == DEFAULT_IMAGE_VERSION ? OP_COUNT : OP_JUMP_BOUND);
     uint32_t type_count = u32(codec, TYPE_BUILTIN_COUNT);
     uint32_t flags = u32(codec, program->debug_info ? IMAGE_DEBUG : 0);
     bool version_3 = version == VERSION_3_IMAGE_VERSION;
-    uint32_t expected_natives = version_3 ? VERSION_3_NATIVE_COUNT : NATIVE_COUNT;
+    // Older v4 and v5 images record the sizes of the tables that wrote them.
+    // The entries themselves still have to pass native, opcode and type validation.
+    static const struct { uint32_t natives, types; } historical_tables[] = {
+        {NATIVE_NINEPATCH, TYPE_NINEPATCH},
+        {919, 107},
+        {922, 109}, {932, 109}, {936, 109},
+        {949, 111}, {950, 111}, {952, 111}, {957, 111}, {962, 111}, {964, 111},
+        {969, 111}, {970, 111}, {973, 111}, {976, 111}, {978, 111}, {984, 111},
+        {987, 111}, {989, 111},
+        {992, 113}, {995, 113}, {999, 113}, {1003, 113}, {1004, 113}, {1006, 113},
+        {1007, 113}, {1010, 113}, {NATIVE_FONT_CREATE, 113}, {1013, 113}, {1015, 113},
+        {1016, 113}, {1017, 113}, {NATIVE_INPUT_MOUSE_CANCELED, 113},
+        {NATIVE_SCENE_GET, 113}, {1021, 113}, {NATIVE_SYSTEM_START_INSTANCE, 113},
+        {NATIVE_INPUT_DROPPED_FILES, 113}, {NATIVE_STATIC_VEC2_LENGTH, 113}, {1052, 113}, {1053, 113}, {1075, 113},
+        {NATIVE_DRAW_TEXT, TYPE_BUILTIN_COUNT},
+        {NATIVE_DRAW_ROUNDED_RECT, TYPE_BUILTIN_COUNT},
+        {NATIVE_CAMERA_BOUNDS, TYPE_BUILTIN_COUNT},
+    };
+    bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
+        native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT;
+    if (!version_3 && !valid_tables) {
+        for (size_t i = 0; i < sizeof historical_tables / sizeof *historical_tables; ++i) {
+            if (historical_tables[i].natives == native_count && historical_tables[i].types == type_count) {
+                valid_tables = true;
+                break;
+            }
+        }
+    }
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
-        opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
-    uint32_t expected_types = version_3 ? VERSION_3_BUILTIN_TYPE_COUNT : TYPE_BUILTIN_COUNT;
-    if ((!version_3 && version != IMAGE_VERSION) ||
-        native_count != expected_natives || !valid_opcodes ||
-        type_count != expected_types || flags > IMAGE_DEBUG) {
+        version == DEFAULT_IMAGE_VERSION ? opcode_count == OP_COUNT :
+        opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_JUMP_BOUND;
+    if ((!version_3 && version != IMAGE_VERSION && version != RECEIVER_IMAGE_VERSION &&
+         version != DEFAULT_IMAGE_VERSION) ||
+        !valid_tables || !valid_opcodes || flags > IMAGE_DEBUG) {
         return fail(codec, "compiled image version or VM instruction set does not match this player");
     }
     codec->native_count = native_count;
     codec->opcode_count = opcode_count;
+    codec->type_count = type_count;
     codec->version_3 = version_3;
+    codec->receiver_methods = version >= RECEIVER_IMAGE_VERSION;
+    codec->parameter_defaults = version == DEFAULT_IMAGE_VERSION;
     program->debug_info = (flags & IMAGE_DEBUG) != 0;
     if (!IMAGE_VECTOR(codec, program->order, 60) || program->order.count > MODULE_LIMIT ||
         !IMAGE_VECTOR(codec, program->types, 17) || !IMAGE_VECTOR(codec, program->constants, 4) ||

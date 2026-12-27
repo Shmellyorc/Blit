@@ -55,6 +55,20 @@ index := 3
 print(math.wrap(index + 1, 0, 4))
 ```
 
+### Round decimal measurements
+
+Pass the number of decimal places you need for a speed, time or position.
+Precision ranges from 0 through 15. It defaults to zero.
+
+```blit
+import math
+
+assert(math.round(1004.23543, 2) == 1004.24)
+assert(math.floor(-1004.23543, 2) == -1004.24)
+assert(math.trunc(-1004.23543, 2) == -1004.23)
+assert(vec2(12.34567, 98.76543).round(2) == vec2(12.35, 98.77))
+```
+
 ## Random
 
 ### Reproduce a roll
@@ -299,6 +313,26 @@ time.start(clock)
 await clock.finished
 print("Turn over")
 free(clock)
+```
+
+### Restart a cooldown
+
+Create a stopped timer for an ability cooldown. Starting an already running
+timer replaces its deadline. Check its running state to decide whether the
+ability is ready, then await the borrowed completion signal. Free the timer
+when its owning ability is removed.
+
+```blit
+import time
+
+cooldown := time.timer(0.2)
+assert(not cooldown.running)
+time.start(cooldown)
+assert(cooldown.running)
+time.start(cooldown, 0.05)
+await cooldown.finished
+assert(not cooldown.running)
+free(cooldown)
 ```
 
 ### Keep menus responsive

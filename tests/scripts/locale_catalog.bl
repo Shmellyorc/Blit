@@ -1,6 +1,7 @@
 import locale
 import archive
 import font
+import image
 import fs
 
 assert(count(locale.system_language()) > 0)
@@ -113,4 +114,18 @@ fs.remove("catalog.blpack")
 locale.use("fr")
 assert(locale.text("welcome", labels) == "Bienvenue, Mélanie.")
 free(labels)
+locale.use("en")
+sheet := image.create(5, 7, #ff00ff)
+for y in 1..6 then
+    for x in 1..4 then image.set_pixel(sheet, x, y, #eeffdd) end
+end
+face := font.from_image(sheet, "M", spacing = 0)
+free(sheet)
+locale.set_font("en", face)
+free(face)
+retained := locale.font()
+assert(retained != nil and font.measure("MM", vec2(0, 0), font = retained, size = 25).x == 30)
+free(retained)
+locale.set_font("en")
+assert(locale.font() == nil)
 print("locale catalogs and ICU formatting verified")

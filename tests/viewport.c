@@ -57,5 +57,21 @@ int main(void)
     CHECK(source.y == 1 && destination.width == 320 && destination.height == 179);
     CHECK(!viewport_set(&view, 320, 180, 0, 179, VIEWPORT_FIT));
     CHECK(view.pixel_width == 321);
+
+    // A 1280×720 drawable on a 2× display receives a pointer in 640×360 window units.
+    Viewport world, ui;
+    CHECK(viewport_set(&world, 160, 90, 1280, 720, VIEWPORT_PIXEL_PERFECT));
+    CHECK(viewport_set(&ui, 640, 360, 1280, 720, VIEWPORT_PIXEL_PERFECT));
+    pixels = viewport_window_to_pixels(&ui, (Vec2){640, 360}, (Vec2){80, 45});
+    CHECK(pixels.x == 160 && pixels.y == 90);
+    logical = viewport_from_pixels(&ui, pixels);
+    CHECK(logical.x == 80 && logical.y == 45 && viewport_contains(&ui, pixels));
+    logical = viewport_from_pixels(&world, pixels);
+    CHECK(logical.x == 20 && logical.y == 11.25);
+    CHECK(viewport_set(&ui, 640, 360, 1280, 800, VIEWPORT_FIT));
+    pixels = viewport_window_to_pixels(&ui, (Vec2){640, 400}, (Vec2){80, 19.5});
+    CHECK(!viewport_contains(&ui, pixels));
+    logical = viewport_from_pixels(&ui, pixels);
+    CHECK(logical.y == -0.5);
     return 0;
 }

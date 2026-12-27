@@ -19,7 +19,10 @@ static void parse_valid(void)
         "fn f(left : number, right) -> number return left + right * 2 end\n"
         "for i in reverse 2..10 step 2 then\n"
         "  if i > 5 and not false then print(f(right = i, left = 1))\n"
-        "  else if i == 2 then break else continue end end // comment\n";
+        "  else if i == 2 then break else continue end end // comment\n"
+        "if true then else\r\n"
+        "    if false then end\r\n"
+        "end\n";
     Source source = {.path = "frontend.bl", .data = script, .length = strlen(script)};
     Arena arena = {0};
     Types types = {0};
@@ -43,11 +46,16 @@ static void parse_valid(void)
     REQUIRE(loop->as.loop.stop->kind == AST_INTEGER);
     Node *branch = loop->as.loop.body;
     REQUIRE(branch->as.branch.condition->as.binary.op == TOK_AND);
-    REQUIRE(branch->as.branch.no->kind == AST_IF);
+    REQUIRE(!branch->as.branch.no && branch->as.branch.else_if && branch->as.branch.else_if->kind == AST_IF);
     Node *inner_call = branch->as.branch.yes->as.expression->as.call.arguments->value;
     REQUIRE(text_equal(inner_call->as.call.arguments->name, text_from_cstr("right")));
     REQUIRE(text_equal(inner_call->as.call.arguments->next->name, text_from_cstr("left")));
-    REQUIRE(loop->next == NULL);
+    Node *outer = loop->next;
+    REQUIRE(outer && outer->kind == AST_IF && !outer->next && !outer->as.branch.else_if);
+    Node *inner = outer->as.branch.no;
+    REQUIRE(inner && inner->kind == AST_IF && !inner->next && !inner->as.branch.yes && !inner->as.branch.no);
+    REQUIRE(inner->span.end == strlen(script) - strlen("\r\nend\n"));
+    REQUIRE(outer->span.end == strlen(script) - 1);
     arena_destroy(&arena);
     types_destroy(&types);
 }

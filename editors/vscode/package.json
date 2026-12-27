@@ -2,8 +2,9 @@
   "name": "blit",
   "displayName": "Blit",
   "description": "Language, formatting, and debugging support for Blit.",
-  "version": "0.2.1",
-  "publisher": "blit-language",
+  "version": "0.3.0",
+  "publisher": "Shmellyorc",
+  "icon": "icons/blit-extension.png",
   "license": "MIT",
   "engines": {
     "vscode": "^1.90.0"
@@ -15,12 +16,30 @@
     "vscode-languageclient": "9.0.1"
   },
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": "blit.project",
+        "url": "./schemas/blit.project.schema.json"
+      },
+      {
+        "fileMatch": [],
+        "url": "@blit_project_schema_url@"
+      }
+    ],
     "languages": [
+      {
+        "id": "json",
+        "filenames": ["blit.project"]
+      },
       {
         "id": "blit",
         "aliases": ["Blit", "blit"],
         "extensions": [".bl"],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/blit-file-light.svg",
+          "dark": "./icons/blit-file.svg"
+        }
       }
     ],
     "grammars": [

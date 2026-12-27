@@ -1,0 +1,146 @@
+import canvas
+import draw
+import image
+import tilemap
+
+fn box(x : number, y : number, w : number, h : number, ink : color)
+    draw.rect(rect(x, y, w, h), ink)
+end
+
+fn tree(x : number, y : number)
+    box(x - 9, y - 3, 22, 4, #284836)
+    box(x - 3, y - 16, 7, 16, #37283a)
+    box(x - 2, y - 9, 2, 8, #a35c37)
+    for i in 10 then
+        px := x + i * 13 % 17 - 8
+        py := y - 12 - i * 7 % 9 - i
+        draw.circle(vec2(px, py), 8, #162938)
+        draw.circle(vec2(px, py - 1), 7, #165152)
+        draw.circle(vec2(px - 1, py - 3), 5, #32805a)
+        draw.circle(vec2(px - 3, py - 5), 3, #79a545)
+        box(px - 4, py - 7, 3, 2, #add343)
+        box(px - 1, py - 4, 2, 2, #a1c23e)
+        box(px + 1, py - 2, 3, 1, #527e36)
+        box(px + 3, py + 2, 2, 1, #418644)
+    end
+end
+
+fn fence(x : number, y : number)
+    box(x, y - 2, 33, 4, #59623a)
+    box(x, y - 7, 32, 4, #513239)
+    box(x, y - 7, 32, 2, #d58244)
+    for i in 4 then
+        box(x + i * 10, y - 11, 4, 11, #56313a)
+        box(x + i * 10, y - 11, 3, 8, #ad6038)
+        box(x + i * 10, y - 11, 4, 2, #ffca6e)
+    end
+end
+
+fn cabin(x : number, y : number)
+    box(x - 2, y - 33, 69, 37, #454332)
+    box(x, y - 33, 64, 33, #311f32)
+    for i in 7 then
+        box(x + 2, y - 30 + i * 4, 60, 3, #af5736)
+        box(x + 2, y - 30 + i * 4, 60, 1, #e4924b)
+    end
+    for i in 2 then
+        px := x + 6 + i * 39
+        box(px - 2, y - 20, 17, 15, #582c32)
+        box(px, y - 19, 13, 12, #271f32)
+        box(px + 1, y - 18, 10, 9, #ffb344)
+        box(px + 1, y - 18, 10, 4, #ffeb83)
+        box(px + 5, y - 18, 2, 10, #562e38)
+        box(px, y - 14, 12, 2, #562e38)
+        box(px - 2, y - 6, 16, 2, #ffbf6c)
+    end
+    box(x + 23, y - 22, 18, 22, #2b1e30)
+    box(x + 25, y - 20, 14, 19, #753831)
+    box(x + 35, y - 10, 2, 2, #ffe68b)
+    box(x + 21, y, 22, 3, #f1bb73)
+    box(x + 19, y + 4, 26, 3, #c8844a)
+    box(x + 47, y - 61, 9, 14, #58313c)
+    box(x + 46, y - 62, 11, 3, #ce7950)
+    for row in 7 then
+        py := y - 54 + row * 4
+        px := x + 4 - row * 2
+        box(px - 2, py - 2, 60 + row * 4, 8, #392035)
+        for j in 14 + row then
+            box(px + j * 4, py, 4, 4, #af3731)
+            box(px + j * 4, py, 3, 3, #e66132)
+            box(px + j * 4, py, 1, 3, #ff9950)
+        end
+    end
+    box(x - 8, y - 25, 80, 2, #ffa256)
+end
+
+map := tilemap.load("grove.ldtk")
+picture := canvas.create(256, 128)
+draw.target(picture)
+draw.clear(#73a047)
+for i in 1600 then
+    x := (i * 103 + i * i % 277) % 256
+    y := (i * 29 + i * i % 391) % 128
+    box(x, y, 2, 2, #5f913b)
+    box(x + 2, y, 2, 1, #aec54a)
+    if i % 16 == 0 then
+        box(x, y - 2, 3, 2, #ff8231)
+        box(x + 1, y - 3, 1, 2, #ffeda0)
+    end
+end
+for x in 256 then
+    y := 79 + x * 31 % 4
+    if x > 80 then y += (x - 80) / 7 end
+    box(x, y, 1, 17, #d19d56)
+    box(x, y + 2, 1, 12, #ebbc70)
+    box(x, y + x * 23 % 13, 2, 1, #ffda81)
+end
+
+// The LDtk IntGrid marks the water. Use neighboring cells to find both banks.
+for y in 8 then
+    for x in 16 then
+        if not tilemap.solid(map, x, y, "Stream") then continue end
+        box(x * 16, y * 16, 16, 16, #2186a8)
+        for i in 7 then
+            box(x * 16 + i * 7 % 12, y * 16 + i * 5 % 15, 4, 1, #5ac3bf)
+        end
+        for bank_index in 2 then
+            side := bank_index * 2 - 1
+            if tilemap.solid(map, x + side, y, "Stream") then continue end
+            bank := x * 16 + 6 + side * 7
+            box(bank, y * 16, 5, 16, #304655)
+            box(bank + 2 * side, y * 16, 4, 16, #885338)
+            box(bank + 3 * side, y * 16, 3, 16, #b8c948)
+        end
+    end
+end
+
+// The map lists the scenery from back to front.
+objects := tilemap.entities(map, "Scenery")
+for object in objects then
+    x := object.position.x
+    y := object.position.y
+    if object.identifier == "Cabin" then
+        cabin(x, y)
+    else if object.identifier == "Tree" then
+        tree(x, y)
+    else if object.identifier == "Fence" then
+        fence(x, y)
+    else if object.identifier == "Bridge" then
+        box(x, y - 17, 48, 31, #37273a)
+        for i in 12 then
+            box(x + 4 * i, y - 16, 3, 27, #b87042)
+            box(x + 4 * i, y - 15, 2, 22, #eeae60)
+        end
+        fence(x, y - 11)
+        fence(x + 16, y - 11)
+        fence(x, y + 13)
+        fence(x + 16, y + 13)
+    end
+end
+draw.target(nil)
+frame := canvas.to_image(picture)
+image.save(frame, "signal.webp", lossless = true)
+free(frame)
+free(objects)
+free(picture)
+free(map)

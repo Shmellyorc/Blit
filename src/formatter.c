@@ -157,12 +157,13 @@ static bool needs_space(TokenKind previous, TokenKind current, bool prefix)
     return current != TOK_LPAREN || previous != TOK_FN;
 }
 
-static bool write_tokens(Formatter *fmt, const SyntaxSpans *operators, Diagnostic *diag)
+static bool write_tokens(Formatter *fmt, const SourceLayout *layout, Diagnostic *diag)
 {
     Lexer lexer = {.source = fmt->source, .diag = diag};
     Token previous = {TOK_EOF, {0, 0}};
     bool prefix = false;
     size_t operator_index = 0;
+    size_t receiver_index = 0;
     for (;;) {
         Token token = lexer_next(&lexer);
         if (token.kind == TOK_ERROR || !write_trivia(fmt, previous.span.end, token.span.start)) {
@@ -174,15 +175,18 @@ static bool write_tokens(Formatter *fmt, const SyntaxSpans *operators, Diagnosti
         if (closing(token.kind) || token.kind == TOK_STRING_END || token.kind == TOK_STRING_MIDDLE) {
             --fmt->group_depth;
         }
-        if (!begin_content(fmt, token.span.start, needs_space(previous.kind, token.kind, prefix)) ||
+        bool receiver_modifier = receiver_index < layout->receiver_modifiers.count &&
+                                 layout->receiver_modifiers.data[receiver_index].start == token.span.start;
+        if (receiver_modifier) ++receiver_index;
+        if (!begin_content(fmt, token.span.start, receiver_modifier || needs_space(previous.kind, token.kind, prefix)) ||
             !string_builder_append(&fmt->output, token_text(fmt->source, token))) {
             return false;
         }
         if (opening(token.kind) || token.kind == TOK_STRING_START || token.kind == TOK_STRING_MIDDLE) {
             ++fmt->group_depth;
         }
-        prefix = operator_index < operators->count &&
-                 operators->data[operator_index].start == token.span.start;
+        prefix = operator_index < layout->prefix_operators.count &&
+                 layout->prefix_operators.data[operator_index].start == token.span.start;
         if (prefix) {
             ++operator_index;
         }
@@ -217,7 +221,7 @@ bool format_source(const Source *source, FormatOptions options, Diagnostic *diag
     Arena arena = {0};
     Types types = {0};
     Node *statements = NULL;
-    bool ok = parse_source_layout(source, &arena, &types, diag, &statements, &layout);
+    bool ok = parse_source_options(source, &arena, &types, diag, &statements, (SourceParseOptions){.layout = &layout});
     types_destroy(&types);
     arena_destroy(&arena);
     Formatter fmt = {.source = source, .options = options};
@@ -227,11 +231,12 @@ bool format_source(const Source *source, FormatOptions options, Diagnostic *diag
             qsort(layout.prefix_operators.data, layout.prefix_operators.count,
                   sizeof *layout.prefix_operators.data, compare_spans);
         }
-        ok = (!layout.blocks.count || fmt.events) && write_tokens(&fmt, &layout.prefix_operators, diag);
+        ok = (!layout.blocks.count || fmt.events) && write_tokens(&fmt, &layout, diag);
     }
     free(fmt.events);
     free(layout.blocks.data);
     free(layout.prefix_operators.data);
+    free(layout.receiver_modifiers.data);
     if (!ok) {
         string_builder_destroy(&fmt.output);
         diagnostic_set(diag, source, (Span){0}, "BL0001", "cannot allocate formatted source");

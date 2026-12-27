@@ -1,0 +1,16 @@
+import window
+import input
+import draw
+
+window.create(320, 180, "My Game")
+x := 144.0
+
+fn update(dt : float)
+    if input.key_down("Left") then x -= 120 * dt end
+    if input.key_down("Right") then x += 120 * dt end
+end
+
+fn draw()
+    draw.clear(#101625)
+    draw.rect(rect(x, 74, 32, 32), #ff912d)
+end

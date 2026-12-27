@@ -30,15 +30,14 @@ easing.curve LINEAR advances evenly. IN, OUT and IN_OUT apply a curve at the sta
 tween.state Check whether a timeline is idle, running or paused. Distinguish natural completion from cancellation or an explicit stop.
 tilemap.projection ORTHOGONAL lays tiles out in rows and columns. ISOMETRIC projects the grid onto diagonal screen axes.
 tilemap.format AUTO detects the map format. Select LDTK or TILED to require the corresponding importer.
-tilemap.layer_kind Branch on the imported layer type before reading tiles, generated tiles, integer cells, entities, background images or grouped layers.
+tilemap.layer_type Branch on the imported layer type before reading tiles, generated tiles, integer cells, entities, background images or grouped layers.
+tilemap.layer_kind Compatibility alias for tilemap.layer_type.
 tilemap.entity_kind Distinguish ordinary entities and tile objects from text and geometric shapes. A polygon closes its last edge while a polyline remains open.
 tilemap.navigation_block Select which cells block navigation. OCCUPIED blocks tiles, EMPTY blocks gaps, SOLID checks collision shapes and NEVER adds no blocked cells.
 pathfinding.corners For a diagonal move, STRICT requires both side cells to be open, ONE_OPEN requires at least one and ALLOW ignores both side cells.
 particles.shape_type Set the emission region. POINT starts particles at one location. RECT, CIRCLE and POLYGON spread them across the selected shape.
 particles.primitive Choose rectangles or circles for drawing particles. The primitive is independent of the emitter shape.
 particles.collision_mode Disable collision response, bounce a particle on contact or remove it on impact.
-ui.align Position a control at the start, center or end of a layout axis. STRETCH uses the available space along that axis.
-ui.control Scope a theme rule to one control type, such as BUTTON or LABEL. Use ALL for a shared default across controls.
 grid.connectivity CARDINAL visits north, east, south and west. ALL includes the four diagonal neighbors as well.
 scene.transition_type Select the visual effect between two scene canvases. CROSSFADE mixes them, WIPE reveals the next canvas and SLIDE moves the view.
 scene.direction Choose the axis and direction of a directional scene transition. For example, RIGHT moves a wipe toward the right edge.
@@ -48,3 +47,6 @@ ws.state Wait for OPEN before sending messages. CLOSING means shutdown has start
 ws.message_kind Branch on the received message type before interpreting the data as text, a binary payload or a close notification.
 net.state Track a peer through connection setup, active communication and disconnection. A disconnect in progress differs from a fully disconnected peer.
 locale.plural_form Select the translation variant for a quantity. The locale decides which numbers belong to each category, so the same count can select different forms in different languages.
+patch.mode Use NINE for four corners and four edges. HORIZONTAL and VERTICAL use two caps on the selected axis and disregard the perpendicular borders.
+patch.fill Choose STRETCH to resize a region, TILE to repeat original source pixels with a cropped final tile or NONE to omit the region.
+canvas.resolution Select window density for sub-logical-pixel motion or fixed resolution for an intentional pixel grid.

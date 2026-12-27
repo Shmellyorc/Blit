@@ -14,10 +14,12 @@ typedef struct RecordFactory {
 } RecordFactory;
 
 typedef struct {
-    const Field *fields;
-    const RecordShape *shape;
+    Field *fields;
+    RecordShape *shape;
     uint32_t *default_functions;
+    DefaultCheck inclusion;
     DefaultCheck check;
+    bool includes_fields;
     RecordFactory *factories;
 } RecordDefinition;
 
@@ -32,6 +34,7 @@ typedef struct Symbol {
     bool constant;
     bool exported;
     RecordDefinition *record;
+    Text literal;
     struct Symbol *next;
 } Symbol;
 
@@ -51,6 +54,8 @@ struct Module {
     Symbol *symbols;
     Module *next;
     uint32_t initializer;
+    uint32_t shared_enter; // Function index plus one.
+    uint32_t shared_exit;
     size_t order_index;
     uint32_t global_first;
     uint32_t global_count;
@@ -90,7 +95,7 @@ typedef struct {
 
 typedef enum {
     SEMANTIC_VALUE, SEMANTIC_FUNCTION, SEMANTIC_TYPE, SEMANTIC_MEMBER,
-    SEMANTIC_MODULE, SEMANTIC_IMPORT_PATH,
+    SEMANTIC_MODULE, SEMANTIC_IMPORT_PATH, SEMANTIC_ASSET_PATH,
 } SemanticKind;
 
 typedef struct {
@@ -99,17 +104,22 @@ typedef struct {
     const Source *target;
     Span target_span;
     Text name;
+    Text documentation;
+    const NativeConstant *constant;
+    const struct NativeAssetPath *asset_path;
+    Text asset_root;
     Type type;
     Type receiver_type;
     Type factory_owner;
     Type enum_conversion;
-    unsigned receiver_ui_kind;
     SemanticKind kind;
     uint32_t callable;
     size_t visible_until;
     bool native;
     bool declaration;
     bool exported;
+    bool record_field;
+    bool receiver_method;
 } SemanticReference;
 
 typedef struct {
@@ -132,6 +142,8 @@ typedef enum {
     SCENE_PAUSE = LIFECYCLE_COUNT, SCENE_RESUME, SCENE_CALLBACK_COUNT
 } SceneCallback;
 
+enum { SHARED_ENTER = 1, SHARED_EXIT = 2 };
+
 typedef struct {
     Arena arena;
     Types types;
@@ -153,6 +165,8 @@ typedef struct {
     size_t borrowed_types;
     bool borrowed_root;
     bool analyze;
+    bool analyze_assets;
+    bool discover_members;
     bool recover_syntax;
     bool debug_info;
     bool from_image;
@@ -161,6 +175,7 @@ typedef struct {
 bool program_load(Program *program, const char *entry, const char *root, Diagnostic *diag);
 bool program_compile(Program *program, Diagnostic *diag);
 bool program_compile_modules(Program *program, Diagnostic *diag);
+bool program_prepare_lifecycles(Program *program, Diagnostic *diag);
 bool program_scene_callbacks(const Program *program, Module *module,
                              const Symbol *callbacks[SCENE_CALLBACK_COUNT], Diagnostic *diag);
 bool program_callbacks(const Program *program, Module *module, const Symbol **callbacks,

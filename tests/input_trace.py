@@ -40,7 +40,6 @@ input.poll()
 assert(not input.key_down("Space") and input.key_released("Space"))
 """
 
-
 def run(*args, expected=0):
     result = subprocess.run(args, cwd=project, env=env, capture_output=True, text=True, timeout=15)
     assert result.returncode == expected, result
@@ -85,7 +84,8 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
         entry.unlink()
         assert run(game, "--blit-replay-input", trace).stdout == expected
 
-    entry.write_text("import input\nimport time\ninput.poll()\nawait time.wait(0.025)\ninput.poll()\n")
+    recorded_check = "import input\nimport time\ninput.poll()\nawait time.wait(0.025)\ninput.poll()\n"
+    entry.write_text(recorded_check)
     recorded = project / "recorded.inp"
     run(blit, "--virtual-time", "--record-input", recorded, entry)
     output = recorded.read_bytes()
@@ -94,7 +94,81 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
     assert frame.unpack_from(output, 12 + frame.size) == (25000000,) + (0,) * 9
     run(blit, "--virtual-time", "--replay-input", recorded, entry)
 
+    def shortcut_frame(*edges):
+        return frame.pack(16666667, len(edges), 0, 0, 0, 0, 0, 0, 0, 0) + b"".join(
+            struct.pack("<BHHB", kind, key, modifiers, 0) for kind, key, modifiers in edges
+        )
+
+    # SDL scancodes 29, 22, 224 and 227 are Z, S, Left Ctrl and Left GUI.
+    ctrl, gui = 0x0040, 0x0400
+    shortcut_trace = project / "shortcuts.inp"
+    shortcut_trace.write_bytes(
+        magic
+        + shortcut_frame((1, 224, ctrl), (1, 29, ctrl), (2, 29, ctrl), (2, 224, 0))
+        + shortcut_frame((1, 29, 0), (2, 29, 0))
+        + shortcut_frame((1, 227, gui), (1, 22, gui), (2, 22, gui), (2, 227, 0))
+    )
+    entry.write_text("""import input
+input.poll()
+assert(not input.key_down("Left Ctrl") and input.key_pressed("Z", shortcut = true))
+input.poll()
+assert(input.key_pressed("Z") and not input.key_pressed("Z", shortcut = true))
+input.poll()
+assert(not input.key_down("Left GUI") and input.key_pressed("S", shortcut = true))
+print("Shortcut modifiers verified")
+""", encoding="utf-8")
+    assert run(blit, "--virtual-time", "--replay-input", shortcut_trace, entry).stdout == "Shortcut modifiers verified\n"
+
+    def events(*items, position=None):
+        x, y = position or (0, 0)
+        return frame.pack(16666667, len(items), int(position is not None), 0, x, y, 0, 0, 0, 0) + b"".join(items)
+
+    def key_actions(code, modifiers=0, extra=b""):
+        press = struct.pack("<BHHB", 1, code, modifiers, 0)
+        release = struct.pack("<BHHB", 2, code, modifiers, 0)
+        return (press, extra, release) if extra else (press, release)
+
+    def key_event(code, modifiers=0, extra=b""):
+        return events(*key_actions(code, modifiers, extra))
+
+    composition_trace = project / "composition.inp"
+    marked = "日本".encode()
+    marked_event = struct.pack("<BHii", 7, len(marked), 1, 1) + marked
+    commit = struct.pack("<BH", 5, len(marked)) + marked
+    composition_frames = events(marked_event) + events() + key_event(40, extra=commit) + key_event(40)
+    composition_trace.write_bytes(b"BLITINPT\x02\0\0\0" + composition_frames)
+    entry.write_text("""
+import input
+input.poll()
+edit := input.text_editing()
+assert(edit.text == "日本" and edit.start == 1 and edit.length == 1)
+assert(input.text() == "")
+free(edit)
+input.poll()
+assert(input.text() == "")
+input.poll()
+assert(input.text() == "日本" and input.key_pressed("Return"))
+edit = input.text_editing()
+assert(edit.text == "" and edit.start == -1 and edit.length == -1)
+free(edit)
+input.poll()
+assert(input.text() == "" and input.key_pressed("Return"))
+print("Composition replay verified")
+""", encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", composition_trace, entry)
+    assert result.stdout == "Composition replay verified\n" and not result.stderr, result
+    if "--no-package" not in sys.argv:
+        player = executable(run(blit, "build", "--backend", "vm", entry).stdout.strip())
+        entry.unlink()
+        result = run(player, "--blit-virtual-time", "--blit-replay-input", composition_trace)
+        assert result.stdout == "Composition replay verified\n" and not result.stderr, result
+    bad_composition = project / "bad-composition.inp"
+    bad_composition.write_bytes(magic + composition_frames)
+    result = run(blit, "--replay-input", bad_composition, test, expected=1)
+    assert "input trace has an invalid or truncated frame" in result.stderr
+
     bad = project / "invalid.inp"
+    entry.write_text(recorded_check, encoding="utf-8")
     invalid = (exact[:-1], b"BLITNOPE" + exact[8:],
                magic + frame.pack(0, 1, 0, 0, float("inf"), 0, 0, 0, 0, 0),
                magic + frame.pack(0, 1, 0, 0, 0, 0, 0, 0, 0, 0) + b"\x05\x01\0\xff")

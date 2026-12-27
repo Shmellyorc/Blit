@@ -1,7 +1,9 @@
 import animation
+import blit
 import canvas
 import draw
 import image
+import window
 
 // Seed a gap that fits the wide sheet region best when it is packed clockwise.
 anchor := image.create(1000, 900, #372d35)
@@ -75,4 +77,98 @@ assert(image.get_pixel(result, 12, 2) == #0000ff)
 assert(image.get_pixel(result, 13, 2) == #00000000)
 free(result)
 free(layer)
+
+// Compare every texture-source effect with the equivalent static frame on both filters.
+fn effects(source : any)
+    blit.repeat(source, rect(2, 2, 8, 8))
+    blit.ninepatch(source, rect(14, 2, 8, 8), 1, 1, 1, 1)
+    blit.patch(source, ninepatch(rect(0, 0, 4, 4), rect(1, 1, 1, 1)), rect(26, 2, 8, 8))
+    blit.wave(source, rect(38, 2, 8, 8))
+    blit.distort(source, rect(2, 14, 8, 8), vec2(0.25, 0.5))
+    blit.displace(source, source, rect(14, 14, 8, 8), vec2(0.5, 0.75), map_linear = false)
+    blit.mode7(source, rect(26, 14, 8, 8), vec2(0, 0), 2)
+    corners := [vec2(38, 14), vec2(43, 14), vec2(44, 22), vec2(38, 22)]
+    blit.quad(source, corners)
+    blit.perspective(source, corners)
+    free(corners)
+    positions := [vec2(2, 26), vec2(10, 26), vec2(2, 34)]
+    uv := [vec2(0, 0), vec2(1, 0), vec2(0, 1)]
+    blit.mesh(source, positions, uv)
+    free(positions)
+    free(uv)
+    blit.pixelate(source, rect(14, 26, 8, 8))
+    blit.dissolve(source, rect(26, 26, 8, 8), 0.375, seed = 12)
+    blit.dither(source, rect(38, 26, 8, 8))
+    blit.brightness(source, rect(2, 38, 8, 8), 0.5)
+    blit.contrast(source, rect(14, 38, 8, 8), 0.5)
+    blit.saturation(source, rect(26, 38, 8, 8), 0.5)
+    blit.hue(source, rect(38, 38, 8, 8), 120)
+    blit.channel_mask(source, rect(2, 50, 8, 8), #ff80ffff)
+    blit.outline(source, rect(14, 50, 8, 8), #ffffff)
+    blit.blur(source, rect(26, 50, 8, 8), radius = 1)
+    blit.shadow(source, rect(38, 50, 8, 8), offset = vec2(1, 1), radius = 1)
+    blit.push_mask(source, vec2(6, 64), scale = vec2(2, 2))
+    draw.rect(rect(0, 60, 12, 12), #aaff22)
+    blit.pop_clip()
+end
+
+fn compare(target : canvas, player : animator, still : image, linear : bool)
+    draw.target(target)
+    filter := window.filter.NEAREST
+    if linear then filter = window.filter.LINEAR end
+    canvas.set_filter(target, filter)
+    draw.clear(#00000000)
+    effects(still)
+    draw.blit(still, vec2(22.25, 65), region = rect(0, 0, 2, 3), scale = vec2(-2, 1.5),
+        origin = vec2(0.5, 1), rotation = 90, tint = #ccffdd)
+    expected := canvas.to_image(target)
+    draw.clear(#00000000)
+    effects(player)
+    draw.blit(player, rect(22.25, 65, 8, 9), region = rect(0, 0, 2, 3), scale = vec2(-0.5, 0.5),
+        origin = vec2(0.5, 1), rotation = 90, tint = #ccffdd)
+    actual := canvas.to_image(target)
+    for y in 72 then
+        for x in 48 then
+            assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y))
+        end
+    end
+    free(actual)
+    free(expected)
+end
+
+sheet = image.create(8, 4, #369ccf)
+image.set_pixel(sheet, 0, 0, #00000000)
+image.set_pixel(sheet, 1, 1, #efa05080)
+image.set_pixel(sheet, 5, 2, #ff3333)
+image.set_pixel(sheet, 6, 0, #00000000)
+first_frame := image.slice(sheet, rect(0, 0, 4, 4))
+second_frame := image.slice(sheet, rect(4, 0, 4, 4))
+definition = animation.create(sheet, 4, 4)
+animation.add(definition, "effect", [0, 1])
+sprite = animation.instance(definition, automatic = false)
+free(definition)
+free(sheet)
+animation.play(sprite, "effect")
+target = canvas.create(48, 72, canvas.resolution.FIXED)
+compare(target, sprite, first_frame, false)
+animation.set_frame(sprite, 1)
+compare(target, sprite, second_frame, true)
+free(sprite)
+free(first_frame)
+free(second_frame)
+
+layer = canvas.create(2, 2, canvas.resolution.FIXED)
+draw.target(layer)
+draw.clear(#fa2b40)
+draw.target(target)
+canvas.set_filter(target, window.filter.NEAREST)
+draw.clear(#00000000)
+draw.blit(layer, rect(3, 4, 8, 6))
+draw.blit(layer, rect(0, 0, 0, 6))
+result = canvas.to_image(target)
+assert(image.alpha_bounds(result) == rect(3, 4, 8, 6))
+assert(image.get_pixel(result, 10, 9) == #fa2b40)
+free(result)
+free(layer)
+free(target)
 print("animation drawing verified")

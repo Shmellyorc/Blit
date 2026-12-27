@@ -1,5 +1,6 @@
 import re
 from collections import defaultdict
+from shutil import copyfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from ui import (
@@ -8,8 +9,8 @@ from ui import (
     LIB,
     OUT,
     ROOT,
-    banner,
     button,
+    coastal_hero,
     code,
     link,
     modules,
@@ -96,6 +97,13 @@ PROJECTS = {
     ],
     "Graphics and sound": [
         (
+            "grove",
+            "A forest mill in LDtk",
+            "Read the stream from an IntGrid layer, then place scenery from a separate entity layer. Run the example and open signal.webp to see the result.",
+            "signal", 256, 128,
+        ),
+        ("road", "A Mode 7 road", "Project a striped texture into the distance. Run the example to save the scene as road.webp.", "road", 320, 144),
+        (
             "atlas",
             "Draw a sprite slice",
             "Draw one eligible image slice eight times on a canvas. Open the exported tiles.png to see the row. Atlas placement is automatic and depends on the device.",
@@ -161,11 +169,6 @@ PROJECTS = {
             450,
         ),
         (
-            "ui_showcase",
-            "Receiver controls",
-            "Choose a band and run a scan on a resizable console without localization.",
-        ),
-        (
             "observatory",
             "Observatory Console",
             "Edit the target and start a scan. Press F6 to change languages. This version requires a locale-enabled SDK.",
@@ -176,10 +179,15 @@ PROJECTS = {
     ],
     "Complete games": [
         (
+            "grid_entities/main",
+            "Beacon Crossing",
+            "Use the arrow keys to cross the grid. The player, walkers, guard and sign share one registry. Named dictionary receiver methods handle movement for the actors.",
+        ),
+        (
             "platformer",
             "Signal Ridge",
             "Move with the arrows or A and D. Jump with Space, collect three beacons and reach the relay on an imported course.",
-            "signal",
+            "signal-ridge",
             960,
             576,
         ),
@@ -224,8 +232,10 @@ PROJECTS = {
     ],
 }
 EXTRA = {
+    "grove": ["grove.ldtk"],
+    "grid_entities/main": ["actors.bl", "grid.bl", "blit.project", "README.md"],
     "mine/main": ["miner.bl", "assets/mine.ldtk"],
-    "observatory": ["ui_showcase.bl", "assets/observatory-en.json", "assets/observatory-fr.json"],
+    "observatory": ["assets/observatory-en.json", "assets/observatory-fr.json"],
     "platformer": ["assets/signal-ridge.ldtk"],
     "first-blit": ["hill.webp"],
     "multiplayer/server": ["rules.bl", "client.bl"],
@@ -261,9 +271,48 @@ def files(key):
     return paths
 
 
-def samples():
-    index = banner("Examples", "Start with a sprite or explore a complete game.", "gamepad")
-    showcase = banner("Showcase", "Games and demos from the Blit project.", "ridge")
+WEB_FILES = (
+    "index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm",
+    "blit-unicode.dat.gz", "game.json", "game.blpk", "LICENSES.txt",
+)
+
+
+def copy_browser_game(packages, name):
+    if packages is None or not (packages / name).is_dir():
+        return ""
+    package = packages / name
+    if not all((package / file).is_file() for file in WEB_FILES):
+        raise ValueError(f"Incomplete browser game: {package}")
+    destination = OUT / "play" / name
+    destination.mkdir(parents=True)
+    for file in WEB_FILES:
+        copyfile(package / file, destination / file)
+    return f"/play/{name}/"
+
+
+def showcase_filters(playable):
+    choices = [("all", "All Projects"), ("game", "Games"), ("demo", "Engine Demos")]
+    if playable:
+        choices.append(("browser", "Play in Browser"))
+    controls = "".join(
+        f'<button type="button" class="btn outline" data-filter="{key}" '
+        f'aria-pressed="{str(key == "all").lower()}">{label}</button>'
+        for key, label in choices
+    )
+    return f'<div class="hero-controls" role="group" aria-label="Filter showcase projects" data-showcase-filters hidden>{controls}</div>'
+
+
+def samples(browser_games=None):
+    shortcuts = "".join(
+        link("#" + slug(group), group, "btn outline") for group in PROJECTS
+    )
+    index = coastal_hero(
+        "Examples",
+        "Learn Blit through small, runnable examples. Start with the basics, explore individual engine features or build a complete game.",
+        f'<div class="hero-controls" role="group" aria-label="Example categories">{shortcuts}</div>',
+    )
+    showcase = []
+    playable = False
     (OUT / "source").mkdir()
     for group, projects in PROJECTS.items():
         index += f'<h2 id="{slug(group)}">{group}</h2><div class="samples">'
@@ -287,7 +336,17 @@ def samples():
             card = f"<h3>{title}</h3><p>{desc}</p>"
             index += link(url, image + card)
             if shot and key not in ["first-blit", "window"]:
-                showcase += f'<article class="showcase ruled">{image}<div><h2>{title}</h2><p>{desc}</p><p>Blit project · Source included</p>{button(url, "View source")}</div></article>'
+                kind = "game" if group == "Complete games" else "demo"
+                play = copy_browser_game(browser_games, name)
+                playable |= bool(play)
+                play_link = button(play, "Play in Browser") if play else ""
+                source_link = button(url, "View source", secondary=bool(play))
+                showcase.append(
+                    f'<article class="showcase ruled" data-project-kind="{kind}"'
+                    + (' data-browser-game' if play else '')
+                    + f'>{image}<div><h2>{title}</h2><p>{desc}</p><p>Blit project · Source included</p>'
+                    + f'<div class="showcase-actions">{play_link}{source_link}</div></div></article>'
+                )
             run = "blit " + ("test " if key == "headless.test" else "") + filename + ARGS.get(key, "")
             setup = ""
             if key == "expansion":
@@ -304,7 +363,7 @@ def samples():
                 else "Intermediate"
             )
             content = (
-                banner("Examples", group, "gamepad")
+                coastal_hero("Examples", group)
                 + f"""<article class="reading">
             {link("/examples/#" + slug(group), group)} · {level}<h2>{title}</h2><p>{desc}</p>
             {image}{button(path, "Download source")}<h3>Run the example</h3>
@@ -327,7 +386,7 @@ def samples():
     page(
         "/examples/",
         "Blit examples",
-        "Download complete Blit programs with assets, source, controls and run commands. Explore rendering, audio, UI and multiplayer.",
+        "Download complete Blit programs with assets, source, controls and run commands. Explore rendering, audio, input and multiplayer.",
         index,
         picture="gamepad",
         cls="examples",
@@ -336,6 +395,10 @@ def samples():
         "/showcase/",
         "Made with Blit",
         "See Signal Ridge, Lantern Courier, Switchback Mine and more real games and demonstrations from the Blit project.",
-        showcase,
+        coastal_hero(
+            "Showcase",
+            "Explore games and demonstrations built with Blit. Play available browser games, explore their source code and see what the engine can do.",
+            showcase_filters(playable),
+        ) + "".join(showcase),
         picture="ridge",
     )

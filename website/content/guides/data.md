@@ -12,6 +12,57 @@ print(image.size(tile))
 free(tile)
 ```
 
+Repeated loads of the same image, decoded sound, or font can share their underlying data. Release each returned handle after its last use. Blit manages how long it keeps unused data, and edits to one image handle stay local to that handle.
+
+### Load one sprite independently in two places
+
+You can load the same project image for different actors. Blit can reuse its
+decoded data while each caller owns an independent image handle. Edits to
+one handle stay local. You still free every handle after its final use.
+
+This sample creates its own image file in the project before loading it.
+
+```blit
+import image
+
+original := image.create(8, 8, #1488ff)
+image.save(original, "tile.png")
+free(original)
+
+first := image.load("tile.png")
+second := image.load("tile.png")
+image.set_pixel(first, 0, 0, #ff912d)
+assert(image.get_pixel(second, 0, 0) == #1488ff)
+
+free(first)
+free(second)
+```
+
+The same resource cache can share decoded sounds and fonts internally.
+It manages unused data itself. Keep the handles needed by your game and
+release them when the owning state is finished.
+
+A single owning image binding can also serve every actor that borrows it.
+Keep that binding in a shared module and free it in the module's `exit()`.
+Entities can store a borrowed reference, and freeing an entity leaves the
+shared image available to the others.
+
+```blit
+import image
+
+atlas := image.create(8, 8, #1488ff)
+fn make_food(sprite : image) -> dict
+    return {sprite := sprite}
+end
+
+foods := [make_food(atlas), make_food(atlas)]
+first := remove(foods, 0)
+free(first)
+assert(image.size(foods[0].sprite) == vec2(8, 8))
+free(foods)
+free(atlas)
+```
+
 ### Handle a missing file
 
 A missing path returns nil. Only a successful query produces a dictionary to release.
@@ -28,18 +79,17 @@ else
 end
 ```
 
-### Borrow a child
+### Borrow a stored image
 
-The panel owns its attached label. Use the borrowed child while the panel is alive, then release the panel once.
+The dictionary owns its image. Use the borrowed image while the dictionary
+is alive, then free the dictionary.
 
 ```blit
-import ui
+import image
 
-panel := ui.panel()
-ui.add(panel, ui.label("Ready", name = "status"))
-label := ui.find(panel, "status")
-print(ui.text(label))
-free(panel)
+sprites := {marker := image.create(8, 8, #e8d067)}
+print(image.size(sprites.marker))
+free(sprites)
 ```
 
 ## Resource inspection
@@ -195,6 +245,30 @@ fs.write_text("levels/start.txt", "Spawn")
 names := fs.list("levels")
 print(names)
 free(names)
+```
+
+## Binary primitives
+
+### Encode a level header
+
+Use a fixed-size packed byte array for an external format. Here the level
+number occupies the first two bytes and the score occupies the next four.
+Use the same byte order when reading the file back. If the format requires
+typed fields to be checked automatically, use a checked buffer instead.
+
+```blit
+import binary
+import fs
+
+header := binary.create(6)
+binary.write_u16(header, 0, 3, endian = binary.endian.BIG)
+binary.write_u32(header, 2, 1200, endian = binary.endian.BIG)
+fs.write_bytes("header.bin", header)
+free(header)
+saved := fs.read_bytes("header.bin")
+assert(binary.read_u16(saved, 0, binary.endian.BIG) == 3)
+assert(binary.read_u32(saved, 2, binary.endian.BIG) == 1200)
+free(saved)
 ```
 
 ## Binary primitives / Checked binary buffers

@@ -7,8 +7,8 @@ Compare two sizes before reserving space on a button. This works without opening
 ```blit
 import font
 
-print(font.measure("Play", size = 16))
-print(font.measure("Play", size = 32))
+print(font.measure("Play", vec2(0, 0), size = 16))
+print(font.measure("Play", vec2(0, 0), size = 32))
 ```
 
 ### Check character coverage
@@ -24,95 +24,57 @@ print(font.has_glyph(face, "ß"))
 free(face)
 ```
 
-### Center a title
+### Load a texture font
 
-Measure and draw with the same size. Subtract half the measured width from the screen center.
+Load a saved `.texturefont` with `font.load()` and pass the resulting font to
+`font.measure()` or `draw.text()`. The PNG uses the RGBA value at `(0, 0)`
+as its separator. Enclose each rectangle independently. A tall glyph can
+sit beside two stacked glyphs, and transparent padding works when its RGBA
+value differs from the separator. Check the detected character order and
+sample text in the [Texture Font Editor](/tools/texture-font-editor/).
+
+### Size a dialogue box to its text
+
+Measure with the intended inner width. Use the returned height plus padding
+to draw the background, then pass the inner bounds and the same text options
+to `paint.text`.
 
 ```blit
-import window
-import draw
+import draw as paint
 import font
-
-window.create(320, 180, "Title")
-size := font.measure("Ready", size = 28)
-
-fn draw()
-    draw.clear(#101113)
-    x := 160 - size.x / 2
-    draw.text("Ready", vec2(x, 60), #ffe9c8, size = 28)
-end
-```
-
-## Retained UI
-
-### Build a menu
-
-A container owns its attached controls. Free the root once after inspecting its children.
-
-```blit
-import ui
-
-menu := ui.vbox()
-ui.add(menu, ui.label("Paused"))
-ui.add(menu, ui.button("Continue"))
-print(ui.child_count(menu))
-free(menu)
-```
-
-## Retained UI / UI visuals and values
-
-### Update a slider
-
-Read the value back after changing the volume from 20 to 75.
-
-```blit
-import ui
-
-volume := ui.slider(0, 100, value = 20)
-ui.set_value(volume, 75)
-print(ui.value(volume))
-free(volume)
-```
-
-### Display a score
-
-Create the label once. Change its text as the score increases.
-
-```blit
 import window
-import draw
-import ui
 
-window.create(320, 180, "Score")
-label := ui.label("Score 0")
-ui.set_text(label, "Score 25")
+window.create(320, 180, "Dialogue")
+message := "Follow the river to the old bridge. The path continues on the far bank."
+offer := rect(24, 92, 272, 0)
+measured := font.measure(message, offer, size = 12, line_spacing = 2)
+content := rect(offer.x, offer.y, offer.width, measured.y)
 
 fn draw()
-    draw.clear(#101113)
-    ui.draw(label, vec2(12, 12))
-end
-
-fn exit()
-    free(label)
+    paint.clear(#101113)
+    paint.rect(rect(content.x - 8, content.y - 8, content.width + 16, content.height + 16), #29364e)
+    paint.text(message, content, #f5edcf, size = 12, line_spacing = 2)
 end
 ```
 
-## Retained UI / UI interaction
+### Center a button label
 
-### Respond to a button
-
-Connect the signal before activating the button. This prints `Ready` without a mouse click.
+Use the button rectangle as the text area. `font.align.CENTER` centers
+each line horizontally and places the block in the middle vertically.
 
 ```blit
-import ui
+import draw as paint
+import font
+import window
 
-play := ui.button("Start")
-fn begin()
-    print("Ready")
+window.create(320, 180, "Button")
+button := rect(100, 68, 120, 44)
+
+fn draw()
+    paint.clear(#101113)
+    paint.rect(button, #3956a4)
+    paint.text("Play", button, #ffffff, size = 16, align = font.align.CENTER)
 end
-play.pressed.connect(begin)
-ui.activate(play)
-free(play)
 ```
 
 ## Layered scenes
@@ -131,20 +93,62 @@ fn exit()
 end
 ```
 
-### Add and remove the menu
+### Find and close a unique menu
 
-Run this file with `blit main.bl`. Each flush applies the queued change before the next line.
+Run this file with `blit main.bl`. Use `scene.get` when a screen has a single instance and you want to find it from another part of the game. The handle belongs to the scene manager.
 
 ```blit main.bl
 import scene
 
-menu := scene.add("menu.bl", layer = 10)
+scene.add("menu.bl", layer = 10)
 scene.flush()
-print(scene.alive(menu))
-scene.remove(menu)
+menu := scene.get("menu.bl")
+if menu != nil then
+    scene.remove(menu)
+end
 scene.flush()
-print(scene.alive(menu))
 ```
+
+### Keep gameplay on screen while a menu takes input
+
+Give the world a lower layer than the menu. Setting `input_enabled` to
+false masks input and action queries within the world. The world still draws and updates. Use `active = false` if the
+world should also stop updating, or `visible = false` to hide its draw layer.
+
+Save the next block as `world.bl` beside the `menu.bl` shown above.
+
+```blit world.bl
+fn update(delta : number) -> void
+    print("World tick")
+end
+```
+
+### Open and close the overlay
+
+This host opens the menu, drives one world update and restores world input
+when the menu closes. In a game with the automatic lifecycle, the runtime
+drives scene updates and draws for you.
+
+```blit layered-menu.bl
+import scene
+
+world := scene.add("world.bl", layer = 0)
+menu := scene.add("menu.bl", layer = 10)
+scene.configure(world, input_enabled = false)
+scene.flush()
+scene.update(0.016)
+
+scene.remove(menu)
+scene.configure(world, input_enabled = true)
+scene.flush()
+scene.remove(world)
+scene.flush()
+```
+
+When moving between levels, use `scene.replace` to replace a single world
+instance. HUD and overlay layers can stay in place. To animate the change,
+render the old and new views to separate canvases and composite them with
+`scene.transition`, as shown below.
 
 ## Layered scenes / Canvas transitions
 

@@ -20,8 +20,10 @@ GAMES = {
     "particle-stress": ("particle_stress", "100000 particles and trails verified"),
     "advanced-blit": ("blit_showcase", "animated blit showcase verified"),
     "scene-transitions": ("scene_transitions", "transition showcase exercised all eight effects"),
-    "observatory-console": ("observatory", "observatory scan complete"),
+    "observatory-console": ("observatory", "observatory language switch and scan verified"),
     "switchback-mine": ("mine", "mine digging and room streaming verified"),
+    "tidelight": ("tidelight", "Tidelight pickups, relay, minimap and inventory verified"),
+    "beacon-crossing": ("grid_entities", "Beacon Crossing registry, movement, rendering and removal verified"),
 }
 
 
@@ -42,10 +44,12 @@ def copy_project(project, source_files):
 
 def publish(blit, project, name, source_files, artifact_dir, *, console=False):
     copy_project(project, source_files)
-    data = {"name": name.replace("-", " ").title(), "id": f"org.blit.{name}", "version": "0.2.0"}
+    manifest = project / "blit.project"
+    data = (json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else
+            {"name": name.replace("-", " ").title(), "id": f"org.blit.{name}", "version": "0.2.0"})
     if console:
         data["windows"] = {"console": True}
-    (project / "publish.json").write_text(json.dumps(data), encoding="utf-8")
+    manifest.write_text(json.dumps(data), encoding="utf-8")
     artifact = Path(run([blit, "build"], project).strip())
     install(artifact, artifact_dir / name)
 
@@ -62,7 +66,6 @@ def build_examples(blit, root, output):
             if source == "platformer":
                 files.append((root / "examples/assets/signal-ridge.ldtk", "assets/signal-ridge.ldtk"))
             if source == "observatory":
-                files.append((root / "examples/ui_showcase.bl", "ui_showcase.bl"))
                 files.extend((root / "examples" / asset, asset)
                              for asset in ("assets/observatory-en.json", "assets/observatory-fr.json"))
             publish(blit, work / name, name, files, output)

@@ -218,6 +218,16 @@ int vfs_open(const Vfs *vfs, const char *path, FileMode mode, FileStream *result
     }
 }
 
+int vfs_read_file(const Vfs *vfs, const char *path, size_t limit, FileBytes *result)
+{
+    FileStream stream;
+    int status = vfs_open(vfs, path, FILE_MODE_READ, &stream);
+    if (status) return status;
+    status = file_read(&stream, limit, true, result);
+    int close_status = file_close(&stream);
+    return status ? status : close_status;
+}
+
 int vfs_pin_file(const Vfs *vfs, const char *path, VfsSource *source)
 {
     Location location = lookup(vfs, path);

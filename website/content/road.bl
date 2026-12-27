@@ -1,0 +1,104 @@
+import blit
+import canvas
+import draw
+import image
+import math
+
+fn box(x : number, y : number, w : number, h : number, ink : color)
+    draw.rect(rect(x, y, w, h), ink)
+end
+
+fn palm(x : number, y : number, size : number)
+    draw.line(vec2(x, y), vec2(x + 2, y - size), #371835, 3)
+    draw.line(vec2(x + 1, y), vec2(x + 3, y - size), #bb5441)
+    for i in 7 then
+        side := 1
+        if i % 2 == 1 then side = -1 end
+        for j in 13 then
+            u := j / 12.0
+            px := x + 2 + side * u * (0.53 - i * 0.043) * size
+            py := y - size + (u * u - u * (0.7 + i * 0.14)) * size * 0.58
+            box(px - 1, py, 3, 5 - 3 * u, #151736)
+            box(px - 1, py, 3, 2, #178065)
+            if j % 3 == 1 then box(px, py, 1, 1, #e8b643) end
+        end
+    end
+end
+
+road := canvas.create(1024, 128)
+draw.target(road)
+draw.clear(#ed975b)
+box(376, 0, 272, 128, #f8cf82)
+box(398, 0, 228, 128, #b13556)
+box(398, 0, 228, 64, #fff0cd)
+box(410, 0, 204, 128, #282140)
+box(413, 0, 198, 128, #ffce7b)
+box(416, 0, 192, 128, #434065)
+box(416, 0, 192, 64, #49476b)
+box(478, 0, 3, 55, #fff0c7)
+box(544, 0, 3, 55, #fff0c7)
+for i in 70 then
+    box(422 + i * 73 % 181, i * 31 % 128, 1, 4, #3e3f61)
+end
+
+screen := canvas.create(320, 144)
+draw.target(screen)
+blit.gradient(rect(0, 0, 320, 74), #4814a4, #ff6b65, finish = vec2(0, 1))
+blit.gradient(rect(0, 39, 320, 35), #ed5282, #ffe780, finish = vec2(0, 1))
+for i in 86 then
+    box(i * 47 % 320, 20 + i * 19 % 39, 3 + i % 24, 1 + i % 3, #ffbc8760)
+end
+draw.circle(vec2(129, 56), 19, #ffed9a)
+for i in 6 then box(109, 54 + 3 * i, 40, 1, #ff965e) end
+for x in 320 then
+    y := 49 + math.sin(x * 0.091) * 6 + math.sin(x * 0.21) * 2 + math.sin(x * 0.032) * 9 + math.sin(x * 1.2)
+    box(x, y, 1, 76 - y, #a13f82)
+    box(x, y + 3, 1, 76 - y, #6c326d)
+    box(x, y + 7, 1, 76 - y, #392354)
+end
+box(0, 70, 320, 74, #feb560)
+blit.mode7(road, rect(0, 74, 320, 70), vec2(512, 0), 38, horizon = 0, focal = 92)
+for i in 14 then
+    palm(150 - i * i, 72 + i, 6 + i * i / 3)
+    palm(170 + i * i, 72 + i, 6 + i * i / 3)
+end
+
+for y in 34 then
+    width := math.min(30, 15 + y * 1.2)
+    if y > 28 then width -= y - 28 end
+    box(160 - width, 99 + y, width * 2, 1, #1a132b)
+end
+box(130, 126, 60, 8, #24152c)
+box(134, 131, 10, 6, #140f23)
+box(176, 131, 10, 6, #140f23)
+box(144, 100, 32, 2, #ffbd7b)
+for y in 10 then
+    box(144 - y, 102 + y, 32 + y * 2, 1, #f42f44)
+    box(146 - y, 102 + y, 28 + y * 2, 1, #231939)
+    box(148 - y, 103 + y, 24 + y * 2, 1, #474670)
+    box(161 - y, 103 + y, 7, 1, #7a7192)
+end
+box(132, 112, 56, 16, #bb143b)
+box(132, 112, 56, 3, #ff543d)
+box(134, 115, 52, 1, #ffc470)
+box(129, 110, 62, 2, #25152e)
+box(129, 109, 62, 1, #ff8564)
+box(132, 118, 56, 7, #421637)
+lights := [134, 142, 171, 179]
+for i in lights then
+    box(i, 119, 7, 5, #ff4533)
+    box(i + 1, 120, 5, 3, #ffec92)
+end
+free(lights)
+box(154, 120, 12, 5, #92dee8)
+box(132, 128, 56, 2, #f82c43)
+box(146, 132, 4, 2, #b2adc4)
+box(170, 132, 4, 2, #b2adc4)
+draw.text("MODE 7", vec2(8, 5), size = 12, outline = 1, outline_color = #160e27)
+draw.text("LAP 1/3", vec2(262, 5), size = 12, outline = 1, outline_color = #160e27)
+draw.target(nil)
+frame := canvas.to_image(screen)
+image.save(frame, "road.webp", lossless = true)
+free(frame)
+free(screen)
+free(road)

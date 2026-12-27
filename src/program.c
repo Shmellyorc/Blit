@@ -15,7 +15,8 @@ static bool out_of_memory(Diagnostic *diag, const Source *source, Span span)
 
 bool program_reference(Program *program, Diagnostic *diag, SemanticReference reference)
 {
-    return !program->analyze || VECTOR_PUSH(&program->references, reference) ||
+    bool record = program->analyze || (program->analyze_assets && reference.kind == SEMANTIC_ASSET_PATH);
+    return !record || VECTOR_PUSH(&program->references, reference) ||
            out_of_memory(diag, reference.source, reference.span);
 }
 
@@ -315,7 +316,21 @@ static Module *load_module(Program *program, char *path, const Source *importer,
     }
     Diagnostic recovery = {0};
     Diagnostic *syntax = program->recover_syntax ? &recovery : diag;
-    bool parsed = parse_source(&module->source, &program->arena, &program->types, syntax, &module->statements);
+    BuiltinTypeUses builtin_types = {0};
+    SourceParseOptions options = {.builtin_types = program->analyze ? &builtin_types : NULL,
+                                  .recover_calls = program->recover_syntax};
+    bool parsed = parse_source_options(&module->source, &program->arena, &program->types, syntax,
+                                       &module->statements, options);
+    for (size_t i = 0; i < builtin_types.count; ++i) {
+        BuiltinTypeUse use = builtin_types.data[i];
+        if (!program_reference(program, diag, (SemanticReference){.source = &module->source, .span = use.span,
+                .name = text_from_cstr(type_name(use.type)), .type = use.type, .kind = SEMANTIC_TYPE,
+                .callable = NO_INDEX, .native = true})) {
+            free(builtin_types.data);
+            return NULL;
+        }
+    }
+    free(builtin_types.data);
     if (!parsed && (!program->recover_syntax || (recovery.code && strcmp(recovery.code, "BL0001") == 0))) {
         if (syntax != diag) {
             *diag = recovery;
@@ -402,6 +417,10 @@ bool program_stage_scene(Program *stage, const Program *base, const Types *live_
             *entry = module;
             return true;
         }
+    }
+    if (!stage) {
+        free(resolved);
+        return false;
     }
     *stage = (Program){
         .root = base->root, .entry = base->entry, .modules = base->modules, .borrowed_modules = base->modules,

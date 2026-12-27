@@ -1,0 +1,38 @@
+html {
+    color-scheme: dark;
+    font: 1rem system-ui, sans-serif;
+    background: #000;
+    color: #f4f5f7;
+}
+
+body {
+    margin: 0;
+    overflow: hidden;
+}
+
+canvas {
+    display: block;
+    width: 100dvw;
+    height: 100dvh;
+    outline: none;
+    image-rendering: pixelated;
+}
+
+#startup {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    background: #000;
+}
+
+canvas[hidden],
+#startup[hidden] {
+    display: none;
+}
+
+button {
+    font: inherit;
+    padding: 0.45em 0.85em;
+}

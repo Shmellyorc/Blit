@@ -1,0 +1,94 @@
+import time
+
+signal pulse(value : int)
+entered := 0
+exited := 0
+hits := 0
+item := dict { id : int = 0, payload : array = [5] }
+victim : any = nil
+fn delayed()
+    await time.frame()
+end
+
+(self : item) fn listener(value : int) -> void
+    hits += value
+end
+(self : item) fn enter()
+    entered += 1
+    pulse.connect(self.listener)
+    if self.id == 1 then throw "enter failed" end
+    if self.id == 7 then self.enter() end
+end
+(self : item) fn exit()
+    assert(self.payload[0] == 5)
+    pulse.disconnect(self.listener)
+    exited += 1
+    if self.id == 2 then throw "exit failed" end
+    if self.id == 4 then free(victim) end
+    if self.id == 5 then delayed() end
+end
+
+fn incomplete() -> item
+    pending := item(id = 6)
+    throw "factory failed"
+    return pending
+end
+
+fn check()
+    try
+        failed := incomplete()
+        assert(false)
+    catch message
+        assert(message == "factory failed")
+    end
+    assert(entered == 0 and exited == 0)
+    try
+        failed := item(id = 1)
+        assert(false)
+    catch message
+        assert(message == "enter failed")
+    end
+    assert(entered == 1 and exited == 1)
+    pulse.emit(1)
+    assert(hits == 0)
+    owned := [item(id = 2), item(id = 3)]
+    try
+        free(owned)
+        assert(false)
+    catch message
+        assert(message == "exit failed")
+    end
+    assert(entered == 3 and exited == 3)
+    pulse.emit(1)
+    assert(hits == 0)
+    victim = item(id = 4)
+    try
+        free(victim)
+        assert(false)
+    catch message
+        assert(message != "")
+    end
+    assert(entered == 4 and exited == 4)
+    victim = nil
+    async_item := item(id = 5)
+    try
+        free(async_item)
+        assert(false)
+    catch message
+        assert(message == "lifecycle callbacks cannot launch coroutines")
+    end
+    pulse.emit(1)
+    assert(entered == 5 and exited == 5 and hits == 0)
+    try
+        recursive := item(id = 7)
+        assert(false)
+    catch message
+        assert(message == "cannot reenter or destroy an instance during its lifecycle callback")
+    end
+    pulse.emit(1)
+    assert(entered == 6 and exited == 6 and hits == 0)
+end
+check()
+fn backend_probe(value : int) -> int return value * value end
+assert(backend_probe(7) == 49)
+print("lifecycle failures released owned resources")

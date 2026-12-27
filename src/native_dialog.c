@@ -27,6 +27,46 @@
 
 enum { DIALOG_OUTPUT_LIMIT = 128 * 1024 };
 
+SDL_Process *instance_start(const char *entry, const char *root, char *const *arguments, size_t count,
+                            char *error, size_t capacity)
+{
+    char *self = platform_executable();
+    if (!self) {
+        snprintf(error, capacity, "cannot locate the running executable");
+        return NULL;
+    }
+    const char *argv[70];
+    size_t n = 0;
+    argv[n++] = self;
+    if (entry) {
+        argv[n++] = "--root";
+        argv[n++] = root;
+        argv[n++] = entry;
+    }
+    argv[n++] = "--";
+    for (size_t i = 0; i < count; ++i) argv[n++] = arguments[i];
+    argv[n] = NULL;
+    SDL_Process *process = SDL_CreateProcess(argv, false);
+    if (!process) snprintf(error, capacity, "%s", SDL_GetError());
+    free(self);
+    return process;
+}
+
+bool instance_poll(SDL_Process *process, int *status)
+{
+    return SDL_WaitProcess(process, false, status);
+}
+
+void instance_stop(SDL_Process **process)
+{
+    if (!*process) return;
+    if (!SDL_WaitProcess(*process, false, NULL) && SDL_KillProcess(*process, true)) {
+        SDL_WaitProcess(*process, true, NULL);
+    }
+    SDL_DestroyProcess(*process);
+    *process = NULL;
+}
+
 struct DialogProcess {
     SDL_Process *handle;
     SDL_IOStream *stream;

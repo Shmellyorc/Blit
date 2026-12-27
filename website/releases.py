@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 from ui import DATA, DOC, GIT, VERSIONS, icon, link
 
 API = "https://api.github.com/repos/Shmellyorc/Blit/releases"
+MARKETPLACE = "https://marketplace.visualstudio.com/items?itemName=Shmellyorc.blit"
 PLATFORMS = {"windows": "Windows", "linux": "Linux", "macos": "macOS"}
 CPUS = {"x64": "x64", "arm64": "ARM64", "universal": "Universal"}
 SDK = re.compile(r"blit-(windows|linux|macos)-(x64|arm64|universal)-sdk\.tar\.gz")
@@ -93,14 +94,11 @@ def packages(items):
     return stable, targets
 
 
-def home_download(items):
-    _, targets = packages(items)
-    urls = {os: {cpu: a["browser_download_url"] for cpu, a in files.items()} for os, files in targets.items()}
-    return f'<a class="btn" href="/downloads/" data-download="{esc(json.dumps(urls))}"><span>Download Blit</span>{icon("arrow-down")}</a>'
-
-
 def platforms(items):
     latest, targets = packages(items)
+    tag = latest["tag_name"] if latest else "Source"
+    version = tag.removeprefix("v") if latest else None
+    docs = f"/docs/{version}/" if version in VERSIONS else DOC
     cards = ""
     for os, label in PLATFORMS.items():
         files = targets.get(os, {})
@@ -113,15 +111,14 @@ def platforms(items):
                 continue
             a = files[cpu]
             actions += f"""<a class="btn" data-cpu="{cpu}" href="{esc(a["browser_download_url"])}"
-            aria-label="Download Blit for {label} {title}">{title} ↓ <small>{a["size"] / 1048576:.1f} MiB</small></a>"""
+            aria-label="Download Blit {version} for {label} {title}">{title} {icon("download")} <small>{a["size"] / 1048576:.1f} MiB</small></a>"""
         if "universal" in files:
             actions += "<p>Intel + Apple Silicon</p>"
         if not actions:
             actions = link("#source", "Build from source", "btn")
-        guide = DOC + "publishing/runtime-targets/#" + os
+        guide = docs + "publishing/runtime-targets/#" + os
         cards += f"""<section id="{os}" class="platform"><img src="/assets/{os}.webp" width="{w}" height="{h}" alt="">
         <h2>{label}</h2>{actions}{link(guide, "Platform guide")}</section>"""
-    tag = latest["tag_name"] if latest else "Source"
     status = (
         "Stable release<br>" + latest["published_at"][:10]
         if latest
@@ -129,10 +126,11 @@ def platforms(items):
     )
     url = latest["html_url"] if latest else GIT + "/releases"
     extras = {a["name"]: a["browser_download_url"] for a in latest["assets"]} if latest else {}
+    extension = MARKETPLACE if version == "0.3.0" else extras.get("blit-vscode.vsix")
     panel = f"""<aside class="paper"><h2>{esc(tag)}</h2><p>{status}</p>
-    {link(url, icon("github") + " GitHub ↗")}{link(extras.get("INSTALL.md", "/docs/#installation"), icon("file-text") + " Installation")}
+    {link(url, icon("github") + " GitHub")}{link(extras.get("INSTALL.md", "/docs/#installation"), icon("file-text") + " Installation")}
     {link(extras["SHA256SUMS"], icon("file-text") + " SHA-256") if "SHA256SUMS" in extras else ""}
-    {link(extras["blit-vscode.vsix"], icon("folder") + " VS Code extension") if "blit-vscode.vsix" in extras else ""}
+    {link(extension, icon("folder") + " VS Code extension") if extension else ""}
     {link("/changelog/", "Version history")}</aside>"""
     return '<div class="platforms">' + cards + panel + "</div>"
 

@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include "camera.h"
 #include "graphics.h"
 #include "draw_geometry.h"
 #include "image.h"
@@ -55,6 +56,270 @@ static bool pixel(const unsigned char *bytes, size_t x, size_t y, uint32_t color
     return match;
 }
 
+static bool patch_pixel(Image *image, int x, int y, uint32_t expected)
+{
+    uint32_t actual = 0;
+    if (image_get_pixel(image, x, y, &actual) || actual != expected) {
+        fprintf(stderr, "ninepatch pixel (%d, %d): expected %08x, got %08x\n", x, y, expected, actual);
+        return false;
+    }
+    return true;
+}
+
+static bool sprite_visibility(Graphics **graphics)
+{
+    Canvas *canvas = NULL;
+    Image *sprite = NULL, *raster = NULL;
+    bool passed = false;
+    char error[256];
+    GraphicsMetrics submitted = {0};
+    RenderMetrics rendered = {0};
+    CHECK(canvas_create(graphics, 24, 16, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
+    OK(graphics_set_target(*graphics, canvas));
+    OK(graphics_clear(*graphics, 0));
+    OK(image_create(6, 4, UINT32_MAX, &sprite));
+    graphics_metrics(*graphics, &submitted);
+    graphics_render_metrics(*graphics, &rendered);
+
+    SpriteDraw draw = {.position = {-15, 3}, .origin = {1, 1}, .scale = {-1, 1},
+                       .rotation = 90, .tint = 0x00ff00ff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    draw.position.x = 1e10;
+    CHECK(graphics_blit_image(*graphics, sprite, &draw) != NULL);
+    CHECK(submitted.sprites == 0 && rendered.texture_uploads == 0);
+    draw.position = (Vec2){1.25, 3.25};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+
+    Rect clip = {8, 0, 4, 16};
+    OK(graphics_set_scissor(*graphics, &clip));
+    draw = (SpriteDraw){.position = {0, 6}, .scale = {1, 1}, .tint = 0xff0000ff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    CHECK(submitted.sprites == 1);
+    draw.position.x = 10;
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    OK(graphics_set_scissor(*graphics, NULL));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 0, 2, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 3, 2, 0));
+    CHECK(patch_pixel(raster, 10, 6, 0xff0000ff));
+    CHECK(patch_pixel(raster, 12, 6, 0));
+    image_destroy(raster);
+    raster = NULL;
+
+    Camera camera;
+    camera_init(&camera);
+    CHECK(camera_set_position(&camera, (Vec2){100, 50}));
+    CHECK(camera_set_zoom(&camera, 2));
+    CHECK(camera_set_rotation(&camera, 90));
+    OK(graphics_set_camera(*graphics, &camera));
+    draw = (SpriteDraw){.position = {100, 90}, .origin = {3, 2}, .scale = {-1, 1}, .tint = 0x0000ffff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    CHECK(submitted.sprites == 2);
+    uint64_t batches = rendered.batches;
+    draw.position.y = 50;
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    OK(graphics_set_camera(*graphics, NULL));
+    draw = (SpriteDraw){.position = {12, 8}, .scale = {1, 1}, .tint = 0xff000080};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 8, 2, 0x0000ffff));
+    CHECK(patch_pixel(raster, 16, 2, 0));
+    CHECK(patch_pixel(raster, 13, 9, 0x80007fff));
+    CHECK(submitted.sprites == 4 && rendered.batches == batches + 1);
+    image_destroy(raster);
+    raster = NULL;
+
+    batches = rendered.batches;
+    OK(draw_circle(*graphics, (Vec2){60, 13}, 10, false, 2, UINT32_MAX));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(rendered.batches == batches);
+    image_destroy(raster);
+    raster = NULL;
+    OK(draw_rect(*graphics, (Rect){-8, 13, 48, 2}, true, 1, 0xffff00ff));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 0, 14, 0xffff00ff));
+    CHECK(patch_pixel(raster, 23, 14, 0xffff00ff));
+    passed = true;
+done:
+    graphics_metrics(*graphics, NULL);
+    graphics_render_metrics(*graphics, NULL);
+    image_destroy(raster);
+    image_destroy(sprite);
+    if (canvas) {
+        passed = graphics_set_camera(*graphics, NULL) == NULL && passed;
+        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
+        canvas_destroy(canvas);
+    }
+    return passed;
+}
+
+static bool ninepatch_rendering(Graphics **graphics)
+{
+    Canvas *canvas = NULL;
+    Image *sheet = NULL, *raster = NULL;
+    bool passed = false;
+    char error[256];
+    CHECK(canvas_create(graphics, 24, 16, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
+    OK(graphics_set_target(*graphics, canvas));
+    OK(graphics_clear(*graphics, 0));
+    OK(image_create(6, 6, 0xff00ffff, &sheet));
+    const uint32_t colors[] = {0xff0000ff, 0x00ff00ff, 0x0000ffff, 0xffffffff};
+    for (int y = 1; y <= 4; ++y) {
+        for (int x = 1; x <= 4; ++x) {
+            OK(image_set_pixel(sheet, x, y, colors[x - 1]));
+        }
+    }
+    TextureSource source = {.image = sheet};
+    Ninepatch patch = {.source = {1, 1, 4, 4}, .borders = {1, 1, 1, 1},
+                       .edges = PATCH_TILE, .center = PATCH_TILE};
+    PatchDraw draw = {.bounds = {0, 0, 7, 7}, .tint = UINT32_MAX};
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw.bounds.x = 8;
+    patch.edges = patch.center = PATCH_NONE;
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw.bounds = (Rect){16, 0, 7, 5};
+    patch.mode = PATCH_HORIZONTAL;
+    patch.center = PATCH_TILE;
+    patch.borders.y = 20; // Unused by horizontal patches.
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw.bounds = (Rect){4, 8, 7, 4};
+    draw.rotation = 90;
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw = (PatchDraw){.bounds = {16, 8, 3, 5}, .tint = UINT32_MAX};
+    patch = (Ninepatch){.source = {1, 1, 4, 4}, .borders = {2, 1, 2, 1}};
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    canvas_set_filter(canvas, VIEWPORT_FILTER_LINEAR);
+    draw = (PatchDraw){.bounds = {20, 8, 4, 7}, .tint = UINT32_MAX};
+    patch.borders = (Rect){1, 1, 1, 1};
+    patch.center = PATCH_NONE;
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    canvas_set_filter(canvas, VIEWPORT_FILTER_NEAREST);
+    draw = (PatchDraw){.bounds = {9, 8, 4, 7}, .tint = 0xff00ffff};
+    patch.mode = PATCH_VERTICAL;
+    patch.center = PATCH_NONE;
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    patch.mode = PATCH_NINE;
+    patch.center = PATCH_TILE;
+    draw.bounds = (Rect){0, 0, 1000, 1000};
+    CHECK(graphics_draw_ninepatch(*graphics, source, patch, &draw) != NULL);
+    patch.source.x = 6;
+    CHECK(graphics_draw_ninepatch(*graphics, source, patch, &draw) != NULL);
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 0, 0, 0xff0000ff));
+    CHECK(patch_pixel(raster, 2, 0, 0x0000ffff));
+    CHECK(patch_pixel(raster, 5, 0, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 5, 5, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 6, 6, 0xffffffff));
+    CHECK(patch_pixel(raster, 8, 0, 0xff0000ff));
+    CHECK(patch_pixel(raster, 9, 0, 0));
+    CHECK(patch_pixel(raster, 11, 3, 0));
+    CHECK(patch_pixel(raster, 17, 4, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 18, 4, 0x0000ffff));
+    CHECK(patch_pixel(raster, 21, 4, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 2, 8, 0xff0000ff));
+    CHECK(patch_pixel(raster, 2, 10, 0x0000ffff));
+    CHECK(patch_pixel(raster, 2, 14, 0xffffffff));
+    CHECK(patch_pixel(raster, 12, 8, 0xff00ffff));
+    CHECK(patch_pixel(raster, 12, 11, 0));
+    CHECK(patch_pixel(raster, 12, 14, 0xff00ffff));
+    CHECK(patch_pixel(raster, 15, 9, 0));
+    CHECK(patch_pixel(raster, 16, 9, 0xff0000ff));
+    CHECK(patch_pixel(raster, 18, 9, 0xffffffff));
+    CHECK(patch_pixel(raster, 19, 9, 0));
+    CHECK(patch_pixel(raster, 20, 11, 0xff0000ff));
+    CHECK(patch_pixel(raster, 21, 11, 0));
+    passed = true;
+done:
+    image_destroy(raster);
+    image_destroy(sheet);
+    if (canvas) {
+        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
+        canvas_destroy(canvas);
+    }
+    return passed;
+}
+
+static bool fractional_window(void)
+{
+    Graphics *graphics = NULL;
+    Canvas *canvas = NULL;
+    Image *sheet = NULL, *slice = NULL, *result = NULL;
+    bool passed = false;
+    char error[256];
+    WindowConfig window = {
+        .title = "Blit fractional window test", .width = 1280, .height = 720,
+        .logical_width = 320, .logical_height = 180, .mode = VIEWPORT_STRETCH,
+        .filter = VIEWPORT_FILTER_NEAREST, .has_filter = true, .hidden = true, .vsync = true,
+    };
+    const uint32_t colors[] = {0xff0000ff, 0x00ff00ff, 0x0000ffff, 0xff8800ff};
+    CHECK(graphics_open(&graphics, &window, error, sizeof error));
+    uint8_t *pixels = malloc(6 * 6 * 4);
+    CHECK(pixels);
+    for (size_t y = 0; y < 6; ++y) {
+        for (size_t x = 0; x < 6; ++x) {
+            uint32_t color = x == 0 || y == 0 || x == 5 || y == 5 ? 0xff00ffff : colors[x - 1];
+            uint8_t *pixel = pixels + (y * 6 + x) * 4;
+            pixel[0] = (uint8_t)(color >> 24);
+            pixel[1] = (uint8_t)(color >> 16);
+            pixel[2] = (uint8_t)(color >> 8);
+            pixel[3] = (uint8_t)color;
+        }
+    }
+    OK(image_take_pixels(6, 6, pixels, &sheet));
+    OK(image_slice(sheet, 1, 1, 4, 4, &slice));
+    SpriteDraw sprite = {.scale = {1, 1}, .tint = UINT32_MAX};
+    OK(graphics_blit_image(graphics, sheet, &sprite));
+    CHECK(graphics_atlas_pages(graphics) == 1);
+    TextureSource source = {.image = slice};
+    const double offsets[] = {0, 0.25, 0.49, 0.51, 0.75, 1, -0.25, -0.75, -4.25};
+    const int shifts[] = {0, 1, 2, 2, 3, 4, -1, -3, -1};
+    for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+        OK(graphics_clear(graphics, 0));
+        TextureDraw repeat = {
+            .mode = TEXTURE_REPEAT, .bounds = {0, 0, 160, 4}, .tint = UINT32_MAX,
+            .parameters = {{1, 1, (float)offsets[i], 0}},
+        };
+        OK(graphics_draw_texture(graphics, source, (TextureSource){0}, &repeat));
+        for (int tile = 0; tile < 6; ++tile) {
+            sprite.position = (Vec2){160 + tile * 4 - offsets[i], 0};
+            OK(graphics_blit_image(graphics, slice, &sprite));
+        }
+        OK(graphics_capture_raster(graphics, &result));
+        ImageView view = image_view(result);
+        CHECK(view.width == 1280 && view.height == 720);
+        for (int x = 32; x < 48; ++x) {
+            uint32_t expected = colors[((x + shifts[i]) / 4) % 4];
+            CHECK(patch_pixel(result, x, 6, expected));
+            CHECK(patch_pixel(result, 640 + x, 6, expected));
+        }
+        image_destroy(result);
+        result = NULL;
+    }
+
+    CHECK(canvas_create(&graphics, 320, 180, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
+    OK(graphics_set_target(graphics, canvas));
+    OK(graphics_clear(graphics, 0));
+    TextureDraw repeat = {
+        .mode = TEXTURE_REPEAT, .bounds = {0, 0, 160, 4}, .tint = UINT32_MAX,
+        .parameters = {{1, 1, 0.25f, 0}},
+    };
+    OK(graphics_draw_texture(graphics, source, (TextureSource){0}, &repeat));
+    OK(canvas_to_image(canvas, &result));
+    ImageView view = image_view(result);
+    CHECK(view.width == 320 && view.height == 180);
+    for (int x = 0; x < 16; ++x) {
+        CHECK(patch_pixel(result, x, 1, colors[x % 4]));
+    }
+    passed = true;
+done:
+    image_destroy(result);
+    image_destroy(slice);
+    image_destroy(sheet);
+    canvas_destroy(canvas);
+    graphics_destroy(graphics);
+    return passed;
+}
+
 static int probe_device(void)
 {
     enum { DEVICE_UNAVAILABLE = 77 };
@@ -78,8 +343,10 @@ static int probe_device(void)
     return 0;
 }
 
+typedef enum { TEST_TOUCH_EVENTS, TEST_FIXED_INPUT } InputEventMode;
+
 typedef struct {
-    bool fixed;
+    InputEventMode mode;
     bool sent;
 } InputEventFixture;
 
@@ -101,7 +368,7 @@ static bool send_input_events(void *context, Vm *vm, bool idle)
     if (!id) {
         return true;
     }
-    if (fixture->fixed) {
+    if (fixture->mode == TEST_FIXED_INPUT) {
         SDL_Event tap = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = id, .scancode = SDL_SCANCODE_F8}};
         if (!SDL_PushEvent(&tap)) {
             return false;
@@ -123,11 +390,11 @@ static bool send_input_events(void *context, Vm *vm, bool idle)
     return true;
 }
 
-static int run_input_events(const char *entry, bool fixed)
+static int run_input_events(const char *entry, InputEventMode mode)
 {
     Program program = {0};
     Diagnostic diagnostic = {0};
-    InputEventFixture fixture = {.fixed = fixed};
+    InputEventFixture fixture = {.mode = mode};
     bool ok = program_load(&program, entry, NULL, &diagnostic) && program_compile(&program, &diagnostic);
     if (ok) {
         VmDebugger debugger = {.checkpoint = send_input_events, .context = &fixture};
@@ -235,12 +502,15 @@ static int run_window_events(const char *entry)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--fractional-window")) {
+        return fractional_window() ? 0 : 1;
+    }
+
     if (argc == 2 && strcmp(argv[1], "--probe-device") == 0) {
         return probe_device();
     }
-    if (argc == 3 && (strcmp(argv[1], "--touch-input") == 0 || strcmp(argv[1], "--fixed-input") == 0)) {
-        return run_input_events(argv[2], strcmp(argv[1], "--fixed-input") == 0);
-    }
+    if (argc == 3 && strcmp(argv[1], "--touch-input") == 0) return run_input_events(argv[2], TEST_TOUCH_EVENTS);
+    if (argc == 3 && strcmp(argv[1], "--fixed-input") == 0) return run_input_events(argv[2], TEST_FIXED_INPUT);
     if (argc == 3 && strcmp(argv[1], "--monitor-events") == 0) {
         return run_monitor_events(argv[2]);
     }
@@ -263,7 +533,7 @@ int main(int argc, char **argv)
                            .hidden = hidden, .resizable = true, .high_dpi = true, .vsync = true};
     char error[256];
     bool open;
-    if (!canvas_create(&graphics, 9, 7, false, &offscreen, error, sizeof error)) {
+    if (!canvas_create(&graphics, 9, 7, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &offscreen, error, sizeof error)) {
         fprintf(stderr, "canvas_create: %s\n", error);
         goto done;
     }
@@ -301,7 +571,8 @@ int main(int argc, char **argv)
     CHECK(solid(first, sizeof first, UINT32_C(0x2b7ce5a9), 1));
 
     unsigned char pixels[64 * 64 * 4];
-    OK(graphics_set_viewport(graphics, 64, 64, VIEWPORT_FIT));
+    // Exact source sampling assertions below use one destination pixel per logical pixel.
+    OK(graphics_set_viewport(graphics, 64, 64, VIEWPORT_NONE));
     OK(draw_rect(graphics, (Rect){2, 2, 13, 10}, true, 1, UINT32_C(0xff0000ff)));
     OK(draw_rect(graphics, (Rect){20, 2, 12, 12}, false, 2, UINT32_C(0x00ff00ff)));
     OK(draw_triangle(graphics, (Vec2){36, 3}, (Vec2){52, 3}, (Vec2){36, 14}, true, 1, UINT32_MAX));
@@ -572,6 +843,8 @@ int main(int argc, char **argv)
     CHECK(graphics_open(&graphics, &config, error, sizeof error));
     OK(graphics_capture(graphics, first, sizeof first));
     CHECK(solid(first, sizeof first, 0, 0));
+    CHECK(ninepatch_rendering(&graphics));
+    CHECK(sprite_visibility(&graphics));
     status = 0;
 
 done:

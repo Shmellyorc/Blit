@@ -2,37 +2,67 @@
 
 ## Entry lifecycle
 
-After dependencies and entry top-level statements, Blit calls the entry module's
-`enter()` if declared. Ordinary imports complete their top-level statements.
-They may declare and export functions named `enter`, `fixed_update`, `update`,
-`draw` and `exit` with ordinary function signatures. Call these functions with
-the import alias, for example `player.update(actor, dt)`. Each scene uses the
-callbacks declared by its scene module and runs them with its instance state.
-An entry that imports `draw` can also declare `fn draw()`. A qualified name such
-as `draw.clear` uses the import.
+Blit initializes imported modules in dependency order. For each module it
+runs the statements outside functions, followed by a zero-argument `enter()`
+returning `void`, if defined. Next it runs the entry file's top-level
+statements, then calls the entry file's `enter()`, if defined. Modules first
+imported by a scene initialize when that dependency is needed, and retain
+their state across scene removals and additions.
 
-If a window is open after startup and the entry declares any of
-`fixed_update(dt)`, `update(dt)` or `draw()`, Blit polls events, services timers
-and pending coroutines, runs zero or more fixed updates, runs one update and one
-draw, and presents the frame. Each named callback is optional. The fixed step
-is 1/60 of a scaled second. A frame catches up with at most eight fixed steps.
-The update receives scaled elapsed seconds since the previous frame. The
-unscaled frame time is available through `time.unscaled_delta()`.
+This order matters for game assets. Suppose `enter()` loads your sprite
+sheet. An imported file that builds an animation at the top of the file
+will try to read that sheet too early. Put that work in a function and
+call it once the sheet has loaded.
 
-Each callback returns void. Entry `enter()` may await. Per-frame callbacks can
-launch independent coroutines. A coroutine awaiting `time.frame()` during the
-automatic loop resumes in the next frame's scheduler pass, before update.
-Closing the window or calling `system.exit` ends the automatic loop. Pending
-coroutines unwind and execute their defers before the optional synchronous
-`exit()` callback runs. Fatal failures and forced debugger termination unwind
-defers and skip the entry and scene exit callbacks.
+Imported files can export ordinary functions called `fixed_update`, `update`
+and `draw`, with their own parameters and result types. Functions named
+`enter` or `exit` with other signatures are ordinary functions too. Call
+these through the import name, as in `player.update(actor, dt)`. Each scene
+runs its own callbacks with its own state. You can import `draw` and still write
+`fn draw()` in the entry file. The name `draw.clear` uses the import.
 
-For a manual loop, omit the per-frame callbacks and drive `window.poll()` and
-`window.present()` yourself. If startup leaves no window open, Blit completes
-pending headless coroutines and exits. `blit test` runs the registered test
-callbacks and keeps window creation disabled.
+If a window is open after startup, defining any of the three frame callbacks
+starts the game loop. Each frame, Blit checks for events, runs timers and
+resumes waiting coroutines. Then it calls whichever functions you defined
+in this order.
 
-This reference covers implemented Blit syntax, types, control flow and memory behavior.
+1. `fixed_update(dt)` runs once per fixed step. Each step covers 1/60 of a
+   second on the scaled game clock. A frame can have no steps or up to
+   eight if the game needs to catch up.
+2. `update(dt)` runs once. Use `dt` for the scaled seconds since the last
+   frame, or `time.unscaled_delta()` for elapsed time without scaling.
+3. `draw()` runs once. Blit then presents the frame.
+
+Entry callbacks return `void`. You can use `await` in `enter()` and start
+independent coroutines from frame callbacks. During the automatic loop,
+`await time.frame()` resumes on the next frame before the update.
+
+Closing the window or calling `system.exit` ends the loop. Blit runs
+deferred cleanup for pending coroutines before it calls your optional
+`exit()` function. Keep `exit()` synchronous. A fatal error or forced
+debugger stop still runs deferred cleanup but skips entry and scene exit
+callbacks.
+
+After scenes and the entry finish cleanup, imported modules' zero-argument
+`exit()` functions returning `void` run in reverse initialization order.
+This happens before runtime services shut down and before memory diagnostics.
+Only initialized modules participate. A failed module `enter()` invokes its
+`exit()` for partial cleanup. Module callbacks are synchronous. Use ordinary
+functions for asynchronous loading or developer-controlled operations. Prior
+explicit calls to a completed module `enter()` or `exit()` have no effect.
+An explicit module `exit()` ends its lifecycle early, so leave shared resource
+cleanup to automatic shutdown to keep dependents safe.
+
+To run your own loop, leave out the frame callbacks and call `window.poll()`
+and `window.present()` yourself. With no window open after startup, Blit
+finishes pending coroutines and exits. When you run `blit test`, Blit runs
+the registered tests with window creation disabled.
+
+Texture fonts detect their glyph cells when the font loads. An image or
+`.texturefont` loaded during initialization can be reused by later draw callbacks.
+Each cell is an independently enclosed rectangle, so the sheet can place
+tall glyphs alongside stacked short glyphs. The [font reference](library.md#fonts-and-text)
+describes the separator, character order and valid padding.
 
 ## Switch statements
 
@@ -61,9 +91,17 @@ it would from an `if` branch.
 
 ## Programs and bindings
 
-Run a `.bl` file with `blit path/to/file.bl`. An entry file executes its top-level statements in order after its dependencies. A function declaration makes its name available throughout the file. Variable initializers execute in their written order, and using a variable before initialization is an error.
+Run a file with `blit path/to/file.bl`. Once the files it imports have
+finished loading, Blit runs the statements outside functions in order.
+You can call a function before its definition appears in the file. A
+variable needs a value before you read it, so the order of assignments
+matters.
 
-Spaces, tabs and line breaks are interchangeable between tokens. `//` starts a comment through the end of a line. Identifiers begin with an ASCII letter or underscore, followed by ASCII letters, digits or underscores. Prefer lowercase snake_case. Files use UTF-8.
+Use spaces, tabs or line breaks to separate words. Blit ignores everything
+from `//` to the end of that line. Save your files as UTF-8.
+
+Start a name with an ASCII letter or underscore. The rest can include
+digits too. Lowercase names such as `player_speed` are common in Blit.
 
 ### Typed defaults
 
@@ -118,6 +156,112 @@ Export both the type and factory to call it as `module.type_name.factory_name(..
 from another module. Factories can share a name with ordinary module functions
 or with factories on other types. A factory can be passed as a `fn` value.
 
+### Named dictionary receiver methods
+
+Declare a receiver method at module scope in the module that declares its
+named dictionary. Put the parenthesized receiver before `fn` and keep
+`fn` followed by the method name. Add `export` before the receiver for
+a public method. Choose a receiver name as you would for an ordinary
+function parameter. Return annotations are optional, as in ordinary functions.
+To update older source, move each receiver group before `fn` when you
+next rebuild the game. Existing compiled games still run.
+
+```blit
+export player := dict { health : int = 100 }
+
+(unit : player) fn apply_damage(amount : int)
+    unit.health -= amount
+end
+
+export (unit : player) fn damage(amount : int) -> int
+    unit.apply_damage(amount)
+    return unit.health
+end
+
+hero := player()
+assert(hero.damage(5) == 95)
+free(hero)
+```
+
+Call a receiver method through an instance and supply the arguments after
+the receiver. The method borrows that dictionary for the call. Mutations
+update the original instance, including when it is stored in a packed array,
+and the owner remains responsible for releasing it. Deferred calls and
+coroutines require the receiver to remain live until their work finishes.
+
+Export both the named dictionary and its public methods to make them
+available to another module. The defining module can call its private
+methods. Calls through a dynamic value enforce the same visibility.
+
+When a mixed collection yields an `any` value, a call resolves the method
+using the instance's actual named dictionary type. Each type can implement
+the same method names with its own behavior. A missing method or wrong
+argument raises a compile-time diagnostic for a known receiver and a runtime
+diagnostic for a dynamic receiver. Dictionary key operations such as
+`contains` inspect the stored fields. Give a receiver method a name
+distinct from the record's fields.
+
+`using` inserts fields into the named dictionary. Declare its methods
+separately. The Beacon Crossing example in `examples/grid_entities` uses
+one registry and dispatches `unit.update(delta)` and `unit.draw()` for
+players, walkers, guards and signs.
+
+Zero-argument receiver methods named `enter()` and `exit()` returning `void`
+are instance lifecycle callbacks. Direct construction enters when the named
+dictionary's fields are initialized. In a function returning a collection,
+Blit waits for construction to finish, including assignments and deferred
+work before return. This covers ordinary functions, named factories, nested
+factory calls and an owned instance returned as part of a collection.
+Publishing the owning value into a longer-lived binding or collection also
+completes construction. Finish initializing an instance before publishing it.
+
+```blit
+food := dict { ready : bool = false }
+
+(self : food) fn enter()
+    assert(self.ready)
+end
+
+(self : food) fn exit()
+    print("Food removed")
+end
+
+fn food.create() -> food
+    item := food()
+    item.ready = true
+    return item
+end
+
+entities := [food.create(), food.create()]
+collected := remove(entities, 0)
+free(collected)
+free(entities)
+```
+
+Freeing a record calls its `exit()` before releasing the record and its owned
+resources. Freeing or clearing an owning collection runs cleanup for its
+owned instances, including nested collections. All callbacks in that released
+tree can still access its owned resources during cleanup. Removing or moving
+an owned instance preserves its lifecycle. Borrows never acquire a lifecycle
+of their own. A copied named dictionary has a new lifecycle, while a shallow
+copy's borrowed children keep their existing lifetimes.
+
+Callbacks run synchronously. A lifecycle callback cannot await, launch a
+suspending function, recursively destroy its own instance or reenter its
+lifecycle. It may disconnect signals, clear borrowed or scalar fields on its
+own receiver and perform ordinary synchronous work. The released tree's owned
+resources remain attached throughout cleanup.
+An instance freed before construction completes has no exit callback. If
+`enter()` fails, `exit()` can undo partial work, and the original error is
+preserved. An error in cleanup still lets the runtime release the owned tree.
+Legacy explicit calls are permitted once per stage. An explicit `enter()` on
+an already entered instance or `exit()` on an already exited instance does
+nothing. Calling `enter()` after `exit()` or `exit()` before construction
+completes is an error. Automatic lifecycle handling never schedules receiver
+`update()` or `draw()`; call those methods in your game's own update and draw
+loops. A bound receiver method, such as `food_item.on_move`, can be connected
+to a signal. Disconnect it in `exit()` if the signal outlives the instance.
+
 ### Strings
 
 Double-quoted strings are immutable and managed automatically. Write an expression in braces to interpolate its value. Expressions and calls run from left to right. Interpolated strings can contain calls with string arguments or other interpolations. Escape literal braces, quotes and backslashes with a backslash. The `\n`, `\r`, and `\t` escapes insert newline, carriage return and tab.
@@ -152,7 +296,7 @@ message = nil
 | `float` | IEEE 754 binary64 |
 | `bool` | `true` and `false` |
 | `string` | Immutable UTF-8 text |
-| `vec2`, `rect`, `color` | Inline game values |
+| `vec2`, `rect`, `color`, `ninepatch` | Inline game values |
 | `random_generator` | Explicitly managed independent pseudo-random stream |
 | `file`, `file_mode` | An explicitly managed file stream and the typed mode used to open it |
 | `archive` | An explicitly managed asset archive |
@@ -174,15 +318,64 @@ An integer destination requires an integral value within its range. A binary64 d
 
 ### Game values
 
-`vec2(x, y)` has writable `x` and `y` coordinates. Add or subtract two vectors, negate a vector, multiply it by a scalar on either side, or divide it by a scalar. Vector methods are `length()`, `normalized()`, `angle()`, `dot(other)`, and `rotated(angle)`. Angles use degrees. The zero vector normalizes to itself and has angle zero.
+`vec2(x, y)` has writable `x` and `y` coordinates. `vec2(x)` sets both coordinates to `x`. Add or subtract two vectors, negate a vector, multiply it by a scalar on either side, or divide it by a scalar. Vector methods are `length()`, `normalized()`, `angle()`, `dot(other)`, and `rotated(angle)`. Angles use degrees. The zero vector normalizes to itself and has angle zero.
 
-`rect(x, y, width, height)` has writable components and `position` and `size` vector views. Dimensions must be nonnegative. `color(r, g, b, a)` accepts integer channels in `0..255`, with an optional alpha defaulting to 255. `#rrggbb` and `#rrggbbaa` are equivalent hexadecimal literals. The channels `r`, `g`, `b`, and `a` are writable.
+Construct a rectangle with `rect(x, y, width, height)` or `rect(position, size)`.
+The two-vector form takes `x` and `y` from `position` and `width` and `height`
+from `size`. Both forms require nonnegative dimensions. Rectangles have
+writable components and `position` and `size` vector views. The read-only
+edges `left`, `right`, `top` and `bottom` evaluate to `x`, `x + width`, `y`
+and `y + height`.
+
+```blit
+position := vec2(-8, 12)
+size := vec2(32, 16)
+assert(rect(position, size) == rect(-8, 12, 32, 16))
+```
+
+`color(r, g, b, a = 255)` accepts whole-number channels in `0..255`.
+Use `color(128)` for opaque gray or `color(128, 200)` for the same gray
+with alpha 200. The four channel names are available for named RGB(A) calls. `#rrggbb` and `#rrggbbaa` are equivalent hexadecimal literals. The channels `r`, `g`, `b`, and `a` are writable.
+
+| Type | Immutable constants |
+| --- | --- |
+| `vec2` | `UP` (0, −1), `DOWN` (0, 1), `LEFT` (−1, 0), `RIGHT` (1, 0), `ZERO` (0, 0), `ONE` (1, 1) |
+| `rect` | `EMPTY` is `rect(0, 0, 0, 0)` |
+| `color` | `WHITE` `#ffffffff`, `BLACK` `#000000ff`, `TRANSPARENT` `#00000000`, `RED` `#ff0000ff`, `GREEN` `#00ff00ff`, `BLUE` `#0000ffff`, `YELLOW` `#ffff00ff`, `CYAN` `#00ffffff`, `MAGENTA` `#ff00ffff`, `GRAY` `#808080ff` |
+
+Use the type name to access a constant, for example `vec2.UP`.
+A variable initialized from a constant holds an independent copy of that value.
+
+`ninepatch(source, borders, mode, edges, center)` stores geometry and fill settings inline. The source and border rectangles use unsigned whole pixels in `0..65535`. The source must be nonempty, and the used borders must fit its dimensions. Pass patches by value, store them in collections, and compare or update their five fields without managing an image handle. A default-initialized patch has a one-pixel source at the origin and zero borders.
 
 | Value | Methods |
 | --- | --- |
 | `vec2` | `length_squared()`, `distance(other)`, `distance_squared(other)`, `direction_to(other)`, `angle_to(other)`, `lerp(target, amount)`, `move_toward(target, delta)`, `cross(other)`, `reflect(normal)` |
+| `vec2` | `abs()`, `floor(digits = 0)`, `ceil(digits = 0)`, `round(digits = 0)`, `trunc(digits = 0)`, `perpendicular()` |
 | `rect` | `center()`, `contains(point)`, `intersects(other)`, `intersection(other)`, `merge(other)`, `grow(amount)` |
-| `color` | `lerp(target, amount)`, `to_hsv()`, `lighten(amount)`, `darken(amount)` |
+| `color` | `lerp(target, amount)`, `to_hsv()`, `lighten(amount)`, `darken(amount)`, `invert()`, `with_alpha(alpha)` |
+
+The vector numeric methods work component by component. The rounding methods
+accept the same whole-number precision from 0 through 15 as the scalar
+[math functions](library.md#math). `perpendicular()` returns `vec2(-y, x)`.
+`invert()` inverts the RGB channels and keeps alpha. `with_alpha(alpha)`
+replaces alpha and keeps RGB. These methods return new values. Their static
+forms take the value as the first argument.
+
+```blit
+position := vec2(12.34567, 98.76543)
+assert(position.round(2) == vec2(12.35, 98.77))
+assert(vec2.round(position, 2) == position.round(2))
+assert(vec2.UP.perpendicular() == vec2.RIGHT)
+assert(color.invert(color.RED).with_alpha(128) == #00ffff80)
+```
+
+
+Call the same methods on the type name by passing the value first, for
+example `vec2.dot(a, b)`, `rect.contains(bounds, point)`, or
+`color.lighten(tint, 0.25)`. BlitLS suggests these names after `vec2.`,
+`rect.`, and `color.`. The color type also has the `color.from_hsv`
+constructor.
 
 `direction_to` returns the unit vector toward another position. `angle_to`
 returns the signed clockwise angle from one direction vector to another,
@@ -214,7 +407,17 @@ free(grid)
 free(pixels)
 ```
 
-Arrays use zero-based indexing. Their lengths grow with `add` and shrink with `remove`. A literal without a specific element type infers the common type of its elements. Empty or mixed literals infer `array[any]`. A literal in a typed binding, argument or return context uses the expected element type. Assigning or adding elements must satisfy the array’s element type. `array[byte](length)`, `array[short](length)`, `array[int](length)` and `array[float](length)` allocate zero-initialized packed numeric arrays.
+The first item in an array is at index 0. Use `add` to grow it and `remove`
+to take an item out.
+
+Blit looks at the items in an array literal to work out the element type.
+An empty array or a mix of unrelated types gives you `array[any]`.
+If a variable, parameter or return type specifies the element type, Blit
+uses that type instead. New items and replacements must match it.
+
+For a block of numbers, `array[byte](length)`, `array[short](length)`,
+`array[int](length)` and `array[float](length)` give you packed arrays
+filled with zeroes.
 
 `add(items, value, index = i)` inserts before index `i` and shifts the existing
 elements. An index equal to the length appends. During iteration, additions
@@ -237,9 +440,40 @@ used for comparisons can affect that order. During comparison, the array and
 its owned values are protected from mutation. If comparison fails, the array
 keeps its original order.
 
-Named owning arrays require explicit `free`. Inserting an unowned array normally transfers ownership to the receiving array. Existing owners and cycle prevention can make an entry borrow instead. Pass `adopt = false` or a third positional `false` to `add` to insert an explicit borrow. An array can have one collection owner. Freeing or clearing a collection destroys its owned children and releases its borrowed entries.
+When you own an array, call `free()` when you finish with it. If you add
+a newly created array to another array, the outer array normally takes
+care of it. Clearing or freeing the outer array also frees the children
+it owns.
 
-Removing an owned entry returns responsibility for the detached array. Removing a borrow leaves the original owner responsible. Access by index, aliases made from another binding, and ordinary function parameters yield borrows. A function can return responsibility for an array it allocated or detached. An owning binding releases its previous array on reassignment. A replacement that depends on an array it would destroy raises an error. Uncaught errors release abandoned frame-local roots. Remaining root allocations produce source-located warnings at shutdown. Stale references and attempts to free borrowed references raise errors.
+Only an owning reference can transfer ownership to a collection. A borrowed
+reference stays borrowed, even when no collection currently owns the resource.
+Only one collection can own a child. If another collection already owns it or
+taking it would create a cycle, the new entry borrows it instead.
+Use `add` with `adopt = false`, or pass `false` as the third argument,
+to borrow deliberately. Clearing the array leaves borrowed children alive.
+
+If you remove an owned child, you now need to free it or give it to
+another owner. Removing a borrowed child leaves that job with its owner.
+Reading by index, assigning an array to a second name or passing it as
+an ordinary argument also gives you a borrowed reference. A function
+can give you ownership of an array it creates or detaches.
+
+An ordinary function parameter always borrows its argument. Returning the
+parameter directly or putting it in a returned dictionary preserves that
+borrow. Keep the owner accessible at the call site, particularly for a new
+allocation. Passing an anonymous owning allocation to a borrowed parameter
+can leave you with no owner to free; BL5002 identifies the allocation and
+the borrowed argument. Construct owned children inside a factory or attach
+them to the returned collection at the owning call site.
+
+Reassigning a variable that owns an array frees the previous array. Blit
+rejects a replacement that depends on something it would free. You’ll
+also get an error if you free a borrowed value or use a value after
+its owner has freed it.
+
+On an uncaught error, Blit cleans up abandoned local allocations in the
+functions it leaves. At shutdown, warnings point to the source lines
+where any remaining top-level allocations were made.
 
 Some built-in functions accept temporary arrays or dictionaries, such as
 `count([1, 2, 3])` and `animation.add(hero, "walk", [0, 1])`. Blit releases
@@ -342,6 +576,32 @@ free(second)
 
 Declare named dictionaries at module scope. Each declaration defines a distinct type with fixed identifier fields and field types. Construction evaluates supplied field expressions in their written order and evaluates omitted defaults in declaration order in the defining module. Every invocation independently evaluates its defaults. The resulting dictionary owns eligible allocations stored in its fields. A typed array can constrain its entries to one named dictionary type.
 
+Use `using` inside a named dictionary declaration to include the fields of
+another named dictionary. Each inclusion inserts the fields, in order, at its
+position in the declaration. You can include multiple dictionaries, including
+an exported type such as `shared.transform_data` from an imported module.
+Inclusions can nest, but cycles and duplicate field names are errors.
+
+```blit
+transform_data := dict {
+    pos : vec2
+    scale := vec2(1, 1)
+}
+player_data := dict {
+    using transform_data
+    speed := 80
+}
+player := player_data { pos = vec2(100, 100) }
+free(player)
+```
+
+An included field keeps its type and default initializer from the original
+declaration. Defaults still run for each instance in their original module
+context, so a default that creates a collection makes a new collection for
+each instance. You can override any included default in the constructor.
+Only fields are included: the new dictionary is a distinct type and does not
+acquire the other type's factories or become interchangeable with it.
+
 Reading an unknown field raises an error. Use `get(record, key, fallback)` to
 supply a value for an absent field.
 
@@ -441,9 +701,103 @@ end
 print(damage(100, amount = 12))
 ```
 
-Functions support recursion and can be passed as values. Anonymous functions use `fn(...) ... end`. Local named functions can refer to their own name. Closures share captured bindings, so changes through one closure are visible to the other closures that capture the same binding. Captured collections are borrowed and remain subject to the original allocation’s lifetime. An assignment that would create a cycle among automatically managed closure references raises an error. An untyped parameter accepts any value. An omitted return annotation permits a value or a bare return. Explicit value returns must satisfy the annotated type on every reachable return path. A bare return ends at the next statement boundary. If the next token sequence can be a return expression, it is parsed as that expression.
+The call above prints `88`. The first argument sets `health` and the
+second names `amount` explicitly. Put positional arguments first. Named
+arguments can follow in any order, but each parameter gets one value.
+Blit evaluates arguments in the order you write them.
 
-Positional arguments precede named arguments. Named arguments match parameter names regardless of order. A supplied argument can fill a parameter only once. The source order determines evaluation order for both argument forms.
+Write `else if` on one line to continue a conditional with a shared `end`.
+An `if` that starts on a new line in an `else` body has its own `end`.
+
+A parameter without a type accepts any value. If you declare a return
+type such as `number`, every path that returns a result must match that
+type. Without a return annotation, you can return a value or use `return`
+by itself. Blit reads what follows `return` as an expression if it can,
+even across a line break.
+
+Functions can call themselves, including named functions inside other
+functions. You can pass a function as a value or write an anonymous one
+with `fn(...) ... end`.
+
+If two functions use the same variable from an outer scope, they see
+each other’s changes. Keep any arrays or dictionaries they borrow alive
+for as long as those functions need them. Blit rejects assignments that
+would create a cycle between automatically managed closures.
+
+### Default function parameters
+
+Write `= expression` after a parameter to give it a default. All required
+parameters come first. Omit the trailing arguments to use their defaults,
+or name a later argument to supply it while skipping an earlier one.
+
+```blit
+fn spawn(position : vec2, health : number = 100, speed : number = 50) -> void
+    print(position, health, speed)
+end
+
+spawn(vec2(10, 20))
+spawn(vec2(10, 20), 200)
+spawn(vec2(10, 20), speed = 80)
+spawn(vec2(10, 20), health = 200, speed = 80)
+```
+
+Blit evaluates the written arguments in call order, then evaluates each
+omitted default once in parameter order before running the body. Supplying
+an argument skips its default entirely. A default can use earlier parameters
+and names from the function's declaration scope. A self-reference or a
+reference to a later parameter is an error. Defaults follow the same type
+and numeric conversion rules as supplied arguments. A missing required
+argument, an unknown argument name, a duplicate argument, or a value of
+the wrong type is an error.
+
+Source-free builds keep defaults in the compiled program. The VM evaluates
+omitted defaults before the function body runs. MIR and generated C can
+execute eligible bodies with either supplied or omitted arguments. If the
+body falls back to bytecode, the defaults are not evaluated again.
+
+The same rules apply across modules, through function values, and to
+receiver methods. A receiver is bound before defaults are evaluated, so a
+default can read its fields.
+
+```blit
+export player_data := dict { health : number }
+
+export (self : player_data) fn heal(amount : number = 10,
+                                    limit : number = self.health + amount) -> void
+    if self.health + amount <= limit then self.health += amount
+    else self.health = limit end
+end
+
+player := player_data(health = 30)
+player.heal()
+heal_player := player.heal
+heal_player(limit = 45)
+print(player.health)
+free(player)
+```
+
+Explicit managed arguments are borrowed as usual. An array or dictionary
+created by a default is fresh for that invocation. A default that reads
+an existing collection borrows it. The call releases default-created
+resources it still owns after its deferred cleanup, including on failure.
+Returning an owning value or adopting it into another owner transfers
+ownership as usual. A closure can borrow a default-created collection
+while the call is active, including across suspension. To use the closure
+after the call, transfer the collection to an explicit owner that lives
+as long as the closure needs it.
+
+```blit
+fn build_reader(values : array[int] = [4, 7]) -> dict
+    read := fn(index : int = 0) -> int return values[index] end
+    return {values := values, read := read}
+end
+
+reader := build_reader()
+print(reader.read(), reader.read(index = 1))
+free(reader)
+```
+
+### Loops
 
 ```blit
 for i in 5 then print(i) end               // 0, 1, 2, 3, 4
@@ -481,7 +835,15 @@ fn process() -> void
 end
 ```
 
-Defers run on lexical scope exit in reverse registration order. They run on return, break, continue, uncaught or caught errors, and cancellation. A deferred call evaluates and captures its callable and arguments at registration. A deferred block evaluates its body at cleanup and sees the current bindings. Deferred code cannot suspend. If cleanup raises an error, the remaining cleanup still runs and the first error is propagated.
+Defers run in reverse order when you leave the surrounding block. Here,
+Blit prints the count while `data` is still available, then frees the array.
+Cleanup also runs on `return`, `break`, `continue`, cancellation and errors,
+whether you catch the error or let it stop the program.
+
+A deferred call saves the function and its arguments when you register
+it. A deferred block reads variables when cleanup runs. Neither can pause
+to wait for something. If a cleanup step fails, Blit runs the remaining
+steps and reports the first error.
 
 ### Cooperative execution
 
@@ -496,9 +858,21 @@ end
 score := await delayed_score()
 ```
 
-A plain call executes immediately until it returns or first suspends. A suspended plain call continues as a background coroutine. Use an awaited call to retrieve a value from a function that suspends. Trying to use the pending result of a plain call raises an error. Booleans awaited as conditions are reevaluated on subsequent scheduler ticks. Use an explicit comparison for a condition that calls a function, such as `await (ready() == true)`.
+Use `await` here because you need the score. The function waits a tenth
+of a second and then gives you `10`. Other work can run in the meantime.
 
-The headless scheduler uses a monotonic clock and a nominal 60 Hz frame interval. `--virtual-time` advances the same scheduling rules without sleeping. An uncaught coroutine failure cancels other pending work and runs its defers.
+Without `await`, a call runs until it returns or first pauses. If it pauses,
+it continues in the background. Reading a result that hasn’t arrived yet
+raises an error.
+
+You can also wait for a condition. Blit checks it again on subsequent
+scheduler ticks. If the condition calls a function, write the comparison
+explicitly, as in `await (ready() == true)`.
+
+Without a window, Blit uses a monotonic clock and aims for 60 ticks per
+second. The `--virtual-time` option advances time under the same rules
+without sleeping. An uncaught error in a coroutine cancels the other
+pending work and runs its deferred cleanup.
 
 ### Signals
 

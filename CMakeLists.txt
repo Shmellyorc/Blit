@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-project(Blit VERSION 0.2.1 LANGUAGES C)
-if(VCPKG_TOOLCHAIN)
+project(Blit VERSION 0.3.0 LANGUAGES C)
+if(VCPKG_TOOLCHAIN OR EMSCRIPTEN)
     # Static dependency targets can require the C++ link driver.
     enable_language(CXX)
 endif()
@@ -51,7 +51,9 @@ set_property(CACHE BLIT_SDL3_RELEASE_PROFILE PROPERTY STRINGS Blit Full Official
 if(NOT BLIT_SDL3_RELEASE_PROFILE MATCHES "^(Blit|Full|Official)?$")
     message(FATAL_ERROR "BLIT_SDL3_RELEASE_PROFILE must be Blit, Full or Official")
 endif()
-if(NOT BLIT_SDL3_CONFIG_DIR AND BLIT_SDL3_RELEASE_PROFILE MATCHES "^(Blit|Full)$")
+if(EMSCRIPTEN)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/tools/BlitWebRuntime.cmake")
+elseif(NOT BLIT_SDL3_CONFIG_DIR AND BLIT_SDL3_RELEASE_PROFILE MATCHES "^(Blit|Full)$")
     if(MSVC AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
         set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
     endif()
@@ -62,8 +64,10 @@ if(NOT BLIT_SDL3_CONFIG_DIR AND BLIT_SDL3_RELEASE_PROFILE MATCHES "^(Blit|Full)$
 endif()
 
 find_package(ZLIB 1.2.11 REQUIRED)
-find_package(zstd 1.5 CONFIG REQUIRED)
-find_package(CURL 8.16 REQUIRED)
+if(NOT EMSCRIPTEN)
+    find_package(zstd 1.5 CONFIG REQUIRED)
+    find_package(CURL 8.16 REQUIRED)
+endif()
 find_package(libzip 1.12 CONFIG QUIET)
 if(NOT TARGET libzip::zip)
     include(FetchContent)
@@ -89,7 +93,9 @@ if(NOT TARGET libzip::zip)
     endfunction()
     blit_fetch_libzip()
 endif()
-if(TARGET zstd::libzstd_static)
+if(EMSCRIPTEN)
+    set(BLIT_ZSTD_TARGET libzstd_static)
+elseif(TARGET zstd::libzstd_static)
     set(BLIT_ZSTD_TARGET zstd::libzstd_static)
 else()
     set(BLIT_ZSTD_TARGET zstd::libzstd_shared)
@@ -146,7 +152,9 @@ if(NOT TARGET box2d::box2d)
     blit_fetch_box2d()
 endif()
 set(BLIT_SDL3_TARGET SDL3::SDL3)
-if(BLIT_SDL3_CONFIG_DIR)
+if(EMSCRIPTEN)
+    set(BLIT_SDL3_TARGET SDL3::SDL3-static)
+elseif(BLIT_SDL3_CONFIG_DIR)
     if(NOT BLIT_SDL3_VERSION OR NOT EXISTS "${BLIT_SDL3_CONFIG_DIR}/SDL3Config.cmake")
         message(FATAL_ERROR "Set BLIT_SDL3_VERSION and provide an SDL3Config.cmake directory")
     endif()
@@ -185,12 +193,36 @@ FetchContent_Declare(blit_stb
     URL https://codeload.github.com/nothings/stb/tar.gz/21866938dc8288aec83f31bb02e655a0d3847cd7
     URL_HASH SHA256=53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c)
 FetchContent_MakeAvailable(blit_stb)
+FetchContent_Declare(blit_plutosvg
+    URL https://codeload.github.com/sammycage/plutosvg/tar.gz/refs/tags/v0.0.8
+    URL_HASH SHA256=49d5cfe772d3aa10cd4879f2f6e189f5083c08e4c8ea01bf3d5b87c97dfca7d2
+    SOURCE_SUBDIR source)
+FetchContent_Declare(blit_plutovg
+    URL https://codeload.github.com/sammycage/plutovg/tar.gz/refs/tags/v1.3.3
+    URL_HASH SHA256=2b0d17a6e016f47b86f9c00e2cb82600041b1ea1f7d2a00c2d46ae542cbfed3c
+    SOURCE_SUBDIR source)
+FetchContent_MakeAvailable(blit_plutosvg blit_plutovg)
+# Include the decoder in the runtime archive so all player and AOT targets use it.
+set(BLIT_SVG_INCLUDES "${blit_plutosvg_SOURCE_DIR}/source" "${blit_plutovg_SOURCE_DIR}/include")
+set(BLIT_SVG_DEFINITIONS PLUTOSVG_BUILD_STATIC PLUTOVG_BUILD_STATIC)
+add_library(blit_svg OBJECT "${blit_plutosvg_SOURCE_DIR}/source/plutosvg.c")
+foreach(source IN ITEMS blend canvas font matrix paint path rasterize surface ft-math ft-raster ft-stroker)
+    target_sources(blit_svg PRIVATE "${blit_plutovg_SOURCE_DIR}/source/plutovg-${source}.c")
+endforeach()
+target_include_directories(blit_svg SYSTEM PRIVATE ${BLIT_SVG_INCLUDES})
+target_compile_definitions(blit_svg PRIVATE ${BLIT_SVG_DEFINITIONS} PLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD)
+set_target_properties(blit_svg PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES POSITION_INDEPENDENT_CODE YES)
+if(BLIT_SANITIZERS AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(blit_svg PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+endif()
 FetchContent_Declare(blit_miniaudio
     URL https://codeload.github.com/mackron/miniaudio/tar.gz/refs/tags/0.11.26
     URL_HASH SHA256=838ba55a21c9142adf7b76bdc4351e5cd8b7ae128f46b25ec25f94ae9969c600
     SOURCE_SUBDIR extras)
 FetchContent_MakeAvailable(blit_miniaudio)
-find_package(Threads REQUIRED)
+if(NOT EMSCRIPTEN)
+    find_package(Threads REQUIRED)
+endif()
 set(BLIT_MINIAUDIO_HEADER "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/miniaudio.h")
 add_custom_command(OUTPUT "${BLIT_MINIAUDIO_HEADER}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/miniaudio"
@@ -203,7 +235,9 @@ target_include_directories(blit_miniaudio SYSTEM PUBLIC "${CMAKE_CURRENT_BINARY_
 target_include_directories(blit_miniaudio SYSTEM PUBLIC "${blit_miniaudio_SOURCE_DIR}/extras/nodes/ma_reverb_node")
 target_include_directories(blit_miniaudio SYSTEM PRIVATE "${blit_stb_SOURCE_DIR}")
 target_compile_definitions(blit_miniaudio PUBLIC MA_NO_NULL)
-target_link_libraries(blit_miniaudio PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+if(NOT EMSCRIPTEN)
+    target_link_libraries(blit_miniaudio PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
 set_target_properties(blit_miniaudio PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES)
 if(BLIT_SANITIZERS AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(blit_miniaudio PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
@@ -261,12 +295,16 @@ else()
     set(BLIT_FREETYPE_TARGET freetype)
 endif()
 
-find_package(harfbuzz 4 CONFIG QUIET)
+if(NOT EMSCRIPTEN)
+    find_package(harfbuzz 4 CONFIG QUIET)
+endif()
 if(TARGET harfbuzz::harfbuzz)
     set(BLIT_HARFBUZZ_TARGET harfbuzz::harfbuzz)
 else()
-    find_path(BLIT_HARFBUZZ_INCLUDE_DIR hb.h PATH_SUFFIXES harfbuzz)
-    find_library(BLIT_HARFBUZZ_LIBRARY NAMES harfbuzz)
+    if(NOT EMSCRIPTEN)
+        find_path(BLIT_HARFBUZZ_INCLUDE_DIR hb.h PATH_SUFFIXES harfbuzz)
+        find_library(BLIT_HARFBUZZ_LIBRARY NAMES harfbuzz)
+    endif()
     if(BLIT_HARFBUZZ_INCLUDE_DIR AND BLIT_HARFBUZZ_LIBRARY)
         add_library(blit_harfbuzz UNKNOWN IMPORTED)
         set_target_properties(blit_harfbuzz PROPERTIES
@@ -325,43 +363,66 @@ function(blit_c17 target)
     endif()
 endfunction()
 
+if(EMSCRIPTEN)
+    set(BLIT_WEB_TRANSPORT src/web_transport_browser.c)
+else()
+    set(BLIT_WEB_TRANSPORT src/web_transport.c)
+endif()
 add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c src/wire.c src/numeric_literal.c src/types.c src/value.c src/string_value.c src/heap.c src/closure.c src/signal.c
     src/bytecode.c src/native.c src/value_display.c src/math_library.c src/text_library.c src/game_value.c src/geometry.c
     src/grid.c src/random_state.c
     src/noise.c src/easing.c src/file_system.c src/binary.c src/json.c src/save.c src/compression.c src/archive.c src/vfs.c src/date.c
     src/paths.c src/program_storage.c src/program_link.c src/runtime_clock.c src/game_clock.c src/platform.c src/viewport.c
-    src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/image.c src/image_codec.c
-    src/camera.c src/maxrects.c src/atlas.c src/font.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
+    src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/asset_cache.c src/image.c src/image_codec.c
+    src/camera.c src/maxrects.c src/atlas.c src/font.c src/texture_font_asset.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
     src/native_dialog.c src/physics.c src/audio.c src/audio_bus.c src/audio_effects.c
     src/input.c src/input_config.c src/input_trace.c src/animation.c src/tween.c src/tilemap.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
-    src/ui.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
+    src/resource.c
     src/text_draw.c src/network.c src/rpc.c src/socket_transport.c
-    src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
+    ${BLIT_WEB_TRANSPORT} src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
     src/preload.c src/asset_watch.c
-    src/publish_manifest.c src/feature_tags.c src/semver.c src/xpack.c src/steam.c
-    src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}")
+    src/project_manifest.c src/publish_manifest.c src/feature_tags.c src/semver.c src/xpack.c src/steam.c
+    src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}" ${BLIT_BROWSER_SHADERS})
 target_include_directories(blit_runtime PUBLIC src)
 target_include_directories(blit_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(blit_runtime SYSTEM PRIVATE "${blit_stb_SOURCE_DIR}")
+target_sources(blit_runtime PRIVATE $<TARGET_OBJECTS:blit_svg>)
+target_include_directories(blit_runtime SYSTEM PRIVATE ${BLIT_SVG_INCLUDES})
+target_compile_definitions(blit_runtime PRIVATE ${BLIT_SVG_DEFINITIONS})
 target_link_libraries(blit_runtime PRIVATE ZLIB::ZLIB ${BLIT_ZSTD_TARGET} libzip::zip blit_crypto ${BLIT_SDL3_TARGET}
     ${BLIT_WEBP_TARGET} ${BLIT_FREETYPE_TARGET} ${BLIT_HARFBUZZ_TARGET} SheenBidi::SheenBidi box2d::box2d blit_miniaudio)
-target_link_libraries(blit_runtime PRIVATE enet CURL::libcurl pcre2-8-static)
+target_link_libraries(blit_runtime PRIVATE enet pcre2-8-static)
+if(EMSCRIPTEN)
+    target_sources(blit_runtime PRIVATE src/webgl_draw.c)
+    target_link_libraries(blit_runtime PRIVATE blit_browser_icu)
+else()
+    target_link_libraries(blit_runtime PRIVATE CURL::libcurl)
+endif()
 if(BLIT_ENABLE_MIR)
     target_compile_definitions(blit_runtime PRIVATE BLIT_ENABLE_MIR=1)
     target_link_libraries(blit_runtime PRIVATE blit_mir)
 endif()
 if(BLIT_ENABLE_LOCALE)
-    find_package(ICU 68 REQUIRED COMPONENTS uc i18n)
     target_sources(blit_runtime PRIVATE src/localization.c)
     target_compile_definitions(blit_runtime PRIVATE BLIT_ENABLE_LOCALE=1)
-    target_link_libraries(blit_runtime PRIVATE ICU::i18n)
-else()
-    find_package(ICU 68 REQUIRED COMPONENTS uc)
 endif()
-target_link_libraries(blit_runtime PRIVATE ICU::uc)
+if(NOT EMSCRIPTEN)
+    if(BLIT_ENABLE_LOCALE)
+        find_package(ICU 68 REQUIRED COMPONENTS uc i18n)
+        target_link_libraries(blit_runtime PRIVATE ICU::i18n)
+    else()
+        find_package(ICU 68 REQUIRED COMPONENTS uc)
+    endif()
+    target_link_libraries(blit_runtime PRIVATE ICU::uc)
+    # Plain FindICU does not propagate the data archive for static ICU builds.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND ICU_UC_LIBRARY_RELEASE MATCHES "[.]a$" AND NOT TARGET ICU::data)
+        find_package(ICU 68 REQUIRED COMPONENTS data)
+        target_link_libraries(blit_runtime PRIVATE ICU::data)
+    endif()
+endif()
 get_target_property(BLIT_LIBZIP_INCLUDES libzip::zip INTERFACE_INCLUDE_DIRECTORIES)
 target_include_directories(blit_runtime SYSTEM PRIVATE ${BLIT_LIBZIP_INCLUDES})
 blit_c17(blit_runtime)
@@ -419,8 +480,8 @@ if(APPLE)
 endif()
 
 add_library(blit_language STATIC src/lexer.c src/parser.c src/formatter.c
-    src/program.c src/compiler.c src/vm_source.c)
-target_link_libraries(blit_language PUBLIC blit_runtime)
+    src/program.c src/compiler.c src/asset_paths.c src/vm_source.c)
+target_link_libraries(blit_language PUBLIC blit_runtime PRIVATE ${BLIT_FREETYPE_TARGET})
 blit_c17(blit_language)
 
 function(blit_console_tool name library)
@@ -432,6 +493,11 @@ function(blit_console_tool name library)
     endif()
     install(TARGETS ${name} RUNTIME DESTINATION bin)
 endfunction()
+
+if(EMSCRIPTEN)
+    blit_browser_players()
+    return()
+endif()
 
 file(GLOB BLIT_LICENSE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/licenses/*.txt")
 set(BLIT_EMBEDDED_NOTICES "${CMAKE_CURRENT_BINARY_DIR}/generated/blit_notices.h")
@@ -446,11 +512,20 @@ add_custom_command(OUTPUT "${BLIT_NATIVE_HEADERS}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_native_headers.cmake"
     DEPENDS src/integer_math.h src/native_abi.h tools/embed_native_headers.cmake
     VERBATIM)
-blit_console_tool(blit blit_language src/main.c src/test_runner.c src/project_init.c
+blit_console_tool(blit blit_language src/main.c src/test_runner.c src/project_init.c src/project_migrate.c
     src/publish_build.c src/publish_files.c src/publish_target.c src/publish_platform.c src/publish_windows.c
     src/aot_build.c "${BLIT_NATIVE_HEADERS}" "${BLIT_EMBEDDED_NOTICES}")
 target_include_directories(blit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_compile_definitions(blit PRIVATE BLIT_SDK_VERSION="${PROJECT_VERSION}")
+# Keep the cross-publisher's system ABI boundary identical to the native collector.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tools/linux-system.txt)
+file(STRINGS tools/linux-system.txt blit_linux_system)
+list(JOIN blit_linux_system "\",\"" blit_linux_system)
+file(CONFIGURE OUTPUT generated/linux_system.h CONTENT
+    "static const char *const linux_system[] = {\"@blit_linux_system@\"};\n" @ONLY)
+set(blit_vscode_manifest "${CMAKE_CURRENT_BINARY_DIR}/generated/package.json")
+include(tools/BlitProjectSchema.cmake)
+target_compile_definitions(blit PRIVATE BLIT_SDK_VERSION="${PROJECT_VERSION}"
+    BLIT_PROJECT_SCHEMA_URL="${blit_project_schema_url}")
 target_link_libraries(blit PRIVATE blit_crypto ${BLIT_SDL3_TARGET})
 blit_console_tool(blitfmt blit_language src/format_main.c)
 blit_console_tool(blitls blit_language src/language_server.c src/lsp_features.c src/editor.c)
@@ -473,7 +548,7 @@ if(WIN32)
 elseif(APPLE)
     set_target_properties(blit-player PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_target_properties(blit-player PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
+    set_target_properties(blit-player PROPERTIES BUILD_WITH_INSTALL_RPATH YES INSTALL_RPATH "$ORIGIN/lib")
     target_link_options(blit-player PRIVATE "LINKER:--disable-new-dtags")
 endif()
 
@@ -497,6 +572,23 @@ endif()
 if(BLIT_RUNTIME_TARGET)
     configure_file(tools/runtime.json.in generated/runtime.json @ONLY)
     set(BLIT_RUNTIME_DESTINATION "share/blit/targets/${BLIT_RUNTIME_TARGET}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        set(BLIT_LINUX_NOTICES "" CACHE FILEPATH "Complete license notices for the linked Linux shared libraries")
+        set(blit_notice_args)
+        if(BLIT_LINUX_NOTICES)
+            list(APPEND blit_notice_args --notices "${BLIT_LINUX_NOTICES}")
+        endif()
+        set(blit_libs "$<TARGET_FILE_DIR:blit-player>/blit-runtime")
+        set_property(TARGET blit-player APPEND PROPERTY LINK_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/linux_runtime.py" "${CMAKE_CURRENT_SOURCE_DIR}/tools/linux-system.txt"
+            "${BLIT_LINUX_NOTICES}")
+        add_custom_command(TARGET blit-player POST_BUILD
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/linux_runtime.py"
+                    "$<TARGET_FILE:blit-player>" "${BLIT_RUNTIME_TARGET}" "${blit_libs}" ${blit_notice_args}
+            VERBATIM)
+        install(DIRECTORY "${blit_libs}/" DESTINATION "${BLIT_RUNTIME_DESTINATION}" COMPONENT runtime-target)
+    endif()
     install(TARGETS ${BLIT_PLAYERS} RUNTIME DESTINATION "${BLIT_RUNTIME_DESTINATION}/bin" COMPONENT runtime-target)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/runtime.json" LICENSE THIRD_PARTY.md
         DESTINATION "${BLIT_RUNTIME_DESTINATION}" COMPONENT runtime-target)
@@ -507,7 +599,11 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/sdk-version.txt" "${PROJECT_VE
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/sdk-version.txt" DESTINATION share/blit)
 install(DIRECTORY licenses/ DESTINATION share/blit/licenses)
 install(DIRECTORY reference/ DESTINATION share/blit/reference)
-install(DIRECTORY editors/ DESTINATION share/blit/editors PATTERN node_modules EXCLUDE)
+install(DIRECTORY editors/ DESTINATION share/blit/editors
+    PATTERN node_modules EXCLUDE PATTERN "vscode/package.json" EXCLUDE)
+install(FILES "${blit_vscode_manifest}" DESTINATION share/blit/editors/vscode)
+install(FILES schemas/blit.project.schema.json DESTINATION share/blit/schemas)
+install(FILES schemas/blit.project.schema.json DESTINATION share/blit/editors/vscode/schemas)
 install(FILES LICENSE DESTINATION share/blit/editors/vscode)
 
 if(BUILD_TESTING)
@@ -555,8 +651,7 @@ if(BUILD_TESTING)
     add_executable(blit_gamepad_tests tests/input_gamepad.c)
     target_link_libraries(blit_gamepad_tests PRIVATE blit_language ${BLIT_SDL3_TARGET})
     blit_c17(blit_gamepad_tests)
-    add_test(NAME input.gamepad COMMAND blit_gamepad_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_gamepad.bl"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/ui_gamepad.bl")
+    add_test(NAME input.gamepad COMMAND blit_gamepad_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_gamepad.bl")
 
     add_executable(blit_network_tests tests/network.c)
     target_link_libraries(blit_network_tests PRIVATE blit_language enet)
@@ -568,6 +663,13 @@ if(BUILD_TESTING)
     target_link_libraries(blit_image_tests PRIVATE blit_language)
     blit_c17(blit_image_tests)
     add_test(NAME image COMMAND blit_image_tests)
+
+    add_executable(blit_asset_cache_tests tests/asset_cache.c)
+    target_link_libraries(blit_asset_cache_tests PRIVATE blit_language)
+    blit_c17(blit_asset_cache_tests)
+    add_test(NAME asset_cache COMMAND blit_asset_cache_tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/audio/bands.flac"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/DejaVuSans.ttf")
 
     add_executable(blit_maxrects_tests tests/maxrects.c)
     target_link_libraries(blit_maxrects_tests PRIVATE blit_language)
@@ -588,32 +690,33 @@ if(BUILD_TESTING)
         "SDL_VIDEO_DRIVER=dummy;SDL_VIDEODRIVER=dummy;SDL_GPU_DRIVER=blit_unavailable_gpu_driver")
     if(BLIT_GPU_TESTS)
         add_test(NAME graphics.window COMMAND blit_graphics_tests --visible)
+        add_test(NAME graphics.fractional_window COMMAND blit_graphics_tests --fractional-window)
         add_test(NAME graphics.touch_input COMMAND blit_graphics_tests --touch-input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_touch.bl")
         add_test(NAME graphics.fixed_input COMMAND blit_graphics_tests --fixed-input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_fixed.bl")
         add_test(NAME graphics.window_events COMMAND blit_graphics_tests --window-events
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/window_events.bl")
-        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_canvases graphics_cameras graphics_text
-                              graphics_clips graphics_blend graphics_mapping graphics_filters graphics_showcase)
+        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_asset_cache graphics_canvases graphics_canvas_density graphics_cameras graphics_text graphics_text_layout graphics_texture_font_effects graphics_polygon graphics_rounded_rect
+                              graphics_clips graphics_blend graphics_mapping graphics_filters graphics_showcase texture_font_editor)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
-                              particles_draw platformer isometric mine particle_stress ui_draw ui_showcase runtime_overlay scene_frames
+                              particles_draw platformer isometric mine particle_stress tidelight grid_entities runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
-        set_tests_properties(graphics.window graphics.touch_input graphics.fixed_input graphics.window_events PROPERTIES LABELS gpu)
+        set_tests_properties(graphics.window graphics.fractional_window graphics.touch_input graphics.fixed_input graphics.window_events PROPERTIES LABELS gpu)
     endif()
 
     if(BLIT_ENABLE_LOCALE)
-        foreach(case IN ITEMS locale_catalog locale_ui)
+        foreach(case IN ITEMS locale_catalog)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
@@ -631,8 +734,10 @@ if(BUILD_TESTING)
     endif()
 
     foreach(case IN ITEMS
-            example execution numeric strings arrays dictionaries dictionary_literal_keys copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records errors defer closures
-            coroutines signals create static_leak host_clock math_library game_values geometry grid spatial
+            example execution numeric strings arrays dictionaries dictionary_literal_keys copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records
+            receiver_methods receiver_missing receiver_private receiver_conflict receiver_bad_type
+            receiver_legacy_private receiver_legacy_exported receiver_expected_fn errors defer closures
+            coroutines signals create static_leak host_clock math_library game_values stdlib_values geometry grid spatial
             random random_bounds random_iteration random_stale noise noise_bounds noise_fractal easing
             path path_invalid file_system fs_invalid_mode fs_invalid_text fs_stale_file fs_copy_file
             binary binary_bounds binary_unsigned binary_nonfinite binary_buffer
@@ -645,10 +750,10 @@ if(BUILD_TESTING)
             timer timer_zero_repeat timer_manual_signal timer_callback_error
             system system_exit system_exit_task system_exit_cleanup system_exit_range system_bad_url monitor monitor_unavailable
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
-            window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
+            window_headless window_bad_mode lifecycle_headless lifecycle_import_before_enter lifecycle_exit lifecycle_failure lifecycle_invalid switch nested_control_flow defaults default_parameters factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation temporary_collections tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
-            ui_layout ui_themes ui_signals resource_info runtime_stats scene_layers scene_mutation scene_tasks
+            ninepatch resource_info runtime_stats scene_layers scene_mutation scene_tasks
             net_roundtrip rpc_roundtrip socket_transport
             test_registration
             convert iteration imports root check empty syntax type
@@ -719,7 +824,7 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(formatter PROPERTIES TIMEOUT 120)
         add_test(NAME language_server COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/language_server.py" $<TARGET_FILE:blitls>
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/language_server.py" $<TARGET_FILE:blitls> $<TARGET_FILE:blit>
             $<$<NOT:$<BOOL:${BLIT_ENABLE_LOCALE}>>:--without-locale>)
         set_tests_properties(language_server PROPERTIES TIMEOUT 25)
         add_test(NAME debugger COMMAND ${Python3_EXECUTABLE} -B
@@ -727,11 +832,27 @@ if(BUILD_TESTING)
         add_test(NAME crash_report COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/crash_report.py" $<TARGET_FILE:blit> ${blit_package_test_option})
         set_tests_properties(debugger crash_report PROPERTIES TIMEOUT 25)
+        set(blit_lifecycle_backends)
+        if(BLIT_ENABLE_MIR AND NOT CMAKE_CROSSCOMPILING)
+            set(blit_lifecycle_backends --all-backends)
+        endif()
+        add_test(NAME lifecycle.ownership COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifecycle.py" $<TARGET_FILE:blit>
+            ${blit_package_test_option} ${blit_lifecycle_backends})
+        set_tests_properties(lifecycle.ownership PROPERTIES TIMEOUT 120)
+        if(BLIT_GPU_TESTS)
+            add_test(NAME lifecycle.callbacks COMMAND ${Python3_EXECUTABLE} -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifecycle.py" $<TARGET_FILE:blit>
+                --gpu ${blit_package_test_option} ${blit_lifecycle_backends})
+            set_tests_properties(lifecycle.callbacks PROPERTIES TIMEOUT 90 LABELS gpu)
+        endif()
         add_test(NAME profiler.cpu COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/profiler.py" $<TARGET_FILE:blitprof> cpu "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(profiler.cpu PROPERTIES TIMEOUT 30)
         add_test(NAME project_init COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit>)
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit> "${blit_project_schema_url}")
+        add_test(NAME project_manifest COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_manifest.py" $<TARGET_FILE:blit>)
         add_test(NAME program_image COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/program_image.py" $<TARGET_FILE:blit>
             $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player> "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -761,6 +882,13 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/elf_player.py"
                 $<TARGET_FILE:blit> $<TARGET_FILE:blit-player> "${PROJECT_VERSION}")
             set_tests_properties(game_package.elf_player PROPERTIES TIMEOUT 35)
+            if(BLIT_RUNTIME_TARGET AND NOT CMAKE_CROSSCOMPILING)
+                add_test(NAME game_package.linux_runtime COMMAND ${Python3_EXECUTABLE} -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_publish.py"
+                    $<TARGET_FILE:blit> $<TARGET_FILE:blit-player> "${CMAKE_C_COMPILER}"
+                    "${BLIT_RUNTIME_TARGET}" "${PROJECT_VERSION}")
+                set_tests_properties(game_package.linux_runtime PROPERTIES TIMEOUT 60)
+            endif()
         endif()
         add_test(NAME xpack COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/xpack.py" $<TARGET_FILE:blit>)
@@ -847,10 +975,6 @@ if(BUILD_TESTING)
                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_x11.py" $<TARGET_FILE:blit>
                         "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}")
                     set_tests_properties(desktop.input PROPERTIES LABELS desktop TIMEOUT 35)
-                    add_test(NAME desktop.ui COMMAND ${Python3_EXECUTABLE} -B
-                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_x11.py" $<TARGET_FILE:blit>
-                        "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}")
-                    set_tests_properties(desktop.ui PROPERTIES LABELS desktop TIMEOUT 35)
                     execute_process(COMMAND ${Python3_EXECUTABLE} -c
                         "from PIL import features; assert features.check_feature('xcb')"
                         RESULT_VARIABLE BLIT_PILLOW_X11 OUTPUT_QUIET ERROR_QUIET)

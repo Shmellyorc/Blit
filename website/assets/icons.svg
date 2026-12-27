@@ -109,6 +109,10 @@
   <path d="M5 12h14" />
   <path d="m12 5 7 7-7 7" />
 </symbol>
+<symbol id="arrow-left" viewBox="0 0 24 24">
+  <path d="M19 12H5" />
+  <path d="m12 5-7 7 7 7" />
+</symbol>
 <symbol id="arrow-down" viewBox="0 0 24 24">
   <path d="M12 5v14" />
   <path d="m19 12-7 7-7-7" />
@@ -302,4 +306,6 @@
   <path d="M8 18h13" />
   <path d="M8 6h13" />
 </symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 16v4h18v-4"/></symbol>
+<symbol id="tip" viewBox="0 0 24 24"><path d="M9 18h6m-5 3h4M9 15c0-3-3-3-3-7a6 6 0 1 1 12 0c0 4-3 4-3 7zM2 9H1m22 0h-1M3 2l1 1m17-1-1 1"/></symbol>
 </svg>

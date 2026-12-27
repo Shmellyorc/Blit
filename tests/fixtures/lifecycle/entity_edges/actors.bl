@@ -1,0 +1,33 @@
+export signal moved(value : int)
+entries := 0
+exits := 0
+matches := 0
+
+export actor := dict { id : int = 0, payload : array = [7, 11], listener : any = nil }
+export fn create(id : int) -> actor
+    item := actor()
+    item.id = id
+    return item
+end
+export (self : actor) fn on_move(value : int) -> void
+    if self.id == value then matches += 1 end
+end
+export (self : actor) fn enter()
+    assert(self.id > 0 and self.payload[1] == 11)
+    entries += 1
+    self.listener = self.on_move
+    moved.connect(self.listener)
+end
+export (self : actor) fn exit()
+    assert(self.id > 0 and count(self.payload) == 2 and self.payload[1] == 11)
+    moved.disconnect(self.listener)
+    self.listener = nil
+    exits += 1
+end
+export fn verify(expected_entries : int, expected_exits : int, expected_matches : int)
+    assert(entries == expected_entries and exits == expected_exits and matches == expected_matches)
+end
+fn exit()
+    assert(entries == exits)
+    print("entity lifecycle edge cases verified")
+end

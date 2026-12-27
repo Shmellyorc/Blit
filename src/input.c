@@ -3,6 +3,9 @@
 #include <SDL3/SDL_main.h>
 
 #include "input.h"
+#ifdef __EMSCRIPTEN__
+#include "input_trace.h"
+#endif
 
 #include <math.h>
 #include <stdlib.h>
@@ -19,6 +22,7 @@ enum {
 typedef struct {
     Vec2 movement;
     Vec2 wheel;
+    bool canceled;
 } PointerChanges;
 
 typedef struct {
@@ -122,6 +126,8 @@ struct Input {
     TextBuffer editing;
     int64_t editing_start;
     int64_t editing_length;
+    bool composing;
+    bool composition_input;
     TouchFinger *touches;
     size_t touch_count;
     size_t touch_capacity;
@@ -133,7 +139,21 @@ struct Input {
     bool track_fixed;
     bool in_fixed;
     bool pads_started;
+    Text dropped[32];
+    size_t dropped_count;
 };
+
+static void clear_dropped_files(Input *input)
+{
+    for (size_t i = 0; i < input->dropped_count; ++i) free((void *)input->dropped[i].data);
+    input->dropped_count = 0;
+}
+
+const Text *input_dropped_files(const Input *input, size_t *count)
+{
+    *count = input ? input->dropped_count : 0;
+    return input ? input->dropped : NULL;
+}
 
 enum { INPUT_CONTEXT_LIMIT = 64, INPUT_TEXT_LIMIT = 65536,
        INPUT_TOUCH_LIMIT = 256, INPUT_TOUCH_CHANGE_LIMIT = 4096 };
@@ -205,6 +225,7 @@ void input_destroy(Input *input)
         free(input->frame_touches.data);
         free(input->pending_touches.data);
         free(input->fixed_touches.data);
+        clear_dropped_files(input);
         free(input);
     }
 }
@@ -226,6 +247,7 @@ void input_begin_frame(Input *input)
 {
     if (input) {
         ++input->epoch;
+        clear_dropped_files(input);
         begin_buttons(input->keys, SDL_SCANCODE_COUNT, false);
         begin_buttons(input->mouse, MOUSE_BUTTON_COUNT, false);
         for (size_t i = 0; i < input->pad_count; ++i) {
@@ -238,6 +260,8 @@ void input_begin_frame(Input *input)
         input->frame_pads.count = 0;
         input->frame_text.count = 0;
         input->edit_count = 0;
+        input->composing = input->editing.count > 0;
+        input->composition_input = false;
         input->frame_touches.count = 0;
     }
 }
@@ -475,6 +499,35 @@ static const char *handle_gamepad_event(Input *input, const SDL_Event *event)
     return NULL;
 }
 
+#ifdef __EMSCRIPTEN__
+const char *input_browser_gamepad_axes(Input *input, InputTrace *trace)
+{
+    if (!input || (trace && trace->mode == INPUT_TRACE_REPLAY)) {
+        return NULL;
+    }
+    for (size_t i = 0; i < input->pad_count; ++i) {
+        InputPad *pad = &input->pads[i];
+        for (SDL_GamepadAxis axis = 0; axis < SDL_GAMEPAD_AXIS_COUNT; ++axis) {
+            Sint16 value = SDL_GetGamepadAxis(pad->handle, axis);
+            if (value == pad->axes[axis]) {
+                continue;
+            }
+            SDL_Event event = {.gaxis = {
+                .type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .which = pad->id, .axis = (Uint8)axis, .value = value,
+            }};
+            if (trace && trace->mode == INPUT_TRACE_RECORD) {
+                const char *failure = input_trace_event(trace, 0, &event);
+                if (failure) {
+                    return failure;
+                }
+            }
+            handle_gamepad_event(input, &event);
+        }
+    }
+    return NULL;
+}
+#endif
+
 static const char *receive_text(Input *input, Text text)
 {
     TextBuffer *frame = &input->frame_text;
@@ -511,9 +564,11 @@ static const char *receive_editing(Input *input, const SDL_TextEditingEvent *eve
         }
         memcpy(input->editing.data, event->text, bytes);
     }
+    input->composition_input |= bytes > 0 || input->editing.count > 0;
     input->editing.count = bytes;
     input->editing_start = event->start;
     input->editing_length = event->length;
+    input->composing |= bytes > 0;
     return NULL;
 }
 
@@ -538,6 +593,11 @@ static const char *record_edit(Input *input, InputEditEvent event)
 
 static const char *record_edit_key(Input *input, const SDL_KeyboardEvent *key)
 {
+    // A native IME can commit or clear its composition in the same batch as Return or Escape.
+    if (input->composing) {
+        input->composition_input = true;
+        return NULL;
+    }
     switch (key->scancode) {
     case SDL_SCANCODE_LEFT: case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_UP: case SDL_SCANCODE_DOWN:
     case SDL_SCANCODE_HOME: case SDL_SCANCODE_END: case SDL_SCANCODE_BACKSPACE: case SDL_SCANCODE_DELETE:
@@ -547,7 +607,7 @@ static const char *record_edit_key(Input *input, const SDL_KeyboardEvent *key)
             return NULL;
         }
         break;
-    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER:
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_ESCAPE:
         if (key->repeat) {
             return NULL;
         }
@@ -616,6 +676,17 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
         return NULL;
     }
     switch (event->type) {
+    case SDL_EVENT_DROP_FILE:
+        if (event->drop.windowID == window && event->drop.data && input->dropped_count < 32) {
+            Text path = text_from_cstr(event->drop.data);
+            if (path.length && path.length <= 16384) {
+                char *copy = malloc(path.length + 1);
+                if (!copy) return "out of memory recording dropped file";
+                memcpy(copy, path.data, path.length + 1);
+                input->dropped[input->dropped_count++] = (Text){copy, path.length};
+            }
+        }
+        break;
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
         if (event->key.windowID == window && event->key.scancode > SDL_SCANCODE_UNKNOWN &&
             event->key.scancode < SDL_SCANCODE_COUNT && !event->key.repeat) {
@@ -664,6 +735,7 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         if (event->window.windowID == window) {
             release_buttons(input);
+            input->frame.canceled = input->pending.canceled = true;
             input_clear_editing(input);
             return cancel_touches(input);
         }
@@ -718,6 +790,7 @@ const char *input_handle_touch(Input *input, const SDL_TouchFingerEvent *event, 
     InputTouch touch = {
         .id = fresh ? input->last_touch + 1 : input->touches[index].state.id,
         .position = viewport_from_pixels(viewport, pixels),
+        .normalized = {event->x, event->y},
         .delta = {(double)event->dx * viewport->pixel_width / viewport->scale.x,
                   (double)event->dy * viewport->pixel_height / viewport->scale.y},
         .pressure = kind >= INPUT_TOUCH_UP ? 0 : fmin(1, fmax(0, event->pressure)),
@@ -741,13 +814,16 @@ const char *input_window_closed(Input *input)
 {
     if (input) {
         release_buttons(input);
-        input->frame = (PointerChanges){0};
-        input->pending = (PointerChanges){0};
-        input->fixed = (PointerChanges){0};
+        input->frame = input->pending = input->fixed = (PointerChanges){.canceled = true};
         input_clear_editing(input);
         return cancel_touches(input);
     }
     return NULL;
+}
+
+bool input_pointer_canceled(const Input *input)
+{
+    return input->in_fixed ? input->fixed.canceled : input->frame.canceled;
 }
 
 static Text input_text_view(const TextBuffer *buffer)
@@ -765,6 +841,16 @@ Text input_text_editing(const Input *input, int64_t *start, int64_t *length)
     *start = input->editing.count ? input->editing_start : -1;
     *length = input->editing.count ? input->editing_length : -1;
     return input_text_view(&input->editing);
+}
+
+bool input_composing(const Input *input)
+{
+    return input && input->composing;
+}
+
+bool input_composition_input(const Input *input)
+{
+    return input && input->composition_input;
 }
 
 void input_clear_editing(Input *input)
@@ -809,10 +895,25 @@ static bool read_button(const Input *input, uint8_t state, InputQuery query)
     return false;
 }
 
+// SDL uses platform-specific labels for these physical modifier keys.
+static const struct {
+    SDL_Scancode code;
+    const char *name;
+} portable_keys[] = {
+    {SDL_SCANCODE_LALT, "Left Alt"},
+    {SDL_SCANCODE_RALT, "Right Alt"},
+    {SDL_SCANCODE_LGUI, "Left GUI"},
+    {SDL_SCANCODE_RGUI, "Right GUI"},
+};
+
 static SDL_Scancode key_code(Text name)
 {
     char buffer[64];
-    return copy_control_name(name, buffer) ? SDL_GetScancodeFromName(buffer) : SDL_SCANCODE_UNKNOWN;
+    if (!copy_control_name(name, buffer)) return SDL_SCANCODE_UNKNOWN;
+    for (size_t i = 0; i < sizeof portable_keys / sizeof *portable_keys; ++i) {
+        if (SDL_strcasecmp(buffer, portable_keys[i].name) == 0) return portable_keys[i].code;
+    }
+    return SDL_GetScancodeFromName(buffer);
 }
 
 const char *input_key(const Input *input, Text name, InputQuery query, bool *result)
@@ -954,6 +1055,9 @@ Text input_control_name(ControlKind kind, size_t index)
     switch (kind) {
     case CONTROL_KEY:
         if (index >= SDL_SCANCODE_COUNT) return (Text){0};
+        for (size_t i = 0; i < sizeof portable_keys / sizeof *portable_keys; ++i) {
+            if (index == (size_t)portable_keys[i].code) return text_from_cstr(portable_keys[i].name);
+        }
         name = SDL_GetScancodeName((SDL_Scancode)index);
         break;
     case CONTROL_MOUSE:

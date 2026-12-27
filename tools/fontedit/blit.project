@@ -1,0 +1,8 @@
+{
+  "name": "Texture Font Editor",
+  "id": "org.blit.fontedit",
+  "version": "0.1.0",
+  "entry": "main.bl",
+  "assets": {"include": []},
+  "macos": {"category": "developer-tools"}
+}

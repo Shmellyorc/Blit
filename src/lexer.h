@@ -9,7 +9,7 @@ typedef enum {
     TOK_CONST, TOK_FN, TOK_IF, TOK_THEN, TOK_ELSE, TOK_END, TOK_FOR, TOK_IN,
     TOK_REVERSE, TOK_STEP, TOK_BREAK, TOK_CONTINUE, TOK_RETURN, TOK_IMPORT,
     TOK_AS, TOK_EXPORT, TOK_TRUE, TOK_FALSE, TOK_NIL, TOK_AND, TOK_OR, TOK_NOT,
-    TOK_TRY, TOK_CATCH, TOK_THROW, TOK_DEFER, TOK_AWAIT, TOK_SIGNAL, TOK_SWITCH, TOK_CASE,
+    TOK_TRY, TOK_CATCH, TOK_THROW, TOK_DEFER, TOK_AWAIT, TOK_SIGNAL, TOK_SWITCH, TOK_CASE, TOK_USING,
     TOK_LPAREN, TOK_RPAREN, TOK_LBRACKET, TOK_RBRACKET, TOK_LBRACE, TOK_RBRACE,
     TOK_COMMA, TOK_DOT, TOK_RANGE, TOK_COLON, TOK_DECLARE, TOK_ARROW,
     TOK_ASSIGN, TOK_EQ, TOK_NE, TOK_LT, TOK_LE, TOK_GT, TOK_GE,
@@ -33,6 +33,7 @@ typedef struct {
 } Lexer;
 
 Token lexer_next(Lexer *lexer);
+bool lexer_next_is_colon(Lexer *lexer);
 Text token_text(const Source *source, Token token);
 const char *token_name(TokenKind kind);
 bool string_decode(const Source *source, Token token, Arena *arena, Diagnostic *diag, Text *result);

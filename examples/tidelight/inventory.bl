@@ -1,0 +1,144 @@
+import draw
+import input
+import math
+
+const depot := rect(146, 124, 327, 300)
+const pack := rect(487, 124, 327, 300)
+const scanner := 1
+const pack_limit := 8
+const last_supply := 10001
+const row_height := 30
+supplies := ["Power cell", "Water filter", "Beacon", "Field probe"]
+packed : array[int] = [scanner]
+export visible := false
+first := 2
+dragging := 0
+message := "The survey scanner stays in your pack."
+
+fn caption(id : int) -> string
+    if id == scanner then return "Survey scanner" end
+    return "{supplies[(id - 2) % 4]} {id}"
+end
+
+fn within(bounds : rect, point : vec2) -> bool
+    return point.x >= bounds.x and point.x < bounds.x + bounds.width and
+        point.y >= bounds.y and point.y < bounds.y + bounds.height
+end
+
+fn depot_item(row : int) -> int
+    id := first
+    for id <= last_supply then
+        if not packed.contains(id) then
+            if row == 0 then return id end
+            row -= 1
+        end
+        id += 1
+    end
+    return 0
+end
+
+fn move(id : int, to_pack : bool) -> bool
+    if id <= scanner or id > last_supply then return false end
+    index := find(packed, id)
+    if to_pack then
+        if index == nil then
+            if count(packed) == pack_limit then
+                message = "The field pack is full."
+                return false
+            end
+            add(packed, id)
+        end
+        message = "In pack   ·   {caption(id)}"
+        return true
+    end
+    if index != nil then remove(packed, index) end
+    message = "In depot   ·   {caption(id)}"
+    return true
+end
+
+export fn reset()
+    clear(packed)
+    add(packed, scanner)
+    visible = false
+    first = 2
+    dragging = 0
+    message = "The survey scanner stays in your pack."
+end
+
+export fn open()
+    visible = true
+end
+
+export fn update()
+    if input.key_pressed("I") or input.key_pressed("Escape") then
+        visible = false
+        dragging = 0
+        return
+    end
+    point := input.mouse_position()
+    if within(depot, point) then
+        first = convert(math.clamp(first - math.round(input.mouse_wheel().y) * 3, 2, last_supply - 8), "int")
+    end
+    if input.mouse_pressed("left") then
+        if within(depot, point) then
+            dragging = depot_item(convert(math.floor((point.y - depot.y) / row_height), "int"))
+        else if within(pack, point) then
+            row := convert(math.floor((point.y - pack.y) / row_height), "int")
+            if row < count(packed) and packed[row] != scanner then dragging = packed[row] end
+        end
+    end
+    if input.mouse_canceled() then dragging = 0 end
+    if input.mouse_released("left") and dragging != 0 then
+        if within(pack, point) then move(dragging, true)
+        else if within(depot, point) then move(dragging, false) end
+        dragging = 0
+    end
+end
+
+fn paint_row(bounds : rect, row : int, id : int)
+    y := bounds.y + row * row_height
+    ink := #28504f
+    if id == dragging then ink = #4b7970 end
+    draw.rect(rect(bounds.x + 4, y + 2, bounds.width - 8, row_height - 4), ink)
+    draw.rect(rect(bounds.x + 12, y + 10, 9, 9), #80c6b0)
+    draw.text(caption(id), vec2(bounds.x + 30, y + 5), #e5f4e5, size = 13)
+end
+
+export fn paint()
+    if not visible then return end
+    draw.rect(rect(0, 0, 960, 580), #091318c8)
+    draw.rect(rect(126, 71, 708, 426), #142f35)
+    draw.text("SUPPLY DEPOT", vec2(146, 95), #9edfd0, size = 16)
+    draw.text("FIELD PACK  ·  {count(packed)} / {pack_limit}", vec2(487, 95), #9edfd0, size = 16)
+    draw.rect(depot, #1a383c)
+    draw.rect(pack, #1a383c)
+    for row in 10 then
+        id := depot_item(row)
+        if id != 0 then paint_row(depot, row, id) end
+    end
+    for row, id in packed then paint_row(pack, row, id) end
+    draw.text(message, vec2(146, 439), #e5f4e5, size = 14)
+    draw.text("Scroll the depot. Drag supplies between lists. I or Esc closes the pack.",
+        vec2(146, 464), #8ea9a7, size = 12)
+    if dragging != 0 then
+        point := input.mouse_position()
+        draw.rect(rect(point.x + 8, point.y + 8, 184, 27), #28504fee)
+        draw.text(caption(dragging), point + vec2(18, 12), #e5f4e5, size = 13)
+    end
+end
+
+export fn qualify()
+    reset()
+    assert(not move(scanner, false))
+    assert(move(7000, true) and packed[1] == 7000 and message == "In pack   ·   Beacon 7000")
+    for index in 6 then assert(move(index + 2, true)) end
+    assert(count(packed) == pack_limit and not move(18, true))
+    assert(move(7000, true) and count(packed) == pack_limit)
+    assert(move(7000, false) and count(packed) == 7 and not packed.contains(7000))
+    reset()
+end
+
+export fn release()
+    free(packed)
+    free(supplies)
+end

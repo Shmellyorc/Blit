@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const builtin_names[] = {
+static const char *const builtin_names[TYPE_BUILTIN_COUNT] = {
     [TYPE_INFER] = "inferred", [TYPE_ANY] = "any", [TYPE_NIL] = "nil",
     [TYPE_VOID] = "void", [TYPE_BOOL] = "bool", [TYPE_STRING] = "string",
     [TYPE_FN] = "fn", [TYPE_NUMBER] = "number", [TYPE_BYTE] = "byte",
@@ -29,7 +29,6 @@ static const char *const builtin_names[] = {
     [TYPE_TILE_ROOM] = "tile_room",
     [TYPE_PATH_GRID] = "path_grid",
     [TYPE_PARTICLE_EMITTER] = "particle_emitter",
-    [TYPE_UI_NODE] = "ui_node",
     [TYPE_SCENE] = "scene_instance",
     [TYPE_NET_HOST] = "net_host", [TYPE_NET_PEER] = "net_peer",
     [TYPE_SOCKET] = "socket_handle",
@@ -45,8 +44,6 @@ static const char *const builtin_names[] = {
     [TYPE_PATH_CORNERS] = "path_corners",
     [TYPE_PARTICLE_SHAPE] = "particle_shape", [TYPE_PARTICLE_PRIMITIVE] = "particle_primitive",
     [TYPE_PARTICLE_COLLISION_MODE] = "particle_collision_mode",
-    [TYPE_UI_ALIGN] = "ui_align",
-    [TYPE_UI_THEME] = "ui_theme", [TYPE_UI_CONTROL] = "ui_control",
     [TYPE_SCENE_TRANSITION] = "scene_transition_type", [TYPE_SCENE_DIRECTION] = "scene_direction",
     [TYPE_LOCALE_PLURAL_FORM] = "locale_plural_form",
     [TYPE_HTTP_METHOD] = "http_method", [TYPE_TCP_STATE] = "tcp_state", [TYPE_WS_STATE] = "ws_state",
@@ -67,6 +64,8 @@ static const char *const builtin_names[] = {
     [TYPE_CHECKED_BINARY] = "checked_binary",
     [TYPE_SPATIAL_INDEX] = "spatial_index",
     [TYPE_PRELOAD_BATCH] = "preload_batch",
+    [TYPE_CANVAS_RESOLUTION] = "canvas_resolution",
+    [TYPE_NINEPATCH] = "ninepatch", [TYPE_PATCH_MODE] = "patch_mode", [TYPE_PATCH_FILL] = "patch_fill",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)
@@ -74,7 +73,7 @@ static const char *const builtin_names[] = {
 const char *type_name(Type type)
 {
     Type base = type_base(type);
-    return base < TYPE_BUILTIN_COUNT ? builtin_names[base] : "unknown";
+    return base < TYPE_BUILTIN_COUNT && builtin_names[base] ? builtin_names[base] : "unknown";
 }
 
 Type type_base(Type type)
@@ -106,13 +105,13 @@ static const CompoundType *compound_type(const Types *types, Type type)
 
 bool types_known(const Types *types, Type type)
 {
-    return type < TYPE_BUILTIN_COUNT || compound_type(types, type) != NULL;
+    return (type < TYPE_BUILTIN_COUNT && builtin_names[type]) || compound_type(types, type) != NULL;
 }
 
 bool types_valid(const Types *types, Type type)
 {
     const CompoundType *compound = compound_type(types, type);
-    return type < TYPE_BUILTIN_COUNT || (compound && !compound->unresolved);
+    return (type < TYPE_BUILTIN_COUNT && builtin_names[type]) || (compound && !compound->unresolved);
 }
 
 const char *types_name(const Types *types, Type type)
@@ -276,7 +275,7 @@ Type types_find_nominal(const Types *types, const struct Module *module, Text na
     return TYPE_INFER;
 }
 
-const RecordShape *types_shape(const Types *types, Type type)
+RecordShape *types_shape(const Types *types, Type type)
 {
     const CompoundType *compound = compound_type(types, type);
     return compound ? compound->shape : NULL;
@@ -318,6 +317,27 @@ void types_finalize_records(Types *types, size_t first)
         }
         shape->stride = stride == SIZE_MAX ? 0 : stride ? stride : 1;
     }
+}
+
+int record_method_name_order(Text left, Text right)
+{
+    size_t common = left.length < right.length ? left.length : right.length;
+    int order = common ? memcmp(left.data, right.data, common) : 0;
+    return order ? order : (left.length > right.length) - (left.length < right.length);
+}
+
+const RecordMethod *record_method(const RecordShape *shape, Text name)
+{
+    size_t low = 0, high = shape->method_count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        const RecordMethod *method = &shape->methods[middle];
+        int order = record_method_name_order(name, method->name);
+        if (!order) return method;
+        if (order > 0) low = middle + 1;
+        else high = middle;
+    }
+    return NULL;
 }
 
 Type types_reference(Types *types, TypeReference reference)

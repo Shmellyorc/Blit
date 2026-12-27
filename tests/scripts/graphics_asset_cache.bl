@@ -1,0 +1,32 @@
+import draw
+import fs
+import image
+import runtime
+import time
+import window
+
+window.create(80, 60, "Asset cache atlas test", hidden = true, vsync = false)
+fixture := image.create(12, 10, #115588ff)
+image.save(fixture, "atlas-cache.png")
+free(fixture)
+runtime.measure()
+
+fn draw_loaded_image() -> int
+    sprite := image.load("atlas-cache.png")
+    assert(image.get_pixel(sprite, 0, 0) == #115588ff)
+    draw.blit(sprite, vec2(0, 0))
+    window.present()
+    free(sprite)
+    stats := runtime.stats()
+    uploads := stats.texture_uploads
+    free(stats)
+    return uploads
+end
+
+first := draw_loaded_image()
+assert(first > 0 and draw_loaded_image() == first)
+await time.wait(16, unscaled = true)
+assert(draw_loaded_image() > first)
+window.close()
+fs.remove("atlas-cache.png")
+print("graphics_asset_cache verified")

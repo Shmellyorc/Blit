@@ -1,0 +1,16 @@
+import "./late.bl" as late
+import "./trace.bl" as trace
+
+late.check()
+trace.note("scene-init")
+fn enter()
+    late.check()
+    trace.note("scene-enter")
+end
+fn update(dt : number)
+    late.check()
+end
+fn exit()
+    late.check()
+    trace.note("scene-exit")
+end

@@ -1,7 +1,9 @@
 #ifndef BLIT_IMAGE_H
 #define BLIT_IMAGE_H
 
+#include "asset_cache.h"
 #include "file_system.h"
+#include "value.h"
 
 enum { IMAGE_FILE_LIMIT = 128 * 1024 * 1024 };
 
@@ -14,6 +16,7 @@ typedef struct ImageBacking ImageBacking;
 
 typedef struct {
     ImageBacking *head;
+    AssetCache *idle;
 } ImageCache;
 
 typedef struct {
@@ -35,7 +38,9 @@ const char *image_clone(const Image *image, Image **result);
 void image_destroy(Image *image);
 void image_swap_backing(Image *image, Image *replacement);
 size_t image_backing_references(const Image *image);
+size_t image_backing_bytes(const Image *image);
 ImageView image_view(const Image *image);
+Rect image_alpha_bounds(const Image *image);
 void image_copy_premultiplied(uint8_t *destination, size_t pitch, ImageView view, int padding, bool rotated);
 const char *image_copy_pixels(const Image *image, FileBytes *result);
 const char *image_get_pixel(const Image *image, int x, int y, uint32_t *color);
@@ -50,6 +55,6 @@ const char *image_rotate(const Image *source, double degrees, bool linear, Image
 const char *image_flip(const Image *source, bool horizontal, bool vertical, Image **result);
 const char *image_palette(const Image *source, size_t limit, uint32_t **colors, size_t *count);
 const char *image_palette_scan(const Image *source, size_t limit, uint32_t **colors, size_t *count, bool *truncated);
-const char *image_outline_mask(const Image *source, double radius, Image **result, int *padding);
+const char *image_outline_mask(const Image *source, double radius, bool hard_edge, Image **result, int *padding);
 
 #endif

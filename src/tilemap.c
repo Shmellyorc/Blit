@@ -65,10 +65,16 @@ typedef struct {
 } TileAnimationFrame;
 
 typedef struct {
+    long double sampled_at;
+    uint32_t sampled_tile;
+    size_t count;
+    TileAnimationFrame frames[];
+} TileAnimation;
+
+typedef struct {
     Image *image;
     Vec2 offset;
-    TileAnimationFrame *animation;
-    size_t frame_count;
+    TileAnimation *animation;
     TilePolygon *collisions;
     size_t collision_count;
     size_t collision_capacity;
@@ -526,6 +532,12 @@ void tilemap_set_layer_tint(Tilemap *map, int64_t layer, uint32_t tint)
     if (item) {
         item->tint = tint;
     }
+}
+
+uint32_t tilemap_layer_tint(const Tilemap *map, int64_t layer)
+{
+    const TileLayer *item = get_layer(map, layer);
+    return item ? item->tint : UINT32_MAX;
 }
 
 const char *tilemap_set_layer_image(Tilemap *map, int64_t layer, const Image *image, bool repeat_x, bool repeat_y)
@@ -1516,10 +1528,11 @@ const char *tilemap_animate(Tilemap *map, int64_t tile, const TileFrame *frames,
     if (!definition || !count || count > 4096) {
         return definition ? "animated tile needs 1..4096 frames" : "tile does not exist";
     }
-    TileAnimationFrame *animation = malloc(count * sizeof *animation);
+    TileAnimation *animation = malloc(sizeof *animation + count * sizeof *animation->frames);
     if (!animation) {
         return "out of memory allocating tile animation";
     }
+    *animation = (TileAnimation){.count = count};
     long double duration = 0;
     for (size_t i = 0; i < count; ++i) {
         if (!get_tile(map, frames[i].tile) || !frames[i].duration) {
@@ -1527,11 +1540,10 @@ const char *tilemap_animate(Tilemap *map, int64_t tile, const TileFrame *frames,
             return "tile animation requires valid tiles and positive durations";
         }
         duration += (long double)frames[i].duration;
-        animation[i] = (TileAnimationFrame){frames[i].tile, duration};
+        animation->frames[i] = (TileAnimationFrame){frames[i].tile, duration};
     }
     free(definition->animation);
     definition->animation = animation;
-    definition->frame_count = count;
     return NULL;
 }
 
@@ -1551,20 +1563,26 @@ const char *tilemap_advance(Tilemap *map, double seconds)
 
 static const TileDefinition *animated_tile(const Tilemap *map, const TileDefinition *tile, long double elapsed)
 {
-    if (!tile->frame_count) {
+    TileAnimation *animation = tile->animation;
+    if (!animation) {
         return tile;
     }
-    size_t begin = 0, end = tile->frame_count;
-    long double now = fmodl(elapsed, tile->animation[end - 1].end);
+    if (animation->sampled_tile && animation->sampled_at == elapsed) {
+        return get_tile(map, animation->sampled_tile);
+    }
+    size_t begin = 0, end = animation->count;
+    long double now = fmodl(elapsed, animation->frames[end - 1].end);
     while (begin < end) {
         size_t halfway = begin + (end - begin) / 2;
-        if (now >= tile->animation[halfway].end) {
+        if (now >= animation->frames[halfway].end) {
             begin = halfway + 1;
         } else {
             end = halfway;
         }
     }
-    return get_tile(map, tile->animation[begin].tile);
+    animation->sampled_at = elapsed;
+    animation->sampled_tile = animation->frames[begin].tile;
+    return get_tile(map, animation->sampled_tile);
 }
 
 static void refresh_chunk(TileChunk *chunk)

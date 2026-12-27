@@ -1,0 +1,6 @@
+{
+  "name": "Beacon Crossing",
+  "id": "org.blit.beacon-crossing",
+  "version": "1.0.0",
+  "entry": "main.bl"
+}
