@@ -1,5 +1,56 @@
 [
   {
+    "tag_name": "v0.3.0",
+    "published_at": "2026-12-27T04:32:38Z",
+    "prerelease": false,
+    "html_url": "https://github.com/Shmellyorc/Blit/releases/tag/v0.3.0",
+    "body": "Blit 0.3.0 adds default parameters and receiver methods, expands 2D rendering and animation, and ships native and browser publishing in the SDK.\n\n## Language, compiler and runtime\n\n- Give trailing parameters default expressions and use named arguments to skip an earlier optional parameter. Defaults run once for each omitted argument and can use earlier parameters or the bound receiver.\n- Define methods on named dictionary types with `(self : Type) fn`. Return annotations are optional, and bound methods can be stored and called with defaults.\n- Named dictionary types support field inclusion with `using`. Enum members can serve as dictionary keys. Named dictionary instances and imported modules support automatic `enter` and `exit` lifecycle hooks.\n- Source-free programs retain default parameter metadata. Eligible function bodies can use MIR or generated C after their arguments are bound. The bytecode interpreter remains available for other bodies and for VM-only publishing.\n- The compiler and formatter agree on nested conditionals. Use same-line `else if` for chains. An `if` on the next line starts a nested block with its own `end`.\n- Rebuild existing source-free games and expansion packs with the matching 0.3.0 compiler and player. Defaults use compiled image format 6. Receiver declarations without defaults use format 5.\n\n## Graphics and animation\n\n- Draw filled or outlined polygons and rounded rectangles, measure text bounds, load SVG images, and draw images or animation frames into destination rectangles.\n- Canvases inherit drawable density and target filtering. Use fixed-resolution canvases for pixel-exact passes and query `canvas.pixel_size` before reading back the raster. Set filtering on the window or canvas and remove obsolete `linear` arguments from draw calls.\n- Camera following respects bounded focus while smoothing. Query visible world bounds separately from the authored map bounds. Tilemap entity factories can take registered arguments, and drawing can use conservative bounds to skip offscreen work.\n- Build editable sprite sequences and use frame regions, frame durations, reverse or ping-pong playback, and normalized progress. Frame events deliver the tag and zero-based frame index. A separate signal reports one-shot completion.\n- Use `fontedit` to assign glyphs from PNG sheets, set spacing and preview text. The standalone Texture Font Editor detects enclosed irregular cells and saves reusable `.texturefont` descriptors. Ship the descriptor and its referenced image together.\n\n## Packaging and native publishing\n\n- `blit new` and `blit init` generate `blit.project` with separate, compressed, unencrypted packaging. Existing manifests retain their settings. Run `blit migrate` for projects still using `publish.json`.\n- `blit build` discovers project assets and can publish a separate `.blpk` or embed the pack. Distribute the entire output folder, including the sidecar, any native module, bundled runtime libraries and dependency notices. Keep a macOS `.app.blpk` beside its `.app`.\n- Linux publishing stages the player's required non-system libraries and checks the entire import chain. The x64 SDK uses a player verified on Ubuntu 22.04 with glibc 2.35. The ARM64 SDK targets Ubuntu 24.04 with glibc 2.39. Graphics drivers and desktop services come from the operating system.\n- Windows SDKs are available for x64 and ARM64 with GUI and console players. Windows publishing checks ordinary and delay-loaded DLL imports.\n- The Universal macOS SDK includes both Intel and Apple Silicon slices. Published apps target macOS 13 or later and bundle any required non-system dylibs under Frameworks.\n- All native SDKs use the custom blit-sdl3 3.4.22-r2 profile. Review the SDK notices and platform installation instructions before redistribution.\n\n## Browser publishing\n\n- Use `blit build --target web-wasm32` for broad browser compatibility, or `--target web-wasm64` where WebAssembly Memory64 is supported.\n- The browser player tries WebGPU first and falls back to WebGL 2. Each architecture includes low, normal, high and maximum memory profiles. Serve the complete output over HTTPS or localhost and test on your target browsers.\n\n## Developer tools, documentation and examples\n\n- BlitLS provides receiver-aware completion, hover, definitions, signature help, asset paths and project schema support. The SDK also includes the formatter, debugger and profiler.\n- Install the `Shmellyorc.blit` 0.3.0 extension from the Visual Studio Marketplace. It uses the compiler and language tools from your installed SDK.\n- The [0.3.0 documentation](https://blit-lang.com/docs/0.3.0/) includes publishing guides, language and library references, and runnable examples. The [0.2.1 manual](https://blit-lang.com/docs/0.2.1/) remains available.\n- Follow the [migration guide](https://github.com/Shmellyorc/Blit/blob/v0.3.0/reference/migration.md) for ownership, lifecycle, rendering and packaging changes. Projects using the retained UI framework from interim development builds will need to replace those APIs before upgrading.\n",
+    "assets": [
+      {
+        "name": "blit-linux-arm64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.0/blit-linux-arm64-sdk.tar.gz",
+        "size": 241647450,
+        "digest": "sha256:e45277d37c758e17ac9838774b22b0a36eed5a801855d26c812f07b21394379c"
+      },
+      {
+        "name": "blit-linux-x64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.0/blit-linux-x64-sdk.tar.gz",
+        "size": 232729134,
+        "digest": "sha256:20f66bc9e4b6551931ff8175692ff9f6f37dcd3e77ce972a339b9347f22245ca"
+      },
+      {
+        "name": "blit-macos-universal-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.0/blit-macos-universal-sdk.tar.gz",
+        "size": 396716901,
+        "digest": "sha256:0e73b27a6affcceb995600849311681edbb320c1c19d707fa90d3282b995c96a"
+      },
+      {
+        "name": "blit-windows-arm64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.0/blit-windows-arm64-sdk.tar.gz",
+        "size": 244700484,
+        "digest": "sha256:f48bcb79dc7391dc8b6f13b7a82d727fcbde002d33afac4a5f8b6bf5ddcef53f"
+      },
+      {
+        "name": "blit-windows-x64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.0/blit-windows-x64-sdk.tar.gz",
+        "size": 246130945,
+        "digest": "sha256:046b224b3214775e0781fe1f4e30f19e6b9aeb1507e4fe1a0d63211eee54f3fd"
+      },
+      {
+        "name": "INSTALL.md",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.0/INSTALL.md",
+        "size": 2822,
+        "digest": "sha256:019b845a891e0312dc0e1638643cda597156d2588d2343765eea9db3aada526a"
+      },
+      {
+        "name": "SHA256SUMS",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.0/SHA256SUMS",
+        "size": 551,
+        "digest": "sha256:3117e54db643dabaa9f87647e4e3e1f339f0b850eab641ece2e92dc427030a01"
+      }
+    ]
+  },
+  {
     "tag_name": "v0.2.1",
     "published_at": "2026-12-16T15:12:09Z",
     "prerelease": false,
