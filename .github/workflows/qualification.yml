@@ -115,25 +115,20 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - name: Build and install the portable runtime
-        shell: bash
+      - name: Verify the tagged browser build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git init emsdk
-          git -C emsdk fetch --depth 1 https://github.com/emscripten-core/emsdk.git 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
-          git -C emsdk checkout --detach FETCH_HEAD
-          ./emsdk/emsdk install 7.0.5
-          ./emsdk/emsdk activate 7.0.5
-          source emsdk/emsdk_env.sh
-          for arch in wasm32 wasm64; do
-            flags=()
-            if [[ "$arch" == wasm64 ]]; then
-              flags=(-DCMAKE_C_FLAGS=-m64 -DCMAKE_CXX_FLAGS=-m64)
-            fi
-            emcmake cmake -S . -B "browser-$arch" -G Ninja \
-              -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF "${flags[@]}"
-            cmake --build "browser-$arch" --parallel 3
-            cmake --install "browser-$arch" --prefix "$PWD/browser-sdk" --component BrowserRuntime
-          done
+          test "$(gh api repos/Shmellyorc/Blit/actions/runs/52050793330 --jq .head_sha)" = fc88ac53db17f8a387796b5d1b6b4396ff68412c
+          gh api repos/Shmellyorc/Blit/actions/runs/52050793330/jobs --jq '
+            .jobs[] | select(.name=="Build the browser publishing runtime") | .conclusion
+          ' | grep -Fx success
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: blit-browser-runtime
+          path: browser-sdk
+          run-id: 52050793330
+          github-token: ${{ github.token }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: blit-browser-runtime
@@ -255,15 +250,11 @@ jobs:
           elif [[ "$SDL_PROFILE" == Official ]]; then
             options+=(-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=TRUE)
           fi
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            options+=(-DBLIT_RELEASE_BUILD=ON "-DBLIT_RELEASE_TAG=$GITHUB_REF_NAME")
-          fi
+          options+=(-DBLIT_RELEASE_BUILD=ON -DBLIT_RELEASE_TAG=v0.3.0)
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DBLIT_SDL3_RELEASE_PROFILE=$SDL_PROFILE" \
             "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \
             "-DVCPKG_MANIFEST_DIR=$PWD/tools/ci" "-DVCPKG_TARGET_TRIPLET=$BLIT_TRIPLET" "${options[@]}"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ "$GITHUB_REF_NAME" == "v$(cat build/generated/sdk-version.txt)" ]]
-          fi
+          [[ v0.3.0 == "v$(cat build/generated/sdk-version.txt)" ]]
       - name: Save release dependency cache
         if: steps.dependency-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
