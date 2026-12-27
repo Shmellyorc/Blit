@@ -19,7 +19,9 @@ import workflow
 from ui import (
     BASE,
     CATALOG,
+    DOC,
     DOMAIN,
+    LIB,
     OUT,
     PAGES,
     VERSION,
@@ -67,8 +69,14 @@ def build(browser_games=None):
     shutil.copyfile(schema, OUT / schema.name)
     for name in ["_headers", "robots.txt"]:
         shutil.copyfile(BASE / name, OUT / name)
-    if (BASE / "_redirects").is_file():
-        shutil.copyfile(BASE / "_redirects", OUT / "_redirects")
+    redirects = BASE / "_redirects"
+    rules = redirects.read_text().splitlines() if redirects.is_file() else []
+    if VERSION != "next":
+        # Keep links to the former development edition working until it has new content.
+        rules.extend((f"/docs/next {DOC} 302", f"/stdlib/next {LIB} 302"))
+        rules.extend((f"/docs/next/* {DOC}:splat 302", f"/stdlib/next/* {LIB}:splat 302"))
+    if rules:
+        (OUT / "_redirects").write_text("\n".join(rules) + "\n")
     snapshot.restore(items)
     examples.samples(browser_games)
     overview.home()
@@ -77,7 +85,6 @@ def build(browser_games=None):
     workflow.tools()
     workflow.types()
     project.project(items)
-    stable, _ = releases.packages(items)
     search_data = []
     sitemap = []
     for url, fields in PAGES.items():
@@ -85,7 +92,7 @@ def build(browser_games=None):
         if url.endswith("/"):
             dest = dest / "index.html"
         dest.parent.mkdir(exist_ok=True, parents=True)
-        dest.write_text(render(url, *fields, stable=stable))
+        dest.write_text(render(url, *fields))
         if url in ["/404.html", "/search/"]:
             continue
         sitemap.append(f"<url><loc>{DOMAIN}{url}</loc></url>")

@@ -1,4 +1,4 @@
-from ui import DATA, DOC, LIB, SDK_NAME, VERSION, button, coastal_hero, code, icon, link, md, page
+from ui import DATA, DOC, LIB, SDK_NAME, SITE_VERSION, button, coastal_hero, code, icon, link, md, page
 
 
 def highlights(items):
@@ -9,11 +9,12 @@ def highlights(items):
 
 
 def home():
+    version = f"Blit {SITE_VERSION}" if SITE_VERSION else "No Shaders Required"
     hero = coastal_hero(
         "A Code-First 2D Framework<br>with Its Own Language",
         "Make 2D games in Blit, a small language with built-in tools for drawing sprites, building worlds and playing sound. Ship your game on Windows, Linux, macOS and the web.",
         f"""<div class="actions">{link("/docs/", "Get Started" + icon("arrow-right"), "btn outline")}</div>
-    <p class="facts">Open Source <b>·</b> Cross-Platform <b>·</b> No Shaders Required</p>""",
+    <p class="facts">Open Source <b>·</b> Cross-Platform <b>·</b> {version}</p>""",
     )
     top = highlights([
         ("gamepad-2", "Build Games", "Move a character, follow it with a camera and test collisions.", "/examples/platformer/"),
@@ -56,14 +57,13 @@ def home():
     {code((DATA / "first-game.bl").read_text())}</section>"""
     bottom = highlights([
         ("bolt", "Three Execution Paths", "Run in the VM, use MIR JIT on Linux or build native AOT code.", DOC + "tools/execution-backends/"),
-        ("monitor", "Publish Anywhere", ("Desktop today. Development adds WASM32 and WASM64 with WebGPU and automatic WebGL 2 fallback." if VERSION == "next"
-         else "Publish desktop and browser games with WASM32 and WASM64, WebGPU and automatic WebGL 2 fallback."), DOC + "publishing/runtime-targets/"),
+        ("monitor", "Publish Anywhere", "Publish desktop and browser games with WASM32 and WASM64, WebGPU and automatic WebGL 2 fallback.", DOC + "publishing/runtime-targets/"),
         ("layers", "Development Tools", "Use the debugger, profiler, formatter and language server.", "/tools/"),
         ("box", "XPacks", "Add maps, music and scripts to a game after launch.", DOC + "publishing/build-an-expansion/"),
     ])
     end = f"""<section class="outro"><img class="art" src="/assets/valley.webp" width="1997" height="788" alt="">
     {link("/downloads/", icon("download") + "Build Something with Blit", "btn")}
-    <p class="facts">{link("/license/", "Open Source (MIT)")} <b>·</b> {link("/changelog/", "Active Development")} <b>·</b> {link("/showcase/", "Games, Tools, and More")}</p></section>"""
+    <p class="facts">{link("/license/", "Open Source (MIT)")} <b>·</b> {link("/changelog/", "Version history")} <b>·</b> {link("/showcase/", "Games, Tools, and More")}</p></section>"""
     page("/", "Blit · Code-first 2D game framework and programming language",
          "Build a 2D game in Blit. Try Mode 7, explore real projects and learn how to package a game for desktop or the web.",
          hero + top + effects + features + language + bottom + end, cls="home")

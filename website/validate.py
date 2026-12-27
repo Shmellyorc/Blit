@@ -13,7 +13,10 @@ from lxml import etree, html
 from examples import WEB_FILES
 from manual import DIAGS, signature
 from releases import packages, releases
-from ui import BASE, CATALOG, DOC, DOMAIN, LIB, OUT, ROOT, SYMBOLS, VERSION, sym
+from ui import (
+    BASE, CATALOG, DOC, DOMAIN, LIB, OUT, PUBLISHED_VERSION, RELEASE_PENDING, ROOT,
+    SITE_VERSION, SYMBOLS, VERSION, sym, version_label,
+)
 
 
 def check_metadata(doc, url, schema):
@@ -76,9 +79,21 @@ def check_deployment():
     assert "binding" not in assets and not assets.get("run_worker_first")
     assert assets["html_handling"] == "auto-trailing-slash"
     assert assets["not_found_handling"] == "404-page" and (OUT / "404.html").is_file()
-    for name in ("_headers", "_redirects"):
-        if name == "_headers" or (BASE / name).exists() or (OUT / name).exists():
-            assert (BASE / name).read_bytes() == (OUT / name).read_bytes(), name
+    assert (BASE / "_headers").read_bytes() == (OUT / "_headers").read_bytes()
+    redirects = OUT / "_redirects"
+    rules = redirects.read_text().splitlines() if redirects.is_file() else []
+    authored = BASE / "_redirects"
+    if authored.is_file():
+        original = authored.read_text().splitlines()
+        assert rules[:len(original)] == original
+        rules = rules[len(original):]
+    if VERSION == "next":
+        assert not rules
+    else:
+        assert set(rules) == {
+            "/docs/next " + DOC + " 302", "/docs/next/* " + DOC + ":splat 302",
+            "/stdlib/next " + LIB + " 302", "/stdlib/next/* " + LIB + ":splat 302",
+        }
     for name in ("wrangler.jsonc", "cloudflare-redirects.csv", "_worker.js"):
         assert not (OUT / name).exists(), name
 
@@ -89,8 +104,19 @@ def check_downloads():
     stable, targets = packages(releases(False))
     assert home.xpath('//header//a[@href="/downloads/"]/@class') == ["btn header-download"]
     assert not home.xpath('//section[contains(@class, "hero")]//a[starts-with(@href, "/downloads/")]')
+    assert home.xpath('//header//span[@class="sdk-release"]/text()') == (
+        [version_label(SITE_VERSION)] if SITE_VERSION else []
+    )
+    about = json.loads(home.xpath('//script[@type="application/ld+json"]/text()')[0])["about"]
+    assert about.get("softwareVersion") == SITE_VERSION
+    if SITE_VERSION:
+        assert f"Blit {SITE_VERSION}" in home.xpath('//section[contains(@class, "hero")]//p[@class="facts"]')[0].text_content()
+    assert ("downloadUrl" in about) == bool(SITE_VERSION and SITE_VERSION == PUBLISHED_VERSION)
+    if RELEASE_PENDING:
+        message = f"Blit {VERSION} downloads will be available after publication."
+        assert message in downloads.xpath("//main")[0].text_content()
     if stable:
-        assert home.xpath('//header//span[@class="sdk-release"]/text()') == [stable["tag_name"]]
+        assert downloads.xpath('//div[@class="platforms"]/aside/h2/text()') == [stable["tag_name"]]
     expected = {(os, cpu): item["browser_download_url"] for os, files in targets.items()
                 for cpu, item in files.items()}
     buttons = downloads.xpath("//a[@data-cpu]")

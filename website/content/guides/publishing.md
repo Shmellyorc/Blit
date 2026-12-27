@@ -29,7 +29,10 @@ blit-player --bytecode game.blc -- canyon
 
 ### Package a starter project
 
-Start in an empty working directory with the SDK on your path. The last command prints the location of the game. Keep all the files in its output folder together.
+Start in an empty working directory with the SDK on your PATH. The last
+command prints the location of the game. Move or distribute the entire output
+folder, including the launcher, its separate `.blpk` package, and any runtime
+libraries, platform metadata and notices.
 
 ```sh
 blit new Orbit
@@ -62,18 +65,34 @@ print(levels)
 
 ### Start with one entry
 
-Save this minimal `blit.project` next to `main.bl`. Run `blit build` from
-that folder. The host package goes to `build/release/<target>/`, such as
-`build/release/linux-x64/`. Set `mode` to `debug` to build under `build/debug/`.
+Save this `blit.project` next to `main.bl`. It uses the same package options
+as the manifests created by `blit new` and `blit init`. With no explicit asset
+rules, Blit discovers eligible files under the project directory, including
+art and audio under `assets/`. Use `assets.include` to narrow the scan and
+`assets.exclude` to leave files out. Exclusions take precedence.
+
+Run `blit build` from that folder. The host package goes to
+`build/release/<target>/`, such as `build/release/linux-x64/`. Set `mode` to
+`debug` to build under `build/debug/`.
 
 ```json blit.project
 {
   "name": "Orbit",
   "id": "com.example.orbit",
   "version": "1.0.0",
-  "entry": "main.bl"
+  "entry": "main.bl",
+  "package": {
+    "embedded": false,
+    "compression": true,
+    "encryption": false
+  }
 }
 ```
+
+Use `embedded: true` to attach the archive to a Linux or Windows launcher or
+store it inside a macOS app bundle. Browser builds always use a separate
+`game.blpk`. An `.xpack` is an optional expansion built separately for a
+compatible game.
 
 ## Runtime targets / Linux
 
@@ -111,8 +130,8 @@ blit build --target web-wasm64
 
 The commands print the path to `build/release/wasm32/index.html` or
 `build/release/wasm64/index.html`. Use WASM32 for browser compatibility.
-WASM64 requires WebAssembly Memory64. Serve all the files beside the selected
-page over HTTPS or localhost and choose **Play**. Blit tries
+WASM64 requires WebAssembly Memory64. Serve the complete output directory,
+including its separate `game.blpk`, over HTTPS or localhost and choose **Play**. Blit tries
 WebGPU first, then uses WebGL 2 when a WebGPU device is unavailable. The
 startup controls disappear and the game canvas fills the browser content area. The game controls viewport scaling and can request
 fullscreen with `window.set_fullscreen(true)` after player input. Game code

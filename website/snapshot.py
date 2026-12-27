@@ -38,7 +38,6 @@ def archived_turn(match):
 
 def restore(items):
     stable = [row["tag_name"].removeprefix("v") for row in items if not row["prerelease"]]
-    latest = next((row for row in items if not row["prerelease"]), None)
     archives = {}
     for version in stable:
         if version == VERSION:
@@ -49,7 +48,8 @@ def restore(items):
         if not archive.exists():
             raise ValueError(f"Missing archived manual for Blit {version}")
         archives[version] = archive
-    VERSIONS[:] = list(dict.fromkeys(stable + [VERSION])) if stable else [VERSION]
+    editions = stable + [VERSION] if VERSION == "next" else [VERSION] + stable
+    VERSIONS[:] = list(dict.fromkeys(editions))
     for version, archive in archives.items():
         historical_example = f"{GIT}/blob/v{version}/examples/ui_showcase.bl"
         with zipfile.ZipFile(archive) as bundle:
@@ -71,7 +71,7 @@ def restore(items):
                     section = "/" + name.split("/")[0] + "/"
                     url = "/" + name.removesuffix("index.html")
                     text = re.sub(r"<header(?: [^>]*)?>.*?</header>",
-                                  lambda _: site_header(url, section, latest) + edition_links(section, url), text, count=1, flags=re.S)
+                                  lambda _: site_header(url, section) + edition_links(section, url), text, count=1, flags=re.S)
                     text = re.sub(r"/assets/style\.css\?v=[a-f0-9]+", "/assets/style.css?v=" + STYLE_HASH, text)
                     text = re.sub(r"/assets/site\.js\?v=[a-f0-9]+", "/assets/site.js?v=" + SCRIPT_HASH, text)
                     text = re.sub(r'<nav class="turn"[^>]*>.*?</nav>', archived_turn, text, flags=re.S)

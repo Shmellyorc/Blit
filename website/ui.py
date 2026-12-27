@@ -16,11 +16,14 @@ SCRIPT_HASH = sha256((BASE / "assets/site.js").read_bytes()).hexdigest()[:12]
 STYLE_HASH = sha256((BASE / "assets/style.css").read_bytes()).hexdigest()[:12]
 FAVICON_LINK = '<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">'
 SDK_VERSION = re.search(r"project\(Blit VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
-# Keep the development edition separate until the corresponding stable release is published.
-STABLE_VERSION = next((row["tag_name"].removeprefix("v")
-                       for row in json.loads((DATA / "releases.json").read_text())
-                       if not row["prerelease"]), None)
-VERSION = SDK_VERSION if SDK_VERSION == STABLE_VERSION else "next"
+# This SDK has qualified for a stable manual ahead of public release.
+QUALIFIED_VERSION = "0.3.0"
+PUBLISHED_VERSION = next((row["tag_name"].removeprefix("v")
+                          for row in json.loads((DATA / "releases.json").read_text())
+                          if not row["prerelease"]), None)
+VERSION = SDK_VERSION if SDK_VERSION in (QUALIFIED_VERSION, PUBLISHED_VERSION) else "next"
+SITE_VERSION = PUBLISHED_VERSION if VERSION == "next" else VERSION
+RELEASE_PENDING = VERSION != "next" and VERSION != PUBLISHED_VERSION
 SDK_NAME = "Development SDK" if VERSION == "next" else f"Blit {VERSION} SDK"
 DOC = f"/docs/{VERSION}/"
 LIB = f"/stdlib/{VERSION}/"
@@ -220,13 +223,13 @@ def edition_links(section, url):
     return f'<div class="edition-links" role="group" aria-label="Documentation version">{choices}</div>'
 
 
-def site_header(url, section, stable):
+def site_header(url, section):
     group = next((href for href, (_, sections) in PRIMARY.items() if section in sections), "/")
     category, sections = PRIMARY[group]
     primary = "".join(navigation_link(href, label, url, href == group) for href, (label, _) in PRIMARY.items())
     context = "".join(navigation_link(href, label, url, href == section) for href, label in sections.items())
 
-    release = f'<span class="sdk-release">{esc(stable["tag_name"])}</span>' if stable else ""
+    release = f'<span class="sdk-release">{version_label(SITE_VERSION)}</span>' if SITE_VERSION else ""
     action = link("/downloads/", icon("download") + "Download", "btn header-download")
     return f'''<header class="site-header">
 <a class="brand" href="/" aria-label="Blit home">Blit</a>
@@ -236,7 +239,7 @@ def site_header(url, section, stable):
 </header>'''
 
 
-def render(url, title, description, body, section, picture, cls, stable=None):
+def render(url, title, description, body, section, picture, cls):
     footer = "".join(link(href, label) for href, label in FOOT.items())
     theme = ' class="dark"' if section == "/" or section in PRIMARY["/"][1] else ""
     canon = DOMAIN + url
@@ -268,8 +271,9 @@ def render(url, title, description, body, section, picture, cls, stable=None):
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Windows, Linux, macOS",
         }
-        if stable:
-            schema["about"]["softwareVersion"] = stable["tag_name"].removeprefix("v")
+        if SITE_VERSION:
+            schema["about"]["softwareVersion"] = SITE_VERSION
+        if SITE_VERSION and SITE_VERSION == PUBLISHED_VERSION:
             schema["about"]["downloadUrl"] = DOMAIN + "/downloads/"
     if article and url != section:
         schema["headline"] = title
@@ -301,7 +305,7 @@ def render(url, title, description, body, section, picture, cls, stable=None):
 <link rel="preload" href="/assets/serif.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/style.css?v={STYLE_HASH}"><script src="/assets/site.js?v={SCRIPT_HASH}" defer></script></head>
 <body data-version="{VERSION}"{theme}><a class="skip" href="#main">Skip to content</a>
-{site_header(url, section, stable)}
+{site_header(url, section)}
 <main id="main" class="{cls}">{body}</main>
 <footer><a class="brand" href="/">Blit</a><nav aria-label="Resources">{footer}</nav></footer>
 <dialog aria-label="Search Blit"><form method="dialog"><button aria-label="Close search">×</button></form>

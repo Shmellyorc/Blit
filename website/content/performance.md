@@ -8,7 +8,7 @@ The [native simulation](https://github.com/Shmellyorc/Blit/blob/06c061bfbc04ce94
 | MIR JIT | 88.70 ms | 83.48–89.95 ms |
 | Generated C | 47.88 ms | 45.61–50.15 ms |
 
-These are full process times on a Ryzen 7 1700X running PikaOS 4 x86-64 with GCC 16.2, a CMake Release build and MIR enabled at revision `06c061bfbc04ce9464c6a714428377fd37106818`. Copy the workload to `main.bl` in an empty project. Set `package.embedded` to false in `publish.json`. Build three packages in turn using `blit build --backend vm`, `--backend jit` and `--backend aot`. For each, discard one warm-up and time five separate launches with a monotonic clock, from starting the player through process exit.
+These are full process times on a Ryzen 7 1700X running PikaOS 4 x86-64 with GCC 16.2, a CMake Release build and MIR enabled at revision `06c061bfbc04ce9464c6a714428377fd37106818`. To reproduce the original measurement with that revision, copy the workload to `main.bl` in an empty project and set `package.embedded` to false in its legacy `publish.json`. On the current SDK, select the same option in `blit.project`. Build three packages in turn using `blit build --backend vm`, `--backend jit` and `--backend aot`. For each, discard one warm-up and time five separate launches with a monotonic clock, from starting the player through process exit.
 
 The times include startup and any first-call compilation. They exclude publishing. This workload concentrates arithmetic in eligible functions. A game that spends most of its time in drawing or audio can have a very different profile.
 

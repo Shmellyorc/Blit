@@ -65,7 +65,7 @@ website build uses the same Showcase without browser play links.
 
 - For new or changed public symbols, regenerate with `website/.venv/bin/python website/catalog.py build-release --write`. Review the TSV and input fingerprint. Keep the public library behavior tables current and supply missing descriptions in `content/notes.txt` and enum group usage in `content/enum-notes.txt`. Check defaults, platform availability, required imports, ownership transfer, errors and overloads against the implementation. The inventory check catches missing slots and signature drift. It cannot verify all prose.
 - Add diagnostics to the public compiler table and the cause and repair inventory in `manual.py`. Extend the compiler checks for executable examples.
-- Write a short introduction and a practical tip for each Development chapter in `content/lessons.md`. Match the source heading exactly. Include cleanup advice when a chapter creates resources.
+- Write a short introduction and a practical tip for each current Guides chapter in `content/lessons.md`. Match the source heading exactly. Include cleanup advice when a chapter creates resources.
 - Use `content/modules.txt` to point each module to a tested chapter listing or use `content/quick.md` for a standalone example. Add plain text hints in `content/parameters.txt`. Use a parameter name for a shared explanation, `module.parameter` for a narrower one or `module.function.parameter` for an exception. The compiler catalog still supplies every signature.
 - Render `road.bl` and `grove.bl` from `content/` in a scratch directory. Keep `grove.ldtk` beside the script. Verify the exported frames against `assets/road.webp` and `assets/signal.webp`. The Signal Ridge platformer has its own capture in `assets/signal-ridge.webp`.
 - Add runnable projects and explicit file lists to `examples.py`. Keep sample assets in the source archive. Use captures from the corresponding program. Only verified examples with images belong in the showcase.
@@ -124,6 +124,13 @@ curl -si http://127.0.0.1:8787/docs/missing-page-check/
 Wrangler uses directory indexes for clean URLs and `404.html` for missing paths. The build copies [header rules](_headers) into the asset directory for [Cloudflare](https://developers.cloudflare.com/workers/static-assets/headers/). HTML revalidates on each request. The generator also copies `website/_redirects` when present for [path redirects](https://developers.cloudflare.com/workers/static-assets/redirects/). Keep host redirects separate.
 
 ### Release metadata and archived manuals
+
+The edition normally follows the latest published release or uses `next` for
+development documentation. For the qualified 0.3.0 SDK, `QUALIFIED_VERSION` in
+`ui.py` enables the numbered manual before publication. The download cards
+still use the verified public release cache. The build redirects former
+`/docs/next/` and `/stdlib/next/` links to the numbered edition while there is
+no separate development edition.
 
 Publish a stable GitHub release from a tag matching the CMake version, such as `v0.2.0`. Keep the matching website sources on `main` when publishing. Qualification builds from the SDK tag use that exact tag in generated `blit.project` schema URLs. When building a release SDK outside the qualification workflow, configure CMake with `-DBLIT_RELEASE_BUILD=ON` and `-DBLIT_RELEASE_TAG` set to the matching tag. For example, after `v0.3.0` has been created, verify that `https://raw.githubusercontent.com/Shmellyorc/Blit/v0.3.0/schemas/blit.project.schema.json` returns the exact schema from that tag. Run `blit new` and `blit init` in scratch projects and check the generated `$schema` field, JSON validation, editor suggestions and the bundled extension schema before publishing. Existing manifests retain their original references. Candidate builds before the tag exists use the fixed, available development schema commit. Stage all files in the draft before publishing. Include only tested packages named `blit-<platform>-<architecture>-sdk.tar.gz`, the applicable `blit-vscode.vsix`, `INSTALL.md` and `SHA256SUMS`. Generate the manifest with `sha256sum` over every other file. Give each release note section a Markdown level-two heading and use one bullet per line.
 

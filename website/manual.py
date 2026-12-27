@@ -20,7 +20,8 @@ from ui import (
     SECTION_TITLES,
     ROOT,
     SDK_NAME,
-    STABLE_VERSION,
+    PUBLISHED_VERSION,
+    RELEASE_PENDING,
     SYMBOLS,
     VERSION,
     banner,
@@ -467,9 +468,9 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
         heading_html += '<span class="module-kind">' + ('Module' if imported(title) else 'Built in') + '</span>'
     if VERSION == "next":
         body += '<p class="hint">Development documentation for the unreleased SDK.'
-        if STABLE_VERSION:
-            stable = link(root + STABLE_VERSION + "/", f"Blit {STABLE_VERSION}")
-            body += f' Read the manual for {stable} if you installed the published version.'
+        if PUBLISHED_VERSION:
+            published = link(root + PUBLISHED_VERSION + "/", f"Blit {PUBLISHED_VERSION}")
+            body += f' Read the manual for {published} if you installed the published version.'
         body += '</p>'
     manual_class = "manual" if lib else "manual guide-manual"
     page(
@@ -511,6 +512,12 @@ def getting_started():
     <h2 id="add-game-code">Add Game Code</h2>
     <p>Replace the code in <code>main.bl</code> with this program, then save the file.</p>
     {code((DATA / "move.bl").read_text())}"""
+    install_note = ""
+    if RELEASE_PENDING and PUBLISHED_VERSION:
+        install_note = (
+            f"These instructions cover {SDK_NAME}. For the currently published Blit {PUBLISHED_VERSION} SDK, "
+            f"follow the [matching manual](/docs/{PUBLISHED_VERSION}/). "
+        )
     steps = md(f"""## Run the Game
 
 Run the game from the folder that contains `main.bl`.
@@ -527,7 +534,7 @@ Try changing 120 to 240. The square moves twice as fast. If you hold a key long 
 
 ## Installation
 
-[Check Downloads](/downloads/) for your platform. Verify the archive against the release’s SHA-256 checksums, extract the entire directory and put its `bin` folder on your PATH. Keep `share/blit` with the tools. Check the installation in a fresh terminal.
+{install_note}[Check Downloads](/downloads/) for your platform. Verify the archive against the release’s SHA-256 checksums, extract the entire directory and put its `bin` folder on your PATH. Keep `share/blit` with the tools. Check the installation in a fresh terminal.
 
 ```sh
 blit --help
@@ -551,7 +558,7 @@ print("Hello, Blit")
 
 ## Project structure
 
-Keep your entry point in `main.bl`, game art and sounds in `assets/` and the distribution settings in `blit.project`. A minimal layout looks like this.
+Keep your entry point in `main.bl`, game art and sounds in `assets/` and the distribution settings in `blit.project`. Both `blit new` and `blit init` create the same [starter manifest]({DOC}publishing/build-a-game/#start-with-one-entry) when one is missing. A minimal layout looks like this.
 
 ```text
 my_game/
@@ -581,7 +588,7 @@ blit --check main.bl
 blit build
 ```
 
-Distribute the launcher together with the files beside it. [Publishing profiles]({DOC}publishing/build-a-game/#publishing-profiles) control the target and assets.
+A new project's build puts its assets in a separate `.blpk`. Distribute the entire output folder so the launcher, its package and any runtime libraries stay together. [Publishing profiles]({DOC}publishing/build-a-game/#publishing-profiles) control the target and assets.
 
 ## Troubleshooting
 

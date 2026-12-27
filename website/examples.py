@@ -181,7 +181,7 @@ PROJECTS = {
         (
             "grid_entities/main",
             "Beacon Crossing",
-            "Use the arrow keys to cross the grid. The player, walkers, guard and sign share one registry. Requires a development build with named dictionary receiver methods.",
+            "Use the arrow keys to cross the grid. The player, walkers, guard and sign share one registry. Named dictionary receiver methods handle movement for the actors.",
         ),
         (
             "platformer",

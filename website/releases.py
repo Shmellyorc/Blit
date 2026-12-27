@@ -95,6 +95,9 @@ def packages(items):
 
 def platforms(items):
     latest, targets = packages(items)
+    tag = latest["tag_name"] if latest else "Source"
+    version = tag.removeprefix("v") if latest else None
+    docs = f"/docs/{version}/" if version in VERSIONS else DOC
     cards = ""
     for os, label in PLATFORMS.items():
         files = targets.get(os, {})
@@ -107,15 +110,14 @@ def platforms(items):
                 continue
             a = files[cpu]
             actions += f"""<a class="btn" data-cpu="{cpu}" href="{esc(a["browser_download_url"])}"
-            aria-label="Download Blit for {label} {title}">{title} {icon("download")} <small>{a["size"] / 1048576:.1f} MiB</small></a>"""
+            aria-label="Download Blit {version} for {label} {title}">{title} {icon("download")} <small>{a["size"] / 1048576:.1f} MiB</small></a>"""
         if "universal" in files:
             actions += "<p>Intel + Apple Silicon</p>"
         if not actions:
             actions = link("#source", "Build from source", "btn")
-        guide = DOC + "publishing/runtime-targets/#" + os
+        guide = docs + "publishing/runtime-targets/#" + os
         cards += f"""<section id="{os}" class="platform"><img src="/assets/{os}.webp" width="{w}" height="{h}" alt="">
         <h2>{label}</h2>{actions}{link(guide, "Platform guide")}</section>"""
-    tag = latest["tag_name"] if latest else "Source"
     status = (
         "Stable release<br>" + latest["published_at"][:10]
         if latest

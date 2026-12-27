@@ -10,9 +10,10 @@ from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
-from releases import packages, releases
 from test_navigation import check_library_navigation
-from ui import DOC, GIT, LIB, OUT, STABLE_VERSION, VERSION, slug
+from ui import (
+    DOC, GIT, LIB, OUT, PUBLISHED_VERSION, RELEASE_PENDING, SITE_VERSION, VERSION, slug, version_label,
+)
 
 
 class Site(SimpleHTTPRequestHandler):
@@ -230,7 +231,6 @@ cases = [
     "/community/",
     "/docs/0.2.1/",
 ]
-stable, _ = packages(releases(False))
 out = Path(os.getenv("CAPTURES") or tempfile.mkdtemp())
 out.mkdir(exist_ok=True, parents=True)
 failures = []
@@ -312,7 +312,16 @@ with sync_playwright() as pw:
             overflow = page.evaluate("document.documentElement.scrollWidth-innerWidth")
             if overflow > 0:
                 failures.append((width, route, "overflow", overflow))
-            assert page.locator(".sdk-release").inner_text() == stable["tag_name"]
+            badge = page.locator(".sdk-release")
+            if SITE_VERSION:
+                assert badge.inner_text() == version_label(SITE_VERSION)
+                if route == "/":
+                    assert f"Blit {SITE_VERSION}" in page.locator(".hero .facts").inner_text()
+            else:
+                assert badge.count() == 0
+            if route == "/downloads/" and RELEASE_PENDING:
+                message = f"Blit {VERSION} downloads will be available after publication."
+                assert message in page.locator("main").inner_text()
             assert page.locator(".header-download").get_attribute("href") == "/downloads/"
             assert page.locator(".primary-nav [aria-current]").count() == 1
             assert page.locator("footer .brand").evaluate(
@@ -382,7 +391,7 @@ with sync_playwright() as pw:
         page.goto(origin + DOC + "interfaces/fonts-and-text/")
         assert page.get_by_text("Development documentation for the unreleased SDK.", exact=False).is_visible()
         assert page.get_by_role("heading", name="Fonts and text", exact=True).first.is_visible()
-        response = page.goto(origin + f"/docs/{STABLE_VERSION}/")
+        response = page.goto(origin + f"/docs/{PUBLISHED_VERSION}/")
         assert response.ok
         page.goto(origin + DOC)
     for term, want in [
