@@ -15,6 +15,7 @@ extern const char *const browser_runtime_files[BROWSER_RUNTIME_FILE_COUNT];
 
 bool runtime_bundle_find(PublishTarget target, PublishMemory memory, bool console,
                          RuntimeBundle *bundle, Diagnostic *diag);
+bool runtime_check_native(const RuntimeBundle *bundle, const char *path, PublishTarget target, Diagnostic *diag);
 void runtime_bundle_destroy(RuntimeBundle *bundle);
 
 #endif

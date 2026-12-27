@@ -652,6 +652,9 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
         bool built;
         const char *error = aot_build(&build->check, &build->image, build->c_compiler, native, automatic, &built);
         ok = !error || fail(build, native, error);
+        if (ok && built) {
+            ok = runtime_check_native(runtime, native, target, &build->diag);
+        }
         if (ok && !built) {
             build->backend = BACKEND_JIT;
         }

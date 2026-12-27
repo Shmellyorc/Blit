@@ -13,6 +13,8 @@ def main():
     if not files:
         parser.exit(1, "No dependency notices were installed.\n")
     with args.output.open("wb") as out:
+        for native in sorted((args.output.parent / "share/blit/targets").glob("linux-*/DEPENDENCIES.txt")):
+            out.write(native.read_bytes())
         out.write(b"\n--- Release dependency notices from vcpkg ---\n")
         for file in files:
             out.write(f"\n--- {file.parent.name} ---\n".encode())

@@ -67,7 +67,12 @@ static void manifest_text(WireOutput *manifest, const char *root)
     wire_string(manifest, name);
     wire_raw(manifest, ",\n  \"id\": ");
     wire_cstr(manifest, id);
-    wire_raw(manifest, ",\n  \"version\": \"1.0.0\",\n  \"entry\": \"main.bl\"\n}\n");
+    wire_raw(manifest, ",\n  \"version\": \"1.0.0\",\n  \"entry\": \"main.bl\",\n"
+                       "  \"package\": {\n"
+                       "    \"embedded\": false,\n"
+                       "    \"compression\": true,\n"
+                       "    \"encryption\": false\n"
+                       "  }\n}\n");
 }
 
 typedef struct {

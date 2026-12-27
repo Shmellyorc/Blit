@@ -16,7 +16,7 @@ BROWSER_FILES = ("index.html", "blit-web.css", "blit-web.js", "blit-player.js", 
 
 def library_pattern(target):
     if target.startswith("windows-"):
-        return r"[^.].*\.dll"
+        return r"(?i)[^.].*\.dll"
     if target.startswith("linux-"):
         return r"[^.].*\.so(?:\..+)?"
     return r"[^.].*\.dylib"
@@ -60,20 +60,23 @@ def stage(top):
         shutil.copytree(source, work)
         if libraries:
             target_libs = work / "lib"
-            target_libs.mkdir()
+            target_libs.mkdir(exist_ok=True)
             for library in libraries:
                 shipped = target_libs / library.name
+                if shipped.exists():
+                    if shipped.read_bytes() != library.read_bytes():
+                        raise ValueError(f"Conflicting runtime library {library.name}")
+                    continue
                 shutil.copyfile(library, shipped)
                 if relocate_elf:
                     subprocess.run([elf_editor, "--force-rpath", "--set-rpath", "$ORIGIN", shipped], check=True)
         if top.notices:
             notices = work / "DEPENDENCIES.txt"
-            if top.target in BROWSER_TARGETS and notices.is_file():
+            extra = top.notices.read_bytes()
+            if not notices.is_file() or extra not in notices.read_bytes():
                 with notices.open("ab") as output:
                     output.write(b"\n")
-                    output.write(top.notices.read_bytes())
-            else:
-                shutil.copyfile(top.notices, notices)
+                    output.write(extra)
         work.rename(destination)
     print(destination.resolve())
 

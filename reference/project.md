@@ -3,6 +3,10 @@
 `blit.project` is ordinary JSON. Its directory owns the source and resource
 paths for the runtime and publisher. An empty object is a valid manifest.
 `blit new DIRECTORY` and `blit init [DIRECTORY]` generate it.
+Their starter settings put automatically discovered assets in a separate,
+compressed, unencrypted `.blpk`. Keep it beside the launcher. Initialization
+preserves an existing manifest. For a legacy `publish.json`, use `blit migrate`
+to keep its settings.
 
 ```json
 {
@@ -11,7 +15,7 @@ paths for the runtime and publisher. An empty object is a valid manifest.
   "version": "1.2.0",
   "entry": "main.bl",
   "assets": {"include": ["assets/**"], "exclude": ["**/*.psd"]},
-  "package": {"embedded": true, "compression": true},
+  "package": {"embedded": false, "compression": true, "encryption": false},
   "targets": {"demo": {"target": "linux-x64", "tags": ["demo"]}}
 }
 ```
@@ -41,7 +45,8 @@ for every selected texture font. See the [publishing rules](publishing.md).
 
 ## Settings
 
-Root publishing properties are optional:
+The table shows the defaults for omitted properties. The starter explicitly
+sets `package.embedded` to `false`.
 
 | Setting | Meaning and default |
 | --- | --- |

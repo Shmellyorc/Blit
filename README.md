@@ -35,6 +35,8 @@ blit new my_game
 cd my_game
 ```
 
+The generated `blit.project` tells `blit build` to put discovered assets in a separate compressed `.blpk`. Distribute it beside the launcher with the rest of the [published folder](reference/publishing.md).
+
 Replace `main.bl` with a small program that draws a square and moves it with the arrow keys.
 
 ```blit
@@ -85,7 +87,7 @@ Explore the [website showcase](https://blit-lang.com/showcase/) or run these exa
 
 ## Build from source
 
-You need CMake 3.22 or later, a C17 compiler, development packages for zlib, Zstandard, ICU and libcurl, and a C++ toolchain for dependencies that need it. CMake fetches checksum-pinned versions of dependencies when needed. Platform prerequisites and optional configurations are in the [build reference](reference/release.md).
+You need CMake 3.22 or later, a C17 compiler, development packages for zlib, Zstandard, ICU and libcurl, and a C++ toolchain for dependencies that need it. Native Linux builds also use Python 3 and `readelf` to collect runtime dependencies. CMake fetches checksum-pinned versions of dependencies when needed. Platform prerequisites and optional configurations are in the [build reference](reference/release.md).
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

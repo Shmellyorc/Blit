@@ -8,8 +8,23 @@ A new project contains `main.bl`, `blit.project`, and `assets/`. Run
 `blit main.bl` from the project directory. The starter opens a window, draws a
 movable marker, and handles arrow keys and Escape. Its entry, update, draw and exit
 functions are ordinary Blit code. The generated manifest supplies a default game
-name, ID, version and entry. Project settings such as the window and controls
-are in the script.
+name, ID, version and entry. It also sets the following package options.
+
+```json
+{
+  "package": {
+    "embedded": false,
+    "compression": true,
+    "encryption": false
+  }
+}
+```
+
+Add files under `assets/` and run `blit build`. Keep the separate, compressed
+`.blpk` with the launcher when moving or distributing the game. Both `new` and
+`init` use these settings when they create a manifest. Neither changes an
+existing manifest. See [migration](project.md#compatibility-and-migration)
+for legacy `publish.json` projects.
 
 ## Compiled programs
 
@@ -140,7 +155,7 @@ to select shipped files.
   "output": "build",
   "mode": "release",
   "assets": {"include": ["assets/**"], "exclude": ["**/*.psd"]},
-  "package": {"embedded": true, "compression": true, "encryption": false}
+  "package": {"embedded": false, "compression": true, "encryption": false}
 }
 ```
 
@@ -187,8 +202,8 @@ runtime error at the scene load. Release and debug packs both preserve source
 locations. Debug packs also carry local metadata and record ownership history
 during playback.
 
-`embedded` defaults to true. Set it to false to ship a separate `.blpk` alongside
-the launcher. Keep that file's generated name, which is the launcher filename
+Omitting `embedded` still means `true`. New projects explicitly set it to
+`false` to ship a separate `.blpk` alongside the launcher. Keep that file's generated name, which is the launcher filename
 followed by `.blpk`. Asset readers use the archive's chunk index for seeks and
 streaming. Packaged assets are read-only. Use `fs.userdata` for writable saves.
 The game automatically resolves paths from the installed executable directory.
@@ -225,19 +240,21 @@ BLIT_RUNTIME_DIR=/path/to/runtime-targets blit build --target linux-x64
 An installed publisher also discovers bundles in its SDK's
 `share/blit/targets` directory. `BLIT_RUNTIME_DIR` selects a different directory
 containing per-target subdirectories. A development build can use its adjacent
-player for the host target. Before writing an artifact, the builder checks the
-bundle version and the binary headers of the player and every bundled library
-against the target. A Linux player needs an entry point in executable file data.
-A macOS library must contain both macOS architectures.
+player and its generated runtime files for the host target. Before writing
+a game, Blit checks the target version, architecture, executable format and
+library imports of the player and each bundled library. A missing non-system
+import fails the build. Replace an incomplete target with a complete one
+built for the same SDK version and architecture.
 
-If the target player uses redistributable shared libraries, add them with
-`stage_runtime.py --libraries DIRECTORY --notices FILE`. Include their complete
-licenses in the notices. Linux staging uses `patchelf` to make the shared
-libraries resolve other packaged libraries relative to their own directory.
-For static dependencies, `--notices FILE` adds their licenses to the artifact.
-Target operating-system libraries, graphics drivers and display services come
-from the target system. Keep the generated libraries and notices with the
-launcher when distributing the artifact.
+A native Linux SDK build collects the player's direct and indirect shared
+libraries and notices automatically. For additional redistributable libraries
+use `stage_runtime.py --libraries DIRECTORY --notices FILE`. Supply their
+complete licenses. Explicitly added Linux libraries require `patchelf` for
+relative lookup. Use `--notices FILE` alone to append static library licenses.
+Ship the entire output folder, including notices and any companion files.
+The destination provides OS services, graphics drivers, audio devices and
+the system trust store for TLS. Supply game-specific resources such as custom
+fonts and CA files through the project's asset rules.
 
 ### Browser
 
@@ -374,8 +391,22 @@ Each artifact contains an ELF launcher and desktop-entry metadata. An optional
 square `icon` in `blit.project` generates a 256-pixel PNG named for the game ID.
 For a desktop menu installation, install the launcher on `PATH`, the desktop
 file under the desktop's applications directory, and the icon in the icon
-theme at the size and ID indicated in the file. A standalone launcher can run
-directly from the build output.
+theme at the size and ID indicated in the file. Preserve the launcher's
+directory layout. The ELF loader uses `$ORIGIN/lib` for the complete dependency
+tree, including indirect libraries. A static engine build may have no `lib/`.
+ICU data is linked into the player or shipped with its matching ICU libraries.
+
+Use a glibc-based distribution with the target CPU architecture and its
+standard dynamic loader. The x64 compatibility build was tested on glibc
+2.35 (Ubuntu 22.04). Check the target's `DEPENDENCIES.txt` or the game's
+`LICENSES.txt` for the actual symbol requirements of that build. A different
+toolchain, player, library set or native AOT module can raise this floor.
+The system supplies glibc and its companion libraries, including libm.
+Windowed games also need a working display session (X11 or Wayland) and
+Vulkan loader and driver compatible with SDL_GPU. Audio needs an available
+system backend such as PulseAudio or ALSA. Keep display, device and audio
+drivers on the target system. See [building and testing](release.md#build-and-test)
+for compatibility checks.
 
 ### Windows
 
@@ -387,7 +418,10 @@ semantic version is also present as text. [Microsoft PE format](https://learn.mi
 
 When building the SDK from source, CMake installs the runtime bundle for the
 Windows compiler's selected architecture. A cross-build with an ARM64 compiler
-installs under `share/blit/targets/windows-arm64`.
+installs under `share/blit/targets/windows-arm64`. Both direct and delay-loaded
+DLL imports are checked. Any third-party DLLs travel beside the executable.
+Windows supplies its system DLLs and the graphics and audio stack. Use a
+compatible Direct3D 12 driver for the default Windows graphics backend.
 
 If a publisher signs a finished executable, keep the archive and its footer in
 place. The player recognizes the footer immediately before a trailing PE
@@ -403,7 +437,9 @@ directory. When `embedded` is false, deliver the `.app.blpk` file beside the
 `.app`. [Apple bundle layout](https://developer.apple.com/documentation/bundleresources/placing-content-in-a-bundle)
 
 The SDK validates the macOS platform declaration in each slice of the
-universal launcher and any bundled libraries. [Apple Mach-O load commands](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)
+universal launcher and any bundled libraries. Both slices must resolve
+non-system library imports inside the app's `Contents/Frameworks`. macOS
+supplies the system frameworks and Metal driver. [Apple Mach-O load commands](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)
 
 Build universal SDKs with both architectures in `CMAKE_OSX_ARCHITECTURES` and
 matching dependencies. Alternatively, use `tools/macos_universal.py` to join

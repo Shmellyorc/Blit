@@ -417,6 +417,11 @@ if(NOT EMSCRIPTEN)
         find_package(ICU 68 REQUIRED COMPONENTS uc)
     endif()
     target_link_libraries(blit_runtime PRIVATE ICU::uc)
+    # Plain FindICU does not propagate the data archive for static ICU builds.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND ICU_UC_LIBRARY_RELEASE MATCHES "[.]a$" AND NOT TARGET ICU::data)
+        find_package(ICU 68 REQUIRED COMPONENTS data)
+        target_link_libraries(blit_runtime PRIVATE ICU::data)
+    endif()
 endif()
 get_target_property(BLIT_LIBZIP_INCLUDES libzip::zip INTERFACE_INCLUDE_DIRECTORIES)
 target_include_directories(blit_runtime SYSTEM PRIVATE ${BLIT_LIBZIP_INCLUDES})
@@ -511,6 +516,12 @@ blit_console_tool(blit blit_language src/main.c src/test_runner.c src/project_in
     src/publish_build.c src/publish_files.c src/publish_target.c src/publish_platform.c src/publish_windows.c
     src/aot_build.c "${BLIT_NATIVE_HEADERS}" "${BLIT_EMBEDDED_NOTICES}")
 target_include_directories(blit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+# Keep the cross-publisher's system ABI boundary identical to the native collector.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tools/linux-system.txt)
+file(STRINGS tools/linux-system.txt blit_linux_system)
+list(JOIN blit_linux_system "\",\"" blit_linux_system)
+file(CONFIGURE OUTPUT generated/linux_system.h CONTENT
+    "static const char *const linux_system[] = {\"@blit_linux_system@\"};\n" @ONLY)
 set(blit_vscode_manifest "${CMAKE_CURRENT_BINARY_DIR}/generated/package.json")
 include(tools/BlitProjectSchema.cmake)
 target_compile_definitions(blit PRIVATE BLIT_SDK_VERSION="${PROJECT_VERSION}"
@@ -537,7 +548,7 @@ if(WIN32)
 elseif(APPLE)
     set_target_properties(blit-player PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_target_properties(blit-player PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
+    set_target_properties(blit-player PROPERTIES BUILD_WITH_INSTALL_RPATH YES INSTALL_RPATH "$ORIGIN/lib")
     target_link_options(blit-player PRIVATE "LINKER:--disable-new-dtags")
 endif()
 
@@ -561,6 +572,23 @@ endif()
 if(BLIT_RUNTIME_TARGET)
     configure_file(tools/runtime.json.in generated/runtime.json @ONLY)
     set(BLIT_RUNTIME_DESTINATION "share/blit/targets/${BLIT_RUNTIME_TARGET}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        set(BLIT_LINUX_NOTICES "" CACHE FILEPATH "Complete license notices for the linked Linux shared libraries")
+        set(blit_notice_args)
+        if(BLIT_LINUX_NOTICES)
+            list(APPEND blit_notice_args --notices "${BLIT_LINUX_NOTICES}")
+        endif()
+        set(blit_libs "$<TARGET_FILE_DIR:blit-player>/blit-runtime")
+        set_property(TARGET blit-player APPEND PROPERTY LINK_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/linux_runtime.py" "${CMAKE_CURRENT_SOURCE_DIR}/tools/linux-system.txt"
+            "${BLIT_LINUX_NOTICES}")
+        add_custom_command(TARGET blit-player POST_BUILD
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/linux_runtime.py"
+                    "$<TARGET_FILE:blit-player>" "${BLIT_RUNTIME_TARGET}" "${blit_libs}" ${blit_notice_args}
+            VERBATIM)
+        install(DIRECTORY "${blit_libs}/" DESTINATION "${BLIT_RUNTIME_DESTINATION}" COMPONENT runtime-target)
+    endif()
     install(TARGETS ${BLIT_PLAYERS} RUNTIME DESTINATION "${BLIT_RUNTIME_DESTINATION}/bin" COMPONENT runtime-target)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/runtime.json" LICENSE THIRD_PARTY.md
         DESTINATION "${BLIT_RUNTIME_DESTINATION}" COMPONENT runtime-target)
@@ -854,6 +882,13 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/elf_player.py"
                 $<TARGET_FILE:blit> $<TARGET_FILE:blit-player> "${PROJECT_VERSION}")
             set_tests_properties(game_package.elf_player PROPERTIES TIMEOUT 35)
+            if(BLIT_RUNTIME_TARGET AND NOT CMAKE_CROSSCOMPILING)
+                add_test(NAME game_package.linux_runtime COMMAND ${Python3_EXECUTABLE} -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_publish.py"
+                    $<TARGET_FILE:blit> $<TARGET_FILE:blit-player> "${CMAKE_C_COMPILER}"
+                    "${BLIT_RUNTIME_TARGET}" "${PROJECT_VERSION}")
+                set_tests_properties(game_package.linux_runtime PROPERTIES TIMEOUT 60)
+            endif()
         endif()
         add_test(NAME xpack COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/xpack.py" $<TARGET_FILE:blit>)
