@@ -174,8 +174,8 @@ typedef struct {
 const char *tilemap_raycast(const Tilemap *map, int64_t layer, Vec2 start, Vec2 finish, TileRayHit *hit);
 Vec2 tilemap_transform_cell_point(uint32_t cell, Vec2 point);
 Vec2 tilemap_to_world(const Tilemap *map, Vec2 tile, bool center);
-Vec2 tilemap_from_world(const Tilemap *map, Vec2 world);
-Vec2 tilemap_parallax_offset(const Tilemap *map, Vec2 factor, Vec2 position, Vec2 center);
+Vec2 tilemap_from_world(const Tilemap *map, Vec2 point, Vec2 origin, const CameraTransform *camera);
+const char *tilemap_layer_origin(const Tilemap *map, int64_t layer, Vec2 position, const Vec2 *center, Vec2 *origin);
 const char *tilemap_set_collision(Tilemap *map, int64_t tile, const Rect *bounds);
 const char *tilemap_set_collision_polygon(Tilemap *map, int64_t tile, const Vec2 *points, size_t count);
 const char *tilemap_add_collision_polygon(Tilemap *map, int64_t tile, const Vec2 *points, size_t count);

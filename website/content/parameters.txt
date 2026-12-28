@@ -643,7 +643,11 @@ tilemap.start Start of the ray in world coordinates.
 tilemap.values IntGrid values to include.
 tilemap.width Number of columns in the map.
 tilemap.world World catalog containing the levels.
-tilemap.world_to_tile.world Point in local world pixels.
+tilemap.tile_to_world.position Map position in world pixels, as supplied to tilemap.draw.
+tilemap.tile_to_world.layer Name or index of the layer whose current offset to add.
+tilemap.world_to_tile.position Map position in world pixels, as supplied to tilemap.draw.
+tilemap.world_to_tile.layer Name or index of the layer whose current offset to remove.
+tilemap.world_to_tile.world Point in world pixels, before the camera transform.
 time.scale Game speed multiplier. Zero pauses scaled time.
 tween.callback Function to call when playback reaches this point.
 tween.key Name or index of the property to change.

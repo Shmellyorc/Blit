@@ -66,6 +66,10 @@ steam.set_presence.value Omit to clear the presence key.
 tilemap.set_layer.* Omit to keep the current layer setting.
 tilemap.add_tileset.tile_width Defaults to the map cell width.
 tilemap.add_tileset.tile_height Defaults to the map cell height.
+tilemap.tile_to_world.position Defaults to vec2(0, 0).
+tilemap.tile_to_world.layer Omit to skip layer offsets.
+tilemap.world_to_tile.position Defaults to vec2(0, 0).
+tilemap.world_to_tile.layer Omit to skip layer offsets.
 tilemap.pick.camera Omit to use the current draw camera. Pass nil for screen space.
 tilemap.pick.layer Omit when no layer offset is needed.
 http.start.body Omit when the request has no body.

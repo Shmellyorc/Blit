@@ -1236,6 +1236,11 @@ static const ParameterInfo tilemap_dirty_region_parameters[] = {
 };
 static const ParameterInfo tilemap_to_world_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_VEC2), GAME_PARAMETER("center", TYPE_BOOL),
+    GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
+};
+static const ParameterInfo tilemap_from_world_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("world", TYPE_VEC2),
+    GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
 };
 static const ParameterInfo tilemap_hit_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("world", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
@@ -2239,8 +2244,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_SET] = {TEXT("set"), tilemap_set_parameters, 4, 8, TYPE_VOID},
     [NATIVE_TILEMAP_GET] = {TEXT("get"), tilemap_get_parameters, 3, 4, TYPE_INT},
     [NATIVE_TILEMAP_CELL] = {TEXT("cell"), tilemap_get_parameters, 3, 4, TYPE_DICT},
-    [NATIVE_TILEMAP_TILE_TO_WORLD] = {TEXT("tile_to_world"), tilemap_to_world_parameters, 2, 3, TYPE_VEC2},
-    [NATIVE_TILEMAP_WORLD_TO_TILE] = {TEXT("world_to_tile"), tilemap_hit_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_TILEMAP_TILE_TO_WORLD] = {TEXT("tile_to_world"), tilemap_to_world_parameters, 2, 5, TYPE_VEC2},
+    [NATIVE_TILEMAP_WORLD_TO_TILE] = {TEXT("world_to_tile"), tilemap_from_world_parameters, 2, 4, TYPE_VEC2},
     [NATIVE_TILEMAP_PICK] = {TEXT("pick"), tilemap_pick_parameters, 2, 5, TYPE_VEC2},
     [NATIVE_TILEMAP_RAYCAST] = {TEXT("raycast"), tilemap_raycast_parameters, 3, 4, TYPE_ANY},
     [NATIVE_GRID_LINE] = {TEXT("line"), grid_line_parameters, 2, 3, TYPE_ARRAY},

@@ -1246,6 +1246,10 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import blit\nblit.', 'light', '(vec2(0, 0), 4, spread = 90)'),
         ('import blit\nblit.', 'sun', '(45, elevation = 30)'),
         ('import tilemap\nfn shade(m : tilemap) tilemap.', 'draw_normals', '(m, layer = 0) end'),
+        ('import tilemap as tiles\nfn point(m : tilemap) print(tiles.', 'tile_to_world',
+         '(m, vec2.ZERO, center = true, position = vec2.ZERO, layer = 0)) end'),
+        ('import tilemap as tiles\nfn cell(m : tilemap) print(tiles.', 'world_to_tile',
+         '(m, vec2.ZERO, layer = "Ground", position = vec2.ZERO)) end'),
         ('import tilemap\nfn pick(m : tilemap) print(tilemap.', 'from_gid', '(m, gid = 1)) end'),
         ('import tilemap\nfn bind(m : tilemap, s : image) tilemap.', 'set_normals', '(m, 1, s) end'),
         ('import blit\nfn face(img : image)\n    blit.', 'normal', '(img, vec2.ZERO, rotation = 90)\nend'),
@@ -1306,6 +1310,21 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             assert items and (not token or token in {item["label"] for item in items}), (token, cursor)
             for item in items:
                 check_edit(code, item, before, after, item["label"])
+
+    placed = ('import tilemap as tiles\nfn mark(m : tilemap, base : vec2)\n'
+              '    p := tiles.tile_to_world(m, vec2.ZERO, layer = "Ground", center = true, position = base)\n'
+              '    print(tiles.world_to_tile(m, p, layer = 0, position = base))\nend')
+    assert replace(placed, revision) == []
+    revision += 1
+    for row, param, index in ((2, "layer", 4), (2, "center", 2), (2, "position", 3),
+                              (3, "layer", 3), (3, "position", 2)):
+        hint = client.query("textDocument/signatureHelp", choose(source_uri, placed, row, param + " = ", True))
+        assert hint["activeParameter"] == index and "position : vec2" in hint["signatures"][0]["label"], hint
+    bad = placed.replace("position = base", "position = 123", 1)
+    [diagnostic] = replace(bad, revision)
+    revision += 1
+    assert diagnostic["code"] == "BL2001" and "vec2" in diagnostic["message"], diagnostic
+    assert diagnostic["range"]["start"] == position(bad, 2, "123")
 
     beam = 'import blit\nblit.light(vec2(0, 0), 12, softness = 0.4, direction = 90)'
     assert replace(beam, revision) == []

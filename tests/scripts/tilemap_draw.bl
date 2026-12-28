@@ -241,4 +241,31 @@ fn check_normals()
     free(output)
 end
 check_normals()
+
+fn check_camera_coordinates()
+    panel := canvas.create(128, 96, canvas.resolution.FIXED)
+    draw.target(panel)
+    field := tilemap.create(0, 0, 17, 9, tilemap.projection.ISOMETRIC)
+    tilemap.set_layer(field, "Ground", offset = vec2(4.1, 13.7))
+    origin := vec2(-21.2, 16.15)
+    view := camera.create(vec2(-8, 34), zoom = 1.75, rotation = 23)
+    draw.camera(view)
+    for column in -4..5 then
+        cell := vec2(column, 2)
+        for half in 2 then
+            point := tilemap.tile_to_world(field, cell + vec2(0, half * 0.5), position = origin, layer = "Ground")
+            assert(tilemap.world_to_tile(field, point, origin, 0) == cell)
+            screen := camera.world_to_screen(view, point)
+            assert(tilemap.pick(field, screen, origin, layer = "Ground") == cell)
+            assert(tilemap.pick(field, screen, origin, view, 0) == cell)
+            assert(tilemap.pick(field, point, origin, nil, 0) == cell)
+        end
+    end
+    draw.camera(nil)
+    draw.target(nil)
+    free(view)
+    free(field)
+    free(panel)
+end
+check_camera_coordinates()
 print("tilemap drawing and picking verified")

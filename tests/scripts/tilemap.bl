@@ -133,4 +133,62 @@ try
 catch message
     assert(message == "collection reference refers to a freed allocation")
 end
+
+fn check_placement(board : tilemap)
+    position := vec2(803.3, -714.9)
+    offset := vec2(-102.7, -201.1)
+    layer := tilemap.add_layer(board, "Track", offset = offset, visible = false)
+    second := tilemap.add_layer(board, "Track", offset = vec2(24, -12))
+    assert(tilemap.layer(board, "Track") == layer)
+    assert(tilemap.layer_index(board, "Track") == layer)
+    for row in -2..3 then
+        for column in -3..4 then
+            cell := vec2(column, row)
+            vertex := tilemap.tile_to_world(board, cell, layer = "Track", position = position)
+            assert(vertex == tilemap.tile_to_world(board, cell) + (position + offset))
+            assert(tilemap.world_to_tile(board, vertex, position, layer) == cell)
+            assert(tilemap.pick(board, vertex, position, camera = nil, layer = "Track") == cell)
+            center := tilemap.tile_to_world(board, cell, true, position, layer)
+            assert(tilemap.world_to_tile(board, center, layer = "Track", position = position) == cell)
+            for sign in -1..2 step 2 then
+                side := vec2(sign * 0.00001, sign * 0.00002)
+                expected := tilemap.world_to_tile(board, tilemap.tile_to_world(board, cell) + side)
+                assert(tilemap.world_to_tile(board, vertex + side, position, layer) == expected)
+                assert(tilemap.pick(board, vertex + side, position, nil, layer) == expected)
+            end
+        end
+    end
+    far := vec2(-1048576, 1048575)
+    point := tilemap.tile_to_world(board, far, position = position)
+    assert(tilemap.world_to_tile(board, point, position) == far)
+    tilemap.set_layer(board, layer, offset = vec2(12, 18))
+    assert(tilemap.tile_to_world(board, vec2.ZERO, layer = "Track") == vec2(12, 18))
+    assert(tilemap.tile_to_world(board, vec2.ZERO, layer = second) == vec2(24, -12))
+    try
+        tilemap.world_to_tile(board, point, layer = -1)
+        assert(false)
+    catch message
+        assert(message == "tilemap.world_to_tile: tilemap layer does not exist")
+    end
+    try
+        tilemap.tile_to_world(board, far, layer = "track")
+        assert(false)
+    catch message
+        assert(message == "tilemap.tile_to_world: tilemap layer name was not found")
+    end
+end
+
+fn check_coordinates()
+    grid := tilemap.create(0, 0, 17, 9)
+    check_placement(grid)
+    // Consecutive representable points on opposite sides must stay distinct.
+    boundary := vec2(1, 1)
+    assert(tilemap.world_to_tile(grid, vec2(0.9999999999999999, 1), boundary) == vec2(-1, 0))
+    assert(tilemap.world_to_tile(grid, vec2(1.0000000000000002, 1), boundary) == vec2(0, 0))
+    free(grid)
+    diamonds := tilemap.create(0, 0, 17, 9, tilemap.projection.ISOMETRIC)
+    check_placement(diamonds)
+    free(diamonds)
+end
+check_coordinates()
 print("tilemap storage and collision verified")

@@ -1289,6 +1289,31 @@ rows top to bottom. Isometric layers draw back to front by increasing
 `x + y`, then increasing `x`. Layers draw in index order, starting with
 the earliest created layer until you change the order.
 
+Omit `position` and `layer` for the original map-local coordinates. Supplying
+a layer by index or exact name includes its current offset even if hidden.
+Omitting it skips the offset, including that of layer zero. Unknown names
+and invalid indices raise an error. The draw selector `-1` cannot identify
+a single layer. Use `tilemap.layer` for name lookups. The existing
+`tilemap.layer_index` alias requires no migration.
+
+World conversions ignore the camera, parallax and individual artwork offsets.
+Use `tilemap.pick` for a screen point under a camera. For example, if you draw
+with `tilemap.draw(map, base)`, the following conversions locate the center
+of the same cell on a shifted layer without allocating a layer record.
+
+```blit
+import tilemap
+
+map := tilemap.create(8, 8, 16, 16)
+base := vec2(32, 48)
+tilemap.set_layer(map, "Ground", offset = vec2(4.5, -2))
+cell := vec2(3, 2)
+point := tilemap.tile_to_world(map, cell, center = true, position = base, layer = "Ground")
+assert(point == vec2(92.5, 86))
+assert(tilemap.world_to_tile(map, point, position = base, layer = 0) == cell)
+free(map)
+```
+
 | Function | Behavior |
 | --- | --- |
 | `tilemap.create(width, height, tile_width, tile_height, projection = tilemap.projection.ORTHOGONAL, automatic = true, unscaled = false) -> tilemap` | Creates an owned orthogonal or `tilemap.projection.ISOMETRIC` map with an initial layer named Ground. Give two zero map dimensions for a sparse map with signed cell coordinates. |
@@ -1304,7 +1329,8 @@ the earliest created layer until you change the order.
 | `tilemap.set(map, x, y, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets a cell. Tile zero erases it. Rotation is clockwise in multiples of 90 degrees, applied after flips. |
 | `tilemap.from_gid(map, gid)` | Resolve a Tiled global tile ID to a Blit tile ID, even for unplaced images. Ignores the four high transform bits. Returns `0` for an empty tile and `nil` for an unknown ID. Requires an integer in 0..4294967295. |
 | `tilemap.get(map, x, y, layer = 0)`, `tilemap.cell(map, x, y, layer = 0)` | Return a tile ID or an owned dictionary with `tile`, `flip_x`, `flip_y`, and `diagonal`. For the packed transform, transpose first, then flip the indicated output axes. |
-| `tilemap.tile_to_world(map, tile, center = false)`, `tilemap.world_to_tile(map, world)` | Convert between local world pixels and logical cell coordinates. |
+| `tilemap.tile_to_world(map, tile, center = false, position = vec2(0, 0), layer)` | Convert a cell to world pixels. Add the map drawing position and, when supplied, the layer offset. |
+| `tilemap.world_to_tile(map, world, position = vec2(0, 0), layer)` | Convert world pixels back to a cell using the same position and layer. This can return cells outside the map. |
 | `tilemap.pick(map, screen, position = vec2(0, 0), camera, layer)` | Picks a cell from a logical screen position, accounting for the draw position and optional layer offset. An omitted camera uses the current draw camera. Pass `nil` for screen space. A camera uses the current target size. |
 | `tilemap.draw(map, position = vec2(0, 0), layer = -1, background = false)`, `tilemap.drawn(map)` | Draw layers to the active window or canvas with culling and the current camera. Layer `-1` draws every visible layer. Pass `background = true` to draw the imported level background first. `drawn` counts the tile and image-layer sprites submitted by the most recent successful draw. |
 | `tilemap.animate(map, tile, frames, durations)`, `tilemap.advance(map, seconds)` | Copies parallel arrays of frame tile IDs and positive durations in seconds. Both arrays may be temporaries. Animation repeats on the game clock. Manual maps start at time zero and advance explicitly. Automatic maps use scaled time unless `unscaled` is enabled. |

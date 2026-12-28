@@ -685,8 +685,8 @@ tilemap	get	function	int	map : tilemap	x : int	y : int	?layer : any
 tilemap	get	function	int	map : tilemap	cell : vec2	?layer : any
 tilemap	cell	function	dict	map : tilemap	x : int	y : int	?layer : any
 tilemap	cell	function	dict	map : tilemap	cell : vec2	?layer : any
-tilemap	tile_to_world	function	vec2	map : tilemap	tile : vec2	?center : bool
-tilemap	world_to_tile	function	vec2	map : tilemap	world : vec2
+tilemap	tile_to_world	function	vec2	map : tilemap	tile : vec2	?center : bool	?position : vec2	?layer : any
+tilemap	world_to_tile	function	vec2	map : tilemap	world : vec2	?position : vec2	?layer : any
 tilemap	pick	function	vec2	map : tilemap	screen : vec2	?position : vec2	?camera : any	?layer : any
 tilemap	draw	function	void	map : tilemap	?position : vec2	?layer : any	?background : bool
 tilemap	drawn	function	int	map : tilemap

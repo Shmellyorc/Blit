@@ -92,6 +92,8 @@ input.action_released Test for the frame in which an action became inactive.
 input.action_value Read the mapped strength of an action.
 tilemap.load Load a map from an LDtk or Tiled project. The caller owns the map.
 tilemap.objects Read an object layer into an owned array.
+tilemap.tile_to_world Locate a tile vertex or center in world pixels, optionally including the map position and layer offset.
+tilemap.world_to_tile Locate the cell at a world point. Use tilemap.pick for screen coordinates under a camera.
 tilemap.layer Find a layer by its exact name and return its zero-based index or nil.
 tilemap.layer_index Compatibility alias for tilemap.layer.
 tilemap.info Return an owned snapshot of level metadata.

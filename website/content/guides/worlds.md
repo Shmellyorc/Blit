@@ -121,6 +121,62 @@ print(tilemap.tile_to_world(map, cell))
 free(map)
 ```
 
+### Follow a shifted layer
+
+Move the mouse over the platform. The marker snaps to each tile's center.
+The map is placed at `base` and the platform has its own offset. Pass the
+same position and layer to both conversions.
+
+```blit
+import draw
+import image
+import input
+import tilemap
+import window
+
+window.create(320, 180, "Platform")
+base := vec2(24, 54)
+board := tilemap.create(10, 4, 24, 16)
+track := tilemap.add_layer(board, "Platform", offset = vec2(12.5, 8))
+panel := image.create(24, 16, #294662)
+for y in 1..15 then
+    for x in 1..23 then
+        image.set_pixel(panel, x, y, #488daf)
+    end
+end
+tile := tilemap.add_tileset(board, panel)
+free(panel)
+for y in 4 then
+    for x in 10 then
+        tilemap.set(board, x, y, tile, layer = track)
+    end
+end
+
+fn draw()
+    draw.clear(#152736)
+    tilemap.draw(board, base)
+    cell := tilemap.world_to_tile(board, input.mouse_position(),
+        position = base, layer = track)
+    if tilemap.in_bounds(board, cell) then
+        point := tilemap.tile_to_world(board, cell, center = true,
+            position = base, layer = track)
+        draw.circle(point, 5, #ffdb66)
+    end
+end
+
+fn exit()
+    free(board)
+end
+```
+
+This example draws without a camera. With an active camera, use
+`tilemap.pick(board, input.mouse_position(), position = base, layer = track)`
+to include its transform and the layer's parallax when selecting a cell.
+Pass the original screen point directly. A separate conversion with
+`camera.screen_to_world` can round an exact vertex into the next cell.
+For a map-derived path, add `pathfinding.origin(grid)` to each grid cell
+before calling `tilemap.tile_to_world`.
+
 ## Tilemaps / Editing maps
 
 ### Paint a cell

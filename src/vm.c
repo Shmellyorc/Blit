@@ -7810,54 +7810,48 @@ static bool native_tilemap_edit(Vm *vm, const Frame *frame, NativeId operation, 
 static bool native_tilemap_point(Vm *vm, const Frame *frame, NativeId operation, const Tilemap *map,
                                  const Slot *args, Value *result)
 {
-    Vec2 point = args[1].value.as.vec2;
-    if (operation == NATIVE_TILEMAP_PICK) {
-        const Camera *camera = heap_camera(&vm->heap, vm->active_camera);
-        Vec2 position = args[2].bound ? args[2].value.as.vec2 : (Vec2){0, 0};
-        Vec2 center = {0, 0};
+    bool forward = operation == NATIVE_TILEMAP_TILE_TO_WORLD;
+    bool pick = operation == NATIVE_TILEMAP_PICK;
+    const Slot *placement = args + (forward ? 3 : 2);
+    const Slot *selected_layer = placement + (pick ? 2 : 1);
+    Vec2 position = placement->bound ? placement->value.as.vec2 : (Vec2){0, 0};
+    Vec2 origin = position, center = {0, 0};
+    CameraTransform transform;
+    const CameraTransform *view = NULL;
+    if (pick) {
+        Camera *camera = heap_camera(&vm->heap, vm->active_camera);
         if (args[3].bound) {
             camera = NULL;
-            if (args[3].value.kind != VALUE_NIL) {
-                Camera *selected;
-                if (!check_heap(vm, frame, active_span(frame), heap_get_camera(&vm->heap, args[3].value, &selected))) {
-                    return false;
-                }
-                camera = selected;
+            if (args[3].value.kind != VALUE_NIL &&
+                !check_heap(vm, frame, active_span(frame), heap_get_camera(&vm->heap, args[3].value, &camera))) {
+                return false;
             }
         }
         if (camera) {
             Vec2 size;
-            CameraTransform transform;
             if (!graphics_target_size(vm->graphics, &size) || !camera_transform(camera, size, &transform)) {
                 return tilemap_failure(vm, frame, operation, "camera picking requires an active drawing surface");
             }
-            point = camera_screen_to_world(&transform, point);
-            center = camera_screen_to_world(&transform, (Vec2){size.x * 0.5, size.y * 0.5});
-        }
-        point.x -= position.x;
-        point.y -= position.y;
-        if (args[4].bound) {
-            TileLayerInfo info;
-            int64_t layer;
-            if (!tilemap_resolve_layer(vm, frame, operation, map, args + 4, 0, &layer)) {
-                return false;
-            }
-            const char *failure = tilemap_get_layer(map, layer, &info);
-            if (failure) {
-                return tilemap_failure(vm, frame, operation, failure);
-            }
-            point.x -= info.offset.x;
-            point.y -= info.offset.y;
-            if (camera) {
-                Vec2 factor = tilemap_layer_source(map, layer)->parallax;
-                Vec2 offset = tilemap_parallax_offset(map, factor, position, center);
-                point.x -= offset.x;
-                point.y -= offset.y;
-            }
+            view = &transform;
+            center = camera_screen_to_world(view, (Vec2){size.x * 0.5, size.y * 0.5});
         }
     }
-    point = operation == NATIVE_TILEMAP_TILE_TO_WORLD ? tilemap_to_world(map, point, args[2].bound && args[2].value.as.boolean)
-                                                    : tilemap_from_world(map, point);
+    if (selected_layer->bound) {
+        int64_t layer;
+        if (!tilemap_resolve_layer(vm, frame, operation, map, selected_layer, 0, &layer)) {
+            return false;
+        }
+        const char *failure = tilemap_layer_origin(map, layer, position, view ? &center : NULL, &origin);
+        if (failure) return tilemap_failure(vm, frame, operation, failure);
+    }
+    Vec2 point = args[1].value.as.vec2;
+    if (forward) {
+        point = tilemap_to_world(map, point, args[2].bound && args[2].value.as.boolean);
+        point.x += origin.x;
+        point.y += origin.y;
+    } else {
+        point = tilemap_from_world(map, point, origin, view);
+    }
     if (!isfinite(point.x) || !isfinite(point.y)) {
         return tilemap_failure(vm, frame, operation, "tilemap coordinate must be finite");
     }

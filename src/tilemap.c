@@ -1285,17 +1285,64 @@ static Vec2 fractional_cell(const Tilemap *map, Vec2 world)
     return map->projection == TILEMAP_ISOMETRIC ? (Vec2){y + x, y - x} : (Vec2){x, y};
 }
 
-Vec2 tilemap_from_world(const Tilemap *map, Vec2 world)
+Vec2 tilemap_from_world(const Tilemap *map, Vec2 point, Vec2 origin, const CameraTransform *camera)
 {
-    Vec2 position = fractional_cell(map, world);
-    return (Vec2){floor(position.x), floor(position.y)};
+    Vec2 world = camera ? camera_screen_to_world(camera, point) : point;
+    Vec2 local = {world.x - origin.x, world.y - origin.y};
+    Vec2 tile = fractional_cell(map, local);
+    Vec2 cell = {floor(tile.x), floor(tile.y)};
+    if ((!camera && origin.x == 0 && origin.y == 0) ||
+        fabs(tile.x) > TILEMAP_COORDINATE_LIMIT + 1 || fabs(tile.y) > TILEMAP_COORDINATE_LIMIT + 1) {
+        return cell;
+    }
+
+    /* Inverting a translation can round an exact edge into the previous cell.
+       Measure from the nearest projected vertex or edge midpoint in the input
+       space. Only the sign matters, so no tolerance swallows nearby points. */
+    double x = tile.x - cell.x, y = tile.y - cell.y;
+    bool edge_x = x < 0.25 || x > 0.75;
+    bool edge_y = y < 0.25 || y > 0.75;
+    if (!edge_x && !edge_y) return cell;
+    Vec2 anchor = {cell.x + (edge_x ? (x > 0.5 ? 1 : 0) : 0.5),
+                   cell.y + (edge_y ? (y > 0.5 ? 1 : 0) : 0.5)};
+    Vec2 base = tilemap_to_world(map, anchor, false);
+    base.x += origin.x;
+    base.y += origin.y;
+    if (camera) base = camera_world_to_screen(camera, base);
+    double dx = point.x - base.x, dy = point.y - base.y;
+    if (camera) {
+        double screen_x = dx;
+        dx = camera->cosine * screen_x - camera->sine * dy;
+        dy = camera->cosine * dy + camera->sine * screen_x;
+    }
+    if (map->projection == TILEMAP_ISOMETRIC) {
+        double horizontal = dx * map->tile_height, vertical = dy * map->tile_width;
+        dx = vertical + horizontal;
+        dy = vertical - horizontal;
+    }
+    if (edge_x) cell.x = anchor.x - (dx < 0 ? 1 : 0);
+    if (edge_y) cell.y = anchor.y - (dy < 0 ? 1 : 0);
+    return cell;
 }
 
-Vec2 tilemap_parallax_offset(const Tilemap *map, Vec2 factor, Vec2 position, Vec2 center)
+static Vec2 layer_origin(const Tilemap *map, const TileLayer *item, Vec2 position, const Vec2 *center)
 {
-    Vec2 origin = map->level.parallax_origin;
-    return (Vec2){factor.x == 1 ? 0 : (center.x - position.x - origin.x) * (1 - factor.x),
-                  factor.y == 1 ? 0 : (center.y - position.y - origin.y) * (1 - factor.y)};
+    Vec2 origin = {position.x + item->info.offset.x, position.y + item->info.offset.y};
+    if (center) {
+        Vec2 factor = item->source.parallax;
+        Vec2 pivot = map->level.parallax_origin;
+        if (factor.x != 1) origin.x += (center->x - position.x - pivot.x) * (1 - factor.x);
+        if (factor.y != 1) origin.y += (center->y - position.y - pivot.y) * (1 - factor.y);
+    }
+    return origin;
+}
+
+const char *tilemap_layer_origin(const Tilemap *map, int64_t layer, Vec2 position, const Vec2 *center, Vec2 *origin)
+{
+    const TileLayer *item = get_layer(map, layer);
+    if (!item) return "tilemap layer does not exist";
+    *origin = layer_origin(map, item, position, center);
+    return NULL;
 }
 
 static const char *copy_polygon(const Vec2 *points, size_t count, TilePolygon *result)
@@ -1993,12 +2040,7 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
         if (!item->info.visible || item->info.opacity <= 0) {
             continue;
         }
-        Vec2 origin = {position.x + item->info.offset.x, position.y + item->info.offset.y};
-        if (camera) {
-            Vec2 offset = tilemap_parallax_offset(map, item->source.parallax, position, center);
-            origin.x += offset.x;
-            origin.y += offset.y;
-        }
+        Vec2 origin = layer_origin(map, item, position, camera ? &center : NULL);
         if (!isfinite(origin.x) || !isfinite(origin.y)) {
             return "tilemap layer drawing position is outside the supported range";
         }
