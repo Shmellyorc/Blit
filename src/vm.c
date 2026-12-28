@@ -4472,15 +4472,15 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
             if (shadow.x != 0 || shadow.y != 0) {
                 Vec2 position = {origin.x + shadow.x, origin.y + shadow.y};
                 failure = text_draw_styled(vm->graphics, &layout, position, shadow_color, NULL, 0,
-                                           UINT32_MAX, (uint64_t)visible, 0, sdf);
+                                           true, (uint64_t)visible, 0, sdf);
             }
             if (!failure && outline > 0) {
                 failure = text_draw_styled(vm->graphics, &layout, origin, outline_color, NULL, 0,
-                                           UINT32_MAX, (uint64_t)visible, outline, false);
+                                           false, (uint64_t)visible, outline, false);
             }
             if (!failure) {
                 failure = text_draw_styled(vm->graphics, &layout, origin, color, styled.data, styled.count,
-                                           UINT32_MAX, (uint64_t)visible, 0, sdf);
+                                           false, (uint64_t)visible, 0, sdf);
             }
         }
     } else if (!failure) {

@@ -1,17 +1,16 @@
 #include "text_draw.h"
 #include "font_internal.h"
-#include "game_value.h"
 
 #include <math.h>
 
 static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, double size,
-                              Vec2 origin, uint32_t color, double stroke, bool sdf, const Rect *clip)
+                              Vec2 origin, uint32_t color, double stroke, bool sdf, bool shadow, const Rect *clip)
 {
     FontGlyph glyph;
     bool distance_field = sdf && font_can_use_sdf(placement->face);
     bool snap = !placement->face->face && !graphics_target_linear(graphics);
     const char *failure = font_glyph(placement->face, placement->index, size, stroke, distance_field,
-                                     snap && stroke > 0, &glyph);
+                                     snap && stroke > 0, shadow && (color >> 8), &glyph);
     if (failure || !glyph.image) {
         return failure;
     }
@@ -48,7 +47,7 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
 const char *text_draw_glyph(Graphics *graphics, const TextGlyph *placement, double size,
                             Vec2 origin, uint32_t color, double stroke, bool sdf)
 {
-    return draw_glyph(graphics, placement, size, origin, color, stroke, sdf, NULL);
+    return draw_glyph(graphics, placement, size, origin, color, stroke, sdf, false, NULL);
 }
 
 const char *text_draw_layout_clipped(Graphics *graphics, const TextLayout *layout, Vec2 origin, uint32_t color,
@@ -57,7 +56,7 @@ const char *text_draw_layout_clipped(Graphics *graphics, const TextLayout *layou
     const char *failure = NULL;
     if (color & 255) {
         for (size_t i = 0; i < layout->count && !failure; ++i) {
-            failure = draw_glyph(graphics, layout->glyphs + i, layout->size, origin, color, 0, false, clip);
+            failure = draw_glyph(graphics, layout->glyphs + i, layout->size, origin, color, 0, false, false, clip);
         }
     }
     return failure;
@@ -83,7 +82,7 @@ static uint32_t span_color(const TextColorRun *runs, size_t count, uint32_t clus
 }
 
 const char *text_draw_styled(Graphics *graphics, const TextLayout *layout, Vec2 origin, uint32_t color,
-                            const TextColorRun *runs, size_t count, uint32_t tint, uint64_t visible, double stroke, bool sdf)
+                            const TextColorRun *runs, size_t count, bool shadow, uint64_t visible, double stroke, bool sdf)
 {
     if (!(color & 255u) && !count) {
         return NULL;
@@ -94,10 +93,7 @@ const char *text_draw_styled(Graphics *graphics, const TextLayout *layout, Vec2 
             continue;
         }
         uint32_t paint = span_color(runs, count, glyph->cluster, color);
-        if (tint != UINT32_MAX) {
-            paint = color_multiply(tint, paint);
-        }
-        const char *failure = text_draw_glyph(graphics, glyph, layout->size, origin, paint, stroke, sdf);
+        const char *failure = draw_glyph(graphics, glyph, layout->size, origin, paint, stroke, sdf, shadow, NULL);
         if (failure) {
             return failure;
         }

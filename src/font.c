@@ -774,7 +774,7 @@ static const char *bitmap_outline(FontBacking *face, uint32_t index, double size
                                   bool hard_outline, FontGlyph *result)
 {
     FontGlyph glyph;
-    const char *failure = font_glyph(face, index, size, 0, false, false, &glyph);
+    const char *failure = font_glyph(face, index, size, 0, false, false, false, &glyph);
     if (failure || !glyph.image) {
         if (!failure) {
             *result = glyph;
@@ -792,9 +792,27 @@ static const char *bitmap_outline(FontBacking *face, uint32_t index, double size
     return failure;
 }
 
-const char *font_glyph(FontBacking *face, uint32_t index, double size, double stroke, bool sdf,
-                       bool hard_outline, FontGlyph *result)
+static const char *shadow_mask(FontBacking *face, uint32_t index, double size, FontGlyph *result)
 {
+    FontGlyph glyph;
+    const char *failure = font_glyph(face, index, size, 0, false, false, false, &glyph);
+    if (failure) return failure;
+    *result = glyph;
+    if (!glyph.image) return NULL;
+    ImageView view = image_view(glyph.image);
+    FileBytes pixels;
+    failure = image_copy_pixels(glyph.image, &pixels);
+    if (failure) return failure;
+    for (size_t i = 0; i < pixels.count; i += 4) {
+        pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = 255;
+    }
+    return image_take_pixels(view.width, view.height, pixels.data, &result->image);
+}
+
+const char *font_glyph(FontBacking *face, uint32_t index, double size, double stroke, bool sdf,
+                       bool hard_outline, bool shadow, FontGlyph *result)
+{
+    bool mask = shadow && !sdf && (!face->face || FT_HAS_COLOR(face->face));
     if (!face->face) {
         const BitmapGlyph *cell = index ? face->bitmap + index - 1 : NULL;
         double scale = size / face->bitmap_height;
@@ -802,7 +820,7 @@ const char *font_glyph(FontBacking *face, uint32_t index, double size, double st
             *result = (FontGlyph){.top = size, .scale = scale};
             return NULL;
         }
-        if (stroke == 0) {
+        if (stroke == 0 && !mask) {
             *result = (FontGlyph){.image = cell->image, .top = size - cell->top * scale, .scale = scale};
             return NULL;
         }
@@ -813,15 +831,21 @@ const char *font_glyph(FontBacking *face, uint32_t index, double size, double st
     if (failure) {
         return failure;
     }
-    int stroke64 = sdf ? -1 : (int)lround(stroke * 64);
+    // Negative keys distinguish distance fields and alpha-only shadows from strokes.
+    int stroke64 = mask ? -2 : sdf ? -1 : (int)lround(stroke * 64);
     int key_size = (int)lround((sdf ? sdf_size : size) * 64);
     size_t slot = face->cache_capacity ?
         cache_slot(face->cache, face->cache_capacity, index, key_size, stroke64, hard_outline) : 0;
     if (face->cache_capacity && face->cache[slot].occupied) {
         *result = face->cache[slot].glyph;
     } else {
-        failure = stroke > 0 && !font_can_use_sdf(face) ?
-            bitmap_outline(face, index, size, stroke, hard_outline, result) : rasterize(face, index, stroke64, result);
+        if (mask) {
+            failure = shadow_mask(face, index, size, result);
+        } else if (stroke > 0 && !font_can_use_sdf(face)) {
+            failure = bitmap_outline(face, index, size, stroke, hard_outline, result);
+        } else {
+            failure = rasterize(face, index, stroke64, result);
+        }
         if (failure) {
             return failure;
         }

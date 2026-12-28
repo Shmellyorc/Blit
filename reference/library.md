@@ -383,7 +383,7 @@ signed distance fields for scalable glyphs.
 
 Texture font outlines use hard pixel edges with nearest filtering and
 smooth coverage with linear filtering. Scalable font outlines remain
-smooth. A texture font shadow uses the glyph's own alpha, multiplied by
+smooth. Shadows on texture fonts and color glyphs use the glyph alpha multiplied by
 the alpha in `shadow_color`, and follows the destination's sampling filter.
 
 Text can be a string or an array of strings and dictionaries containing

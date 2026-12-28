@@ -107,7 +107,7 @@ check_outline(fixed, fixed_reference, face, 1, 2)
 
 // A real alpha transition in the sheet stays sharp with nearest and is sampled with linear.
 shadow_sheet := image.create(4, 3, #ff00ff)
-image.set_pixel(shadow_sheet, 1, 1, #ffffff80)
+image.set_pixel(shadow_sheet, 1, 1, #ff000080)
 image.set_pixel(shadow_sheet, 2, 1, #00000000)
 shadow_face := font.from_image(shadow_sheet, "X", spacing = 0, line_spacing = 0)
 free(shadow_sheet)
@@ -115,7 +115,7 @@ paint.clear(#00000000)
 paint.text("X", vec2(4, 10), #00000000, font = shadow_face, size = 4,
     shadow = vec2(6, 0), shadow_color = #ffffff80)
 shadow_pixels := canvas.to_image(fixed)
-assert(image.get_pixel(shadow_pixels, 13, 11).a == 64 and image.get_pixel(shadow_pixels, 14, 11).a == 0)
+assert(image.get_pixel(shadow_pixels, 13, 11) == #ffffff40 and image.get_pixel(shadow_pixels, 14, 11).a == 0)
 free(shadow_pixels)
 canvas.set_filter(fixed, window.filter.LINEAR)
 paint.clear(#00000000)
