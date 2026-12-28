@@ -31,7 +31,8 @@ struct PreloadService {
     SDL_Mutex *lock;
     SDL_Condition *ready;
     SDL_Thread *thread;
-    PreloadBatch *active;
+    PreloadBatch *pending;
+    PreloadBatch *running;
     bool stopping;
 };
 
@@ -170,14 +171,14 @@ static void prepare_batch(PreloadBatch *batch)
 #ifdef __EMSCRIPTEN__
 void preload_browser_step(PreloadService *service)
 {
-    PreloadBatch *batch = service ? service->active : NULL;
+    PreloadBatch *batch = service ? service->pending : NULL;
     if (!batch) {
         return;
     }
     if (SDL_GetAtomicInt(&batch->canceled) ||
         !prepare_item(batch, batch->progress.completed) ||
         batch->progress.completed == batch->progress.total) {
-        service->active = NULL;
+        service->pending = NULL;
         release_batch(batch);
     }
 }
@@ -187,19 +188,19 @@ static int preload_worker(void *context)
     PreloadService *service = context;
     for (;;) {
         SDL_LockMutex(service->lock);
-        while (!service->active && !service->stopping) {
+        while (!service->pending && !service->stopping) {
             SDL_WaitCondition(service->ready, service->lock);
         }
-        PreloadBatch *batch = service->active;
+        PreloadBatch *batch = service->pending;
+        service->pending = NULL;
+        service->running = batch;
         SDL_UnlockMutex(service->lock);
         if (!batch) {
             return 0;
         }
         prepare_batch(batch);
         SDL_LockMutex(service->lock);
-        if (service->active == batch) {
-            service->active = NULL;
-        }
+        service->running = NULL;
         SDL_UnlockMutex(service->lock);
         release_batch(batch);
     }
@@ -212,15 +213,18 @@ void preload_service_destroy(PreloadService *service)
         return;
     }
 #ifdef __EMSCRIPTEN__
-    if (service->active) {
-        release_batch(service->active);
+    if (service->pending) {
+        release_batch(service->pending);
     }
 #else
     if (service->thread) {
         SDL_LockMutex(service->lock);
         service->stopping = true;
-        if (service->active) {
-            SDL_SetAtomicInt(&service->active->canceled, 1);
+        if (service->pending) {
+            SDL_SetAtomicInt(&service->pending->canceled, 1);
+        }
+        if (service->running) {
+            SDL_SetAtomicInt(&service->running->canceled, 1);
         }
         SDL_SignalCondition(service->ready);
         SDL_UnlockMutex(service->lock);
@@ -258,26 +262,36 @@ const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synch
         *slot = service;
     }
 #ifdef __EMSCRIPTEN__
-    if (service->active && SDL_GetAtomicInt(&service->active->canceled)) {
+    if (service->pending && SDL_GetAtomicInt(&service->pending->canceled)) {
         preload_browser_step(service);
     }
-    if (service->active) {
+    if (service->pending) {
         return "another asset preload batch is still running";
     }
     SDL_AtomicIncRef(&batch->references);
-    service->active = batch;
+    service->pending = batch;
     return NULL;
 #else
     SDL_LockMutex(service->lock);
-    PreloadProgress progress = service->active ? preload_progress(service->active) : (PreloadProgress){0};
-    bool busy = progress.completed != progress.total;
-    if (!busy) {
-        SDL_AtomicIncRef(&batch->references);
-        service->active = batch;
-        SDL_SignalCondition(service->ready);
+    // The worker owns a claimed batch until its current read finishes.
+    // An unclaimed canceled request still belongs to the pending slot.
+    PreloadBatch *previous = service->pending ? service->pending : service->running;
+    if (previous && !SDL_GetAtomicInt(&previous->canceled)) {
+        PreloadProgress progress = preload_progress(previous);
+        if (progress.completed != progress.total) {
+            SDL_UnlockMutex(service->lock);
+            return "another asset preload batch is still running";
+        }
     }
+    PreloadBatch *discarded = service->pending;
+    SDL_AtomicIncRef(&batch->references);
+    service->pending = batch;
+    SDL_SignalCondition(service->ready);
     SDL_UnlockMutex(service->lock);
-    return busy ? "another asset preload batch is still running" : NULL;
+    if (discarded) {
+        release_batch(discarded);
+    }
+    return NULL;
 #endif
 }
 

@@ -122,9 +122,23 @@ check_failure(5, "sound at index 5 'missing 雨.wav': ")
 
 // Progress reporting and the worker can hand off to a second batch at completion.
 pending_paths := ["preload.png", "preload.png", "preload.png"]
-pending := resource.preload(images = pending_paths)
+for attempt in 32 then
+    pending := resource.preload(images = pending_paths)
+    free(pending)
+end
+replacement := resource.preload(images = pending_paths)
 free(pending_paths)
-free(pending)
+for attempt in 500 then
+    state := resource.info(replacement)
+    ready := state.completed == 3
+    free(state)
+    if ready then break end
+    await time.wait(0.002, unscaled = true)
+end
+last := resource.take_preloaded(replacement, 2)
+free(replacement)
+assert(image.get_pixel(last, 0, 0) == #336699)
+free(last)
 free(batch)
 assert(not resource.valid(batch))
 assert(image.get_pixel(loaded_image, 2, 1) == #ffffff and audio.length(loaded_sound) > 0)
