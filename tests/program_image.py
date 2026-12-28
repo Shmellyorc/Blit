@@ -109,8 +109,8 @@ free(item)
         assert played.stdout.splitlines() == [b"42"] and not played.stderr, played
 
     prior_count = 1010  # Earlier version 4 native table.
-    # Historical tables before static geometry and the combined grade operation.
-    for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114)):
+    # Historical tables before static geometry, grading and glow.
+    for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114), (1103, 114)):
         prior_image = bytearray(raw)
         struct.pack_into("<I", prior_image, 12, table_size)
         struct.pack_into("<I", prior_image, 20, types)
@@ -118,16 +118,17 @@ free(item)
         prior = command(PLAYER, "--virtual-time", "--bytecode", alternate)
         assert prior.stdout == baseline.stdout and not prior.stderr, prior
 
-    grade = temporary / "grade.bl"
-    grade.write_text("import blit\nfn tint(img : image) blit.grade(img, rect(0, 0, 1, 1)) end\n",
-                     encoding="utf-8")
-    command(EMITTER, grade, alternate)
-    new_grade = bytearray(alternate.read_bytes())
-    struct.pack_into("<I", new_grade, 12, 1101)
-    alternate.write_bytes(check_crc(new_grade))
-    result = command(PLAYER, "--diagnostics=json", "--bytecode", alternate, status=1)
-    diagnostic = json.loads(result.stderr)
-    assert diagnostic["code"] == "BL4002" and "identifier is unavailable" in diagnostic["message"], result
+    for operation, previous in (("grade", 1101), ("glow", 1103)):
+        effect = temporary / f"{operation}.bl"
+        effect.write_text(f"import blit\nfn tint(img : image) blit.{operation}(img, rect(0, 0, 1, 1)) end\n",
+                          encoding="utf-8")
+        command(EMITTER, effect, alternate)
+        new_effect = bytearray(alternate.read_bytes())
+        struct.pack_into("<I", new_effect, 12, previous)
+        alternate.write_bytes(check_crc(new_effect))
+        result = command(PLAYER, "--diagnostics=json", "--bytecode", alternate, status=1)
+        diagnostic = json.loads(result.stderr)
+        assert diagnostic["code"] == "BL4002" and "identifier is unavailable" in diagnostic["message"], result
 
     new_native = temporary / "static_length.bl"
     new_native.write_text("assert(vec2.length(vec2(3, 4)) == 5)\n", encoding="utf-8")

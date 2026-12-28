@@ -52,12 +52,26 @@ float4 filter_texture(FILTER_SOURCE, uint mode, float2 uv, float2 dimensions, fl
         float sigma = max(a.x / 2.0f, 0.5f);
         float total = 0.0f;
         float4 color = float4(0, 0, 0, 0);
-        for (int i = -radius; i <= radius; ++i) {
-            float weight = exp(-float(i * i) / (2.0f * sigma * sigma));
-            color += weight * FILTER_SAMPLE(uv + float(i) * a.yz / dimensions);
-            total += weight;
+        // Keep plain blur, shadow and the vertical pass free of per-tap threshold tests.
+        if (b.y == 0.0f && b.z == 0.0f) {
+            for (int i = -radius; i <= radius; ++i) {
+                float weight = exp(-float(i * i) / (2.0f * sigma * sigma));
+                color += weight * FILTER_SAMPLE(uv + float(i) * a.yz / dimensions);
+                total += weight;
+            }
+        } else {
+            // Select each texel before horizontal blur. Comparing in premultiplied
+            // space gives translucent white the same cutoff as opaque white.
+            for (int i = -radius; i <= radius; ++i) {
+                float weight = exp(-float(i * i) / (2.0f * sigma * sigma));
+                float4 tap = FILTER_SAMPLE(uv + float(i) * a.yz / dimensions);
+                float excess = dot(tap.rgb - tap.a * b.y, float3(0.2126f, 0.7152f, 0.0722f));
+                float coverage = b.z > 0.0f ? saturate(excess / max(tap.a * b.z, 1e-30f)) : step(0.0f, excess);
+                color += weight * (tap * coverage);
+                total += weight;
+            }
         }
-        color /= total;
+        color = saturate((color / total) * b.w);
         return b.x > 0.0f ? color.aaaa : color;
     }
     float4 color = FILTER_SAMPLE(uv);

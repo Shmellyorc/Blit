@@ -581,6 +581,7 @@ rectangle. Source-pixel effects use the backing texture's raster coordinates eve
 | `blit.channel_mask(source, bounds, mask)` | Multiplies each RGBA channel by its corresponding normalized value in the mask color. |
 | `blit.outline(source, bounds, color, radius = 1, inner = false)` | Draws an inner or outer alpha contour with a circular kernel of 1 through 12 source pixels. Draw the original source separately when you also want its fill. |
 | `blit.blur(source, bounds, radius = 3)` | Applies a separable Gaussian blur to premultiplied pixels, with a source-pixel radius of 0 through 32. The draw includes the blur outside the original bounds. |
+| `blit.glow(source, bounds, radius = 4, intensity = 1, threshold = 0, softness = 0)` | Draws only the blurred light from a borrowed image, canvas or animator. Uses the current blend mode and the same padded bounds and radius limits as blur. |
 | `blit.shadow(source, bounds, offset = vec2(3, 3), radius = 3, color = #00000080)` | Draws the blurred alpha as a colored shadow. Offset uses logical pixels. |
 | `blit.trail(retention = 0.85)` | Multiplies all premultiplied pixels in the target by the retention factor. Draw new pixels after fading the previous frame. The active clip limits the fade. |
 
@@ -592,6 +593,22 @@ produce different colors because each pass clips and rounds its output.
 The source is borrowed and stays unchanged. To grade a whole scene, draw it
 to a canvas, switch targets, then grade the canvas. Draw the HUD afterward
 to preserve its colors. Sampling the active target raises an error.
+
+For bloom, draw the original scene first and use `blit.blend(blit.blend_mode.SCREEN)`
+or `ADD` for the glow. Restore the previous blend mode before drawing the HUD.
+For selective glow, pass just the lights on a transparent canvas. Radius zero
+selects the bright pixels without spreading them. A radius of 4 with the
+remaining defaults produces the same result as `blit.blur(source, bounds, 4)`.
+
+Before blur, `blit.glow` compares straight RGB luminance (0.2126 red, 0.7152
+green, 0.0722 blue) against `threshold`. At zero softness, pixels at or above
+the threshold contribute their original color and coverage. Positive softness
+ramps the contribution linearly from zero at the threshold to full strength at
+`threshold + softness`. If the sum exceeds 1, even white contributes less than
+full strength. Both settings accept 0 through 1. After the two Gaussian passes,
+`intensity` scales premultiplied color and alpha from 0 through 64 and each
+channel clamps to 1. The intermediate canvas uses 8-bit channels. Very faint
+light can round to zero. Invalid settings raise an error.
 
 See [the animated blit showcase](../examples/blit_showcase.bl) for palette
 cycling, moving feathered clips, projection and wave deformation.

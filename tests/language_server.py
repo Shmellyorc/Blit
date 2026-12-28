@@ -1238,6 +1238,7 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import "/lib/Rules.bl" as api\nprint(api.', 'score', '(7))'),
         ('import "/lib/Factories.bl" as lib\nitem := lib.model.', 'create', '(1, 2)\nfree(item)'),
         ('import math as calc\nprint(calc.', 'clamp', '(2, 0, 4))'),
+        ('import blit\nfn light(img : image)\n    blit.', 'glow', '(img, rect(0, 0, 1, 1), radius = 0)\nend'),
         ('import blit\nfn tint(img : image)\n    blit.', 'grade', '(img, rect(0, 0, 1, 1), hue = 120)\nend'),
         ('import math as calc\nprint(', 'calc', '.clamp(2, 0, 4))'),
         ('fn play(score : number)\n    print("🐟", ', 'score', ')\nend'),
@@ -1267,6 +1268,13 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             assert token in {item["label"] for item in items}, (code, cursor)
             for item in items:
                 check_edit(code, item, before, after, item["label"])
+
+    glow = ('import blit\nfn light(img : image)\n'
+            '    blit.glow(img, rect(0, 0, 1, 1), softness = 0.1, radius = 6)\nend')
+    assert replace(glow, revision) == []
+    revision += 1
+    hint = client.query("textDocument/signatureHelp", choose(source_uri, glow, 2, "softness = ", True))
+    assert hint["activeParameter"] == 5 and "image or canvas or animator" in hint["signatures"][0]["label"], hint
 
     grade = ('import blit\nfn tint(img : image)\n'
              '    blit.grade(img, rect(0, 0, 1, 1), mask = #ff000080, hue = 120)\nend')

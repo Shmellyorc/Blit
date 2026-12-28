@@ -304,6 +304,10 @@ blit.dither Mix nearby palette colors to approximate missing shades.
 blit.edge Width of the visible transition edge.
 blit.edge_color Color along the transition edge.
 blit.first Starting color or palette.
+blit.glow.intensity Multiplier for blurred color and alpha from 0 to 64. Defaults to 1.
+blit.glow.radius Gaussian radius in source pixels from 0 to 32. Defaults to 4.
+blit.glow.softness Width of the linear fade above the threshold from 0 to 1. Defaults to 0 for a hard cutoff.
+blit.glow.threshold Minimum luminance from 0 to 1 before blurring. Defaults to 0.
 blit.grade.brightness Brightness multiplier from 0 to 64. Defaults to 1.
 blit.grade.contrast Contrast multiplier about middle gray from 0 to 64. Defaults to 1.
 blit.grade.hue Hue rotation in degrees. Defaults to 0.

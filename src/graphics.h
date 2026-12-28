@@ -80,6 +80,14 @@ typedef struct {
 } TextureDraw;
 
 typedef struct {
+    int radius;
+    Vec2 offset;
+    bool shadow;
+    uint32_t tint;
+    float intensity, threshold, softness;
+} BlurOptions;
+
+typedef struct {
     Vec2 position;
     Vec2 scale;
     Vec2 origin;
@@ -191,8 +199,7 @@ const char *graphics_draw_legacy_ninepatch(Graphics *graphics, TextureSource sou
 Vec2 graphics_source_size(TextureSource source);
 bool graphics_target_linear(const Graphics *graphics);
 Vec2 graphics_align_to_raster(Graphics *graphics, Vec2 position);
-const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, int radius, Vec2 offset,
-                                  bool shadow, uint32_t tint);
+const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, BlurOptions options);
 const char *graphics_trail(Graphics *graphics, double retention);
 const char *texture_quad(const Vec2 corners[4], bool perspective, TexturePoint points[6]);
 const char *graphics_present(Graphics *graphics);

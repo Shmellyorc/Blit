@@ -1530,8 +1530,7 @@ Vec2 graphics_source_size(TextureSource source)
     return (Vec2){view.width, view.height};
 }
 
-const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, int radius, Vec2 offset,
-                                  bool shadow, uint32_t tint)
+const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, BlurOptions options)
 {
     RenderSurface *surface = drawing_surface(graphics);
     if (!surface) {
@@ -1550,16 +1549,17 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
     } else {
         size = graphics_source_size(source);
     }
+    int radius = options.radius;
     int width = (int)size.x + 2 * radius, height = (int)size.y + 2 * radius;
     if (!image_dimensions(width, height)) {
         return "padded filter texture dimensions exceed the supported range";
     }
     double xpad = radius * bounds.width / size.x, ypad = radius * bounds.height / size.y;
     TextureDraw vertical = {
-        .mode = TEXTURE_BLUR, .tint = tint, .linear = graphics_target_linear(graphics),
-        .bounds = {bounds.x + offset.x - xpad, bounds.y + offset.y - ypad,
+        .mode = TEXTURE_BLUR, .tint = options.tint, .linear = graphics_target_linear(graphics),
+        .bounds = {bounds.x + options.offset.x - xpad, bounds.y + options.offset.y - ypad,
                    bounds.width + 2 * xpad, bounds.height + 2 * ypad},
-        .parameters = {{(float)radius, 0, 1, 0}, {shadow}},
+        .parameters = {{(float)radius, 0, 1, 0}, {options.shadow, 0, 0, options.intensity}},
     };
     TexturePoint quad[6];
     failure = effect_quad(vertical.bounds, quad);
@@ -1592,7 +1592,7 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
     failure = graphics_clear(graphics, 0);
     TextureDraw horizontal = {
         .mode = TEXTURE_BLUR, .bounds = {0, 0, width, height}, .tint = UINT32_MAX,
-        .parameters = {{(float)radius, 1, 0, (float)radius}},
+        .parameters = {{(float)radius, 1, 0, (float)radius}, {0, options.threshold, options.softness, 1}},
     };
     if (!failure) {
         failure = graphics_draw_texture(graphics, source, (TextureSource){0}, &horizontal);

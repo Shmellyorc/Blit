@@ -676,6 +676,62 @@ grade a single sprite. The controls run in a fixed order. Brightness,
 contrast, saturation and hue share one clamp before the RGBA mask, so
 bright areas can retain detail that separate passes would lose.
 
+### Make a beacon glow
+
+Draw the scene once, then draw its bright pixels over it with a wide,
+faint glow and a tighter pulse. The white beacon lights up, while the dark
+sky falls below the threshold. The red HUD dot is drawn last.
+
+```blit
+import blit
+import canvas
+import draw
+import math
+import window
+
+window.create(320, 180, "Harbor beacon")
+world := canvas.create(320, 180, canvas.resolution.FIXED)
+bounds := rect(0, 0, 320, 180)
+seconds := 0.0
+
+fn update(dt : number)
+    seconds += dt
+end
+
+fn draw()
+    draw.target(world)
+    draw.clear(#101932)
+    draw.rect(rect(155, 82, 10, 98), #53628c)
+    draw.circle(vec2(160, 80), 6, #fff4ce)
+    draw.target(nil)
+    draw.blit(world, bounds)
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.glow(world, bounds, 16, intensity = 0.7, threshold = 0.6, softness = 0.2)
+    pulse := 1.0 + 0.5 * math.sin(seconds * 3)
+    blit.glow(world, bounds, 6, intensity = pulse, threshold = 0.6)
+    blit.blend(blit.blend_mode.ALPHA)
+    draw.circle(vec2(12, 12), 4, #ff3322)
+end
+
+fn exit()
+    free(world)
+end
+```
+
+The effect borrows the source and draws only the glow. Switch away from
+the source canvas before sampling it. For a single pickup, use its image
+or animator. For several neon signs, paint just the signs onto a transparent
+canvas and call `blit.glow(signs, bounds)` with the default threshold of 0.
+This also works for deep blue lights that a luminance threshold would miss.
+
+The threshold tests color before blur, independently of opacity. A softness
+of 0.2 above a threshold of 0.6 lets a pixel at 0.7 contribute half its
+usual light. Intensity scales the result after blur. Adjusting intensity
+keeps the same intermediate canvas size. For wide halos, use a smaller
+fixed canvas and stretch the result over the scene. `SCREEN` brightens the
+scene without a backdrop copy. `ADD` uses the existing additive blend and
+can reach full brightness sooner.
+
 ### Shift the hue
 
 Turn a red swatch green by rotating its hue by 120 degrees.

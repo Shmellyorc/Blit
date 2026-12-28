@@ -57,8 +57,11 @@ draw.clear(#000000)
 draw.blit(sprite, vec2(0, 0))
 draw.target(fixed)
 blit.repeat(tile, rect(0, 1, 12, 2), offset = vec2(1, 0))
+blit.glow(tile, rect(0, 6, 4, 1), radius = 0, threshold = 0.5)
 blit.grade(tile, rect(0, 4, 4, 1), hue = 120)
 raster = canvas.to_image(fixed)
+assert(image.get_pixel(raster, 1, 6) == #00ff00)
+assert(image.get_pixel(raster, 3, 6) == #ffffff)
 for x in 3 then assert(image.get_pixel(raster, x, 4) == colors[(x + 1) % 3]) end
 for x in 8 then assert(image.get_pixel(raster, x, 1) == colors[(x + 1) % 4]) end
 free(raster)

@@ -5146,17 +5146,36 @@ static bool native_texture_filter(Vm *vm, const Frame *frame, NativeId operation
         a[2] = inner ? 0 : (float)radius;
         break;
     }
-    case NATIVE_BLIT_BLUR: case NATIVE_BLIT_SHADOW: {
+    case NATIVE_BLIT_BLUR: case NATIVE_BLIT_SHADOW: case NATIVE_BLIT_GLOW: {
+        bool glow = operation == NATIVE_BLIT_GLOW;
         bool shadow = operation == NATIVE_BLIT_SHADOW;
         const Slot *radius_arg = &args[shadow ? 3 : 2];
-        int64_t radius = radius_arg->bound ? radius_arg->value.as.integer : 3;
+        int64_t radius = radius_arg->bound ? radius_arg->value.as.integer : (glow ? 4 : 3);
         Vec2 offset = shadow ? (args[2].bound ? args[2].value.as.vec2 : (Vec2){3, 3}) : (Vec2){0, 0};
         if (radius < 0 || radius > 32 || !texture_vector(offset)) {
-            return texture_failure(vm, frame, operation, "blur requires radius within 0..32 and a finite offset");
+            return texture_failure(vm, frame, operation, glow ? "radius must be between 0 and 32" :
+                                   "blur requires radius within 0..32 and a finite offset");
         }
         uint32_t tint = shadow ? (args[4].bound ? args[4].value.as.color : UINT32_C(0x00000080)) : UINT32_MAX;
-        return texture_failure(vm, frame, operation,
-                               graphics_blur_texture(vm->graphics, source, bounds, (int)radius, offset, shadow, tint));
+        BlurOptions blur = {.radius = (int)radius, .offset = offset, .shadow = shadow, .tint = tint, .intensity = 1};
+        if (glow) {
+            double intensity = args[3].bound ? args[3].value.as.decimal : 1;
+            double threshold = args[4].bound ? args[4].value.as.decimal : 0;
+            double softness = args[5].bound ? args[5].value.as.decimal : 0;
+            if (!(intensity >= 0 && intensity <= 64)) {
+                return texture_failure(vm, frame, operation, "intensity must be between 0 and 64");
+            }
+            if (!(threshold >= 0 && threshold <= 1)) {
+                return texture_failure(vm, frame, operation, "threshold must be between 0 and 1");
+            }
+            if (!(softness >= 0 && softness <= 1)) {
+                return texture_failure(vm, frame, operation, "softness must be between 0 and 1");
+            }
+            blur.intensity = (float)intensity;
+            blur.threshold = (float)threshold;
+            blur.softness = (float)softness;
+        }
+        return texture_failure(vm, frame, operation, graphics_blur_texture(vm->graphics, source, bounds, blur));
     }
     default: return runtime_error(vm, frame, "invalid texture filter");
     }
@@ -11134,7 +11153,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) {
         return native_texture(vm, frame, id, args);
     }
-    if ((id >= NATIVE_BLIT_PIXELATE && id <= NATIVE_BLIT_TRAIL) || id == NATIVE_BLIT_GRADE) {
+    if ((id >= NATIVE_BLIT_PIXELATE && id <= NATIVE_BLIT_TRAIL) || id == NATIVE_BLIT_GRADE || id == NATIVE_BLIT_GLOW) {
         return native_texture_filter(vm, frame, id, args);
     }
     if (id >= NATIVE_PHYSICS_WORLD && id <= NATIVE_PHYSICS_ADD_CHAIN) {
@@ -11575,7 +11594,8 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
                  operation == NATIVE_DRAW_TEXT || operation == NATIVE_LEGACY_DRAW_TEXT ||
                  operation == NATIVE_DRAW_POLYGON || operation == NATIVE_DRAW_ROUNDED_RECT ||
                  (operation >= NATIVE_BLIT_PUSH_RECT && operation <= NATIVE_BLIT_CLEAR_CLIPS) ||
-                 (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) || operation == NATIVE_BLIT_GRADE ||
+                 (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
+                 operation == NATIVE_BLIT_GRADE || operation == NATIVE_BLIT_GLOW ||
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
                  operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||
                  (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES) ||

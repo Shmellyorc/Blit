@@ -1105,6 +1105,7 @@ static bool image_body(ImageCodec *codec)
         {NATIVE_DRAW_ROUNDED_RECT, TYPE_BUILTIN_COUNT},
         {NATIVE_CAMERA_BOUNDS, TYPE_BUILTIN_COUNT},
         {NATIVE_TWEEN_VALUE, TYPE_BUILTIN_COUNT},
+        {NATIVE_BLIT_GLOW, TYPE_BUILTIN_COUNT},
         {NATIVE_BLIT_GRADE, TYPE_BUILTIN_COUNT},
     };
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :

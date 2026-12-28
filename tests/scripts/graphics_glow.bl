@@ -1,0 +1,116 @@
+import blit
+import canvas
+import draw
+import image
+
+// A slice surrounded by opaque texels must only light up its own footprint.
+sheet := image.create(9, 3, #ffffff)
+colors := [#ff0000, #00ff00, #0000ff, #ffffff80, #ffffff, #7f7f7f, #808080]
+for x in 7 then image.set_pixel(sheet, x + 1, 1, colors[x]) end
+strip := image.slice(sheet, 1, 1, 7, 1)
+spot := image.slice(sheet, 5, 1, 1, 1)
+target := canvas.create(32, 24, canvas.resolution.FIXED)
+draw.target(target)
+draw.clear(#00000000)
+blit.glow(strip, rect(0, 0, 7, 1), radius = 0, threshold = 0.5)
+blit.glow(strip, rect(0, 1, 7, 1), 0, 1, 1)
+blit.glow(strip, rect(0, 2, 7, 1), 0, 1, 0.25, 0.5)
+blit.glow(strip, rect(0, 3, 7, 1), 0, 0.5, 0.5, 1)
+blit.glow(strip, rect(0, 4, 7, 1), 0, 64)
+
+// A single white pixel passes a high threshold before either blur pass.
+blit.glow(spot, rect(9, 2, 1, 1), 1, threshold = 0.99)
+blit.glow(spot, rect(13, 2, 1, 1), 1, intensity = 0.5)
+blit.glow(spot, rect(17, 2, 1, 1), 1, intensity = 2)
+blit.glow(spot, rect(-1, 6, 1, 1), 1)
+blit.push_rect(rect(21, 2, 1, 1))
+blit.glow(spot, rect(21, 2, 1, 1), 1)
+blit.pop_clip()
+
+blit.glow(strip, rect(4, 13, 7, 1))
+blit.blur(strip, rect(20, 13, 7, 1), 4)
+draw.rect(rect(0, 19, 10, 5), #112233)
+blit.blend(blit.blend_mode.REPLACE)
+blit.glow(spot, rect(2, 21, 1, 1), 1, intensity = 0)
+blit.blend(blit.blend_mode.ADD)
+blit.glow(strip, rect(3, 21, 7, 1), 0, threshold = 0.5)
+draw.pixel(vec2(9, 22), #010203)
+free(spot)
+free(strip)
+free(sheet)
+
+try
+    blit.glow(target, rect(-90, -90, 1, 1), intensity = 0)
+    assert(false)
+catch message
+    assert(message == "blit.glow: cannot sample the active drawing target")
+end
+
+raster := canvas.to_image(target)
+for x in 7 then
+    if x == 1 or x == 3 or x == 4 or x == 6 then
+        assert(image.get_pixel(raster, x, 0) == colors[x])
+    else
+        assert(image.get_pixel(raster, x, 0) == #00000000)
+    end
+    if x == 3 or x == 4 then
+        assert(image.get_pixel(raster, x, 1) == colors[x])
+    else
+        assert(image.get_pixel(raster, x, 1) == #00000000)
+    end
+end
+assert(image.get_pixel(raster, 0, 2).a == 0)
+half := image.get_pixel(raster, 6, 2).a
+assert(half == 128 or half == 129)
+assert(image.get_pixel(raster, 3, 3).a == 32)
+assert(image.get_pixel(raster, 4, 3).a == 64)
+assert(image.get_pixel(raster, 6, 4) == #ffffff)
+assert(image.get_pixel(raster, 9, 2) == #ffffff9e)
+assert(image.get_pixel(raster, 9, 3).a == 21)
+assert(image.get_pixel(raster, 8, 3).a == 3)
+assert(image.get_pixel(raster, 11, 2).a == 0)
+assert(image.get_pixel(raster, 13, 2).a == 79)
+assert(image.get_pixel(raster, 17, 2) == #ffffff)
+assert(image.get_pixel(raster, 0, 6).a == 21)
+assert(image.get_pixel(raster, 21, 2).a == 158)
+assert(image.get_pixel(raster, 21, 3).a == 0)
+for y in 9..18 then
+    for x in 15 then
+        assert(image.get_pixel(raster, x, y) == image.get_pixel(raster, x + 16, y))
+    end
+end
+assert(image.get_pixel(raster, 0, 21) == #112233)
+assert(image.get_pixel(raster, 1, 20) == #00000000)
+assert(image.get_pixel(raster, 2, 21) == #00000000)
+assert(image.get_pixel(raster, 4, 21) == #11ff33)
+assert(image.get_pixel(raster, 5, 21) == #112233)
+assert(image.get_pixel(raster, 9, 22) == #122436)
+free(colors)
+free(target)
+
+try
+    blit.glow(raster, rect(0, 0, 1, 1), 33)
+    assert(false)
+catch message
+    assert(message == "blit.glow: radius must be between 0 and 32")
+end
+try
+    blit.glow(raster, rect(0, 0, 1, 1), intensity = -1)
+    assert(false)
+catch message
+    assert(message == "blit.glow: intensity must be between 0 and 64")
+end
+try
+    blit.glow(raster, rect(0, 0, 1, 1), threshold = 1.1)
+    assert(false)
+catch message
+    assert(message == "blit.glow: threshold must be between 0 and 1")
+end
+try
+    blit.glow(raster, rect(0, 0, 1, 1), softness = -0.1)
+    assert(false)
+catch message
+    assert(message == "blit.glow: softness must be between 0 and 1")
+end
+free(raster)
+print("graphics_glow verified")
