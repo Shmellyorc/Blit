@@ -17,7 +17,7 @@ void visibility_destroy(LightVisibility *view)
 
 static bool room(LightSide *side, size_t count)
 {
-    return reserve(&side->data, &side->capacity, count, sizeof *side->data);
+    return count <= side->capacity || reserve(&side->data, &side->capacity, count, sizeof *side->data);
 }
 
 const char *visibility_begin(LightVisibility *view, Vec2 center, double radius)
@@ -41,6 +41,8 @@ static double depth(LightSpan line, double slope)
 {
     // Reciprocal depth varies linearly in slope, even for oblique walls.
     // Interpolate from the closer endpoint to retain the far end of grazing rays.
+    if (line.left == line.right || slope == line.lo) return line.left;
+    if (slope == line.hi) return line.right;
     double a = slope - line.lo, b = line.hi - slope;
     return a < b ? line.left + a / (a + b) * (line.right - line.left) :
                    line.right + b / (a + b) * (line.left - line.right);
@@ -56,10 +58,26 @@ static void append(LightSide *out, LightSpan line, double lo, double hi)
 static bool overlay(LightVisibility *view, LightSide *side, LightSpan edge)
 {
     size_t first = 0, end = side->count;
+    if (side->data[end - 1].lo <= edge.lo) first = end - 1;
     while (first < end) {
         size_t mid = first + (end - first) / 2;
         if (side->data[mid].hi <= edge.lo) first = mid + 1;
         else end = mid;
+    }
+    // A separated silhouette often cuts just one untouched interval.
+    LightSpan gap = side->data[first];
+    if (gap.left == 1 && gap.right == 1 && gap.lo < edge.lo && edge.hi < gap.hi &&
+        edge.left >= 1 && edge.right >= 1) {
+        if (!room(side, side->count + 2)) return false;
+        if (first + 1 < side->count) {
+            memmove(side->data + first + 3, side->data + first + 1, (side->count - first - 1) * sizeof *side->data);
+        }
+        side->data[first].hi = edge.lo;
+        side->data[first + 1] = edge;
+        side->data[first + 2] = (LightSpan){edge.hi, gap.hi, 1, 1};
+        side->count += 2;
+        view->clipped = true;
+        return true;
     }
     LightSide *out = &view->scratch;
     out->count = 0;
@@ -67,7 +85,8 @@ static bool overlay(LightVisibility *view, LightSide *side, LightSpan edge)
     bool changed = false;
     for (end = first; end < side->count && side->data[end].lo < edge.hi; ++end) {
         LightSpan old = side->data[end];
-        double lo = fmax(old.lo, edge.lo), hi = fmin(old.hi, edge.hi);
+        double lo = old.lo > edge.lo ? old.lo : edge.lo;
+        double hi = old.hi < edge.hi ? old.hi : edge.hi;
         double a = depth(edge, lo) - depth(old, lo), b = depth(edge, hi) - depth(old, hi);
         if (!room(out, out->count + 3)) return false;
         if (a <= 0 && b <= 0) {
@@ -99,7 +118,9 @@ static bool overlay(LightVisibility *view, LightSide *side, LightSpan edge)
     append(out, edge, start, edge.hi);
     size_t count = side->count - (end - first) + out->count;
     if (!room(side, count)) return false;
-    memmove(side->data + first + out->count, side->data + end, (side->count - end) * sizeof *side->data);
+    if (end < side->count && first + out->count != end) {
+        memmove(side->data + first + out->count, side->data + end, (side->count - end) * sizeof *side->data);
+    }
     memcpy(side->data + first, out->data, out->count * sizeof *side->data);
     side->count = count;
     view->clipped = true;
@@ -133,18 +154,19 @@ static bool segment(LightVisibility *view, Vec2 a, Vec2 b)
     for (unsigned i = 0; i < 4; ++i) {
         if (a.y < fabs(a.x) && b.y > -fabs(b.x) && (a.x > 0 || b.x > 0)) {
             double lo = -1, hi = 1;
-            if (a.x > 0) lo = fmax(lo, a.y / a.x);
-            else if (a.x < 0) hi = fmin(hi, a.y / a.x);
-            if (b.x > 0) hi = fmin(hi, b.y / b.x);
-            else if (b.x < 0) lo = fmax(lo, b.y / b.x);
+            // With positive determinant the rays run from a to b. Only
+            // endpoints inside this sector can narrow its slope range.
+            if (a.x > 0 && a.y > -a.x) lo = a.y / a.x;
+            if (b.x > 0 && b.y < b.x) hi = b.y / b.x;
             if (lo < hi) {
                 double r = view->radius, dx = b.x - a.x, dy = b.y - a.y;
                 double left = lo > -1 ? r / a.x : r * (dy + dx) / det;
                 double right = hi < 1 ? r / b.x : r * (dy - dx) / det;
                 if (left > 1 || right > 1) {
-                    LightSpan edge = {lo, hi, fmin(1e100, left), fmin(1e100, right)};
+                    LightSpan edge = {lo, hi, left < 1e100 ? left : 1e100, right < 1e100 ? right : 1e100};
                     if (!overlay(view, &view->sides[i], edge)) return false;
                 }
+                if (lo > -1 && hi < 1) break;
             }
         }
         a = (Vec2){a.y, -a.x};

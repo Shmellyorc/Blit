@@ -66,6 +66,37 @@ static bool patch_pixel(Image *image, int x, int y, uint32_t expected)
     return true;
 }
 
+static bool light_intersections(void)
+{
+    bool passed = false;
+    LightVisibility view = {0};
+    // Two walls cross at (4, 1). They occupy the same angular interval
+    // but the nearest one changes at slope 1/4. Test both insertion orders.
+    Vec2 walls[][2] = {{{4, -2}, {4, 2}}, {{6, 3}, {2, -1}}};
+    for (unsigned i = 0; i < 2; ++i) {
+        OK(visibility_begin(&view, (Vec2){0}, 8));
+        OK(visibility_wall(&view, walls[i], 2));
+        OK(visibility_wall(&view, walls[1 - i], 2));
+        CHECK(view.clipped && !view.blocked && view.sides[0].count == 4);
+        const LightSpan *s = view.sides[0].data;
+        CHECK(s[0].lo == -1 && s[0].hi == -0.5 && s[0].right == 1);
+        CHECK(s[1].lo == -0.5 && s[1].left == 4 && fabs(s[1].hi - 0.25) < 1e-12);
+        CHECK(s[1].hi == s[2].lo && fabs(s[1].right - 2) < 1e-12 && s[2].left == 2);
+        CHECK(s[2].right == 2 && s[2].hi == 0.5 && s[3].lo == 0.5 && s[3].hi == 1);
+    }
+    // A long face crosses both diagonals and ends beyond the light.
+    OK(visibility_begin(&view, (Vec2){0}, 8));
+    OK(visibility_rect(&view, (Rect){2, -16, 1, 32}));
+    CHECK(view.sides[0].count == 1 && view.sides[0].data[0].left == 4 && view.sides[0].data[0].right == 4);
+    CHECK(view.sides[1].count == 2 && view.sides[1].data[0].left == 4 && view.sides[1].data[0].hi == -0.25);
+    CHECK(view.sides[2].count == 1 && view.sides[2].data[0].left == 1);
+    CHECK(view.sides[3].count == 2 && view.sides[3].data[1].right == 4 && view.sides[3].data[1].lo == 0.25);
+    passed = true;
+done:
+    visibility_destroy(&view);
+    return passed;
+}
+
 static bool sprite_visibility(Graphics **graphics)
 {
     Canvas *canvas = NULL;
@@ -843,6 +874,7 @@ int main(int argc, char **argv)
     CHECK(graphics_open(&graphics, &config, error, sizeof error));
     OK(graphics_capture(graphics, first, sizeof first));
     CHECK(solid(first, sizeof first, 0, 0));
+    CHECK(light_intersections());
     CHECK(ninepatch_rendering(&graphics));
     CHECK(sprite_visibility(&graphics));
     status = 0;
