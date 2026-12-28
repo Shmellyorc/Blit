@@ -276,10 +276,11 @@ attention when the host provides it.
 
 `camera.create(position = vec2(0, 0), zoom = 1, rotation = 0, offset =
 vec2(0, 0), pixel_snap = false, smoothing = 0) -> camera` creates an owned
-camera. Use `draw.camera(camera)` to apply it to subsequent drawing on the
-current target. Use `draw.camera(nil)` for logical screen coordinates. The
-target holds a borrowed selection. Freeing the camera restores screen-space
-drawing on the next draw call.
+camera. Use `draw.camera(camera)` to select it for subsequent drawing.
+The selection borrows the camera and stays active across `draw.target`
+changes. Call `draw.camera(nil)` before compositing a world canvas in logical
+screen coordinates. Freeing the camera restores screen-space drawing on the
+next draw call.
 
 | Function | Behavior |
 | --- | --- |
@@ -530,7 +531,7 @@ on the GPU to sample the destination in order. [Compositing and Blending](https:
 These `blit` functions draw on the active target with its camera, clip and
 blend mode. Sources can be images, canvases or animation instances. An
 instance supplies its current frame, including when used as a displacement
-map. The destination selects the texture filter. An active drawing target
+map or lightmap. The destination selects the texture filter. An active drawing target
 cannot also be a source. Source slices keep their own sampling boundaries.
 Repeating regions can sample an existing unrotated atlas placement. Mapping operations that require a dedicated source texture use one automatically.
 
@@ -552,10 +553,19 @@ reclaims space in small batches.
 | `blit.wave(source, bounds, amplitude = vec2(0, 2), wavelength = 32, phase = 0)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
 | `blit.distort(source, bounds, strength)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
 | `blit.displace(source, map, bounds, strength, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
+| `blit.lightmap(source, map, bounds, strength = 1, map_linear = true)` | Lights the source without changing its alpha. Both inputs cover the same rectangle. The map uses bilinear filtering by default. Set `map_linear` to false for crisp edges. |
 | `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
 | `blit.quad(source, corners, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
 | `blit.perspective(source, corners, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
 | `blit.mesh(source, positions, uv, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
+
+A lightmap multiplies the source RGB by the map's premultiplied RGB. White
+preserves the source colors. Black or transparent pixels provide no light.
+A half-transparent white light provides half brightness. The source keeps
+its own coverage before the current clip and blend are applied. This lets
+you light a transparent layer without filling its holes. The strength must
+be between 0 (original colors) and 1 (fully lit by the map). Both inputs
+are borrowed and neither may be the active target, even at zero strength.
 
 Samples outside a deformation's source are transparent. The floor projection
 is transparent at and above its horizon. Texture mapping draws consume the

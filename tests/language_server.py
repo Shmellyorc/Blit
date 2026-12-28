@@ -1238,6 +1238,7 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import "/lib/Rules.bl" as api\nprint(api.', 'score', '(7))'),
         ('import "/lib/Factories.bl" as lib\nitem := lib.model.', 'create', '(1, 2)\nfree(item)'),
         ('import math as calc\nprint(calc.', 'clamp', '(2, 0, 4))'),
+        ('import blit\nfn lit(img : image)\n    blit.', 'lightmap', '(img, img, rect(0, 0, 1, 1))\nend'),
         ('import blit\nfn light(img : image)\n    blit.', 'glow', '(img, rect(0, 0, 1, 1), radius = 0)\nend'),
         ('import blit\nfn tint(img : image)\n    blit.', 'grade', '(img, rect(0, 0, 1, 1), hue = 120)\nend'),
         ('import math as calc\nprint(', 'calc', '.clamp(2, 0, 4))'),
@@ -1288,6 +1289,19 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             assert items and (not token or token in {item["label"] for item in items}), (token, cursor)
             for item in items:
                 check_edit(code, item, before, after, item["label"])
+
+    lit = ('import blit\nfn lit(img : image, lights : canvas)\n'
+           '    blit.lightmap(img, lights, rect(0, 0, 1, 1), strength = 0.5)\nend')
+    assert replace(lit, revision) == []
+    revision += 1
+    hint = client.query("textDocument/signatureHelp", choose(source_uri, lit, 2, "strength = ", True))
+    assert hint["activeParameter"] == 3 and hint["signatures"][0]["label"].count("image or canvas or animator") == 2
+    for argument in ("img", "lights"):
+        bad = lit.replace("lightmap(img, lights,", "lightmap(" + ("123, lights," if argument == "img" else "img, 123,"))
+        [diagnostic] = replace(bad, revision)
+        revision += 1
+        assert diagnostic["code"] == "BL2001" and "expected image, canvas or animator" in diagnostic["message"]
+        assert diagnostic["range"]["start"] == position(bad, 2, "123")
 
     glow = ('import blit\nfn light(img : image)\n'
             '    blit.glow(img, rect(0, 0, 1, 1), softness = 0.1, radius = 6)\nend')

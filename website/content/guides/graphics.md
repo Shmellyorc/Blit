@@ -676,6 +676,49 @@ grade a single sprite. The controls run in a fixed order. Brightness,
 contrast, saturation and hue share one clamp before the RGBA mask, so
 bright areas can retain detail that separate passes would lose.
 
+### Light a transparent layer
+
+A lightmap describes how much red, green and blue light reaches each part
+of a sprite or layer. This example draws a white cloud through a cool to
+warm gradient. The sky shows through the empty pixels. The same call can
+use a saved lighting image or a canvas you update each frame.
+
+```blit
+import blit
+import canvas
+import draw
+import window
+
+window.create(320, 180, "Evening light")
+cloud := canvas.create(160, 90, canvas.resolution.FIXED)
+sky_light := canvas.create(32, 18, canvas.resolution.FIXED)
+draw.target(cloud)
+draw.clear(#00000000)
+draw.circle(vec2(62, 45), 20, #ffffff)
+draw.circle(vec2(89, 39), 26, #ffffff)
+draw.target(sky_light)
+blit.gradient(rect(0, 0, 32, 18), #4060dd, #ffb853)
+draw.target(nil)
+
+fn draw()
+    draw.clear(#263354)
+    blit.lightmap(cloud, sky_light, rect(0, 0, 320, 180))
+end
+
+fn exit()
+    free(sky_light)
+    free(cloud)
+end
+```
+
+Both inputs stretch to the destination rectangle. Use `map_linear = false`
+to keep sharp light boundaries or reduce `strength` toward 0 to fade back
+to the original colors. A black or transparent map darkens the source to
+black. The source keeps its own alpha. Switch targets before sampling a
+canvas and reuse it until you finish drawing with it. Switching targets
+keeps your camera selected. If the world and lights were already drawn
+with a camera, use `draw.camera(nil)` before combining them on screen.
+
 ### Make a beacon glow
 
 Draw the scene once, then draw its bright pixels over it with a wide,

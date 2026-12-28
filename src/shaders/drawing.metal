@@ -68,6 +68,13 @@ float4 mapped_color(VertexOutput input, texture2d<float> source, sampler filter,
 {
     uint mode = uint(effect[0].x);
     float2 dims = effect[1].xy, uv = input.uv;
+    if (mode == 16) {
+        float4 base = source.sample(filter, texture_coords(uv, input.bounds, dims), level(0));
+        float2 coord = texture_coords(uv, effect[5], effect[1].zw);
+        float4 light = effect[6].x == 0 ? source.sample(filter, coord, level(0)) :
+                                          map_source.sample(map_filter, coord, level(0));
+        return lightmap_color(base, light, effect[2].x);
+    }
     if (mode == 15) {
         if (effect[6].x == 0) {
             return transition_color(source, filter, source, filter, input.bounds, effect,

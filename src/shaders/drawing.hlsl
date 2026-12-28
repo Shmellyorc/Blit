@@ -115,6 +115,11 @@ float4 mapped_color(VertexOutput input)
     uint mode = (uint)effect[0].x;
     float2 dims = effect[1].xy;
     float2 uv = input.uv;
+    if (mode == 16) {
+        float4 base = sample_page(input.source, texture_coords(uv, input.bounds, dims));
+        float4 light = sample_page((uint)effect[6].x, texture_coords(uv, effect[5], effect[1].zw));
+        return lightmap_color(base, light, effect[2].x);
+    }
     if (mode == 15) {
         return transition_color(input, uv, effect[0].zw, effect[2], effect[3], effect[4]);
     }

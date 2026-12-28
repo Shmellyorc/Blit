@@ -20,6 +20,12 @@ float2 texture_coords(float2 uv, float4 bounds, float2 size)
     return MIX(bounds.xy, bounds.zw, clamp(uv, inset, 1.0f - inset));
 }
 
+// Both samples are premultiplied. A transparent light contributes no energy.
+float4 lightmap_color(float4 base, float4 light, float strength)
+{
+    return float4(base.rgb * MIX(float3(1, 1, 1), light.rgb, strength), base.a);
+}
+
 float2 mapping_coordinates(uint mode, float2 uv, float2 destination, float2 dimensions, float4 a, float4 b)
 {
     const float tau = 6.283185307179586f;

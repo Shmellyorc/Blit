@@ -317,6 +317,9 @@ blit.inner Draw the outline inside the shape.
 blit.key Color to match in a color key mask.
 blit.left Width of the left border.
 blit.levels Number of shades to keep.
+blit.lightmap.map Lighting image, canvas or animation. White keeps the original color. Transparent areas provide no light.
+blit.lightmap.map_linear Blend neighboring lightmap samples. Defaults to true.
+blit.lightmap.strength Mix between original colors at 0 and the full lighting effect at 1. Defaults to 1.
 blit.mask Channels to keep in the result.
 blit.mode How to interpret the mask.
 blit.mode7.angle Clockwise viewing angle in degrees.

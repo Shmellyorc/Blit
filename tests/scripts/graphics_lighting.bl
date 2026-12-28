@@ -1,0 +1,90 @@
+import blit
+import canvas
+import draw
+import window
+import image
+
+// Two independent slices of the same atlas page, with bright guard pixels.
+sheet := image.create(10, 1, #ff00ff)
+for x in 4 then image.set_pixel(sheet, x + 1, 0, #ffffff) end
+image.set_pixel(sheet, 6, 0, #ff0000)
+image.set_pixel(sheet, 7, 0, #0000ff)
+white := image.slice(sheet, 1, 0, 4, 1)
+ramp := image.slice(sheet, 6, 0, 2, 1)
+layer := canvas.create(4, 1, canvas.resolution.FIXED)
+draw.target(layer)
+draw.clear(#00000000)
+draw.pixel(vec2(1, 0), #ffffff80)
+draw.pixel(vec2(2, 0), #ffffff)
+draw.pixel(vec2(3, 0), #00000080)
+lights := canvas.create(1, 1, canvas.resolution.FIXED)
+draw.target(lights)
+draw.clear(#204080)
+result := canvas.create(4, 10, canvas.resolution.FIXED, window.filter.NEAREST)
+draw.target(result)
+draw.clear(#00000000)
+blit.lightmap(layer, lights, rect(0, 0, 4, 1))
+blit.lightmap(layer, lights, rect(0, 1, 4, 1), strength = 0)
+blit.lightmap(white, ramp, rect(0, 2, 4, 1), map_linear = false)
+blit.lightmap(white, ramp, rect(0, 3, 4, 1))
+blit.lightmap(white, ramp, rect(0, 4, 4, 1), 0.5, false)
+blit.push_rect(rect(1, 5, 2, 1))
+blit.lightmap(white, lights, rect(0, 5, 4, 1))
+blit.pop_clip()
+draw.target(lights)
+draw.clear(#ffffff80)
+draw.target(result)
+blit.lightmap(white, lights, rect(0, 6, 4, 1))
+draw.target(lights)
+draw.clear(#00000000)
+draw.target(result)
+blit.lightmap(white, lights, rect(0, 7, 4, 1))
+blit.lightmap(layer, layer, rect(0, 8, 4, 1))
+image.set_pixel(ramp, 0, 0, #00ff00)
+blit.lightmap(white, ramp, rect(0, 9, 4, 1), map_linear = false)
+
+try
+    blit.lightmap(white, result, rect(-20, -20, 4, 1), strength = 0)
+    assert(false)
+catch message
+    assert(message == "blit.lightmap: cannot sample the active drawing target")
+end
+try
+    blit.lightmap(result, lights, rect(-20, -20, 4, 1))
+    assert(false)
+catch message
+    assert(message == "blit.lightmap: cannot sample the active drawing target")
+end
+try
+    blit.lightmap(white, lights, rect(0, 0, 4, 1), strength = 1.01)
+    assert(false)
+catch message
+    assert(message == "blit.lightmap: strength must be between 0 and 1")
+end
+free(sheet)
+free(white)
+free(ramp)
+free(lights)
+free(layer)
+pixels := canvas.to_image(result)
+assert(image.get_pixel(pixels, 0, 0) == #00000000)
+assert(image.get_pixel(pixels, 1, 0) == #20408080)
+assert(image.get_pixel(pixels, 2, 0) == #204080)
+assert(image.get_pixel(pixels, 3, 0) == #00000080)
+assert(image.get_pixel(pixels, 1, 1) == #ffffff80)
+assert(image.get_pixel(pixels, 1, 2) == #ff0000)
+assert(image.get_pixel(pixels, 2, 2) == #0000ff)
+assert(image.get_pixel(pixels, 0, 3) == #ff0000)
+assert(image.get_pixel(pixels, 3, 3) == #0000ff)
+mix := image.get_pixel(pixels, 1, 3)
+assert(mix.r >= 191 and mix.r <= 192 and mix.g == 0 and mix.b >= 63 and mix.b <= 64)
+assert(image.get_pixel(pixels, 0, 4) == #ff8080)
+assert(image.get_pixel(pixels, 0, 5) == #00000000)
+assert(image.get_pixel(pixels, 1, 5) == #204080)
+assert(image.get_pixel(pixels, 2, 6) == #808080)
+assert(image.get_pixel(pixels, 3, 7) == #000000)
+assert(image.get_pixel(pixels, 1, 8) == #80808080)
+assert(image.get_pixel(pixels, 0, 9) == #00ff00)
+free(pixels)
+free(result)
+print("graphics_lighting verified")

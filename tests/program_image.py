@@ -109,8 +109,8 @@ free(item)
         assert played.stdout.splitlines() == [b"42"] and not played.stderr, played
 
     prior_count = 1010  # Earlier version 4 native table.
-    # Historical tables before static geometry, grading and glow.
-    for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114), (1103, 114)):
+    # Historical tables before static geometry and subsequent drawing effects.
+    for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114), (1103, 114), (1104, 114)):
         prior_image = bytearray(raw)
         struct.pack_into("<I", prior_image, 12, table_size)
         struct.pack_into("<I", prior_image, 20, types)
@@ -118,10 +118,13 @@ free(item)
         prior = command(PLAYER, "--virtual-time", "--bytecode", alternate)
         assert prior.stdout == baseline.stdout and not prior.stderr, prior
 
-    for operation, previous in (("grade", 1101), ("glow", 1103)):
+    for operation, previous, args in (
+        ("grade", 1101, "img, rect(0, 0, 1, 1)"),
+        ("glow", 1103, "img, rect(0, 0, 1, 1)"),
+        ("lightmap", 1104, "img, img, rect(0, 0, 1, 1)"),
+    ):
         effect = temporary / f"{operation}.bl"
-        effect.write_text(f"import blit\nfn tint(img : image) blit.{operation}(img, rect(0, 0, 1, 1)) end\n",
-                          encoding="utf-8")
+        effect.write_text(f"import blit\nfn tint(img : image) blit.{operation}({args}) end\n", encoding="utf-8")
         command(EMITTER, effect, alternate)
         new_effect = bytearray(alternate.read_bytes())
         struct.pack_into("<I", new_effect, 12, previous)

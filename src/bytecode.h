@@ -505,6 +505,7 @@ typedef enum {
     NATIVE_BLIT_GRADE,
     NATIVE_TWEEN_VALUE,
     NATIVE_BLIT_GLOW,
+    NATIVE_BLIT_LIGHTMAP,
     NATIVE_COUNT,
 } NativeId;
 

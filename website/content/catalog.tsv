@@ -471,6 +471,7 @@ blit	trail	function	void	?retention : float
 blit	patch	function	void	source : image or canvas or animator	patch : ninepatch	bounds : rect	?tint : color	?origin : vec2	?rotation : float
 blit	grade	function	void	source : image or canvas or animator	bounds : rect	?brightness : float	?contrast : float	?saturation : float	?hue : float	?mask : color
 blit	glow	function	void	source : image or canvas or animator	bounds : rect	?radius : int	?intensity : float	?threshold : float	?softness : float
+blit	lightmap	function	void	source : image or canvas or animator	map : image or canvas or animator	bounds : rect	?strength : float	?map_linear : bool
 physics	world	function	physics_world	?gravity : vec2	?pixels_per_meter : float	?automatic : bool
 physics	update	function	void	?seconds : float	?world : any
 physics	gravity	function	vec2	?world : any

@@ -4937,7 +4937,13 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         return texture_geometry(vm, frame, operation, args, source);
     }
     TextureDraw options = {.tint = UINT32_MAX, .linear = graphics_target_linear(vm->graphics)};
-    size_t bounds_index = operation == NATIVE_BLIT_GRADIENT ? 0 : operation == NATIVE_BLIT_DISPLACE ? 2 : 1;
+    bool mapped = operation == NATIVE_BLIT_DISPLACE || operation == NATIVE_BLIT_LIGHTMAP;
+    if (mapped) {
+        if (!draw_source(vm, frame, args[1].value, &map, texture_source_type)) return false;
+        if (!map.image && !map.canvas) return true;
+        options.map_linear = !args[4].bound || args[4].value.as.boolean;
+    }
+    size_t bounds_index = operation == NATIVE_BLIT_GRADIENT ? 0 : mapped ? 2 : 1;
     options.bounds = args[bounds_index].value.as.rect;
     float *a = options.parameters[0], *b = options.parameters[1];
     switch (operation) {
@@ -4990,19 +4996,22 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         a[2] = (float)wavelength; a[3] = (float)fmod(phase, 1);
         break;
     }
+    case NATIVE_BLIT_LIGHTMAP: {
+        double strength = args[3].bound ? args[3].value.as.decimal : 1;
+        if (!(strength >= 0 && strength <= 1)) {
+            return texture_failure(vm, frame, operation, "strength must be between 0 and 1");
+        }
+        options.mode = TEXTURE_LIGHTMAP;
+        a[0] = (float)strength;
+        break;
+    }
     case NATIVE_BLIT_DISTORT:
     case NATIVE_BLIT_DISPLACE: {
-        bool mapped = operation == NATIVE_BLIT_DISPLACE;
-        if (mapped) {
-            if (!draw_source(vm, frame, args[1].value, &map, texture_source_type)) return false;
-            if (!map.image && !map.canvas) return true;
-        }
         Vec2 strength = args[mapped ? 3 : 2].value.as.vec2;
         if (!texture_vector(strength)) {
             return texture_failure(vm, frame, operation, "invalid distortion strength");
         }
         options.mode = mapped ? TEXTURE_DISPLACE : TEXTURE_DISTORT;
-        options.map_linear = mapped && (!args[4].bound || args[4].value.as.boolean);
         a[0] = (float)strength.x; a[1] = (float)strength.y;
         break;
     }
@@ -11150,7 +11159,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         const char *failure = graphics_set_blend(vm->graphics, (GpuBlend)args[0].value.as.enumeration.integer);
         return !failure || vm_error(vm, frame, span, "BL5001", "blit.blend: %s", failure);
     }
-    if (id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) {
+    if ((id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) || id == NATIVE_BLIT_LIGHTMAP) {
         return native_texture(vm, frame, id, args);
     }
     if ((id >= NATIVE_BLIT_PIXELATE && id <= NATIVE_BLIT_TRAIL) || id == NATIVE_BLIT_GRADE || id == NATIVE_BLIT_GLOW) {
@@ -11595,7 +11604,7 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
                  operation == NATIVE_DRAW_POLYGON || operation == NATIVE_DRAW_ROUNDED_RECT ||
                  (operation >= NATIVE_BLIT_PUSH_RECT && operation <= NATIVE_BLIT_CLEAR_CLIPS) ||
                  (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
-                 operation == NATIVE_BLIT_GRADE || operation == NATIVE_BLIT_GLOW ||
+                 operation == NATIVE_BLIT_GRADE || operation == NATIVE_BLIT_GLOW || operation == NATIVE_BLIT_LIGHTMAP ||
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
                  operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||
                  (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES) ||
