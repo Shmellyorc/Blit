@@ -177,6 +177,7 @@ noise	simplex	function	number	x : float	y : float	?seed : int
 noise	cellular	function	number	x : float	y : float	?seed : int
 noise	value	function	number	x : float	y : float	?seed : int
 noise	fractal	function	number	x : float	y : float	?kind : noise_kind	?seed : int	?octaves : int	?lacunarity : float	?gain : float
+noise	texture	function	image	width : int	height : int	?scale : vec2	?kind : noise_kind	?seed : int	?octaves : int	?lacunarity : float	?gain : float	?low : color	?high : color	?offset : vec2	?seamless : bool
 easing	linear	function	number	amount : float
 easing	in_sine	function	number	amount : float
 easing	out_sine	function	number	amount : float

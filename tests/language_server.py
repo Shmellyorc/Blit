@@ -1249,6 +1249,8 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import tilemap\nfn pick(m : tilemap) print(tilemap.', 'from_gid', '(m, gid = 1)) end'),
         ('import tilemap\nfn bind(m : tilemap, s : image) tilemap.', 'set_normals', '(m, 1, s) end'),
         ('import blit\nfn face(img : image)\n    blit.', 'normal', '(img, vec2.ZERO, rotation = 90)\nend'),
+        ('import noise as field\ncloud := field.', 'texture', '(8, 8, seamless = true)\nfree(cloud)'),
+        ('import noise\ncloud := noise.texture(4, 4, kind = noise.kind.', 'SIMPLEX', ')\nfree(cloud)'),
         ('import blit\nfn lake(img : image)\n    blit.', 'ripple', '(img, rect(0, 0, 1, 1), vec2.ZERO, 2)\nend'),
         ('import blit\nfn lit(img : image)\n    blit.', 'lightmap', '(img, img, rect(0, 0, 1, 1))\nend'),
         ('import blit\nfn light(img : image)\n    blit.', 'glow', '(img, rect(0, 0, 1, 1), radius = 0)\nend'),
@@ -1321,6 +1323,21 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                               (2, "shadow_radius = ", 11), (2, "shadow_samples = ", 12), (3, "normals = ", 4)):
         hint = client.query("textDocument/signatureHelp", choose(source_uri, surface, row, param, True))
         assert hint["activeParameter"] == index and "normals" in hint["signatures"][0]["label"], hint
+
+    cloud = ('import noise\ncloud := noise.texture(32, 16, seamless = true, scale = vec2(2, 3), '
+             'seed = 3, kind = noise.kind.VALUE, octaves = 2, low = #001122, high = #334455, '
+             'gain = 0.4, lacunarity = 1.5, offset = vec2.ZERO)\nfree(cloud)')
+    assert replace(cloud, revision) == []
+    revision += 1
+    for index, param in enumerate(("scale", "kind", "seed", "octaves", "lacunarity", "gain",
+                                   "low", "high", "offset", "seamless"), 2):
+        hint = client.query("textDocument/signatureHelp", choose(source_uri, cloud, 1, param + " = ", True))
+        assert hint["activeParameter"] == index and "image" in hint["signatures"][0]["label"], hint
+    bad = cloud.replace("noise.kind.VALUE", "123")
+    [diagnostic] = replace(bad, revision)
+    revision += 1
+    assert diagnostic["code"] == "BL2001" and "noise_kind" in diagnostic["message"], diagnostic
+    assert diagnostic["range"]["start"] == position(bad, 1, "123")
 
     pond = ('import blit\nfn lake(img : image)\n'
             '    blit.ripple(img, rect(0, 0, 1, 1), center = vec2.ZERO, radius = 2, '

@@ -3,6 +3,8 @@ import camera
 import canvas
 import draw
 import image
+import math
+import noise
 import patch
 import window
 
@@ -177,4 +179,36 @@ fn check_ripple()
     free(pond)
 end
 check_ripple()
+
+fn verify_fog_draw()
+    tex := noise.texture(8, 4, vec2(2, 3), noise.kind.SIMPLEX, 902, seamless = true)
+    panel := canvas.create(24, 12, canvas.resolution.FIXED, window.filter.NEAREST)
+    draw.camera(nil)
+    draw.target(panel)
+    blit.repeat(tex, rect(0, 0, 24, 12), offset = vec2(-8, 4))
+    draw.target(nil)
+    raster := canvas.to_image(panel)
+    for row in 12 then
+        for column in 24 then
+            assert(image.get_pixel(raster, column, row) == image.get_pixel(tex, column % 8, row % 4))
+        end
+    end
+    free(raster)
+    canvas.set_filter(panel, window.filter.LINEAR)
+    draw.target(panel)
+    blit.repeat(tex, rect(0, 0, 24, 12), scale = vec2(2,2), offset = vec2(0.125, -0.375))
+    free(tex)
+    draw.target(nil)
+    filtered := canvas.to_image(panel)
+    for row in 4 then
+        for column in 8 then
+            a := image.get_pixel(filtered, column, row)
+            b := image.get_pixel(filtered, column + 16, row + 8)
+            assert(math.abs(a.r - b.r) <= 1 and a.a == 255 and b.a == 255)
+        end
+    end
+    free(filtered)
+    free(panel)
+end
+verify_fog_draw()
 print("graphics_mapping verified")

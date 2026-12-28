@@ -2655,6 +2655,33 @@ Each basis takes `x : float, y : float, seed : int`, with optional seed zero. Sa
 
 `fractal(x, y, kind = noise.kind.PERLIN, seed = 0, octaves = 4, lacunarity = 2, gain = 0.5)` samples the selected basis at successively higher frequencies and returns a weighted mean. Pass a `noise.kind` member such as `SIMPLEX`, `CELLULAR` or `VALUE` to change the basis. Frequency multiplies by `lacunarity` each octave and amplitude multiplies by `gain`. Octaves must be in `1..32`, lacunarity must be at least 1, and gain must be in `[0, 1]`. Coordinate limits apply to every octave with nonzero weight.
 
+### Noise textures
+
+`noise.texture(width, height, scale = vec2(32, 32), kind = noise.kind.PERLIN, seed = 0, octaves = 4, lacunarity = 2, gain = 0.5, low = #000000, high = #ffffff, offset = vec2(0, 0), seamless = false) -> image`
+
+Create an owned, editable image. Free it when finished. The image size limits
+and fractal sampling limits above apply. Each scale component is a positive
+finite number of pixels per noise unit. Offset components are finite pixel
+distances, added before dividing by scale. Pixel `(x, y)` samples
+`noise.fractal((x + offset.x) / scale.x, (y + offset.y) / scale.y, ...)`.
+Cellular noise already lies between zero and one. Other kinds use
+`(sample + 1) / 2`. This weight blends the straight RGBA components of
+`low` and `high` with `color.lerp`.
+
+With `seamless = true`, coordinates wrap at the width and height. Four
+translated fields blend smoothly across the tile, which can soften contrast.
+The first and last pixels are neighbors. To animate a looping pattern,
+generate the image once and scroll it with `blit.repeat`. Generation is
+synchronous and costs more with large images, extra octaves and wrapping.
+
+```blit
+import noise
+
+stone := noise.texture(64, 64, vec2(12, 12), kind = noise.kind.CELLULAR,
+    octaves = 1, low = #dad1c5, high = #493942, seamless = true)
+free(stone)
+```
+
 ## Easing
 
 `import easing`

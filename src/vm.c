@@ -11182,6 +11182,31 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         const char *failure = text_apply(&vm->heap, id, arguments, frame->id, site, result);
         return !failure || runtime_error(vm, frame, failure);
     }
+    if (id == NATIVE_NOISE_TEXTURE) {
+        int width, height;
+        if (!nonnegative_int_pair(args, &width, &height)) {
+            return runtime_error(vm, frame, "noise.texture: image dimensions exceed the supported range");
+        }
+        NoiseTexture options = {
+            .scale = args[2].bound ? args[2].value.as.vec2 : (Vec2){32, 32},
+            .kind = args[3].bound ? (NativeId)(NATIVE_NOISE_PERLIN + args[3].value.as.enumeration.integer)
+                                  : NATIVE_NOISE_PERLIN,
+            .seed = args[4].bound ? (uint64_t)args[4].value.as.integer : 0,
+            .octaves = args[5].bound ? args[5].value.as.integer : 4,
+            .lacunarity = args[6].bound ? args[6].value.as.decimal : 2,
+            .gain = args[7].bound ? args[7].value.as.decimal : 0.5,
+            .low = args[8].bound ? args[8].value.as.color : 0x000000ff,
+            .high = args[9].bound ? args[9].value.as.color : 0xffffffff,
+            .offset = args[10].bound ? args[10].value.as.vec2 : (Vec2){0, 0},
+            .seamless = args[11].bound && args[11].value.as.boolean,
+        };
+        Image *image = NULL;
+        const char *failure = noise_texture(width, height, &options, &image);
+        if (failure) {
+            return vm_error(vm, frame, active_span(frame), "BL5001", "noise.texture: %s", failure);
+        }
+        return own_image(vm, frame, image, result);
+    }
     if (id >= NATIVE_NOISE_PERLIN && id <= NATIVE_NOISE_FRACTAL) {
         double x = args[0].value.as.decimal, y = args[1].value.as.decimal;
         double sample;

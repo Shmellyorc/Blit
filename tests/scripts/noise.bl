@@ -1,3 +1,4 @@
+import image
 import noise
 import random
 
@@ -51,4 +52,66 @@ try
 catch message
     assert(message == "noise coordinates must be within [-2^48, 2^48]")
 end
+
+fn check_noise_texture()
+    // Unwrapped images must align with scalar terrain samples at arbitrary offsets.
+    fog := noise.texture(7, 5, vec2(3, 4), seed = -81, kind = noise.kind.SIMPLEX,
+        offset = vec2(-2.5, 6), low = #4060a030, high = #fffac7ff, octaves = 3, gain = 0.75)
+    for row in 5 then
+        for column in 7 then
+            value := noise.fractal((column - 2.5) / 3.0, (row + 6) / 4.0,
+                noise.kind.SIMPLEX, -81, 3, gain = 0.75)
+            assert(image.get_pixel(fog, column, row) == color.lerp(#4060a030, #fffac7ff, (value + 1) * 0.5))
+        end
+    end
+    free(fog)
+    cells := noise.texture(3, 2, octaves = 1, kind = noise.kind.CELLULAR)
+    assert(image.get_pixel(cells, 2, 1) == color.lerp(#000000, #ffffff, noise.cellular(2 / 32.0, 1 / 32.0)))
+    free(cells)
+    plain := noise.texture(1, 1)
+    assert(image.get_pixel(plain, 0, 0) == #808080)
+    free(plain)
+
+    tile := noise.texture(6, 4, vec2(2, 2), noise.kind.VALUE, 72, 1, seamless = true)
+    moved := noise.texture(6, 4, vec2(2, 2), noise.kind.VALUE, 72, 1, seamless = true, offset = vec2(-13, 9))
+    // At the midpoint the four translated fields have equal weights.
+    mean := (noise.value(1.5, 1, 72) + noise.value(-1.5, 1, 72) +
+        noise.value(1.5, -1, 72) + noise.value(-1.5, -1, 72)) * 0.25
+    assert(image.get_pixel(tile, 3, 2) == color.lerp(#000000, #ffffff, (mean + 1) * 0.5))
+    for row in 4 then
+        for column in 6 then
+            assert(image.get_pixel(moved, column, row) == image.get_pixel(tile, (column + 5) % 6, (row + 1) % 4))
+        end
+    end
+    free(moved)
+    part := image.slice(tile, 0, 0, 1, 1)
+    original := image.get_pixel(tile, 0, 0)
+    image.fill(tile, #ff00ff)
+    free(tile)
+    assert(image.get_pixel(part, 0, 0) == original)
+    free(part)
+
+    try
+        noise.texture(2, 1, scale = vec2(1, 0))
+        assert(false)
+    catch message
+        assert(message == "noise.texture: scale components must be finite and positive")
+    end
+    try
+        noise.texture(0, 8)
+        assert(false)
+    catch message
+        assert(message == "noise.texture: image dimensions exceed the supported range")
+    end
+    try
+        noise.texture(2, 1, vec2(1, 1), octaves = 1, offset = vec2(281474976710656, 0))
+        assert(false)
+    catch message
+        assert(message == "noise.texture: noise coordinates must be within [-2^48, 2^48]")
+    end
+    recovered := noise.texture(1, 1, seamless = true)
+    assert(image.get_pixel(recovered, 0, 0) == #808080)
+    free(recovered)
+end
+check_noise_texture()
 print("noise verified")

@@ -495,6 +495,18 @@ math.right Divisor. Use a nonzero value.
 math.start Value at the start of the interval.
 net.immediate Disconnect without waiting for queued messages.
 net.retries Number of attempts to retry.
+noise.texture.width Image width in pixels from 1 to 16384. The image can contain up to 16777216 pixels.
+noise.texture.height Image height in pixels from 1 to 16384.
+noise.texture.scale Positive, finite pixels per noise unit on each axis. Defaults to vec2(32, 32).
+noise.texture.kind Noise basis. Defaults to noise.kind.PERLIN.
+noise.texture.seed Integer pattern seed independent of random. Defaults to 0.
+noise.texture.octaves Number of layers from 1 to 32. Defaults to 4.
+noise.texture.lacunarity Frequency multiplier of at least 1 between layers. Defaults to 2.
+noise.texture.gain Amplitude multiplier from 0 to 1 between layers. Defaults to 0.5.
+noise.texture.low Color at the bottom of the sample range. Defaults to opaque black.
+noise.texture.high Color at the top of the sample range. Defaults to opaque white.
+noise.texture.offset Finite pixel offset added before scaling. Defaults to vec2(0, 0).
+noise.texture.seamless Blend translated fields to make a repeating tile. Defaults to false.
 particles.area Area where new particles appear.
 particles.blend How to combine particles with the background.
 particles.colors Colors along a particle’s lifetime.

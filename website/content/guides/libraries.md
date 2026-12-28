@@ -151,6 +151,54 @@ for n in 1..5 then
 end
 ```
 
+### Drift fog across the hills
+
+Generate a small tile once. Use a longer horizontal scale to stretch
+the mist sideways. The two colors differ in opacity, so gaps reveal
+the hills. Linear filtering smooths the moving tile at fractional
+offsets and wraps across its edges.
+
+```blit
+import blit
+import draw
+import noise
+import window
+
+window.create(320, 180, "Drift", filter = window.filter.LINEAR)
+mist := noise.texture(128, 64, scale = vec2(36, 9),
+    kind = noise.kind.SIMPLEX, seed = 42, seamless = true,
+    low = #dcefff00, high = #dcefffee)
+drift := 0.0
+
+fn update(dt : number)
+    drift += 7 * dt
+    if drift >= 128 then drift -= 128 end
+end
+
+fn draw()
+    draw.clear(#fca67e)
+    draw.circle(vec2(228, 55), 27, #fff3cd)
+    draw.circle(vec2(40, 200), 118, #695c86)
+    draw.circle(vec2(262, 230), 136, #444d73)
+    blit.repeat(mist, rect(0, 0, 320, 180), scale = vec2(2, 2),
+        offset = vec2(drift, 0))
+    draw.circle(vec2(100, 282), 151, #192e4a)
+end
+
+fn exit()
+    free(mist)
+end
+```
+
+The scroll offset is in source pixels. One period is 128 pixels even
+when the tile is drawn at twice its size. Use a second tile with a
+different seed and scroll speed for a nearer bank of fog.
+
+For adjacent terrain chunks, leave `seamless` off and set the generator's
+`offset` to each chunk's top-left pixel in the world. Keep the seed and
+scale fixed. Each chunk then samples its part of the same field.
+Use positive scale components. A zero scale raises an error.
+
 ## Easing
 
 ### Compare the halfway point

@@ -8,7 +8,7 @@ timer | Wait for a timer | Restart a cooldown
 math | Cap health after healing | Slide between two points | Wrap a menu selection
 random | Reproduce a roll | Pick a reward
 random_generator | Isolate level generation
-noise | Sample a ridge | Rebuild the same terrain | Add smaller details
+noise | Sample a ridge | Rebuild the same terrain | Add smaller details | Drift fog across the hills
 easing | Compare the halfway point | Slide a panel | Check the endpoints
 vec2 | Move a copy | Move toward a target
 rect | Place a hitbox | Hit-test a button | Compare two boxes

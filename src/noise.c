@@ -1,7 +1,9 @@
 #include "noise.h"
+#include "game_value.h"
 #include "random_state.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 static uint64_t lattice(int64_t x, int64_t y, uint64_t seed)
 {
@@ -149,4 +151,75 @@ const char *noise_fractal(NativeId kind, double x, double y, uint64_t seed, int6
     }
     *result = sum / total;
     return NULL;
+}
+
+static const char *texture_sample(const NoiseTexture *options, double x, double y, double *value)
+{
+    return noise_fractal(options->kind, x / options->scale.x, y / options->scale.y, options->seed,
+                         options->octaves, options->lacunarity, options->gain, value);
+}
+
+static double wrap_pixel(double coordinate, int size)
+{
+    double wrapped = fmod(coordinate, size);
+    return wrapped < 0 ? wrapped + size : wrapped;
+}
+
+/* Blend translated fields with flat slopes at both ends of each period.
+   This also wraps simplex noise and nonintegral octave frequencies. */
+static const char *tile_sample(const NoiseTexture *options, double x, double y, int width, int height, double *value)
+{
+    double a, b, c, d;
+    const char *failure = texture_sample(options, x, y, &a);
+    if (!failure) failure = texture_sample(options, x - width, y, &b);
+    if (!failure) failure = texture_sample(options, x, y - height, &c);
+    if (!failure) failure = texture_sample(options, x - width, y - height, &d);
+    if (failure) return failure;
+    double u = fade(x / width);
+    *value = interpolate(interpolate(a, b, u), interpolate(c, d, u), fade(y / height));
+    return NULL;
+}
+
+const char *noise_texture(int width, int height, const NoiseTexture *options, Image **result)
+{
+    if (!image_dimensions(width, height)) {
+        return "image dimensions exceed the supported range";
+    }
+    Vec2 scale = options->scale;
+    Vec2 offset = options->offset;
+    if (!isfinite(scale.x) || !isfinite(scale.y) || scale.x <= 0 || scale.y <= 0) {
+        return "scale components must be finite and positive";
+    }
+    if (!isfinite(offset.x) || !isfinite(offset.y)) {
+        return "offset components must be finite";
+    }
+    if (options->seamless) {
+        offset.x = wrap_pixel(offset.x, width);
+        offset.y = wrap_pixel(offset.y, height);
+    }
+    uint8_t *pixels = malloc((size_t)width * (size_t)height * 4);
+    if (!pixels) return "out of memory allocating image pixels";
+    uint8_t *out = pixels;
+    for (int row = 0; row < height; ++row) {
+        double y = row + offset.y;
+        if (options->seamless && y >= height) y -= height;
+        for (int column = 0; column < width; ++column) {
+            double x = column + offset.x;
+            if (options->seamless && x >= width) x -= width;
+            double value;
+            const char *failure = options->seamless ? tile_sample(options, x, y, width, height, &value)
+                                                    : texture_sample(options, x, y, &value);
+            if (failure) {
+                free(pixels);
+                return failure;
+            }
+            double weight = options->kind == NATIVE_NOISE_CELLULAR ? value : (value + 1) * 0.5;
+            uint32_t color = color_lerp(options->low, options->high, weight);
+            *out++ = (uint8_t)(color >> 24);
+            *out++ = (uint8_t)(color >> 16);
+            *out++ = (uint8_t)(color >> 8);
+            *out++ = (uint8_t)color;
+        }
+    }
+    return image_take_pixels(width, height, pixels, result);
 }
