@@ -325,6 +325,11 @@ When drawing to a different target, pass the pane size to
 `camera.world_to_screen` or `camera.screen_to_world` for that pane.
 For a click in the right pane, subtract its screen origin first.
 
+Smoothing can take several frames to catch up when a pane shrinks. If the
+player would disappear, call `camera.set_position(view, player)` after
+setting the new bounds. This moves the focus immediately. Continue using
+`camera.follow` on subsequent frames.
+
 ### Keep the HUD still
 
 Reset the camera before drawing the label. Change the camera position to move the dot independently.
