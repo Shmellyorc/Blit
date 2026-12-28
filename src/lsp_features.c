@@ -753,11 +753,15 @@ static size_t source_path_separator(const Source *source, size_t at, size_t end)
     return source->data[at] == '\\' && at + 1 < end && source->data[at + 1] == '\\' ? 2 : 0;
 }
 
-static void complete_asset_entry(Completion *list, Text name, Text separator)
+static void complete_path_entry(Completion *list, Text name, bool directory, Text separator, bool imported)
 {
     WireOutput insertion = {0};
     for (size_t i = 0; i < name.length; ++i) {
         char byte = name.data[i];
+        if (imported && ((unsigned char)byte < 0x20 || byte == '\\' || byte == ':')) {
+            string_builder_destroy(&insertion.builder);
+            return;
+        }
         switch (byte) {
         case '\n': wire_raw(&insertion, "\\n"); break;
         case '\r': wire_raw(&insertion, "\\r"); break;
@@ -770,16 +774,15 @@ static void complete_asset_entry(Completion *list, Text name, Text separator)
     if (separator.length) wire_append(&insertion, separator);
     if (insertion.failed) list->out->failed = true;
     else {
-        bool directory = separator.length != 0;
         complete_item(list, name, name, string_text(insertion.builder.string), directory ? 19 : 17,
-                      text_from_cstr(directory ? "folder" : "file"), NULL,
-                      directory ? list->asset_path_command : (Text){0});
+                      text_from_cstr(directory ? "folder" : imported ? "Blit source" : "file"), NULL,
+                      separator.length ? list->asset_path_command : (Text){0});
     }
     string_builder_destroy(&insertion.builder);
 }
 
-static void complete_asset_path(Completion *list, const Program *program, const NativeAssetPath *metadata,
-                                Text root, size_t quote, size_t offset)
+// Keep source offsets for edits and decoded text for filtering and directory lookup.
+static bool path_component(Completion *list, size_t quote, size_t offset, bool imported, Arena *decoded, Text *parent)
 {
     const Source *source = list->source;
     size_t leaf = quote;
@@ -789,30 +792,51 @@ static void complete_asset_path(Completion *list, const Program *program, const 
             leaf = i + width;
             i += width - 1;
         } else if (source->data[i] == '\\') {
-            if (++i == offset) return;
+            if (++i == offset) return false;
+        } else if (source->data[i] == '"') {
+            return false;
         }
     }
-    Arena decoded = {0};
     Diagnostic diag = {0};
     Text path;
     Token partial = {.kind = TOK_STRING, .span = {quote - 1, offset + 1}};
-    if (!string_decode(source, partial, &decoded, &diag, &path)) {
+    if (!string_decode(source, partial, decoded, &diag, &path)) return false;
+    size_t component = path.length;
+    while (component && path.data[component - 1] != '/' && path.data[component - 1] != '\\') --component;
+    *parent = (Text){path.data, component};
+    list->decoded_prefix = (Text){path.data + component, path.length - component};
+    list->prefix = (Span){leaf, offset};
+    size_t end = offset, boundary = source->length;
+    while (end < source->length && !source_path_separator(source, end, source->length) &&
+           !strchr("\"{\r\n", source->data[end])) {
+        if (boundary == source->length && (imported ?
+            (source->length - end >= 4 && !memcmp(source->data + end, " as ", 4)) :
+            strchr(",)]}", source->data[end]) != NULL)) {
+            boundary = end;
+        }
+        if (source->data[end] == '\\' && end + 1 < source->length && !strchr("\r\n", source->data[end + 1])) ++end;
+        ++end;
+    }
+    // Only treat punctuation as syntax when the path runs into an unterminated line.
+    if (boundary < end && (end == source->length || strchr("\r\n", source->data[end]))) end = boundary;
+    list->edit_end = end;
+    return true;
+}
+
+static void complete_asset_path(Completion *list, const Program *program, const NativeAssetPath *metadata,
+                                Text root, size_t quote, size_t offset)
+{
+    const Source *source = list->source;
+    Arena decoded = {0};
+    Text directory;
+    if (!path_component(list, quote, offset, false, &decoded, &directory)) {
         arena_destroy(&decoded);
         return;
     }
-    size_t component = path.length;
-    while (component && path.data[component - 1] != '/' && path.data[component - 1] != '\\') --component;
-    Text directory = component ? (Text){path.data, component} : text_from_cstr(".");
+    if (!directory.length) directory = text_from_cstr(".");
     char *actual = asset_path_resolve(metadata, program->root, root, directory, true);
     if (actual) {
-        list->decoded_prefix = (Text){path.data + component, path.length - component};
-        list->prefix = (Span){leaf, offset};
-        size_t end = offset;
-        while (end < source->length && !source_path_separator(source, end, source->length) &&
-               !strchr("\"{\r\n", source->data[end])) {
-            if (source->data[end] == '\\' && end + 1 < source->length) ++end;
-            ++end;
-        }
+        size_t end = list->edit_end;
         size_t separator_width = end < source->length ? source_path_separator(source, end, source->length) : 0;
         list->edit_end = end + separator_width;
         Text separator = separator_width ? slice(source, (Span){end, end + separator_width}) : text_from_cstr("/");
@@ -827,9 +851,9 @@ static void complete_asset_path(Completion *list, const Program *program, const 
                 FileInfo info;
                 if (entry_path && !(metadata->base == ASSET_PATH_RELATIVE
                     ? file_info_nofollow(entry_path, &info) : file_info(entry_path, &info))) {
-                    if (info.kind == FILE_DIRECTORY) complete_asset_entry(list, name, separator);
+                    if (info.kind == FILE_DIRECTORY) complete_path_entry(list, name, true, separator, false);
                     else if (!separator_width && info.kind == FILE_REGULAR && (metadata->flags & ASSET_PATH_FILE) &&
-                             asset_path_extension(metadata, entry)) complete_asset_entry(list, name, (Text){0});
+                             asset_path_extension(metadata, entry)) complete_path_entry(list, name, false, (Text){0}, false);
                 }
                 free(entry_path);
             }
@@ -886,22 +910,20 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
         }
         return true;
     }
-    ++at;
-    Span tail = {at, cursor};
-    for (size_t i = at; i < cursor; ++i) {
-        char c = source->data[i];
-        if (c == '"' || c == '\\') {
-            return false;
-        }
-        if (c == '/') {
-            tail.start = i + 1;
-        }
+    Arena decoded = {0};
+    Text relative;
+    if (!path_component(list, at + 1, cursor, true, &decoded, &relative)) {
+        arena_destroy(&decoded);
+        return false;
     }
-    list->prefix = tail;
+    bool folder = list->edit_end < source->length && source_path_separator(source, list->edit_end, source->length);
     char *parent = path_directory(source->path);
     const char *project = server->root ? server->root : parent;
-    bool from_root = at < cursor && source->data[at] == '/';
-    Text relative = {source->data + at + from_root, tail.start - at - from_root};
+    bool from_root = relative.length && relative.data[0] == '/';
+    if (from_root) {
+        ++relative.data;
+        --relative.length;
+    }
     char *directory = project && parent ?
         path_combine(from_root ? project : parent, relative.length ? relative : text_from_cstr(".")) : NULL;
     char *canonical = directory ? path_real(directory, true) : NULL;
@@ -910,15 +932,15 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
         if (!file_list(canonical, &names)) {
             for (size_t i = 0; i < names.count; ++i) {
                 Text name = text_from_cstr(names.data[i]);
-                if (!name.length || name.data[0] == '.') {
+                if (!name.length || name.data[0] == '.' || !completion_prefix(list, name)) {
                     continue;
                 }
                 char *path = path_combine(canonical, name);
                 FileInfo info;
                 if (path && !file_info(path, &info) && info.kind == FILE_DIRECTORY) {
-                    complete(list, name, 19, "folder");
-                } else if (language_file(name)) {
-                    complete(list, name, 17, "Blit source");
+                    complete_path_entry(list, name, true, (Text){0}, true);
+                } else if (!folder && language_file(name)) {
+                    complete_path_entry(list, name, false, (Text){0}, true);
                 }
                 free(path);
             }
@@ -927,8 +949,8 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
             const char *path = server->data[i].path;
             if (text_equal(path_dirname(path), text_from_cstr(canonical))) {
                 Text name = path_basename(path);
-                if (language_file(name)) {
-                    complete(list, name, 17, "Blit source");
+                if (!folder && language_file(name)) {
+                    complete_path_entry(list, name, false, (Text){0}, true);
                 }
             }
         }
@@ -937,6 +959,7 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
     free(canonical);
     free(directory);
     free(parent);
+    arena_destroy(&decoded);
     return true;
 }
 
@@ -949,6 +972,9 @@ static void completion(LanguageServer *server, const Program *program, const Sou
     wire_raw(out, "[");
     Completion list = {.out = out, .source = source, .prefix = word_at(source, offset),
                        .asset_path_command = wire_text(server->asset_path_completion_command)};
+    // Filter by the typed prefix but replace the entire identifier.
+    list.edit_end = offset;
+    while (list.edit_end < source->length && identifier_byte((unsigned char)source->data[list.edit_end])) ++list.edit_end;
     const Module *module = find_module(program, source->path);
     if (!complete_import(&list, server, offset) &&
         !complete_call_argument(&list, server, program, module, offset)) {
@@ -1169,6 +1195,7 @@ static void complete_argument_constants(Completion *list, const NativeConstantGr
                                         Span prefix, Span edit)
 {
     Span saved_prefix = list->prefix;
+    size_t saved_end = list->edit_end;
     list->prefix = prefix;
     list->edit_start = edit.start;
     list->edit_end = edit.end;
@@ -1191,7 +1218,7 @@ static void complete_argument_constants(Completion *list, const NativeConstantGr
     }
     list->prefix = saved_prefix;
     list->edit_start = 0;
-    list->edit_end = 0;
+    list->edit_end = saved_end;
     list->fold_prefix = false;
 }
 
@@ -1295,26 +1322,29 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
     if (callable == NATIVE_CONVERT && parameter == 1) {
         while (start < list->prefix.start &&
                (source->data[start] == '(' || isspace((unsigned char)source->data[start]))) ++start;
-        if (start == list->prefix.start) {
-            list->conversion_target = true;
-            size_t end = offset;
-            while (end < source->length && identifier_byte((unsigned char)source->data[end])) ++end;
-            list->edit_end = end;
-        }
+        list->conversion_target = start == list->prefix.start;
         return false;
     }
+    if (quoted && first.kind == TOK_STRING_START && !path) return true;
     const NativeConstantGroup *constants = argument_constants(sig, parameter);
     if (constants) {
         const Import *import = charset_import(source, module, callee);
         if (!import) return false;
         size_t end = offset;
         if (quoted) {
-            if (first.kind == TOK_STRING) end = first.span.end;
+            end = first.kind == TOK_STRING ? first.span.end : list->edit_end;
         } else {
             for (size_t i = start; i < offset; ++i) {
                 if (!qualified_name_byte((unsigned char)source->data[i])) return false;
             }
-            while (end < source->length && qualified_name_byte((unsigned char)source->data[end])) ++end;
+            // Limit replacement to the module, group and constant. Keep subsequent member access.
+            unsigned dots = 0;
+            end = start;
+            while (end < source->length && qualified_name_byte((unsigned char)source->data[end])) {
+                if (source->data[end] == '.' && ++dots > 2) break;
+                ++end;
+            }
+            if (end < offset) return false;
         }
         complete_argument_constants(list, constants, import->alias,
                                     (Span){quoted ? quote : start, offset}, (Span){start, end});
@@ -1341,7 +1371,7 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
         size_t count = native ? native->count : 0;
         const EnumMember *members = native ? NULL : types_enum_members(&program->types, sig.enum_conversion, &count);
         list->prefix = (Span){quote, offset};
-        list->edit_end = first.kind == TOK_STRING ? first.span.end - 1 : offset;
+        if (first.kind == TOK_STRING) list->edit_end = first.span.end - 1;
         for (size_t i = 0; i < count; ++i) {
             Text name = native ? native->names[i] : members[i].name;
             if (name.length) {
@@ -1355,7 +1385,12 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
         return false;
     }
     list->prefix = (Span){quote, offset};
-    list->edit_end = first.kind == TOK_STRING ? first.span.end - 1 : offset;
+    if (first.kind == TOK_STRING) {
+        list->edit_end = first.span.end - 1;
+    } else if (first.kind == TOK_ERROR) {
+        // Unfinished input names can span several words, as in "Left GUI".
+        while (list->edit_end < first.span.end && !strchr(",)]}", source->data[list->edit_end])) ++list->edit_end;
+    }
     list->fold_prefix = true;
     for (size_t i = 0; option.data; option = native_input_option(callable, parameter, ++i)) {
         if (option.length && strcspn(option.data, "\"\\{}") == option.length) {

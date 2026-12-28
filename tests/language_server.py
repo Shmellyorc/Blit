@@ -1171,6 +1171,65 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                 for item in items:
                     check_edit(code, item, before, after, item["label"])
 
+    # A mid-token completion must replace the existing suffix without consuming adjacent syntax.
+    for before, token, after in (
+        ('import ', 'math', ' as calc'),
+        ('import "/', 'lib', '/Rules.bl" as api'),
+        ('import "/lib/', 'Rules.bl', '" as api'),
+        ('import "/lib/', 'Rules.bl', ' as api'),
+        ('import "/lib/', 'Unsaved.bl', '" as api'),
+        ('import "/lib/Rules.bl" as api\nprint(api.', 'score', '(7))'),
+        ('import "/lib/Factories.bl" as lib\nitem := lib.model.', 'create', '(1, 2)\nfree(item)'),
+        ('import math as calc\nprint(calc.', 'clamp', '(2, 0, 4))'),
+        ('import math as calc\nprint(', 'calc', '.clamp(2, 0, 4))'),
+        ('fn play(score : number)\n    print("🐟", ', 'score', ')\nend'),
+        ('fn play() end\n', 'play', '()'),
+        ('', 'print', '("score")'),
+        ('', 'assert', '(true)'),
+        ('score := 2\n', 'if', ' score == 2 then print(score) end'),
+        ('print(vec2.', 'ZERO', ')'),
+        ('print(vec2.', 'length', '(vec2.ZERO))'),
+        ('a := vec2.ZERO\nprint(a.', 'move_toward', '(a, 3))'),
+        ('player := dict { health : number }\np := player()\nprint(p.', 'health', ')\nfree(p)'),
+        ('state := enum { READY, DONE }\nprint(state.', 'READY', ')'),
+        ('state := enum { READY, DONE }\nprint(state.', 'names', '())'),
+        ('state := enum { READY, DONE }\nprint(convert("', 'READY', '", state))'),
+        ('import window\nprint(window.scale.', 'FIT', ')'),
+        ('import window\nprint(convert("', 'FIT', '", window.scale))'),
+        ('import input\ninput.key_down("', 'Left GUI', '")'),
+        ('import input\ninput.key_down("', 'Escape', ''),
+        ('import input\ninput.key_down("', 'Left GUI', ''),
+    ):
+        code = before + token + after
+        replace(code, revision)
+        revision += 1
+        for cursor in range(len(token) + 1):
+            request = choose(source_uri, code, before.count("\n"), before.split("\n")[-1] + token[:cursor], True)
+            items = client.query("textDocument/completion", request)
+            assert token in {item["label"] for item in items}, (code, cursor)
+            for item in items:
+                check_edit(code, item, before, after, item["label"])
+
+    escaped_dir = library / "Scenes {🐟}"
+    escaped_dir.mkdir()
+    (escaped_dir / "Hero {blue}.bl").write_text("export score := 1\n")
+    for before, token, after in (
+        ('import "/lib/', r'Scenes \{🐟\}', r'/Hero \{blue\}.bl" as scene'),
+        (r'import "/lib/Scenes \{🐟\}/', r'Hero \{blue\}.bl', '" as scene'),
+    ):
+        code = before + token + after
+        assert replace(code, revision) == []
+        revision += 1
+        for cursor in range(len(token) + 1):
+            if cursor and token[cursor - 1] == "\\":
+                continue
+            request = choose(source_uri, code, 0, before + token[:cursor], True)
+            items = client.query("textDocument/completion", request)
+            assert items and all(x["kind"] == (19 if after.startswith("/") else 17) for x in items), items
+            for item in items:
+                insertion = item["label"].replace("{", r"\{").replace("}", r"\}")
+                check_edit(code, item, before, after, insertion)
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None
@@ -1254,6 +1313,45 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     assert "space_width" not in overload["label"] and "custom string" in overload["parameters"][1]["documentation"], signature
     _, [diagnostic] = edit('face.create("sheet.png", "0", space_width = 8)')
     assert "unknown argument 'space_width'" in diagnostic["message"], diagnostic
+
+    for before, token, after, expected in (
+        ('face.create("sheet.png", chars = ', '"DIGITS"', ')', 'face.charset.DIGITS'),
+        ('face.create("sheet.png", chars = ', '"DIGITS', '', 'face.charset.DIGITS'),
+        ('face.create("sheet.png", chars = ', 'face.charset.DIGITS', ')', 'face.charset.DIGITS'),
+        ('print(face.charset.', 'DIGITS', ')', 'DIGITS'),
+        ('img.load("Asset Files/Sprites 🐟/', 'Icon ζ.PNG', '")', 'Icon ζ.PNG'),
+        ('img.load("Asset Files/Sprites 🐟/', r'atlas \{day\}.webp', '")', 'atlas {day}.webp'),
+        ('resource.preload(sounds = ["a.wav", "Asset Files/Sprites 🐟/', 'Icon ζ.wav', '"])', 'Icon ζ.wav'),
+        ('scene.add("/', 'Source.bl', '")', 'Source.bl'),
+        ('scene.add("/', 'Source.bl', ', layer = 2)', 'Source.bl'),
+        ('resource.preload(images = ["Asset Files/Sprites 🐟/', 'Icon ζ.PNG', '])', 'Icon ζ.PNG'),
+    ):
+        line = before + token + after
+        for cursor in range(int(token.startswith('"')), len(token) + 1 - int(token.endswith('"'))):
+            # An unfinished escape sequence is not a completion point.
+            if cursor and token[cursor - 1] == "\\": continue
+            items = complete_line(line, before + token[:cursor])
+            assert expected in {x["label"] for x in items}, (line, cursor, items)
+            for item in items:
+                label = item["label"]
+                if expected.startswith("face.") and not label.startswith("face.charset."):
+                    # Ordinary symbols in a qualified expression replace only their current segment.
+                    start = token.rfind(".", 0, cursor) + 1
+                    end = token.find(".", cursor)
+                    check_edit(imports + line + "\n", item, imports + before + token[:start],
+                               (token[end:] if end >= 0 else "") + after + "\n", label)
+                else:
+                    insertion = label.replace("{", r"\{").replace("}", r"\}")
+                    if item["kind"] == 19: insertion += "/"
+                    check_edit(imports + line + "\n", item, imports + before, after + "\n", insertion)
+
+    items = complete_line('face.create("sheet.png", chars = "DIGITS{name}")', '"DI')
+    assert not any(".charset." in item["label"] for item in items), items
+    before, after = 'face.create("sheet.png", chars = ', '.length())'
+    line = before + 'face.charset.DIGITS' + after
+    items = complete_line(line, "face.charset.DI")
+    item = next(item for item in items if item["label"] == "face.charset.DIGITS")
+    check_edit(imports + line + "\n", item, imports + before, after + "\n", item["label"])
 
     [folder] = complete_line('img.load("Asset', '"Asset')
     assert folder["kind"] == 19 and folder["textEdit"]["newText"] == "Asset Files/", folder
