@@ -957,7 +957,8 @@ error. Offline output uses the same mixer and returns actual PCM samples.
 | `audio.is_alive(voice)`, `audio.is_playing(voice)` | Query a voice. A paused voice is alive. An expired handle returns false. |
 | `audio.pause(voice)`, `audio.resume(voice)`, `audio.stop(voice)` | Pause, continue from the existing cursor, or stop and expire the voice. |
 | `audio.set_volume(voice, volume)`, `audio.set_pitch(voice, pitch)`, `audio.set_pan(voice, pan)` | Adjust gain from 0 through 16, pitch factor from 0.05 through 8, and balance from −1 through 1. |
-| `audio.seek(voice, seconds)`, `audio.cursor(voice)` | Schedule a seek and query the cursor in seconds. Changes take effect in the mixer as processing continues. |
+| `audio.seek(voice, seconds)` | Queue a position from zero up to, but excluding, the sound length. The last request before mixing wins. |
+| `audio.cursor(voice) -> float` | Read the voice’s position in source seconds, or its pending seek position while waiting for the mixer. |
 | `audio.set_loop(voice, loop)` | Enable or disable looping. |
 | `audio.fade(voice, volume, seconds)` | Ramps the fade gain to a factor from zero through one. Fade gain multiplies the voice volume. |
 | `audio.crossfade(from, to, seconds)` | Ramps a playing voice out and an independent voice in on the same mixer clock. Starts the destination if paused and stops the source at the end. A zero duration changes over immediately. |
@@ -985,6 +986,16 @@ the end, `STOPPED` when you stop it, or `ERROR` if a stream read fails.
 Pausing the game clock won’t pause the music. Device playback, fades and
 other mixer changes follow the audio clock. Call `audio.pause(voice)` if
 you want the sound to pause with the game.
+
+For a cue tied to playback, read `audio.cursor(voice)` while the voice is
+alive. It tracks the source frames the mixer consumes, including changes
+in pitch and loop wraps. Reading ahead to fill a buffer won’t trigger a
+cue early. Resampling and output buffering can delay what you hear.
+
+A paused voice keeps its position. If you seek while paused, you can read
+the new position immediately. The mixer applies it when playback resumes.
+With looping enabled, a seek at or beyond the loop end starts at the loop
+beginning. Disable looping first to play the tail of the sound.
 
 For a long track, use `audio.stream()`. Blit shares information about the
 track but lets each voice play from its own position. With device output,

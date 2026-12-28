@@ -41,13 +41,25 @@ decoding on demand. Start the voice in loop mode, pause and resume it from
 the menu, then stop the voice before releasing the source. Offline rendering
 lets you try the sequence without a sound device.
 
+To restart at a checkpoint, save the cursor in seconds while the voice is
+alive. You can seek while paused. The cursor shows the requested position
+immediately and playback continues from there when you resume. The mixer
+can be ahead of the speakers by the device’s output latency.
+
 ```blit
 import audio
 
 audio.start(offline = true)
 music := audio.stream("coin.wav")
 voice := audio.play(music, loop = true)
+intro := audio.render(240)
+free(intro)
+checkpoint := audio.cursor(voice)
+later := audio.render(480)
+free(later)
 audio.pause(voice)
+audio.seek(voice, checkpoint)
+assert(audio.cursor(voice) == checkpoint)
 audio.resume(voice)
 samples := audio.render(480)
 assert(count(samples) == 960)

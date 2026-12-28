@@ -215,6 +215,8 @@ camera.bounds Read the configured map boundaries, or nil if none are set.
 camera.visible_bounds Read the world rectangle enclosing the viewport's corners, including rotation, zoom and the screen-space effects. Defaults to the current target's logical size.
 image.load Load PNG, JPEG, BMP, WebP or SVG through the project filesystem. SVGs are rasterized to regular images at their intrinsic size.
 image.alpha_bounds Find the smallest image-local rectangle containing pixels with nonzero alpha. A transparent image returns `rect(0, 0, 0, 0)`.
+audio.cursor Read the voice’s position in source seconds. It tracks frames consumed by the mixer and shows a pending seek immediately, even while paused.
+audio.seek Queue a position in seconds from zero up to, but excluding, the sound length. Disable looping first to seek past the loop end.
 audio.load Load a WAV, FLAC, MP3 or Ogg Vorbis file from your project or a mounted archive. Use up to 128 MiB of input and ten minutes of decoded sound. Freeing the sound leaves current playback alone.
 audio.decode Decode WAV, FLAC, MP3 or Ogg Vorbis bytes in memory. The input limit is 128 MiB and the decoded sound can last up to ten minutes.
 
