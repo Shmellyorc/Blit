@@ -1269,6 +1269,24 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             for item in items:
                 check_edit(code, item, before, after, item["label"])
 
+    # A physical key name can itself end with an argument delimiter. A
+    # following comma or parenthesis still belongs to the enclosing call.
+    before = 'import input as pad\r\nprint("🐟", pad.key_pressed(key = "'
+    for token, after in (
+        (']', ''), (',', ''), ('Keypad ,', ''), ('Keypad )', ''),
+        ('Keypad = (AS400)', ''), ('Keypad )', '))'), ('Keypad ,', ', shortcut = true))'),
+        ('Escape', '))'), ('Left GUI', ', shortcut = true))'), ('', ', shortcut = true))'),
+    ):
+        code = before + token + after
+        replace(code, revision)
+        revision += 1
+        for cursor in range(len(token) + 1):
+            point = choose(source_uri, code, 1, before.split("\n")[-1] + token[:cursor], True)
+            items = client.query("textDocument/completion", point)
+            assert items and (not token or token in {item["label"] for item in items}), (token, cursor)
+            for item in items:
+                check_edit(code, item, before, after, item["label"])
+
     glow = ('import blit\nfn light(img : image)\n'
             '    blit.glow(img, rect(0, 0, 1, 1), softness = 0.1, radius = 6)\nend')
     assert replace(glow, revision) == []

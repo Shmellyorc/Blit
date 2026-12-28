@@ -435,12 +435,8 @@ typedef struct {
     bool conversion_target;
 } Completion;
 
-static bool completion_prefix(const Completion *list, Text name)
+static bool starts_with_folded(Text name, Text prefix)
 {
-    Text prefix = list->decoded_prefix.data ? list->decoded_prefix : slice(list->source, list->prefix);
-    if (!list->fold_prefix) {
-        return starts_with(name, prefix);
-    }
     if (prefix.length > name.length) {
         return false;
     }
@@ -450,6 +446,12 @@ static bool completion_prefix(const Completion *list, Text name)
         }
     }
     return true;
+}
+
+static bool completion_prefix(const Completion *list, Text name)
+{
+    Text prefix = list->decoded_prefix.data ? list->decoded_prefix : slice(list->source, list->prefix);
+    return list->fold_prefix ? starts_with_folded(name, prefix) : starts_with(name, prefix);
 }
 
 static void complete_item(Completion *list, Text name, Text label, Text insertion, int kind, Text detail,
@@ -1295,6 +1297,21 @@ static void complete_unterminated_asset_root(Completion *list, LanguageServer *s
     free(text);
 }
 
+static size_t input_edit_end(const Source *source, size_t quote, size_t end, size_t limit,
+                             NativeId callable, size_t parameter)
+{
+    // An unfinished name may contain spaces. Keep trailing call syntax unless
+    // the delimiter completes a control name such as "Keypad )" or ",".
+    while (end < limit && !strchr(",)]}", source->data[end])) ++end;
+    if (end == limit || (end + 1 < limit && !strchr(",)]}", source->data[end + 1]))) return end;
+    Text name = slice(source, (Span){quote, end + 1});
+    for (size_t i = 0;; ++i) {
+        Text option = native_input_option(callable, parameter, i);
+        if (!option.data) return end;
+        if (option.length == name.length && starts_with_folded(option, name)) return end + 1;
+    }
+}
+
 static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
                                    const Module *module, size_t offset)
 {
@@ -1401,8 +1418,7 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
     if (first.kind == TOK_STRING) {
         list->edit_end = first.span.end - 1;
     } else if (first.kind == TOK_ERROR) {
-        // Unfinished input names can span several words, as in "Left GUI".
-        while (list->edit_end < first.span.end && !strchr(",)]}", source->data[list->edit_end])) ++list->edit_end;
+        list->edit_end = input_edit_end(source, quote, list->edit_end, first.span.end, callable, parameter);
     }
     list->fold_prefix = true;
     for (size_t i = 0; option.data; option = native_input_option(callable, parameter, ++i)) {
