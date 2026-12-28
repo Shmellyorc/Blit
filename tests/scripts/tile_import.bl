@@ -65,10 +65,37 @@ assert(diagonal.tile == 2 and diagonal.diagonal)
 free(diagonal)
 assert(tilemap.get(sparse, 1024, 100) == 1)
 assert(tilemap.get(sparse, -34, -2) == 0)
+// The sparse collection was loaded before the sheet. Local IDs and
+// global IDs differ from the order in the Blit tile table.
+assert(tilemap.from_gid(sparse, 0) == 0)
+assert(tilemap.from_gid(sparse, 268435456) == 0)
+assert(tilemap.from_gid(sparse, 12) == 1)
+assert(tilemap.from_gid(sparse, 268435468) == 1)
+assert(tilemap.from_gid(sparse, 536870913) == 2)
+assert(tilemap.from_gid(gid = 2, map = sparse) == 3)
+assert(tilemap.from_gid(sparse, 3) == nil)
+assert(tilemap.from_gid(sparse, 5) == nil)
+assert(tilemap.from_gid(sparse, 11) == nil)
+assert(tilemap.from_gid(sparse, 4294967295) == nil)
+invalid_ids := [-1, 4294967296]
+for invalid in invalid_ids then
+    try
+        tilemap.from_gid(sparse, invalid)
+        assert(false)
+    catch message
+        assert(message == "tilemap.from_gid: Tiled global tile ID needs an unsigned 32-bit integer")
+    end
+end
+free(invalid_ids)
+tilemap.clear(sparse)
+assert(tilemap.from_gid(sparse, 4026531852) == 1)
+tilemap.set(sparse, 1, 1, tilemap.from_gid(sparse, 12))
+assert(tilemap.get(sparse, 1, 1) == 1)
 free(sparse)
 
 named := tilemap.load("maps/layer-names.ldtk")
 assert(tilemap.layer_count(named) == 6)
+assert(tilemap.from_gid(named, 1) == nil)
 assert(tilemap.layer(named, "Entities") == nil and tilemap.layer(named, "IntGrid") == nil and tilemap.layer(named, "Tiles") == nil)
 level = tilemap.info(named)
 names := ["Ceiling", "Floor", "Hazards", "Walls", "Triggers", "Actors"]

@@ -1258,6 +1258,7 @@ the earliest created layer until you change the order.
 | `tilemap.set_normals(map, first_tile, sheet)` | Pair a tileset with a normal image. Pass the first ID from `tilemap.add_tileset` or the imported sheet's `first_tile`. Omit `sheet` to remove the pairing. |
 | `tilemap.draw_normals(map, position = vec2(0, 0), layer = -1)` | Draw world-space surface directions for the same visible tiles and image layers as `tilemap.draw`. Uses the active target and camera. Excludes the level background. Updates `tilemap.drawn`. |
 | `tilemap.set(map, x, y, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets a cell. Tile zero erases it. Rotation is clockwise in multiples of 90 degrees, applied after flips. |
+| `tilemap.from_gid(map, gid)` | Resolve a Tiled global tile ID to a Blit tile ID, even for unplaced images. Ignores the four high transform bits. Returns `0` for an empty tile and `nil` for an unknown ID. Requires an integer in 0..4294967295. |
 | `tilemap.get(map, x, y, layer = 0)`, `tilemap.cell(map, x, y, layer = 0)` | Return a tile ID or an owned dictionary with `tile`, `flip_x`, `flip_y`, and `diagonal`. For the packed transform, transpose first, then flip the indicated output axes. |
 | `tilemap.tile_to_world(map, tile, center = false)`, `tilemap.world_to_tile(map, world)` | Convert between local world pixels and logical cell coordinates. |
 | `tilemap.pick(map, screen, position = vec2(0, 0), camera, layer)` | Picks a cell from a logical screen position, accounting for the draw position and optional layer offset. An omitted camera uses the current draw camera. Pass `nil` for screen space. A camera uses the current target size. |
@@ -1405,9 +1406,14 @@ using their own artwork's coverage. Empty cells leave the target alone.
 Use the Blit tile ID from `tilemap.add_tileset` or the matching sheet in
 `tilemap.info(map).tilesets`. Store the info snapshot and free it after
 reading the ID. Each image in a Tiled image collection is independent.
-For a placed image, get its Blit ID with `tilemap.get`. An interior tile
-of a sheet, a tile without artwork, or a size mismatch raises a runtime
-error and leaves the previous pairing intact. The map keeps a snapshot.
+For a placed image, get its Blit ID with `tilemap.get`. For an unplaced
+image, pass the tileset's `first_gid` plus the editor's zero-based local
+ID to `tilemap.from_gid`. Collections can have gaps. Check for `nil`
+before using the result. Only Tiled maps define positive global IDs.
+Lookups use the imported tilesets of this map and allocate no resources.
+An interior tile of a sheet, a tile without artwork, or a size mismatch
+raises a runtime error and leaves the previous pairing intact. The map
+keeps a snapshot.
 Editing or freeing the supplied image is safe. Replacing the pairing,
 clearing it or freeing the map releases the map's reference.
 

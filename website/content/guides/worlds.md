@@ -242,6 +242,36 @@ print(tilemap.pixel_size(map))
 free(map)
 ```
 
+### Place an unused Tiled image
+
+Suppose `maps/dock.tmj` has a Tiled image collection named Singles.
+Its two images have local IDs 2 and 7. The lantern is number 7, even if
+it is the second image in the list. Add that local ID to the collection's
+`first_gid` to look it up before placing a lantern on the map.
+
+```blit
+import tilemap
+
+map := tilemap.load("maps/dock.tmj")
+info := tilemap.info(map)
+for tileset in info.tilesets then
+    if tileset.name == "Singles" then
+        lantern := tilemap.from_gid(map, tileset.first_gid + 7)
+        if lantern != nil then
+            tilemap.set(map, 3, 0, lantern, flip_x = true)
+        end
+    end
+end
+free(info)
+free(map)
+```
+
+The lookup returns a Blit tile ID for this map or `nil` for a missing
+image. A global ID of zero means an empty cell. If you read a packed
+Tiled value, the lookup ignores its transform flags. Set flips or rotation
+when painting the cell. An individual image ID also works as the first
+tile for `tilemap.set_normals`.
+
 ## Tilemaps / Level metadata
 
 Read the level identifier and its cell size from the Arena project. The returned snapshot belongs to the caller.

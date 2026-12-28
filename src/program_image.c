@@ -1111,6 +1111,7 @@ static bool image_body(ImageCodec *codec)
         {NATIVE_BLIT_NORMAL, TYPE_BUILTIN_COUNT},
         {NATIVE_BLIT_SUN, TYPE_BUILTIN_COUNT},
         {NATIVE_TILEMAP_SET_NORMALS, TYPE_BUILTIN_COUNT},
+        {NATIVE_TILEMAP_FROM_GID, TYPE_BUILTIN_COUNT},
         {NATIVE_BLIT_GRADE, TYPE_BUILTIN_COUNT},
     };
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :

@@ -8607,6 +8607,16 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     case NATIVE_TILEMAP_LAYER_COUNT: *result = value_integer((int64_t)tilemap_layer_count(map)); return true;
     case NATIVE_TILEMAP_ADD_LAYER: case NATIVE_TILEMAP_LAYER_INFO: case NATIVE_TILEMAP_SET_LAYER:
         return native_tilemap_layer(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_FROM_GID: {
+        int64_t packed = args[1].value.as.integer;
+        if (packed < 0 || packed > UINT32_MAX) {
+            return tilemap_failure(vm, frame, operation, "Tiled global tile ID needs an unsigned 32-bit integer");
+        }
+        uint32_t gid = (uint32_t)packed & TILEMAP_CELL_ID;
+        uint32_t tile = tilemap_tile_for_gid(tilemap_tileset_for_gid(map, gid), gid);
+        *result = tile || !gid ? value_integer(tile) : (Value){.kind = VALUE_NIL};
+        return true;
+    }
     case NATIVE_TILEMAP_SET_NORMALS: {
         Image *sheet = NULL;
         if (args[2].bound && !check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[2].value, &sheet))) {
@@ -11300,7 +11310,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_tween(vm, frame, id, args, result, awaited);
     }
     if ((id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) ||
-        id == NATIVE_TILEMAP_RAYCAST || id == NATIVE_TILEMAP_SET_NORMALS || id == NATIVE_TILEMAP_DRAW_NORMALS) {
+        id == NATIVE_TILEMAP_RAYCAST || (id >= NATIVE_TILEMAP_SET_NORMALS && id <= NATIVE_TILEMAP_FROM_GID)) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id == NATIVE_GRID_LINE || (id >= NATIVE_GRID_CELL_TO_WORLD && id <= NATIVE_GRID_OCCUPIED_CELLS)) {
