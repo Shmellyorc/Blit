@@ -291,11 +291,24 @@ next draw call.
 | `camera.bounds(camera)` | Returns the configured world rectangle or nil when the camera has no bounds. |
 | `camera.visible_bounds(camera, size : vec2) -> rect` | Returns the axis-aligned rectangle enclosing the four visible world corners. Omit `size` to use the current drawing target. Includes zoom, rotation, offset, shake and pixel snapping. |
 | `camera.set_pixel_snap(camera, enabled : bool) -> void` | Rounds the final screen translation to the nearest logical pixel. |
-| `camera.set_smoothing(camera, rate : float) -> void`, `camera.follow(camera, position : vec2) -> void` | Set the exponential follow rate in inverse seconds and update the desired world focus. A rate of zero moves immediately. |
+| `camera.set_smoothing(camera, rate : float) -> void`, `camera.follow(camera, position : vec2, deadzone : vec2) -> void` | Set the exponential follow rate in inverse seconds and update the desired world focus. A rate of zero moves immediately. |
 | `camera.shake(camera, strength : float, seconds : float, frequency = 18) -> void` | Starts a decaying shake in logical pixels with frequency in cycles per second. |
 | `camera.update(camera, seconds : float) -> void` | Advances follow and shake in a manual loop. The automatic loop advances all live cameras by scaled frame time before update. |
 | `camera.world_to_screen(camera, position : vec2, size : vec2) -> vec2`, `camera.screen_to_world(camera, position : vec2, size : vec2) -> vec2` | Convert between world and logical screen coordinates. Omit the size to use the current drawing target. |
 | `camera.mouse(camera) -> vec2` | Converts the native mouse position through the logical window viewport and the given camera to world coordinates. |
+
+Call `camera.follow` with the player's world position each time it moves.
+The optional `deadzone` gives the full width and height of a rectangle
+centered on the current focus, in logical screen pixels. Each dimension
+must be between zero and 1,000,000,000. Omit it or pass `vec2.ZERO` to
+track the point directly. A zero on just one axis tracks that axis directly.
+
+Blit uses the current zoom and rotation before applying offset, shake or
+pixel snapping. Each call sets the nearest focus that puts the point
+inside the rectangle. Returning inside cancels any remaining pan.
+Blit stores the resulting target. Call again after changing zoom or
+rotation. Smoothing and map bounds can keep the player outside the
+rectangle. Choose a zone smaller than the view and allow room for the sprite.
 
 For split screens, pass `size = canvas.size(pane)` with the world rectangle.
 The camera copies the dimensions and uses them to constrain its position

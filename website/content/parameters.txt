@@ -29,6 +29,7 @@ c Start of the second line segment.
 ca_file PEM certificate bundle to use when checking the server.
 callback Function to run.
 camera The camera that defines the view.
+camera.follow.deadzone Full width and height in logical screen pixels, each from 0 to 1,000,000,000. Zero tracks that axis directly.
 camera.set_bounds.size Logical width and height for bounded follow. Both must be positive and at most 1,000,000,000. Requires a bounds rectangle. Reapply after resizing the pane.
 canvas Offscreen surface to use.
 capacity Maximum number of particles.

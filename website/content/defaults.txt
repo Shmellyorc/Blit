@@ -6,6 +6,7 @@ animation.play.loop Omit to use the clip's loop setting.
 binary.endian Defaults to little-endian. Byte order has no effect on one-byte fields.
 checked_binary.endian Defaults to little-endian. Byte order has no effect on one-byte fields.
 checked_binary.matches_layout.length Omit to compare the remaining regions through their ends.
+camera.follow.deadzone Omit or pass vec2.ZERO to follow the point directly.
 camera.set_bounds.bounds Omit or pass nil to remove the movement constraint.
 camera.set_bounds.size Omit to use the active drawing target during updates, clearing any previous size.
 camera.world_to_screen.size Omit to use the current target size.

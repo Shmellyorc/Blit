@@ -285,6 +285,36 @@ free(view)
 free(surface)
 ```
 
+### Keep the camera still during short jumps
+
+Give the player room to move before the camera follows. A 48 by 32
+dead zone allows 24 logical pixels to either side of the focus and 16
+above or below it. At the default zoom, a 12-unit hop stays inside.
+
+```blit
+import camera
+
+view := camera.create(vec2(160, 90))
+zone := vec2(48, 32)
+
+camera.follow(view, vec2(172, 78), deadzone = zone)
+assert(camera.position(view) == vec2(160, 90))
+
+camera.follow(view, vec2(204, 72), deadzone = zone)
+assert(camera.position(view) == vec2(180, 88))
+print(camera.position(view))
+free(view)
+```
+
+On the second call the player is 44 pixels right and 18 pixels up from
+the original focus. The camera moves 20 pixels right and 2 up, just
+enough to put the player on the top right corner of the zone.
+
+Pass the zone on each follow call. Use `vec2(0, 32)` to follow horizontal
+motion immediately while ignoring small hops. Omit the zone to follow
+both axes directly. Smoothing still applies, so after a teleport use
+`camera.set_position(view, player)` to jump straight to the player.
+
 ### Reach the edge in split screen
 
 A 320-pixel window can show two 160-pixel views side by side. If the
