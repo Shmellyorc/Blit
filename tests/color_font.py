@@ -25,7 +25,8 @@ def font():
         b"hmtx": pack(">Hh", 1024, 0) * 2,
         b"maxp": pack(">IH", 0x5000, 2),
         b"post": pack(">I28x", 0x30000),
-        b"cmap": pack(">HHHHIHHIIIIII", 0, 1, 3, 10, 12, 12, 0, 28, 0, 1, 0x1f40c, 0x1f40c, 1),
+        b"cmap": pack(">HHHHIHHIIIIIIIII", 0, 1, 3, 10, 12, 12, 0, 40, 0, 2,
+                      0x2764, 0x2764, 1, 0x1f40c, 0x1f40c, 1),
         b"CBDT": pack(">I", 0x30000) + glyph,
         b"CBLC": (pack(">6I", 0x30000, 1, 56, 24, 1, 0) + metrics * 2
                   + pack(">HHBBBBHHIHHIII", 1, 1, 16, 16, 32, 1, 1, 1, 8, 1, 17, 4, 0, len(glyph)))
@@ -50,6 +51,8 @@ icons := font.load("icon.ttf")
 label := font.default()
 font.add_fallback(label, icons)
 assert(font.has_glyph(icons, "🐌"))
+assert(font.measure("❤️", vec2.ZERO, label, 16).x == 16)
+assert(font.measure("🐌‍❤️", vec2.ZERO, label, 16, spacing = 2).x == 32)
 assert(font.measure("🐌", vec2.ZERO, icons, 16) == vec2(16, 16))
 assert(font.measure("🐌‍🐌", vec2.ZERO, label, 16, spacing = 2).x == 32)
 surface := canvas.create(64, 64, canvas.resolution.FIXED)

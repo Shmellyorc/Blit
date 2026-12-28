@@ -52,6 +52,7 @@ typedef struct {
     double bitmap_ink_right;
     Text input;
     bool checked_boundaries;
+    bool color_sequences;
 } LayoutState;
 
 static UBreakIterator *open_graphemes(UBreakIterator *iterator, Text text, UErrorCode *status)
@@ -130,6 +131,11 @@ bool text_color_run(TextColorCursor *cursor, Text chunk, TextColorRun *style, bo
     return true;
 }
 
+static bool emoji_control(uint32_t cp)
+{
+    return cp == 0x200d || cp == 0xfe0f || (cp >= 0x1f3fb && cp <= 0x1f3ff);
+}
+
 static const char *decode_text(Text text, LayoutState *state)
 {
     if (text.length > TEXT_CODEPOINT_LIMIT * 4) {
@@ -157,6 +163,7 @@ static const char *decode_text(Text text, LayoutState *state)
              !reserve(&state->points, &points_capacity, state->length + 1, sizeof *state->points))) {
             return "text input exceeds the layout limit or available memory";
         }
+        if (cp >= 0x200d && emoji_control((uint32_t)cp) && state->font->fallback_count) state->color_sequences = true;
         state->points[state->length++] = (uint32_t)cp;
     }
     return NULL;
@@ -170,7 +177,7 @@ static const char *prepare_boundaries(LayoutState *state)
     state->checked_boundaries = true;
     Text text = state->input;
     bool ascii = text.length == state->length || ascii_text(text);
-    if (!state->carets) {
+    if (!state->carets && !state->color_sequences) {
         if (ascii) return NULL;
         // Only ordinary scalar boundaries are possible if there are no
         // special grapheme break properties. CRLF was already folded.
@@ -359,16 +366,60 @@ static const char *shape_font(LayoutState *state, ShapeRun run, bool rtl, size_t
     return NULL;
 }
 
+static size_t boundary_index(const LayoutState *state, size_t cluster)
+{
+    if (!state->boundaries) return cluster;
+    if (state->boundary_count == state->length + 1) {
+        return cluster < state->boundary_count ? cluster : state->boundary_count;
+    }
+    size_t first = 0, end = state->boundary_count;
+    while (first < end) {
+        size_t middle = first + (end - first) / 2;
+        if (state->boundaries[middle].cluster < cluster) first = middle + 1;
+        else end = middle;
+    }
+    return first;
+}
+
+// A text face can cover one component (such as a heart) of a joined
+// emoji. Prefer one color face for the whole sequence when available.
+static FontBacking *color_sequence(const Font *font, const uint32_t *points, size_t count)
+{
+    bool requested = false;
+    for (size_t i = 1; i < count; ++i) {
+        if (emoji_control(points[i])) requested = true;
+    }
+    if (!requested) return NULL;
+    for (size_t f = 0; f <= font->fallback_count; ++f) {
+        FontBacking *face = f ? font->fallbacks[f - 1] : font->primary;
+        if (!face->face || !FT_HAS_COLOR(face->face)) continue;
+        size_t i = 0;
+        for (; i < count; ++i) {
+            uint32_t cp = points[i];
+            if (cp != 0x200d && cp != 0xfe0f && !FT_Get_Char_Index(face->face, cp)) break;
+        }
+        if (i == count) return face;
+    }
+    return NULL;
+}
+
 static const char *shape_bidi_run(LayoutState *state, SBRun run, size_t line_start, size_t line_end, double *pen)
 {
     hb_unicode_funcs_t *unicode = hb_unicode_funcs_get_default();
     size_t count = 0;
-    FontBacking *previous = NULL;
+    FontBacking *previous = NULL, *sequence = NULL;
+    size_t boundary = state->color_sequences ? boundary_index(state, run.offset) : 0;
     for (size_t i = run.offset; i < run.offset + run.length; ++i) {
         uint32_t cp = state->points[i];
         CharacterCoverage character = {0};
         CharacterCoverage *cached = state->coverage ? &state->coverage[(cp ^ (cp >> 7)) % COVERAGE_COUNT] : NULL;
-        if (cached && cached->face && cached->codepoint == cp) {
+        if (state->color_sequences && state->boundaries[boundary].cluster == i) {
+            size_t after = state->boundaries[++boundary].cluster;
+            sequence = after > i + 1 ? color_sequence(state->font, state->points + i, after - i) : NULL;
+        }
+        if (sequence) {
+            character = (CharacterCoverage){cp, HB_SCRIPT_COMMON, sequence};
+        } else if (cached && cached->face && cached->codepoint == cp) {
             character = *cached;
         } else {
             // Join controls shape the preceding font run even if another
@@ -408,21 +459,6 @@ static const char *shape_bidi_run(LayoutState *state, SBRun run, size_t line_sta
         }
     }
     return NULL;
-}
-
-static size_t boundary_index(const LayoutState *state, size_t cluster)
-{
-    if (!state->boundaries) return cluster;
-    if (state->boundary_count == state->length + 1) {
-        return cluster < state->boundary_count ? cluster : state->boundary_count;
-    }
-    size_t first = 0, end = state->boundary_count;
-    while (first < end) {
-        size_t middle = first + (end - first) / 2;
-        if (state->boundaries[middle].cluster < cluster) first = middle + 1;
-        else end = middle;
-    }
-    return first;
 }
 
 static void remember_line_break(LayoutState *state, size_t end, size_t after)
@@ -766,7 +802,7 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
     LayoutState state = {.input = input, .font = font, .layout = result, .options = options, .carets = carets, .baseline = result->ascent,
                          .line_height = result->line_height};
     failure = decode_text(input, &state);
-    if (!failure && carets) failure = prepare_boundaries(&state);
+    if (!failure && (carets || state.color_sequences)) failure = prepare_boundaries(&state);
     if (!failure) {
         CharacterCoverage coverage[COVERAGE_COUNT];
         if (state.length >= COVERAGE_COUNT) {

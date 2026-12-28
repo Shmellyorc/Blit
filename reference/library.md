@@ -356,7 +356,8 @@ coordinate. `CENTER` centers each line and puts the vertical center of
 the block at the point.
 
 For color emoji, add a font with embedded PNG glyphs as a fallback.
-Choose a face that covers the whole sequence. Join controls stay with
+Choose a face that covers the whole sequence. For joined emoji, skin tones and emoji presentation selectors, Blit
+looks for one color face that covers the sequence. Join controls stay with
 the preceding face so a supported emoji sequence can form one glyph.
 White text preserves the original colors. Other text colors tint them.
 The primary face still sets the line height.
