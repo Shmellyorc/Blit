@@ -136,6 +136,10 @@ for attempt in 500 then
     await time.wait(0.002, unscaled = true)
 end
 last := resource.take_preloaded(replacement, 2)
+first := resource.take_preloaded(replacement, 0)
+image.set_pixel(first, 0, 0, #102030)
+assert(image.get_pixel(first, 0, 0) == #102030)
+free(first)
 free(replacement)
 assert(image.get_pixel(last, 0, 0) == #336699)
 free(last)

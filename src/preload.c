@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL_atomic.h>
 #include <SDL3/SDL_mutex.h>
+#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_thread.h>
 #include <monocypher.h>
 
@@ -16,6 +17,8 @@ typedef struct {
     const char *error;
     int io_error;
     PreloadState state;
+    size_t first;
+    size_t remaining;
 } PreloadItem;
 
 struct PreloadBatch {
@@ -23,6 +26,7 @@ struct PreloadBatch {
     SDL_AtomicInt references;
     SDL_AtomicInt canceled;
     PreloadProgress progress;
+    size_t label_bytes;
     size_t retained_bytes;
     PreloadItem items[];
 };
@@ -35,6 +39,14 @@ struct PreloadService {
     PreloadBatch *running;
     bool stopping;
 };
+
+static bool same_source(const PreloadSource *left, const PreloadSource *right)
+{
+    const VfsSource *a = &left->file, *b = &right->file;
+    return left->kind == right->kind && a->archive == b->archive &&
+           a->info.size == b->info.size && a->info.modified == b->info.modified &&
+           a->name && b->name && !strcmp(a->name, b->name);
+}
 
 const char *preload_create(PreloadSource *sources, size_t count, PreloadBatch **result)
 {
@@ -52,9 +64,31 @@ const char *preload_create(PreloadSource *sources, size_t count, PreloadBatch **
     }
     SDL_SetAtomicInt(&batch->references, 1);
     batch->progress.total = count;
+    // At most half full. A zero slot means empty, other slots store index + 1.
+    enum { SLOT_COUNT = 2 * PRELOAD_REQUEST_LIMIT };
+    uint16_t slots[SLOT_COUNT] = {0};
     for (size_t i = 0; i < count; ++i) {
-        batch->items[i].source = sources[i];
+        PreloadItem *item = &batch->items[i];
+        item->source = sources[i];
         sources[i] = (PreloadSource){0};
+        item->first = i;
+        if (item->source.label) {
+            batch->label_bytes += strlen(item->source.label) + 1;
+        }
+        const char *name = item->source.file.name;
+        if (name) {
+            size_t slot = SDL_murmur3_32(name, strlen(name), item->source.kind) % SLOT_COUNT;
+            while (slots[slot] && !same_source(&batch->items[slots[slot] - 1].source, &item->source)) {
+                slot = (slot + 1) % SLOT_COUNT;
+            }
+            if (slots[slot]) {
+                item->first = slots[slot] - 1;
+                vfs_release_source(&item->source.file);
+            } else {
+                slots[slot] = (uint16_t)(i + 1);
+            }
+        }
+        ++batch->items[item->first].remaining;
     }
     *result = batch;
     return NULL;
@@ -77,7 +111,6 @@ static void release_batch(PreloadBatch *batch)
     for (size_t i = 0; i < batch->progress.total; ++i) {
         vfs_release_source(&batch->items[i].source.file);
         free(batch->items[i].source.label);
-        destroy_asset(batch->items[i].asset);
     }
     SDL_DestroyMutex(batch->lock);
     free(batch);
@@ -85,7 +118,15 @@ static void release_batch(PreloadBatch *batch)
 
 void preload_cancel(PreloadBatch *batch)
 {
+    // A sibling handle may already use the game thread's cache or GPU.
+    // Stop publication before dropping the batch's remaining handles here,
+    // even if the worker will be the last owner of the batch itself.
+    SDL_LockMutex(batch->lock);
     SDL_SetAtomicInt(&batch->canceled, 1);
+    SDL_UnlockMutex(batch->lock);
+    for (size_t i = 0; i < batch->progress.total; ++i) {
+        destroy_asset(batch->items[i].asset);
+    }
     release_batch(batch);
 }
 
@@ -124,8 +165,36 @@ static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes)
     return error;
 }
 
-static bool prepare_item(PreloadBatch *batch, size_t index)
+// Make independent handles before publishing any of them. Only the game
+// thread can touch their shared backing once the batch lock is released.
+static void prepare_copies(PreloadBatch *batch, size_t index)
 {
+    PreloadItem *first = &batch->items[index];
+    size_t copies = first->remaining - 1;
+    for (size_t i = index + 1; copies && i < batch->progress.total; ++i) {
+        PreloadItem *item = &batch->items[i];
+        if (item->first != index) {
+            continue;
+        }
+        --copies;
+        item->io_error = first->io_error;
+        item->error = first->error;
+        if (!item->io_error && !item->error) {
+            PreloadedAsset copy = first->asset;
+            item->error = copy.kind == PRELOAD_SOUND ? audio_sound_copy(first->asset.sound, &copy.sound) :
+                                                       image_clone(first->asset.image, &copy.image);
+            if (item->error) {
+                --first->remaining;
+            } else {
+                item->asset = copy;
+            }
+        }
+    }
+}
+
+static bool prepare_next(PreloadBatch *batch)
+{
+    size_t index = batch->progress.completed;
     PreloadItem *item = &batch->items[index];
     PreloadedAsset asset = {.kind = item->source.kind};
     FileBytes encoded = {0};
@@ -138,20 +207,34 @@ static bool prepare_item(PreloadBatch *batch, size_t index)
     const char *error = io_error ? NULL : decode_asset(&asset, encoded);
     free(encoded.data);
     SDL_LockMutex(batch->lock);
+    if (SDL_GetAtomicInt(&batch->canceled)) {
+        SDL_UnlockMutex(batch->lock);
+        destroy_asset(asset);
+        return false;
+    }
     if (asset.bytes > PRELOAD_DECODED_LIMIT - batch->retained_bytes) {
         error = "preload batch exceeds its decoded data budget";
     }
     if (io_error || error) {
-        item->state = PRELOAD_FAILED;
         item->error = error;
         item->io_error = io_error;
-        ++batch->progress.failed;
     } else {
         item->asset = asset;
-        item->state = PRELOAD_READY;
         batch->retained_bytes += asset.bytes;
     }
-    ++batch->progress.completed;
+    prepare_copies(batch, index);
+
+    // Keep completed requests in submission order. Consecutive copies
+    // need no additional worker pass or browser frame.
+    do {
+        item = &batch->items[index];
+        item->state = item->error || item->io_error ? PRELOAD_FAILED : PRELOAD_READY;
+        if (item->state == PRELOAD_FAILED) {
+            ++batch->progress.failed;
+        }
+        ++index;
+    } while (index < batch->progress.total && batch->items[index].first != index);
+    batch->progress.completed = index;
     SDL_UnlockMutex(batch->lock);
     if (io_error || error) {
         destroy_asset(asset);
@@ -161,8 +244,8 @@ static bool prepare_item(PreloadBatch *batch, size_t index)
 
 static void prepare_batch(PreloadBatch *batch)
 {
-    for (size_t i = 0; i < batch->progress.total && !SDL_GetAtomicInt(&batch->canceled); ++i) {
-        if (!prepare_item(batch, i)) {
+    while (batch->progress.completed < batch->progress.total && !SDL_GetAtomicInt(&batch->canceled)) {
+        if (!prepare_next(batch)) {
             break;
         }
     }
@@ -176,7 +259,7 @@ void preload_browser_step(PreloadService *service)
         return;
     }
     if (SDL_GetAtomicInt(&batch->canceled) ||
-        !prepare_item(batch, batch->progress.completed) ||
+        !prepare_next(batch) ||
         batch->progress.completed == batch->progress.total) {
         service->pending = NULL;
         release_batch(batch);
@@ -306,7 +389,8 @@ PreloadProgress preload_progress(PreloadBatch *batch)
 size_t preload_storage_size(PreloadBatch *batch)
 {
     SDL_LockMutex(batch->lock);
-    size_t bytes = batch->retained_bytes + sizeof *batch + batch->progress.total * sizeof *batch->items;
+    size_t bytes = sizeof *batch + batch->progress.total * sizeof *batch->items +
+                   batch->label_bytes + batch->retained_bytes;
     SDL_UnlockMutex(batch->lock);
     return bytes;
 }
@@ -319,6 +403,10 @@ const char *preload_result(PreloadBatch *batch, size_t index, PreloadState *stat
     SDL_LockMutex(batch->lock);
     const PreloadItem *item = &batch->items[index];
     *state = item->state;
+    if (*state == PRELOAD_PENDING) {
+        SDL_UnlockMutex(batch->lock);
+        return NULL;
+    }
     *asset = item->asset;
     const char *error = item->io_error ? strerror(item->io_error) : item->error;
     if (!error && item->state == PRELOAD_FAILED) {
@@ -341,7 +429,9 @@ void preload_consume(PreloadBatch *batch, size_t index)
 {
     SDL_LockMutex(batch->lock);
     PreloadItem *item = &batch->items[index];
-    batch->retained_bytes -= item->asset.bytes;
+    if (!--batch->items[item->first].remaining) {
+        batch->retained_bytes -= item->asset.bytes;
+    }
     item->asset = (PreloadedAsset){0};
     item->state = PRELOAD_TAKEN;
     SDL_UnlockMutex(batch->lock);

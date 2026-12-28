@@ -1,6 +1,7 @@
 #include "audio.h"
 #include "font.h"
 #include "image.h"
+#include "preload.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,6 +128,45 @@ static bool decoded_sounds(const char *path)
     return true;
 }
 
+static bool repeated_preloads(const char *path)
+{
+    Vfs vfs = {0};
+    PreloadSource sources[4] = {0};
+    for (size_t i = 0; i < 4; ++i) {
+        CHECK(!vfs_pin_file(&vfs, path, &sources[i].file));
+        sources[i].kind = i == 1 ? PRELOAD_IMAGE : PRELOAD_SOUND;
+    }
+    PreloadBatch *batch;
+    PreloadService *service = NULL;
+    CHECK(!preload_create(sources, 4, &batch));
+    size_t empty = preload_storage_size(batch);
+    CHECK(!preload_start(&service, batch, true));
+    PreloadProgress progress = preload_progress(batch);
+    CHECK(progress.completed == 4 && progress.failed == 1);
+    PreloadState state;
+    PreloadedAsset asset;
+    CHECK(preload_result(batch, 1, &state, &asset) && state == PRELOAD_FAILED);
+
+    const size_t order[] = {2, 0, 3};
+    Sound *taken[3];
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(!preload_result(batch, order[i], &state, &asset));
+        CHECK(state == PRELOAD_READY && asset.kind == PRELOAD_SOUND);
+        CHECK(audio_sound_backing_references(asset.sound) == 3);
+        CHECK(preload_storage_size(batch) == empty + audio_sound_decoded_bytes(asset.sound));
+        taken[i] = asset.sound;
+        preload_consume(batch, order[i]);
+    }
+    CHECK(preload_storage_size(batch) == empty);
+    CHECK(taken[0] != taken[1] && taken[1] != taken[2] && taken[0] != taken[2]);
+    preload_cancel(batch);
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(audio_sound_backing_references(taken[i]) == 3 - i);
+        audio_sound_destroy(taken[i]);
+    }
+    return true;
+}
+
 static bool fonts(const char *path)
 {
     AssetCache cache = {.virtual_time = true};
@@ -161,5 +201,6 @@ static bool fonts(const char *path)
 
 int main(int argc, char **argv)
 {
-    return argc != 3 || !pressure_and_expiration() || !images() || !decoded_sounds(argv[1]) || !fonts(argv[2]);
+    return argc != 3 || !pressure_and_expiration() || !images() || !decoded_sounds(argv[1]) ||
+           !repeated_preloads(argv[1]) || !fonts(argv[2]);
 }

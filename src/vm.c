@@ -2061,8 +2061,11 @@ static bool prepare_preload_sources(Vm *vm, const Frame *frame, PreloadSource *s
         if (!sources[i].label) {
             return runtime_error(vm, frame, "out of memory storing preload path");
         }
-        snprintf(sources[i].label, prefix + label.length + 1, "%s%.*s", prefix ? "..." : "",
-                 (int)label.length, label.data);
+        if (prefix) {
+            memcpy(sources[i].label, "...", prefix);
+        }
+        memcpy(sources[i].label + prefix, label.data, label.length);
+        sources[i].label[prefix + label.length] = '\0';
     }
     return true;
 }
