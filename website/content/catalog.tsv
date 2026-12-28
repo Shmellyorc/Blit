@@ -410,7 +410,7 @@ camera	set_rotation	function	void	camera : camera	degrees : float
 camera	set_bounds	function	void	camera : camera	?bounds : any	?size : vec2
 camera	set_smoothing	function	void	camera : camera	rate : float
 camera	set_pixel_snap	function	void	camera : camera	enabled : bool
-camera	follow	function	void	camera : camera	position : vec2
+camera	follow	function	void	camera : camera	position : vec2	?deadzone : vec2
 camera	shake	function	void	camera : camera	strength : float	seconds : float	?frequency : float
 camera	update	function	void	camera : camera	seconds : float
 camera	world_to_screen	function	vec2	camera : camera	position : vec2	?size : vec2

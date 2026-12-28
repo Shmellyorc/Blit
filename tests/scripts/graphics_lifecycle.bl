@@ -47,8 +47,9 @@ end
 fn update(dt : number)
     updates += 1
     assert(timer_fired)
-    assert(camera.position(pane) == vec2(90, 25))
     if updates == 1 then
+        assert(camera.position(pane) == vec2(90, 25))
+        camera.follow(pane, vec2(52, 25), deadzone = vec2(20, 10))
         assert(dt > 0.016 and dt < 0.017 and fixed == 1)
         assert(camera.position(lens).x > 1 and camera.position(lens).x < 2)
         next_frame()
@@ -57,6 +58,7 @@ fn update(dt : number)
         assert(after_frame and fixed == 9, "limit to eight fixed steps in one frame")
         assert(dt > 0.33 and dt < 0.34)
         assert(camera.position(lens).x > 12)
+        assert(camera.position(pane) == vec2(62, 25))
         window.close()
     end
 end

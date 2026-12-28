@@ -1,5 +1,6 @@
 #include "camera.h"
 
+#include <float.h>
 #include <math.h>
 
 static const double pi = 3.14159265358979323846;
@@ -94,16 +95,46 @@ const char *camera_set_bounds(Camera *camera, const Rect *bounds, const Vec2 *si
     return NULL;
 }
 
-bool camera_follow(Camera *camera, Vec2 target)
+// Keep the part of the projected offset inside the zone. Scale the rounding
+// allowance by the two terms of this axis, including when they cancel.
+static double zone_offset(double a, double b, double half, bool *outside)
+{
+    double delta = a + b;
+    double tolerance = 8 * DBL_EPSILON * (fabs(a) + fabs(b));
+    if (fabs(delta) > half + tolerance) {
+        *outside = true;
+        return copysign(half, delta);
+    }
+    return fabs(delta) <= tolerance ? 0 : delta;
+}
+
+const char *camera_follow(Camera *camera, Vec2 target, const Vec2 *deadzone)
 {
     if (!valid_point(target)) {
-        return false;
+        return "camera.follow received a value outside the supported range";
+    }
+    if (deadzone && (deadzone->x < 0 || deadzone->y < 0 || !valid_point(*deadzone))) {
+        return "camera.follow deadzone dimensions must be between 0 and 1000000000";
+    }
+    if (deadzone && (deadzone->x > 0 || deadzone->y > 0)) {
+        // Measure from the current focus so a reversal can cancel a pending pan.
+        // Work in camera axes before shake, offset and pixel snapping.
+        Vec2 focus = camera->position;
+        double dx = target.x - focus.x, dy = target.y - focus.y;
+        double c = camera->cosine, s = camera->sine, half = 0.5 / camera->zoom;
+        bool outside = false;
+        double x = zone_offset(c * dx, s * dy, deadzone->x * half, &outside);
+        double y = zone_offset(c * dy, -s * dx, deadzone->y * half, &outside);
+        target = outside ? (Vec2){target.x - (c * x - s * y), target.y - (s * x + c * y)} : focus;
+        if (!valid_point(target)) {
+            return "camera.follow deadzone moves the focus outside the supported range";
+        }
     }
     camera->target = target;
     if (camera->smoothing == 0) {
         camera->position = target;
     }
-    return true;
+    return NULL;
 }
 
 bool camera_shake(Camera *camera, double strength, double duration, double frequency)

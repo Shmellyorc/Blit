@@ -579,6 +579,9 @@ static const ParameterInfo camera_object_parameters[] = {GAME_PARAMETER("camera"
 static const ParameterInfo camera_position_parameters[] = {
     GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("position", TYPE_VEC2),
 };
+static const ParameterInfo camera_follow_parameters[] = {
+    GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("deadzone", TYPE_VEC2),
+};
 static const ParameterInfo camera_offset_parameters[] = {
     GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("offset", TYPE_VEC2),
 };
@@ -1988,7 +1991,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_CAMERA_SET_BOUNDS] = {TEXT("set_bounds"), camera_bounds_parameters, 1, 3, TYPE_VOID},
     [NATIVE_CAMERA_SET_SMOOTHING] = {TEXT("set_smoothing"), camera_smoothing_parameters, 2, 2, TYPE_VOID},
     [NATIVE_CAMERA_SET_PIXEL_SNAP] = {TEXT("set_pixel_snap"), camera_snap_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_CAMERA_FOLLOW] = {TEXT("follow"), camera_position_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_CAMERA_FOLLOW] = {TEXT("follow"), camera_follow_parameters, 2, 3, TYPE_VOID},
     [NATIVE_CAMERA_SHAKE] = {TEXT("shake"), camera_shake_parameters, 3, 4, TYPE_VOID},
     [NATIVE_CAMERA_UPDATE] = {TEXT("update"), camera_update_parameters, 2, 2, TYPE_VOID},
     [NATIVE_CAMERA_WORLD_TO_SCREEN] = {TEXT("world_to_screen"), camera_map_parameters, 2, 3, TYPE_VEC2},

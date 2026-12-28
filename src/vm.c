@@ -4308,7 +4308,12 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
         ok = true;
         break;
     }
-    case NATIVE_CAMERA_FOLLOW: ok = camera_follow(camera, args[1].value.as.vec2); break;
+    case NATIVE_CAMERA_FOLLOW: {
+        const char *failure = camera_follow(camera, args[1].value.as.vec2, args[2].bound ? &args[2].value.as.vec2 : NULL);
+        if (failure) return runtime_error(vm, frame, failure);
+        ok = true;
+        break;
+    }
     case NATIVE_CAMERA_SHAKE:
         ok = camera_shake(camera, args[1].value.as.decimal, args[2].value.as.decimal,
                           args[3].bound ? args[3].value.as.decimal : 18);

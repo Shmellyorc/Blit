@@ -91,6 +91,57 @@ fn check_follow_size()
 end
 check_follow_size()
 
+fn check_deadzone()
+    view := camera.create(vec2(100, 80), zoom = 2, offset = vec2(4, -3), pixel_snap = true)
+    defer free(view)
+    zone := vec2(40, 20)
+    camera.shake(view, 7, 1)
+    camera.update(view, 0.1)
+    camera.follow(view, deadzone = zone, position = vec2(110, 75))
+    assert(camera.position(view) == vec2(100, 80))
+    camera.follow(view, vec2(112, 72), zone)
+    assert(camera.position(view) == vec2(102, 77))
+    camera.set_rotation(view, 90)
+    camera.follow(view, vec2(110, 78), zone)
+    assert(camera.position(view) == vec2(105, 77))
+    camera.follow(view, vec2(107, 82), vec2(0, 20))
+    assert(camera.position(view) == vec2(105, 82))
+    camera.follow(view, vec2(108, 88), vec2.ZERO)
+    assert(camera.position(view) == vec2(108, 88))
+
+    // Return inside the zone while an earlier pan is still moving.
+    camera.set_position(view, vec2.ZERO)
+    camera.set_zoom(view, 1)
+    camera.set_rotation(view, 0)
+    camera.set_smoothing(view, 0.6931471805599453)
+    camera.follow(view, vec2(100, 0), zone)
+    camera.update(view, 1)
+    assert(camera.position(view) == vec2(40, 0))
+    camera.follow(view, vec2(26, 1), zone)
+    camera.update(view, 1)
+    assert(camera.position(view) == vec2(40, 0))
+    camera.follow(view, vec2(100, 8))
+    try
+        camera.follow(view, vec2.ZERO, vec2(-1, 20))
+        assert(false)
+    catch message
+        assert(message == "camera.follow deadzone dimensions must be between 0 and 1000000000")
+    end
+    camera.update(view, 1)
+    assert(camera.position(view) == vec2(70, 4))
+
+    camera.set_smoothing(view, 0)
+    camera.set_position(view, vec2.ZERO)
+    camera.set_rotation(view, 33)
+    camera.follow(view, vec2(20, 10).rotated(33), zone)
+    assert(camera.position(view) == vec2.ZERO)
+    camera.set_rotation(view, 225)
+    corner := vec2(1000000000, 1000000000)
+    camera.follow(view, corner, vec2(0, 24))
+    assert(camera.position(view) == corner)
+end
+check_deadzone()
+
 original := [camera.create(vec2(4, 5))]
 cloned := copy(original, deep = true)
 camera.set_position(cloned[0], vec2(8, 9))

@@ -36,7 +36,7 @@ bool camera_set_rotation(Camera *camera, double degrees);
 bool camera_set_zoom(Camera *camera, double zoom);
 bool camera_set_smoothing(Camera *camera, double rate);
 const char *camera_set_bounds(Camera *camera, const Rect *bounds, const Vec2 *size);
-bool camera_follow(Camera *camera, Vec2 target);
+const char *camera_follow(Camera *camera, Vec2 target, const Vec2 *deadzone);
 bool camera_shake(Camera *camera, double strength, double duration, double frequency);
 bool camera_update(Camera *camera, double seconds, Vec2 size);
 bool camera_transform(const Camera *camera, Vec2 size, CameraTransform *transform);
