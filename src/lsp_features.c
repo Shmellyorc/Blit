@@ -914,7 +914,8 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
     Text relative;
     if (!path_component(list, at + 1, cursor, true, &decoded, &relative)) {
         arena_destroy(&decoded);
-        return false;
+        // Do not insert ordinary symbols between an escape and its character.
+        return source->data[cursor - 1] == '\\';
     }
     bool folder = list->edit_end < source->length && source_path_separator(source, list->edit_end, source->length);
     char *parent = path_directory(source->path);

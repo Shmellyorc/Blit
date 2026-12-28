@@ -1247,10 +1247,11 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         assert replace(code, revision) == []
         revision += 1
         for cursor in range(len(token) + 1):
-            if cursor and token[cursor - 1] == "\\":
-                continue
             request = choose(source_uri, code, 0, before + token[:cursor], True)
             items = client.query("textDocument/completion", request)
+            if cursor and token[cursor - 1] == "\\":
+                assert not items, (code, cursor, items)
+                continue
             assert items and all(x["kind"] == (19 if after.startswith("/") else 17) for x in items), items
             for item in items:
                 insertion = item["label"].replace("{", r"\{").replace("}", r"\}")
@@ -1414,9 +1415,11 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     ):
         line = before + token + after
         for cursor in range(int(token.startswith('"')), len(token) + 1 - int(token.endswith('"'))):
-            # An unfinished escape sequence is not a completion point.
-            if cursor and token[cursor - 1] == "\\": continue
             items = complete_line(line, before + token[:cursor])
+            # An unfinished escape sequence is not a completion point.
+            if cursor and token[cursor - 1] == "\\":
+                assert not items, (line, cursor, items)
+                continue
             assert expected in {x["label"] for x in items}, (line, cursor, items)
             for item in items:
                 label = item["label"]
