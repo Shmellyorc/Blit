@@ -18,6 +18,7 @@ typedef struct {
 
 typedef struct {
     void *freetype;
+    void *graphemes;
     FontBacking *faces;
     Font *builtin;
     AssetCache *idle;

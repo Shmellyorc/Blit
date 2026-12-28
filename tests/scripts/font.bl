@@ -11,6 +11,19 @@ assert(font.measure("Bézier", vec2(0, 0), regular, 16) == font.measure("Bézi
 assert(font.measure("سلام", vec2(0, 0), regular, 26).x > 30)
 direction : font.direction = font.direction.RTL
 assert(font.measure("אבג", vec2(0, 0), regular, 20, direction = direction).x > 20)
+// A word measured alone must still fit when followed by a space and more text.
+label_size := font.measure("AV", vec2.ZERO, size = 14, spacing = 1.1)
+assert(font.measure("AV i", rect(0, 0, label_size.x, 40), size = 14, spacing = 1.1)
+    == vec2(label_size.x, 2 * label_size.y))
+assert(font.measure("AVA", rect(0, 0, 30, 40), size = 24) == font.measure("A\nV\nA", vec2.ZERO, size = 24))
+assert(font.measure("ToTo", rect(0, 0, 37, 40), size = 24) == font.measure("To\nTo", vec2.ZERO, size = 24))
+assert(font.measure("العب", rect(0, 0, 22.6, 100), size = 24).x <= 22.6)
+long_word := ""
+for i in 54 then long_word = "{long_word}י" end
+for i in 54 then long_word = "{long_word}ש" end
+wide := font.measure(long_word, vec2.ZERO, size = 12, spacing = 0.3, direction = direction)
+assert(font.measure("{long_word} א", rect(0, 0, wide.x, 32), size = 12, spacing = 0.3, direction = direction)
+    == vec2(wide.x, 2 * wide.y))
 one_line := font.measure("hello", vec2(0, 0), regular, 16)
 assert(font.has_glyph(regular, "é"))
 metrics := font.metrics(regular)

@@ -101,6 +101,18 @@ static bool editing_carets(Font *font)
     text_caret_map_destroy(&carets);
     text_layout_destroy(&layout);
 
+    options.width = 30;
+    options.size = 24;
+    CHECK(!text_edit_layout(font, text_from_cstr("AVA"), &options, &layout, &carets));
+    CHECK(layout.count == 3 && layout.width <= options.width);
+    CHECK(layout.height == 3 * layout.line_height && carets.count == 6);
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(carets.stops[2 * i].offset == i && carets.stops[2 * i + 1].offset == i + 1);
+        CHECK(carets.stops[2 * i].position.y == layout.glyphs[i].y);
+    }
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+
     options.bounded = false;
     Text ascii = text_from_cstr("A\r\nB\tC\rD\nE");
     CHECK(!text_edit_layout(font, ascii, &options, &layout, &carets));

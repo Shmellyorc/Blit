@@ -107,4 +107,33 @@ free(pixels)
 free(surface)
 free(scalable)
 free(bitmap)
+
+fn check_wrapped_sign()
+    // Two adjacent texture cells form one flag. Neither cell can join X or Y.
+    sheet := image.create(21, 7, #ff00ff)
+    for i in 4 then
+        for y in 1..6 then
+            for x in 1..5 then image.set_pixel(sheet, 5*i + x, y, #75b0ff) end
+        end
+    end
+    face := font.from_image(sheet, "X🇬🇷Y", spacing = 0, line_spacing = 0)
+    free(sheet)
+    defer free(face)
+    area := rect(4, 4, 16, 36)
+    assert(font.measure("X🇬🇷Y", area, face, 10, line_spacing = 3) == vec2(16, 36))
+    assert(font.measure("🇬🇷", rect(0, 0, 0, 0), face, 10) == vec2(16, 10))
+    actual := canvas.create(48, 60, canvas.resolution.FIXED)
+    expected := canvas.create(48, 60, canvas.resolution.FIXED)
+    defer free(actual)
+    defer free(expected)
+    paint.target(actual)
+    paint.clear(#00000000)
+    paint.text("X🇬🇷Y", area, font = face, size = 10, line_spacing = 3)
+    paint.target(expected)
+    paint.clear(#00000000)
+    paint.text("X\n🇬🇷\nY", vec2(4, 4), font = face, size = 10, line_spacing = 3)
+    same_pixels(actual, expected)
+    paint.target(nil)
+end
+check_wrapped_sign()
 print("graphics_text_layout verified")

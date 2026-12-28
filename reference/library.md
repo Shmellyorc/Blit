@@ -361,8 +361,12 @@ Compare the measured height with the rectangle height to detect overflow.
 Top-aligned overflow extends below the rectangle, centered overflow extends
 above and below, and bottom-aligned overflow extends above it. Use
 `blit.push_rect` and `blit.pop_clip` when you want to clip the result.
-A rectangle must have a nonnegative width and height. An individual glyph
-may exceed the available width.
+A rectangle must have a nonnegative width and height. Wrapping keeps a
+Unicode grapheme together, even across font changes. A single grapheme,
+such as a letter with a combining accent or a flag made from two regional
+indicators, can exceed a narrow rectangle. Check the measured width too
+if the text must stay inside a panel. Each line uses its own kerning and
+joining forms. A ligature may separate at a line break between letters.
 
 For paragraph direction use `font.direction.AUTO`, `font.direction.LTR` or
 `font.direction.RTL`. Size zero uses 16 pixels for scalable faces and the

@@ -57,6 +57,29 @@ fn draw()
 end
 ```
 
+### Wrap a sign to a measured width
+
+A game sign needs just enough room for its longest word. Use the same
+size and spacing for measurement and drawing. The short word moves onto
+the next line. A letter and its combining accent stay together even if
+the available width is smaller than the letter.
+
+```blit
+import draw as paint
+import font
+import window
+
+window.create(240, 120, "Station")
+word := font.measure("Café", vec2.ZERO, size = 24, spacing = 0.3)
+box := rect(24, 20, word.x, 2 * word.y)
+assert(font.measure("Café 12", box, size = 24, spacing = 0.3) == vec2(word.x, box.height))
+
+fn draw()
+    paint.clear(#121a22)
+    paint.text("Café 12", box, #ffcd70, size = 24, spacing = 0.3)
+end
+```
+
 ### Center a button label
 
 Use the button rectangle as the text area. `font.align.CENTER` centers

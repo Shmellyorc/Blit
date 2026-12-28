@@ -5,6 +5,7 @@
 #include FT_GLYPH_H
 #include FT_STROKER_H
 #include <hb-ot.h>
+#include <unicode/ubrk.h>
 #include <monocypher.h>
 #include <SheenBidi/SBCodepointSequence.h>
 
@@ -96,6 +97,7 @@ void font_destroy(Font *font)
 void font_store_destroy(FontStore *store)
 {
     font_destroy(store->builtin);
+    ubrk_close(store->graphemes);
     if (store->freetype) {
         FT_Done_FreeType(store->freetype);
     }
