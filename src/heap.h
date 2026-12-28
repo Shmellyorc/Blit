@@ -191,6 +191,7 @@ HeapStatus heap_bind(Heap *heap, RootLocation location, Value prior, Value incom
 HeapStatus heap_return(Heap *heap, uint64_t from, uint64_t caller, Value input, Value *result);
 void heap_root_scope(Heap *heap, Value value, uint64_t scope);
 HeapStatus heap_free(Heap *heap, Value value);
+void heap_release_temporary_tween(Heap *heap, uint64_t frame, Value value);
 void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value);
 HeapStatus heap_borrow_temporary_arguments(Heap *heap, Value arguments, uint64_t frame,
                                            HeapReadRoot read_root, void *context);

@@ -1094,6 +1094,13 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             // The runtime selects the add signature from the evaluated receiver.
             parameters = target.callable == NATIVE_ADD ? NULL : native->parameters;
             result = native->result;
+            if (mode == CALL_AWAITED && operation == NATIVE_TWEEN_PLAY) {
+                result = TYPE_TWEEN_STATE;
+                SemanticReferences *refs = &c->program->references;
+                if (c->program->analyze && refs->count > callee_reference) {
+                    refs->data[refs->count - 1].awaited_play = true;
+                }
+            }
         } else {
             const Function *fn = c->program->functions.data[target.callable];
             uint32_t receiver_count = target.bound_receiver ? 1 : 0;

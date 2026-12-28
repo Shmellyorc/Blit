@@ -561,10 +561,18 @@ import easing
 import tween
 target := {x := 0.0}
 motion := tween.property(target, "x", 1.0, 1, ease = easing.curve.IN_QUAD)
+tween.play(motion)
+reason : tween.state = await tween.play(tween = motion)
 """
     assert replace(timeline, version + 29) == []
     signature = client.query("textDocument/signatureHelp", choose(source_uri, timeline, 4, "ease ="))
     assert "ease : easing_curve" in signature["signatures"][0]["label"], signature
+    for line, result in ((5, "void"), (6, "tween_state")):
+        label = f"fn play(tween : tween) -> {result}"
+        hints = client.query("textDocument/signatureHelp", choose(source_uri, timeline, line, "play(", True))
+        assert hints["signatures"][0]["label"] == label, hints
+        info = client.query("textDocument/hover", choose(source_uri, timeline, line, "play"))
+        assert label in info["contents"]["value"], info
     easing_choices = {"LINEAR"} | {f"{direction}_{family}"
                                    for direction in ("IN", "OUT", "IN_OUT")
                                    for family in ("SINE", "QUAD", "CUBIC", "QUART", "QUINT", "EXPO", "CIRC",
@@ -576,7 +584,7 @@ motion := tween.property(target, "x", 1.0, 1, ease = easing.curve.IN_QUAD)
     )):
         unfinished = timeline + f"{group}.\n"
         replace(unfinished, version + 30 + index)
-        choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"{group}.", True))
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, timeline.count("\n"), f"{group}.", True))
         assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     map_source = """import tilemap

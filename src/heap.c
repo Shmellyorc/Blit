@@ -1772,16 +1772,23 @@ HeapStatus heap_free(Heap *heap, Value value)
     return HEAP_OK;
 }
 
-void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value)
+static void release_temporary(Heap *heap, uint64_t frame, Value value)
 {
-    if (value.kind != VALUE_ARRAY && value.kind != VALUE_DICT) {
-        return;
-    }
     const ManagedObject *object = value_object(heap, value.as.object.handle, value.kind);
     if (has_claim(object, value) && object->root.frame == frame && object->root.slot == UNBOUND_ROOT) {
         // Respect the same iterator and mutation guards as an explicit free.
         (void)heap_free(heap, value);
     }
+}
+
+void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value)
+{
+    if (value.kind == VALUE_ARRAY || value.kind == VALUE_DICT) release_temporary(heap, frame, value);
+}
+
+void heap_release_temporary_tween(Heap *heap, uint64_t frame, Value value)
+{
+    if (value.kind == VALUE_TWEEN) release_temporary(heap, frame, value);
 }
 
 static bool should_unwind_root(const ManagedObject *object, uint64_t owner, bool scope)

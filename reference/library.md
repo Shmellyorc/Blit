@@ -1108,6 +1108,7 @@ cancels the timeline.
 | `tween.wait(seconds, automatic = true, unscaled = false) -> tween` | Inserts a delay. A duration of zero is instantaneous. |
 | `tween.sequence(children, automatic = true, unscaled = false)`, `tween.parallel(children, automatic = true, unscaled = false)` | Copy child tracks into an owned timeline. The caller can free the child owners afterward. Parallel tracks cannot overlap on the same property. |
 | `tween.play(tween)`, `tween.pause(tween)`, `tween.resume(tween)`, `tween.stop(tween)` | Start from the beginning, pause, continue, or stop at the current value. |
+| `await tween.play(tween) -> tween.state` | Starts a new run and waits for its own result. A zero-duration run can finish immediately. |
 | `tween.update(tween, seconds)` | Advances a manual timeline. |
 | `tween.status(tween) -> tween.state`, `tween.is_playing(tween) -> bool` | Read the current state or test whether it is playing. The states are `IDLE`, `PLAYING`, `PAUSED`, `FINISHED`, `CANCELED` and `STOPPED`. |
 | `tween.finished(tween) -> signal` | Returns a borrowed signal whose listeners receive `tween.state.FINISHED`, `CANCELED` or `STOPPED`. Store it in a variable before awaiting it. |
@@ -1118,7 +1119,23 @@ array and the anonymous wait after copying the tracks. If you store the array
 in a variable first, the usual array ownership rules apply. Free that array
 when you are done with its children. Free the resulting timeline separately.
 
+If a later argument can throw, evaluate it before building an inline child
+array. Until the call starts, that array owns the children it adopted.
+
+Use `tween.play(line)` to start and continue immediately. Use
+`result := await tween.play(line)` when the next step depends on the outcome.
+The result is `tween.state.FINISHED` on completion, `STOPPED` on explicit stop
+and `CANCELED` if the timeline is restarted, freed or loses its target.
+A listener can replay the timeline without changing a completed run's result.
+Emitting the signal yourself does not finish a run. A direct wait can resume
+in the same tick after synchronous listeners, before signal waiters.
+A named timeline remains yours to free. An inline timeline passed directly to
+`await tween.play(...)` is released when the wait ends.
+
 Automatic timelines follow the scaled game clock unless `unscaled` is enabled.
+A paused scene suspends its waiting task. To freeze an automatic timeline too,
+pause and resume it in the scene hooks. For `automatic = false`, another task
+must call `tween.update` while you wait.
 Completed sequence tracks apply their end values before the next tracks read
 their starting values. Deep copying a collection that owns a tween raises an
 error. Create a reusable sequence or parallel timeline from the original

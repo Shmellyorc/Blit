@@ -12,6 +12,13 @@ typedef struct {
     Value beginning;
 } TweenTrack;
 
+// Only an awaited play shares a result with its caller. Neither side retains
+// the other, so callbacks may release or restart the timeline during a sample.
+struct TweenPlayback {
+    TweenState state;
+    unsigned references;
+};
+
 struct Tween {
     TweenSystem *system;
     Tween *previous;
@@ -34,6 +41,7 @@ struct Tween {
     bool callbacks;
     bool updating;
     bool retired;
+    TweenPlayback *playback;
 };
 
 enum { TWEEN_NOTICE_LIMIT = 8192 };
@@ -137,6 +145,25 @@ static void link_tween(Tween *tween)
     ++system->count;
 }
 
+TweenState tween_playback_state(const TweenPlayback *playback)
+{
+    return playback->state;
+}
+
+void tween_playback_release(TweenPlayback *playback)
+{
+    if (playback && !--playback->references) free(playback);
+}
+
+static void resolve_playback(Tween *tween, TweenState state)
+{
+    if (tween->playback) {
+        tween->playback->state = state;
+        tween_playback_release(tween->playback);
+        tween->playback = NULL;
+    }
+}
+
 void tween_destroy(Tween *tween)
 {
     if (!tween) {
@@ -152,6 +179,7 @@ void tween_destroy(Tween *tween)
     }
     --tween->system->count;
     tween->retired = true;
+    resolve_playback(tween, TWEEN_CANCELED);
     tween->state = TWEEN_CANCELED;
     release_tween(tween);
 }
@@ -290,6 +318,7 @@ void tween_set_signal(Tween *tween, ObjectHandle signal)
 
 static bool terminate_tween(Tween *tween, TweenState state, const char **failure)
 {
+    resolve_playback(tween, state);
     tween->state = state;
     tween->active_count = 0;
     TweenSystem *system = tween->system;
@@ -326,7 +355,9 @@ static bool playing(const Tween *tween)
 
 static bool sample_track(Tween *tween, const TweenHost *host, TweenTrack *track, long double time, const char **failure)
 {
-    if (!target_alive(&track->spec, host)) {
+    // update_tween checked all targets. Only callbacks can release one
+    // between samples while the same update is in progress.
+    if (tween->callbacks && !target_alive(&track->spec, host)) {
         return terminate_tween(tween, TWEEN_CANCELED, failure);
     }
     long double elapsed = time - (long double)track->start;
@@ -413,6 +444,7 @@ static bool update_tween(Tween *tween, const TweenHost *host, long double elapse
     if (ok && playing(tween) && time >= (long double)tween->duration) {
         ok = terminate_tween(tween, TWEEN_FINISHED, failure);
     } else if (!ok && playing(tween)) {
+        resolve_playback(tween, TWEEN_CANCELED);
         tween->state = TWEEN_CANCELED;
         tween->active_count = 0;
     }
@@ -421,12 +453,25 @@ static bool update_tween(Tween *tween, const TweenHost *host, long double elapse
     return ok;
 }
 
-bool tween_play(Tween *tween, const GameClock *clock, const TweenHost *host, const char **failure)
+bool tween_play(Tween *tween, const GameClock *clock, const TweenHost *host,
+                TweenPlayback **playback, const char **failure)
 {
     if (tween->updating) {
         *failure = "a tween cannot restart during its own callback";
         return false;
     }
+    TweenPlayback *next = NULL;
+    if (playback) {
+        next = malloc(sizeof *next);
+        if (!next) {
+            *failure = "out of memory awaiting tween playback";
+            return false;
+        }
+        *next = (TweenPlayback){TWEEN_PLAYING, 2};
+        *playback = next;
+    }
+    resolve_playback(tween, TWEEN_CANCELED);
+    tween->playback = next;
     tween->elapsed = 0;
     tween->synced = game_clock_elapsed(clock, !tween->options.unscaled);
     tween->next_boundary = 0;
@@ -520,7 +565,9 @@ bool tween_deadlines(const TweenSystem *system, const GameClock *clock, uint64_t
 {
     bool scheduled = false;
     for (const Tween *tween = system->players; tween; tween = tween->next) {
-        if (!tween->options.automatic || !playing(tween) || (!tween->signal.generation && !tween->callbacks)) {
+        bool awaited = tween->playback && tween->playback->references > 1;
+        if (!tween->options.automatic || !playing(tween) ||
+            (!tween->signal.generation && !tween->callbacks && !awaited)) {
             continue;
         }
         *scaled |= !tween->options.unscaled;

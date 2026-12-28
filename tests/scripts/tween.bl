@@ -149,4 +149,103 @@ assert(clocked.scaled == 1.0 and tween.status(scaled) == tween.state.FINISHED)
 free(scaled)
 free(unscaled)
 free(clocked)
+
+// Await belongs to the run it starts, including instant and reentrant completion.
+fn check_playback()
+    run := tween.wait(0.25)
+    done := tween.finished(run)
+    fn interrupt()
+        await time.wait(0.0625)
+        done.emit(tween.state.STOPPED)
+        await time.wait(0.0625)
+        tween.play(run)
+    end
+    interrupt()
+    start := time.elapsed()
+    result : tween.state = await tween.play(tween = run)
+    assert(result == tween.state.CANCELED and tween.is_playing(run))
+    elapsed := time.elapsed() - start
+    assert(elapsed >= 0.125 and elapsed < 0.126)
+    tween.stop(run)
+    fn stop_later()
+        await time.wait(0.0625)
+        tween.stop(run)
+    end
+    stop_later()
+    assert((await tween.play(run)) == tween.state.STOPPED)
+    free(run)
+
+    instant := tween.wait(0)
+    called := 0
+    fn completed(reason : tween.state)
+        assert(reason == tween.state.FINISHED)
+        called += 1
+    end
+    tween.finished(instant).connect(completed)
+    tick := time.ticks()
+    assert((await tween.play(instant)) == tween.state.FINISHED)
+    assert(called == 1 and time.ticks() == tick)
+    free(instant)
+
+    steps := tween.wait(1, automatic = false)
+    fn drive()
+        await time.wait(0.125)
+        tween.update(steps, 1)
+    end
+    drive()
+    assert((await tween.play(steps)) == tween.state.FINISHED)
+    free(steps)
+end
+
+fn check_replay()
+    run := tween.wait(0.125)
+    count := 0
+    fn repeat_once(reason : tween.state)
+        count += 1
+        if count == 1 then tween.play(run) end
+    end
+    tween.finished(run).connect(repeat_once)
+    assert((await tween.play(run)) == tween.state.FINISHED)
+    assert(count == 1 and tween.is_playing(run))
+    free(run)
+end
+
+// The owner releases the track while the waiting coroutine only borrows it.
+fn check_release()
+    run := tween.wait(1)
+    completed := false
+    fn watch()
+        assert((await tween.play(run)) == tween.state.CANCELED)
+        completed = true
+    end
+    watch()
+    await time.wait(0.125)
+    free(run)
+    await time.wait(0.125)
+    assert(completed)
+end
+
+fn check_error()
+    fn fail(value : number)
+        throw "no sample"
+    end
+    try
+        await tween.play(tween.callback(0, 1, 1, fail))
+        assert(false)
+    catch message
+        assert(message == "no sample")
+    end
+end
+
+time.set_scale(0)
+assert((await tween.play(tween.wait(0.125, unscaled = true))) == tween.state.FINISHED)
+time.set_scale(1)
+await check_error()
+await check_playback()
+await check_replay()
+await check_release()
+for i in 8 then
+    result := await tween.play(tween.sequence([tween.wait(0), tween.wait(0.125)]))
+    assert(result == tween.state.FINISHED)
+end
 print("tween timing and ownership verified")

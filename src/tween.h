@@ -5,6 +5,7 @@
 #include "game_clock.h"
 
 typedef struct Tween Tween;
+typedef struct TweenPlayback TweenPlayback;
 
 typedef enum { TWEEN_PROPERTY, TWEEN_CALLBACK, TWEEN_WAIT } TweenKind;
 typedef enum {
@@ -58,7 +59,10 @@ const char *tween_group(TweenSystem *system, Tween *const *children, size_t coun
 void tween_destroy(Tween *tween);
 void tween_system_destroy(TweenSystem *system);
 void tween_set_signal(Tween *tween, ObjectHandle signal);
-bool tween_play(Tween *tween, const GameClock *clock, const TweenHost *host, const char **failure);
+bool tween_play(Tween *tween, const GameClock *clock, const TweenHost *host,
+                TweenPlayback **playback, const char **failure);
+TweenState tween_playback_state(const TweenPlayback *playback);
+void tween_playback_release(TweenPlayback *playback);
 bool tween_change(Tween *tween, TweenState state, const GameClock *clock, const TweenHost *host, const char **failure);
 bool tween_sync(Tween *tween, const GameClock *clock, const TweenHost *host, const char **failure);
 bool tween_read_state(Tween *tween, const GameClock *clock, const TweenHost *host, TweenState *state, const char **failure);

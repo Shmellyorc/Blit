@@ -107,6 +107,7 @@ static Signature reference_signature(Signature sig, const SemanticReference *ref
 {
     if (!ref) return sig;
     sig.enum_conversion = ref->enum_conversion;
+    if (ref->awaited_play && sig.native == &natives[NATIVE_TWEEN_PLAY]) sig.result = TYPE_TWEEN_STATE;
     if (ref->receiver_method && sig.count) {
         ++sig.parameters;
         if (sig.syntax) sig.syntax = sig.syntax->next;

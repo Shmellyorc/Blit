@@ -192,6 +192,12 @@ typedef struct {
     const char *failure;
 } RpcWait;
 
+typedef struct {
+    TweenPlayback *playback;
+    Value timeline;
+    uint32_t destination;
+} TweenWait;
+
 typedef struct Fiber {
     Slot *registers;
     size_t register_count;
@@ -220,6 +226,7 @@ typedef struct Fiber {
     NativeId dialog_operation;
     uint32_t dialog_destination;
     RpcWait rpc;
+    TweenWait tween;
     Diagnostic diag;
     bool waiting;
     bool scaled_wait;
@@ -7057,6 +7064,11 @@ static bool tween_failure(Vm *vm, const Frame *frame, NativeId operation, const 
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "tween.%s: %s", natives[operation].name.data, failure);
 }
 
+static Value tween_reason(TweenState state)
+{
+    return (Value){VALUE_ENUM, {.enumeration = {TYPE_TWEEN_STATE, state}}};
+}
+
 static bool dispatch_tween_notices(Vm *vm, Fiber *origin, Frame caller)
 {
     if (vm->dispatching_tweens) {
@@ -7068,7 +7080,7 @@ static bool dispatch_tween_notices(Vm *vm, Fiber *origin, Frame caller)
     bool ok = true;
     for (size_t i = 0; ok && !vm->exit_requested && i < vm->tweens.notice_count; ++i) {
         TweenNotice notice = vm->tweens.notices[i];
-        Value reason = (Value){VALUE_ENUM, {.enumeration = {TYPE_TWEEN_STATE, notice.state}}};
+        Value reason = tween_reason(notice.state);
         ok = dispatch_native_signal(vm, origin, caller, notice.signal, site, &reason);
     }
     vm->tweens.notice_count = 0;
@@ -7165,7 +7177,7 @@ static bool native_tween_leaf(Vm *vm, const Frame *frame, NativeId operation, co
     return tween_failure(vm, frame, operation, failure) && own_tween(vm, frame, tween, result);
 }
 
-static bool native_tween(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+static bool native_tween(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result, bool awaited)
 {
     if (operation <= NATIVE_TWEEN_WAIT) {
         return native_tween_leaf(vm, frame, operation, args, result);
@@ -7190,8 +7202,11 @@ static bool native_tween(Vm *vm, const Frame *frame, NativeId operation, const S
     TweenHost host = tween_host(&context);
     const char *failure = NULL;
     bool ok;
+    TweenPlayback *playback = NULL;
     switch (operation) {
-    case NATIVE_TWEEN_PLAY: ok = tween_play(tween, &vm->game_clock, &host, &failure); break;
+    case NATIVE_TWEEN_PLAY:
+        ok = tween_play(tween, &vm->game_clock, &host, awaited ? &playback : NULL, &failure);
+        break;
     case NATIVE_TWEEN_PAUSE: case NATIVE_TWEEN_RESUME: case NATIVE_TWEEN_STOP: {
         TweenState state = operation == NATIVE_TWEEN_PAUSE ? TWEEN_PAUSED :
                            operation == NATIVE_TWEEN_RESUME ? TWEEN_PLAYING : TWEEN_STOPPED;
@@ -7203,17 +7218,29 @@ static bool native_tween(Vm *vm, const Frame *frame, NativeId operation, const S
         TweenState state;
         ok = tween_read_state(tween, &vm->game_clock, &host, &state, &failure);
         if (ok) {
-            *result = operation == NATIVE_TWEEN_STATUS ? (Value){VALUE_ENUM, {.enumeration = {TYPE_TWEEN_STATE, state}}} :
+            *result = operation == NATIVE_TWEEN_STATUS ? tween_reason(state) :
                                                        value_bool(state == TWEEN_PLAYING);
         }
         break;
     }
     default: return runtime_error(vm, frame, "invalid tween operation");
     }
-    if (!tween_failure(vm, frame, operation, failure) || !ok) {
-        return false;
+    ok = tween_failure(vm, frame, operation, failure) && ok && dispatch_tween_notices(vm, vm->fiber, *frame);
+    if (playback) {
+        TweenState state = tween_playback_state(playback);
+        if (ok && state == TWEEN_PLAYING) {
+            vm->fiber->tween = (TweenWait){.playback = playback, .timeline = args[0].value};
+            vm->fiber->waiting = true;
+            vm->fiber->scaled_wait = false;
+            vm->fiber->wake = 0;
+        } else {
+            // A zero-duration track or callback can finish before we suspend.
+            *result = tween_reason(state);
+            tween_playback_release(playback);
+            heap_release_temporary_tween(&vm->heap, frame->id, args[0].value);
+        }
     }
-    return dispatch_tween_notices(vm, vm->fiber, *frame);
+    return ok;
 }
 
 static bool tilemap_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
@@ -11160,7 +11187,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_animation_edit(vm, frame, id, args, result);
     }
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
-        return native_tween(vm, frame, id, args, result);
+        return native_tween(vm, frame, id, args, result, awaited);
     }
     if ((id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) || id == NATIVE_TILEMAP_RAYCAST) {
         return native_tilemap(vm, frame, id, args, result);
@@ -11653,6 +11680,10 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
     }
     if (vm->fiber->dialog) {
         vm->fiber->dialog_destination = destination;
+        return true;
+    }
+    if (native_id == NATIVE_TWEEN_PLAY && awaited && vm->fiber->tween.playback) {
+        vm->fiber->tween.destination = destination;
         return true;
     }
     if (native_id == NATIVE_RPC_CALL) {
@@ -13218,6 +13249,8 @@ static Failure dispose_fiber(Vm *vm, Fiber *fiber)
     dialog_destroy(fiber->dialog);
     fiber->dialog = NULL;
     clear_rpc_wait(vm, fiber);
+    tween_playback_release(fiber->tween.playback);
+    fiber->tween = (TweenWait){0};
     while (fiber->frames.count) {
         pop_frame(vm, true);
     }
@@ -14717,6 +14750,7 @@ static bool resume_due(Vm *vm, Fiber *fiber, uint64_t now)
     if (!fiber->waiting) {
         return true;
     }
+    if (fiber->tween.playback && tween_playback_state(fiber->tween.playback) == TWEEN_PLAYING) return true;
     bool disconnected = rpc_disconnected(vm, fiber);
     if (!disconnected && (fiber->wait_signal.generation ? heap_signal(&vm->heap, fiber->wait_signal) != NULL
         : (fiber->wait_tick > vm->game_clock.ticks ||
@@ -14732,6 +14766,16 @@ static bool resume_due(Vm *vm, Fiber *fiber, uint64_t now)
     }
     fiber->waiting = false;
     fiber->wait_tick = 0;
+    if (fiber->tween.playback) {
+        TweenWait wait = fiber->tween;
+        fiber->tween = (TweenWait){0};
+        const Frame *frame = &fiber->frames.data[fiber->frames.count - 1];
+        if (wait.destination != NO_INDEX) {
+            write_value(vm, frame, wait.destination, tween_reason(tween_playback_state(wait.playback)));
+        }
+        tween_playback_release(wait.playback);
+        heap_release_temporary_tween(&vm->heap, frame->id, wait.timeline);
+    }
     if (fiber->rpc.id && !complete_rpc(vm, fiber, disconnected)) {
         return false;
     }
@@ -14772,6 +14816,7 @@ static bool available_deadline(Vm *vm, Fiber *fiber, uint64_t now, uint64_t *dea
     if (!fiber->waiting) {
         return false;
     }
+    if (fiber->tween.playback && tween_playback_state(fiber->tween.playback) == TWEEN_PLAYING) return false;
     if (fiber->wait_signal.generation) {
         if (heap_signal(&vm->heap, fiber->wait_signal)) {
             return false;
@@ -14992,6 +15037,7 @@ static bool drive_scheduler(Vm *vm, Fiber *foreground, bool drain)
         }
         if (!scheduled) {
             const char *failure = scaled ? "scaled waits have no reachable deadline" :
+                                 waiting->tween.playback ? "no runnable coroutine can advance the awaited tween" :
                                            "no runnable coroutine can emit the awaited signal";
             return runtime_error(vm, &waiting->frames.data[waiting->frames.count - 1],
                                  failure);
@@ -15612,6 +15658,9 @@ static const char *debug_thread_state(Vm *vm, const Fiber *fiber)
 {
     if (fiber->dialog) {
         return "waiting for dialog";
+    }
+    if (fiber->tween.playback) {
+        return "waiting for tween";
     }
     if (fiber->wait_signal.generation) {
         return "waiting for signal";

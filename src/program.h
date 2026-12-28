@@ -120,6 +120,7 @@ typedef struct {
     bool exported;
     bool record_field;
     bool receiver_method;
+    bool awaited_play;
 } SemanticReference;
 
 typedef struct {

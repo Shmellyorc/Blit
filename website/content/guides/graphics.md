@@ -932,6 +932,44 @@ free(line)
 free(item)
 ```
 
+### Fade a panel before showing a score
+
+Start the fade and wait for its result. Show the score only if the fade
+finishes. Blit releases the inline timeline when the wait ends. The panel
+is still yours to free.
+
+```blit
+import tween
+import easing
+
+panel := { alpha := 0 }
+reason := await tween.play(tween.property(panel, "alpha", 255, 0.5,
+    ease = easing.curve.OUT_QUAD))
+if reason == tween.state.FINISHED then
+    print("Score", 1200, panel.alpha)
+end
+free(panel)
+```
+
+For a reusable timeline, keep its handle and call `free` when you are done.
+Stopping a run returns `tween.state.STOPPED`. Restarting it before it finishes
+returns `tween.state.CANCELED` to the earlier caller.
+
+### Follow a moving target at a fixed speed
+
+For continuous movement, multiply speed per second by the frame duration.
+Both forms stop at the target, even if the last step would go past it.
+
+```blit
+import math
+
+dt := 0.1
+speed := 20.0
+height := math.move_toward(0, 5, speed * dt)
+position := vec2(0, 0).move_toward(vec2(3, 4), speed * dt)
+print(height, position)
+```
+
 ## Particles
 
 ### Limit a burst

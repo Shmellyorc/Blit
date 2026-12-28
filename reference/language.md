@@ -890,6 +890,11 @@ Without `await`, a call runs until it returns or first pauses. If it pauses,
 it continues in the background. Reading a result that hasn’t arrived yet
 raises an error.
 
+With a timeline, `tween.play(line)` starts playback and returns immediately.
+Use `reason := await tween.play(line)` to wait for that run and read its
+`tween.state` result. This changes the earlier behavior where adding `await`
+to this call continued immediately. Remove `await` to keep that timing.
+
 You can also wait for a condition. Blit checks it again on subsequent
 scheduler ticks. If the condition calls a function, write the comparison
 explicitly, as in `await (ready() == true)`.
