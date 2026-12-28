@@ -97,6 +97,28 @@ assert(api.update(1, 2) == 3)
     init = client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
     assert init["capabilities"]["positionEncoding"] == "utf-16", init
     client.send("initialized")
+    reverse_uri = (root / "reverse.bl").as_uri()
+    reverse_loops = """scenes : dict[string, int] = { first := 1, last := 2 }
+for key, value in reverse scenes then
+    key_copy : string = key
+    value_copy : number = value
+end
+for value in reverse scenes then print(value) end
+for key in reverse scenes.keys() then print(key) end
+for value in reverse scenes.values() then print(value) end
+for index, value in reverse [true, false] then print(index, value) end
+for value in reverse -2..4 step 2 then print(value) end
+free(scenes)
+"""
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": reverse_uri, "languageId": "blit", "version": 1, "text": reverse_loops}})
+    assert client.diagnostics(reverse_uri, 1) == []
+    client.send("textDocument/didChange", {"textDocument": {"uri": reverse_uri, "version": 2},
+                                          "contentChanges": [{"text": 'for i in reverse "text" then end\n'}]})
+    [invalid_reverse] = client.diagnostics(reverse_uri, 2)
+    assert invalid_reverse["code"] == "BL2001", invalid_reverse
+    assert invalid_reverse["message"] == "iteration requires a collection or number", invalid_reverse
+    client.send("textDocument/didClose", {"textDocument": document(reverse_uri)})
     client.raw(b"{broken json")
     assert client.receive(lambda event: event.get("error", {}).get("code") == -32700)["id"] is None
     client.query("unimplemented", {}, error=-32601)

@@ -124,7 +124,8 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     case OP_WRITE_PATH: return ins.a < fn->writes.count && ins.b < n;
     case OP_RETURN: return ins.a == NO_INDEX || ins.a < n;
     case OP_RANGE_START: case OP_RANGE_ADVANCE: return ins.a < fn->ranges.count && ins.b < end;
-    case OP_ITER_BEGIN: case OP_ITER_END: return ins.a < fn->iterations.count;
+    case OP_ITER_BEGIN: case OP_ITER_BEGIN_REVERSE: case OP_ITER_END:
+        return ins.a < fn->iterations.count;
     case OP_ITER_NEXT: return ins.a < fn->iterations.count && ins.b < end;
     case OP_SCOPE_ENTER: case OP_SCOPE_EXIT: return true;
     case OP_JUMP_UNWIND: return ins.a < end && ins.b <= fn->scope_depth;
@@ -210,7 +211,8 @@ static bool initialized_reads(const Function *fn, BytecodeLimits limits, Instruc
         return bit(bits, range.first) && bit(bits, range.stop) && bit(bits, range.step) &&
             (ins.op == OP_RANGE_START || bit(bits, range.index));
     }
-    case OP_ITER_BEGIN: return bit(bits, fn->iterations.data[ins.a].collection);
+    case OP_ITER_BEGIN: case OP_ITER_BEGIN_REVERSE: case OP_ITER_END:
+        return bit(bits, fn->iterations.data[ins.a].collection);
     case OP_WRITE_PATH: {
         WritePath path = fn->writes.data[ins.a];
         if (!bit(bits, ins.b)) {

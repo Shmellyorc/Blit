@@ -88,7 +88,7 @@ static const char *validate_value_costs(Heap *heap, Value costs)
         return "navigation value_costs must be a dictionary";
     }
     uint32_t iterator;
-    HeapStatus status = heap_iterator_open(heap, costs, &iterator);
+    HeapStatus status = heap_iterator_open(heap, costs, false, &iterator);
     if (status != HEAP_OK) {
         return heap_error(status);
     }

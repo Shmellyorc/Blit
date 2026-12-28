@@ -809,7 +809,20 @@ for then break end
 
 Bounds and step evaluate once in source order. Bounds must be exact signed integers. Ranges include the lower bound and exclude the upper bound. A reversed range starts at the exclusive upper bound minus one, then moves toward the lower bound. Ranges with a lower bound at or above the upper bound are empty. The step must be a positive signed integer. Range bindings are read-only within their loop body. `break` exits the innermost loop, and `continue` advances it.
 
-Use `for value in items then` for array values, or `for index, value in items then` for the current index and value. Iteration bindings are read-only and hold borrowed references. The pass visits entries present when it starts. Removing entries adjusts active iterators, and additions are visible on a subsequent pass. The reported index is the current array position, so removal can cause that index to appear again. Clearing an array ends its current passes. Freeing a collection with an active iterator, including one on an owned descendant, raises an error.
+Use `for value in items then` for array values, or `for index, value in items then` for the current index and value. A dictionary loop with one binding yields values. A loop with two bindings yields the key and value together. Put `reverse` after `in` to traverse an array from its last position or a dictionary in reverse insertion order. The same syntax works with the arrays returned by `.keys()` and `.values()`.
+
+```blit
+items := ["first", "last"]
+for index, value in reverse items then print(index, value) end
+free(items)
+
+scenes := { title := 1, level := 2 }
+for key, value in reverse scenes then print(key, value) end
+for key in reverse scenes.keys() then print(key) end
+free(scenes)
+```
+
+Iteration bindings are read-only and hold borrowed references. The pass visits entries present when it starts. Removing entries adjusts active iterators, and additions are visible on a subsequent pass. The reported index is the current array position, so removal can cause that index to appear again. Clearing an array ends its current passes. Freeing a collection with an active iterator, including one on an owned descendant, raises an error.
 
 ## Errors
 

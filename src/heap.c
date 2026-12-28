@@ -49,6 +49,7 @@ struct ArrayIterator {
     uint32_t previous_token;
     uint32_t next_token;
     bool has_current;
+    bool reverse;
 };
 
 typedef enum {
@@ -3635,7 +3636,7 @@ static ArrayIterator *get_iterator(Heap *heap, uint32_t token)
     return NULL;
 }
 
-HeapStatus heap_iterator_open(Heap *heap, Value value, uint32_t *token)
+HeapStatus heap_iterator_open(Heap *heap, Value value, bool reverse, uint32_t *token)
 {
     ManagedObject *object;
     HeapStatus status = resolve_collection(heap, value, &object);
@@ -3658,7 +3659,8 @@ HeapStatus heap_iterator_open(Heap *heap, Value value, uint32_t *token)
     }
     uint32_t head = object->array.iterator_head;
     heap->iterators[index - 1] = (ArrayIterator){.object = value.as.object.handle,
-        .end = object->array.count, .next_token = head};
+        .next = reverse ? object->array.count : 0, .end = object->array.count,
+        .next_token = head, .reverse = reverse};
     if (head) {
         heap->iterators[head - 1].previous_token = index;
     }
@@ -3674,10 +3676,11 @@ HeapStatus heap_iterator_next(Heap *heap, uint32_t token, bool *available, Value
     if (!iterator) {
         return HEAP_BAD_ITERATOR;
     }
-    *available = iterator->next < iterator->end;
+    // In reverse, next is the exclusive end of the unvisited prefix.
+    *available = iterator->reverse ? iterator->next > 0 : iterator->next < iterator->end;
     iterator->has_current = *available;
     if (*available) {
-        iterator->current = iterator->next++;
+        iterator->current = iterator->reverse ? --iterator->next : iterator->next++;
         const ManagedObject *object = &heap->objects[iterator->object.index];
         *key = collection_key(object, iterator->current);
         *value = collection_value(heap, object, iterator->current);

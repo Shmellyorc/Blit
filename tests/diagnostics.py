@@ -57,6 +57,39 @@ with tempfile.TemporaryDirectory() as folder:
     _, [event] = run(entry, "--check")
     assert event["code"] == "BL1003" and "expected" in event["message"], event
 
+    for source, options, code, message in (
+        ('for value in reverse "text" then end', ("--check",), "BL2001",
+         "iteration requires a collection or number"),
+        ("for key, value in reverse false then end", ("--check",), "BL2001",
+         "two loop bindings require a collection"),
+        ("for key, value in reverse 4 then end", ("--check",), "BL2001",
+         "numeric ranges accept one loop binding"),
+        ("for key, value in reverse 1..4 then end", ("--check",), "BL2001",
+         "numeric ranges accept one loop binding"),
+        ("for value in reverse [1] step 2 then end", ("--check",), "BL2001",
+         "expected number, got array[number]"),
+        ("for value in reverse 1..false then end", ("--check",), "BL2001",
+         "expected number, got bool"),
+        ("for value in reverse [true] then number_value : number = value end", ("--check",), "BL2001",
+         "expected number, got bool"),
+        ("for value in reverse 2.5 then end", (), "BL5001",
+         "range bounds must be exact signed integers"),
+        ("for value in reverse 0..2.5 then end", (), "BL5001",
+         "range bounds must be exact signed integers"),
+        ("for value in reverse 0..2 step 0 then end", (), "BL5001",
+         "range step must be a positive signed integer"),
+        ("for value in reverse 0..2 step 1.5 then end", (), "BL5001",
+         "range step must be a positive signed integer"),
+        ("count_value : any = 2.5\nfor value in reverse count_value then end", (), "BL5001",
+         "range bounds must be exact signed integers"),
+        ("count_value : any = 2\nfor key, value in reverse count_value then end", (), "BL5001",
+         "two loop bindings require a collection"),
+    ):
+        entry = fixture(root, "reverse_iteration.bl", source + "\n")
+        _, [event] = run(entry, *options)
+        assert event["code"] == code and event["message"] == message, event
+        assert event["location"]["start"]["line"] == source.count("\n") + 1, event
+
     unclosed = "if false then\nelse\n    if true then end\n"
     for text, line, message in (
         (unclosed, 4, "expected 'end', found 'end of file'"),

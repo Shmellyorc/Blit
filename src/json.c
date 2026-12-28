@@ -581,7 +581,7 @@ static const char *write_collection(Writer *writer, Value value, unsigned depth)
         return "JSON object member limit exceeded";
     }
     uint32_t token;
-    status = heap_iterator_open(writer->heap, value, &token);
+    status = heap_iterator_open(writer->heap, value, false, &token);
     if (status != HEAP_OK) {
         return heap_status_message(status);
     }

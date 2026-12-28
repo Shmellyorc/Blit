@@ -1063,12 +1063,30 @@ static uint32_t image_version(const Program *program)
     return IMAGE_VERSION;
 }
 
+static uint32_t image_opcode_count(const Program *program, uint32_t version)
+{
+    // Images that do not use reverse collection iteration still load on earlier players.
+    for (size_t i = 0; i < program->functions.count; ++i) {
+        const Function *fn = program->functions.data[i];
+        if (!fn->iterations.count) {
+            continue;
+        }
+        const Instructions *instructions = &fn->instructions;
+        for (size_t ip = 0; ip < instructions->count; ++ip) {
+            if (instructions->data[ip].op == OP_ITER_BEGIN_REVERSE) {
+                return OP_COUNT;
+            }
+        }
+    }
+    return version == DEFAULT_IMAGE_VERSION ? OP_ITER_BEGIN_REVERSE : OP_JUMP_BOUND;
+}
+
 static bool image_body(ImageCodec *codec)
 {
     Program *program = codec->program;
     uint32_t version = u32(codec, codec->input ? 0 : image_version(program));
     uint32_t native_count = u32(codec, NATIVE_COUNT);
-    uint32_t opcode_count = u32(codec, version == DEFAULT_IMAGE_VERSION ? OP_COUNT : OP_JUMP_BOUND);
+    uint32_t opcode_count = u32(codec, codec->input ? 0 : image_opcode_count(program, version));
     uint32_t type_count = u32(codec, TYPE_BUILTIN_COUNT);
     uint32_t flags = u32(codec, program->debug_info ? IMAGE_DEBUG : 0);
     bool version_3 = version == VERSION_3_IMAGE_VERSION;
@@ -1101,8 +1119,9 @@ static bool image_body(ImageCodec *codec)
         }
     }
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
-        version == DEFAULT_IMAGE_VERSION ? opcode_count == OP_COUNT :
-        opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_JUMP_BOUND;
+        opcode_count == OP_COUNT || (version == DEFAULT_IMAGE_VERSION ?
+        opcode_count == OP_ITER_BEGIN_REVERSE :
+        opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_JUMP_BOUND);
     if ((!version_3 && version != IMAGE_VERSION && version != RECEIVER_IMAGE_VERSION &&
          version != DEFAULT_IMAGE_VERSION) ||
         !valid_tables || !valid_opcodes || flags > IMAGE_DEBUG) {

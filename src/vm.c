@@ -118,6 +118,7 @@ typedef struct {
     int64_t stop;
     uint32_t token;
     bool active;
+    bool reverse;
     uint64_t scope;
 } Iteration;
 
@@ -797,10 +798,15 @@ static bool pop_scope(Vm *vm, Frame frame, bool unwinding)
         for (size_t i = frame.iteration_base; i < vm->fiber->iteration_count; ++i) {
             Iteration *iterator = &vm->fiber->iterations[i];
             if (iterator->scope == scope.id) {
+                bool release = iterator->reverse && iterator->token && !unwinding;
                 if (iterator->token) {
                     heap_iterator_close(&vm->heap, iterator->token);
                 }
                 *iterator = (Iteration){0};
+                if (release) {
+                    IterationSite site = frame.fn->iterations.data[i - frame.iteration_base];
+                    heap_release_temporary_collection(&vm->heap, frame.id, read_value(vm, &frame, site.collection));
+                }
             }
         }
         active_scope(vm)->iterators = 0;
@@ -10146,7 +10152,7 @@ static const char *web_payload(Vm *vm, Value value, Text *bytes)
 static const char *web_request_headers(Vm *vm, Value dictionary, WebHeader *headers, size_t *count)
 {
     uint32_t iterator;
-    HeapStatus status = heap_iterator_open(&vm->heap, dictionary, &iterator);
+    HeapStatus status = heap_iterator_open(&vm->heap, dictionary, false, &iterator);
     if (status != HEAP_OK) {
         return heap_status_message(status);
     }
@@ -10426,7 +10432,7 @@ static bool find_with_predicate(Vm *vm, const Frame *frame, Value collection, Va
         return false;
     }
     uint32_t token;
-    bool ok = check_heap(vm, frame, span, heap_iterator_open(&vm->heap, collection, &token));
+    bool ok = check_heap(vm, frame, span, heap_iterator_open(&vm->heap, collection, false, &token));
     if (ok) {
         Fiber callback = {0};
         record_fiber_origin(&callback, vm->fiber);
@@ -12566,20 +12572,24 @@ static bool execute_iteration(Vm *vm, Frame *frame, Instruction ins)
     IterationSite site = frame->fn->iterations.data[ins.a];
     Iteration *iterator = &vm->fiber->iterations[frame->iteration_base + ins.a];
     Span span = active_span(frame);
-    if (ins.op == OP_ITER_BEGIN) {
+    if (ins.op == OP_ITER_BEGIN || ins.op == OP_ITER_BEGIN_REVERSE) {
         if (iterator->active) {
             return runtime_error(vm, frame, "iterator is already active");
         }
         Value source = read_value(vm, frame, site.collection);
         Scope *scope = active_scope(vm);
-        *iterator = (Iteration){.active = true, .scope = scope->id};
+        bool reverse = ins.op == OP_ITER_BEGIN_REVERSE;
+        *iterator = (Iteration){.active = true, .reverse = reverse, .scope = scope->id};
         ++scope->iterators;
-        if (value_is_managed(source)) {
-            return check_heap(vm, frame, span, heap_iterator_open(&vm->heap, source, &iterator->token));
+        if (source.kind == VALUE_ARRAY || source.kind == VALUE_DICT || (!reverse && value_is_managed(source))) {
+            return check_heap(vm, frame, span, heap_iterator_open(&vm->heap, source, reverse, &iterator->token));
         }
-        if (site.index != NO_INDEX || !value_as_integer(source, &iterator->stop)) {
-            return runtime_error(vm, frame, site.index != NO_INDEX ?
-                "two loop bindings require a collection" : "iteration requires a collection or exact integer");
+        if (site.index != NO_INDEX) {
+            return runtime_error(vm, frame, "two loop bindings require a collection");
+        }
+        if (!value_as_integer(source, &iterator->stop)) {
+            return runtime_error(vm, frame, reverse ? "range bounds must be exact signed integers" :
+                "iteration requires a collection or exact integer");
         }
         return true;
     }
@@ -12594,8 +12604,12 @@ static bool execute_iteration(Vm *vm, Frame *frame, Instruction ins)
         if (iterator->token && !check_heap(vm, frame, span, heap_iterator_close(&vm->heap, iterator->token))) {
             return false;
         }
+        bool release = iterator->reverse && iterator->token;
         --scope->iterators;
         *iterator = (Iteration){0};
+        if (release) {
+            heap_release_temporary_collection(&vm->heap, frame->id, read_value(vm, frame, site.collection));
+        }
         return true;
     }
     Value key = {.kind = VALUE_NIL};
@@ -12609,7 +12623,7 @@ static bool execute_iteration(Vm *vm, Frame *frame, Instruction ins)
     } else {
         available = iterator->next < iterator->stop;
         if (available) {
-            value = value_integer(iterator->next++);
+            value = value_integer(iterator->reverse ? --iterator->stop : iterator->next++);
         }
     }
     write_value(vm, frame, site.value, value);
@@ -13066,7 +13080,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
                 return false;
             }
             break;
-        case OP_ITER_BEGIN: case OP_ITER_NEXT: case OP_ITER_END:
+        case OP_ITER_BEGIN: case OP_ITER_BEGIN_REVERSE: case OP_ITER_NEXT: case OP_ITER_END:
             if (!execute_iteration(vm, frame, ins)) {
                 return false;
             }

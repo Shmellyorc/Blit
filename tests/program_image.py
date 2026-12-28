@@ -130,7 +130,7 @@ free(item)
 
     for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "binary",
                      "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "pathfinding",
-                     "particles", "compression", "noise", "tilemap_edit", "game_values"):
+                     "particles", "compression", "noise", "tilemap_edit", "game_values", "reverse_iteration"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
         local = assetless / f"{filename}.blc"
         command(EMITTER, entry, local)

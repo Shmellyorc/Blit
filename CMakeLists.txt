@@ -756,7 +756,7 @@ if(BUILD_TESTING)
             ninepatch resource_info runtime_stats scene_layers scene_mutation scene_tasks
             net_roundtrip rpc_roundtrip socket_transport
             test_registration
-            convert iteration imports root check empty syntax type
+            convert iteration reverse_iteration imports root check empty syntax type
             undeclared const assertion dynamic_type early_global range overflow divide_zero
             precision missing_return wrong_argument dynamic_argument private missing_import
             cycle outside ambiguous string_bounds interpolation_syntax string_unwind string_void

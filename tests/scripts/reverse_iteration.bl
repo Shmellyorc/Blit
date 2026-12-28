@@ -1,0 +1,206 @@
+import runtime
+
+fn live_allocations() -> int
+    stats := runtime.stats()
+    live := stats.managed_allocations
+    free(stats)
+    return live
+end
+
+fn check_dictionary(scenes : dict[string, int], keys : string, values : string, pairs : string)
+    actual := ""
+    for key, value in reverse scenes then
+        actual = "{actual}{key}={value};"
+    end
+    assert(actual == pairs)
+
+    actual = ""
+    for value in reverse scenes then actual = "{actual}{value};" end
+    assert(actual == values)
+    actual = ""
+    for key in reverse scenes.keys() then actual = "{actual}{key};" end
+    assert(actual == keys)
+    actual = ""
+    for value in reverse scenes.values() then actual = "{actual}{value};" end
+    assert(actual == values)
+end
+
+fn check_dictionaries()
+    scenes : dict[string, int] = {}
+    check_dictionary(scenes, "", "", "")
+    scenes.z = 30
+    check_dictionary(scenes, "z;", "30;", "z=30;")
+    scenes.a = 10
+    scenes.m = 20
+    check_dictionary(scenes, "m;a;z;", "20;10;30;", "m=20;a=10;z=30;")
+
+    for key, value in reverse scenes then
+        assert(key == "m" and value == 20)
+        remove(scenes, "z")
+        scenes.new = 40
+        break
+    end
+    seen := ""
+    for key, value in reverse scenes then
+        seen = "{seen}{key}={value};"
+        if key == "new" then
+            remove(scenes, key)
+            scenes.later = 50
+        end
+    end
+    assert(seen == "new=40;m=20;a=10;")
+    free(scenes)
+end
+
+globals := { scenes := { z := [3], a := [1], m := [2] } }
+
+fn check_nested_dictionary()
+    seen := ""
+    for key, value in reverse globals.scenes then seen = "{seen}{key}={value[0]};" end
+    assert(seen == "m=2;a=1;z=3;")
+    seen = ""
+    for value in reverse globals.scenes then seen = "{seen}{value[0]};" end
+    assert(seen == "2;1;3;")
+    seen = ""
+    for key in reverse globals.scenes.keys() then seen = "{seen}{key};" end
+    assert(seen == "m;a;z;")
+    seen = ""
+    for value in reverse globals.scenes.values() then seen = "{seen}{value[0]};" end
+    assert(seen == "2;1;3;")
+    assert(globals.scenes.z[0] == 3)
+end
+
+fn first(items : array[dict[string, int]]) -> int
+    for item in reverse items then return item.id end
+    return 0
+end
+
+fn first_temporary() -> int
+    for item in reverse [{ id := 4 }, { id := 5 }] then return item.id end
+    return 0
+end
+
+fn check_arrays()
+    visits := 0
+    for value in reverse [] then visits += 1 end
+    assert(visits == 0)
+    for value in reverse [21] then
+        assert(value == 21)
+        visits += 1
+    end
+    assert(visits == 1)
+
+    seen := ""
+    for value in reverse [10, 9, 10, 7] then seen = "{seen}{value};" end
+    assert(seen == "7;10;9;10;")
+    seen = ""
+    for index, value in reverse ["left", "middle", "right"] then
+        seen = "{seen}{index}={value};"
+    end
+    assert(seen == "2=right;1=middle;0=left;")
+    assert(first_temporary() == 5)
+    for value in reverse [21] then
+        assert(value == 21)
+        break
+    end
+    try
+        for item in reverse [{ id := 6 }] then
+            assert(item.id == 6)
+            throw "stop temporary iteration"
+        end
+    catch message
+        assert(message == "stop temporary iteration")
+    end
+
+    items : array[dict[string, int]] = [{ id := 1 }, { id := 2 }, { id := 3 }]
+    assert(first(items) == 3)
+    try
+        for item in reverse items then
+            assert(item.id == 3)
+            throw "stop iteration"
+        end
+    catch message
+        assert(message == "stop iteration")
+    end
+    seen = ""
+    for item in reverse items then
+        if item.id == 2 then continue end
+        seen = "{seen}{item.id};"
+    end
+    assert(seen == "3;1;" and items[1].id == 2)
+    free(items)
+
+    numbers : array[int] = [1, 2, 3, 4, 5]
+    seen = ""
+    for index, value in reverse numbers then
+        seen = "{seen}{index}={value};"
+        if value == 5 then
+            remove(numbers, index)
+            remove(numbers, 1)
+            add(numbers, 9)
+        end
+    end
+    assert(seen == "4=5;2=4;1=3;0=1;")
+    for value in reverse numbers then
+        assert(value == 9)
+        clear(numbers)
+        add(numbers, 10)
+    end
+    assert(count(numbers) == 1 and numbers[0] == 10)
+    free(numbers)
+end
+
+fn dynamic_reverse(source : any) -> string
+    seen := ""
+    for value in reverse source then seen = "{seen}{value};" end
+    return seen
+end
+
+fn tagged_bound(trace : array[int], value : int) -> int
+    add(trace, value)
+    return value
+end
+
+fn check_ranges()
+    seen := ""
+    for value in -2 .. 2 then seen = "{seen}{value};" end
+    assert(seen == "-2;-1;0;1;")
+    seen = ""
+    for value in reverse -2 .. 2 then seen = "{seen}{value};" end
+    assert(seen == "1;0;-1;-2;")
+    seen = ""
+    for value in reverse 5 then seen = "{seen}{value};" end
+    assert(seen == "4;3;2;1;0;" and dynamic_reverse(5) == seen)
+    seen = ""
+    for value in reverse -2 .. 4 step 2 then seen = "{seen}{value};" end
+    assert(seen == "3;1;-1;")
+    seen = ""
+    for value in reverse -3 .. -2 then seen = "{seen}{value};" end
+    for value in reverse 1.0 then seen = "{seen}{value};" end
+    assert(seen == "-3;0;")
+    for value in 4 .. 2 then assert(false) end
+    for value in reverse 4 .. 2 then assert(false) end
+    for value in reverse 2 .. 2 then assert(false) end
+    for value in reverse 0 then assert(false) end
+    assert(dynamic_reverse(-1) == "")
+
+    trace : array[int] = []
+    for value in reverse tagged_bound(trace, 1) .. tagged_bound(trace, 5) step tagged_bound(trace, 2) then
+        add(trace, value)
+    end
+    assert(count(trace) == 5 and trace[0] == 1 and trace[1] == 5 and trace[2] == 2)
+    assert(trace[3] == 4 and trace[4] == 2)
+    free(trace)
+end
+
+initial := live_allocations()
+check_dictionaries()
+check_nested_dictionary()
+check_arrays()
+check_ranges()
+dynamic := { first := 1, second := 2 }
+assert(dynamic_reverse(dynamic) == "2;1;")
+free(dynamic)
+assert(live_allocations() == initial)
+free(globals)
+print("reverse iteration verified")

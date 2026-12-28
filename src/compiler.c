@@ -2595,10 +2595,11 @@ static bool compile_switch(Compiler *c, const Node *node)
     return true;
 }
 
-static bool compile_range(Compiler *c, const Node *node)
+static bool compile_range(Compiler *c, const Node *node, uint32_t evaluated_stop)
 {
     RangeSite range = {.index = reg(c, node->span), .first = reg(c, node->span),
-                       .stop = reg(c, node->span), .step = reg(c, node->span),
+                       .stop = evaluated_stop == NO_INDEX ? reg(c, node->span) : evaluated_stop,
+                       .step = reg(c, node->span),
                        .reverse = node->as.loop.reverse};
     const Node *first = node->as.loop.first;
     const Node *stop = node->as.loop.stop;
@@ -2612,9 +2613,11 @@ static bool compile_range(Compiler *c, const Node *node)
         emit_constant(c, node->span, range.first, value_integer(0));
         stop = first;
     }
-    Expr limit = compile_expression(c, stop, range.stop);
-    if (!require_type(c, stop->span, TYPE_NUMBER, limit)) {
-        return false;
+    if (evaluated_stop == NO_INDEX) {
+        Expr limit = compile_expression(c, stop, range.stop);
+        if (!require_type(c, stop->span, TYPE_NUMBER, limit)) {
+            return false;
+        }
     }
     if (step) {
         Expr amount = compile_expression(c, step, range.step);
@@ -2645,19 +2648,24 @@ static bool compile_range(Compiler *c, const Node *node)
 
 static bool compile_iterator(Compiler *c, const Node *node)
 {
-    IterationSite site = {.collection = reg(c, node->span), .index = NO_INDEX,
-                          .value = reg(c, node->as.loop.variable_span)};
+    IterationSite site = {.collection = reg(c, node->span), .index = NO_INDEX};
     Expr source = compile_expression(c, node->as.loop.first, site.collection);
     if (c->diag->code) {
         return false;
     }
     Type base = type_base(source.type);
     bool paired = node->as.loop.key.length != 0;
+    bool reverse = node->as.loop.reverse;
+    if (reverse && type_is_number(base)) {
+        return paired ? error(c, node->as.loop.key_span, "BL2001", "numeric ranges accept one loop binding") :
+                        compile_range(c, node, site.collection);
+    }
     if (base != TYPE_ANY && base != TYPE_ARRAY && base != TYPE_DICT &&
         (paired || !type_is_number(base))) {
         return error(c, node->as.loop.first->span, "BL2001", paired ?
                      "two loop bindings require a collection" : "iteration requires a collection or number");
     }
+    site.value = reg(c, node->as.loop.variable_span);
     if (paired) {
         site.index = reg(c, node->as.loop.key_span);
     }
@@ -2665,7 +2673,7 @@ static bool compile_iterator(Compiler *c, const Node *node)
     if (c->fn->iterations.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->iterations, site)) {
         return error(c, node->span, "BL0001", "cannot allocate iterator metadata");
     }
-    instruction(c, node->span, OP_ITER_BEGIN, index, 0, 0);
+    instruction(c, node->span, reverse ? OP_ITER_BEGIN_REVERSE : OP_ITER_BEGIN, index, 0, 0);
     uint32_t next = next_ip(c);
     uint32_t done = instruction(c, node->span, OP_ITER_NEXT, index, NO_INDEX, 0);
     LexicalScope scope = enter_scope(c, node->span);
@@ -2697,11 +2705,11 @@ static bool compile_loop(Compiler *c, const Node *node)
     c->loop = &loop;
     bool ok;
     if (node->as.loop.variable.length) {
-        bool range = node->as.loop.stop || node->as.loop.step || node->as.loop.reverse;
+        bool range = node->as.loop.stop || node->as.loop.step;
         if (range && node->as.loop.key.length) {
             ok = error(c, node->as.loop.key_span, "BL2001", "numeric ranges accept one loop binding");
         } else {
-            ok = range ? compile_range(c, node) : compile_iterator(c, node);
+            ok = range ? compile_range(c, node, NO_INDEX) : compile_iterator(c, node);
         }
     } else {
         uint32_t begin = next_ip(c);

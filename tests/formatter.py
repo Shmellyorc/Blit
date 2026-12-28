@@ -81,6 +81,17 @@ with tempfile.TemporaryDirectory() as folder:
     unindented = b"\r\n".join(line.lstrip() for line in nested.split(b"\n"))
     assert format_run("-", data=unindented).stdout == nested
     assert format_run("-", data=nested).stdout == nested
+    reverse_loops = (
+        b"for key, value in reverse scenes then\n    print(key, value)\nend\n"
+        b"for value in reverse scenes then\n    print(value)\nend\n"
+        b"for key in reverse scenes.keys() then\n    print(key)\nend\n"
+        b"for value in reverse scenes.values() then\n    print(value)\nend\n"
+        b"for index, value in reverse items then\n    print(index, value)\nend\n"
+        b"for value in reverse -2 .. 4 step 2 then\n    print(value)\nend\n"
+    )
+    unindented = b"\r\n".join(line.lstrip() for line in reverse_loops.replace(b" .. ", b"..").split(b"\n"))
+    assert format_run("-", data=unindented).stdout == reverse_loops
+    assert format_run("-", data=reverse_loops).stdout == reverse_loops
     defaults = b"pos:vec2\nconst quota:number\nitems:array [byte]\n"
     assert format_run("-", data=defaults).stdout == b"pos : vec2\nconst quota : number\nitems : array[byte]\n"
     parameter_defaults = (b'fn bounds(origin:vec2=vec2.ZERO, size:vec2=vec2(32))->rect\n'

@@ -240,7 +240,7 @@ static const char *load_plurals(Heap *heap, Value forms, Translation *translatio
 {
     translation->plural = true;
     uint32_t iterator;
-    HeapStatus status = heap_iterator_open(heap, forms, &iterator);
+    HeapStatus status = heap_iterator_open(heap, forms, false, &iterator);
     if (status != HEAP_OK) {
         return heap_status_message(status);
     }
@@ -291,7 +291,7 @@ static const char *load_messages(Heap *heap, Value messages, LocaleCatalog *cata
         return "out of memory storing translation catalog";
     }
     uint32_t iterator;
-    status = heap_iterator_open(heap, messages, &iterator);
+    status = heap_iterator_open(heap, messages, false, &iterator);
     if (status != HEAP_OK) {
         return heap_status_message(status);
     }
@@ -495,7 +495,7 @@ const char *localization_parameters(Heap *heap, Value dictionary, LocaleParamete
         return "out of memory reading translation parameters";
     }
     uint32_t iterator;
-    status = heap_iterator_open(heap, dictionary, &iterator);
+    status = heap_iterator_open(heap, dictionary, false, &iterator);
     if (status != HEAP_OK) {
         localization_release_parameters(parameters);
         return heap_status_message(status);

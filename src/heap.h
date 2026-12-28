@@ -333,7 +333,7 @@ HeapStatus heap_dict_set_factory(Heap *heap, Value dict, Value key, Value factor
 HeapStatus heap_dict_get_factory(Heap *heap, Value dict, Value key, Value *factory, Value *arguments);
 HeapStatus heap_dict_insert(Heap *heap, Value dict, Value key, Value value, Type field_type, bool adopt);
 HeapStatus heap_dict_remove(Heap *heap, Value dict, Value key, uint64_t frame, Value *result);
-HeapStatus heap_iterator_open(Heap *heap, Value array, uint32_t *token);
+HeapStatus heap_iterator_open(Heap *heap, Value collection, bool reverse, uint32_t *token);
 HeapStatus heap_iterator_next(Heap *heap, uint32_t token, bool *available, Value *key, Value *value);
 HeapStatus heap_iterator_close(Heap *heap, uint32_t token);
 
