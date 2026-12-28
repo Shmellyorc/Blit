@@ -1103,7 +1103,7 @@ static CallContext enclosing_call(const Source *source, size_t offset)
         }
         if (depth && token.kind != TOK_COMMA) {
             CallContext *frame = stack + depth - 1;
-            if (frame->argument_tokens == 1 && previous == TOK_NAME && token.kind == TOK_ASSIGN) frame->named = true;
+            if (frame->argument_tokens == 1 && token_argument_label(previous) && token.kind == TOK_ASSIGN) frame->named = true;
             ++frame->argument_tokens;
         }
         if (token.kind == TOK_LPAREN || token.kind == TOK_LBRACKET || token.kind == TOK_LBRACE ||
@@ -1146,7 +1146,7 @@ static size_t active_parameter(const Source *source, CallContext call, Signature
     Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
     Token name = lexer_next(&lexer);
     Token assignment = lexer_next(&lexer);
-    if (name.kind == TOK_NAME && assignment.kind == TOK_ASSIGN && assignment.span.end <= offset) {
+    if (token_argument_label(name.kind) && assignment.kind == TOK_ASSIGN && assignment.span.end <= offset) {
         for (size_t i = 0; i < sig.count; ++i) {
             if (text_equal(sig.parameters[i].name, token_text(source, name))) {
                 return i;

@@ -928,10 +928,13 @@ window.set_viewport(320, 180, window.scale.FIT, filter = window.filter.NEAREST)
     paths = ('import pathfinding\nimport tilemap\nmap := tilemap.create(8, 8, 4, 4)\n'
              'grid := tilemap.build_navigation(map, diagonals = true)\n'
              'route : array[vec2] = []\n'
-             'found := pathfinding.find_into(grid, vec2(1, 1), vec2(3, 3), route, smooth = true)\n')
+             'found := pathfinding.find_into(grid, end = vec2(3, 3), start = vec2(1, 1), output = route, smooth = true)\n')
     assert replace(paths, version + 94) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, paths, 5, "smooth ="))
     assert "output : array" in hints["signatures"][0]["label"] and "smooth : bool" in hints["signatures"][0]["label"], hints
+    for name, index in (("end = ", 2), ("start = ", 1), ("output = ", 3)):
+        hints = client.query("textDocument/signatureHelp", choose(source_uri, paths, 5, name, True))
+        assert hints["activeParameter"] == index, hints
     unfinished = paths + "pathfinding.set_\n"
     replace(unfinished, version + 95)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, "pathfinding.set_", True))

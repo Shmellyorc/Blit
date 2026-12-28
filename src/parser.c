@@ -636,7 +636,7 @@ static Node *call(Parser *parser, Node *callee)
             if (!arg) {
                 return NULL;
             }
-            if (parser->current.kind == TOK_NAME && parser->next.kind == TOK_ASSIGN) {
+            if (token_argument_label(parser->current.kind) && parser->next.kind == TOK_ASSIGN) {
                 Token name = advance(parser);
                 advance(parser);
                 arg->name = spelling(parser, name);

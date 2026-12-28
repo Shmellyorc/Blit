@@ -32,6 +32,13 @@ typedef struct {
     size_t interpolation_braces[128];
 } Lexer;
 
+// The destination parameter of pathfinding calls is named "end".
+// It is a label only when followed by '=' in a call argument list.
+static inline bool token_argument_label(TokenKind kind)
+{
+    return kind == TOK_NAME || kind == TOK_END;
+}
+
 Token lexer_next(Lexer *lexer);
 bool lexer_next_is_colon(Lexer *lexer);
 Text token_text(const Source *source, Token token);

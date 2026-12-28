@@ -495,7 +495,7 @@ import pathfinding
 
 board := pathfinding.grid(5, 3)
 pathfinding.block(board, vec2(2, 1))
-route := pathfinding.find(board, vec2(0, 1), vec2(4, 1))
+route := pathfinding.find(board, vec2(0, 1), end = vec2(4, 1))
 print(route)
 free(route)
 free(board)

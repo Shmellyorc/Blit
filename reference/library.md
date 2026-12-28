@@ -1781,7 +1781,9 @@ A path grid is independent of a tilemap. Use integer cell coordinates and
 the same dimensions as the map if paths should align with its tiles.
 Pass path coordinates through `tilemap.tile_to_world` for either
 orthogonal or isometric drawing. Set and clear obstacles as the game
-changes. Each query reads the current weights and obstacles.
+changes. Each query reads the current weights and obstacles. You can name
+the destination in a call, as in `pathfinding.cost(grid, start, end = exit_cell)`.
+The word `end` remains reserved outside argument labels.
 
 | Function | Behavior |
 | --- | --- |
