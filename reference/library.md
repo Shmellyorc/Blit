@@ -2142,18 +2142,33 @@ with images first and then decoded sounds. The batch pins the selected archive
 members at submission. An internal worker reads the sources and prepares their
 CPU data. The game thread publishes finished results to the usual image and
 sound caches. Image textures are uploaded on the first draw as usual. The call
-releases anonymous owning path arrays after reading them.
+releases anonymous owning path arrays after reading them. If an entry isn’t
+a path string, the error identifies the argument and its zero-based array
+index, for example `sounds[1]`.
+
+When several entries request the same image or the same sound from the
+same source, Blit reads and decodes it once per batch. An image request
+and a sound request are always separate. Each index still gives you a
+separate handle. Editing one image leaves the other copies unchanged.
+The `backing_references` count can include handles awaiting collection.
+Submit a new batch to read an updated file.
 
 Read `resource.info(batch)` during normal frames for the total, completed and
 failed request counts. Failed requests count toward completion.
 `resource.take_preloaded(batch, index)` transfers an owned image or sound.
 It returns nil while the request is pending and raises an error if the request
-failed or has already been taken. Free the batch to cancel outstanding work
-and release results still held by it. Taken results have their own lifetimes.
+failed or has already been taken. A read or decode failure identifies the
+asset type, combined request index and path. With two images and one sound,
+the sound is at index 2. Catching a failed request leaves the other results
+available. Free the batch to cancel outstanding work and release results
+still held by it. Taken results have their own lifetimes. You can submit the
+next batch immediately after freeing the previous one.
 
 Each running program can process one batch at a time. A batch can hold up to
-256 requests and 256 MiB of prepared payload awaiting collection. Virtual-time
-runs prepare batches synchronously for repeatable test results.
+256 requests and 256 MiB of prepared payload awaiting collection. Repeated
+requests count separately toward 256. Their shared payload counts once
+toward 256 MiB until you take the last copy. Virtual-time runs prepare
+batches synchronously for repeatable test results.
 
 ```sh
 blit --root . examples/preloading.bl -- tests/fixtures/audio/bands.flac

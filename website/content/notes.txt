@@ -127,8 +127,8 @@ monitor.poll Process display changes before querying current monitor information
 monitor.events Read an owned array of monitor IDs and event kinds from the last poll.
 resource.valid Check whether a resource handle is still live.
 resource.info Return inspection data for a resource. Free owned snapshots after reading them.
-resource.preload Queue image or sound paths for background loading. Free the owned batch after taking the results.
-resource.take_preloaded Transfer a completed asset out of a preload batch by index.
+resource.preload Queue image or sound paths for background loading. Repeated requests for the same source and type share one decode. Free the owned batch to cancel remaining work.
+resource.take_preloaded Take one owned handle by zero-based index, images first. Pending requests return nil. A failed load reports its asset type, index and path.
 resource.watch Watch a loose image or decoded sound for changes when running from source.
 resource.unwatch Stop watching an asset for changes.
 runtime.measure Turn collection of runtime measurements on or off.

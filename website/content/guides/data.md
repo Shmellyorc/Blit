@@ -112,18 +112,18 @@ free(art)
 
 ## Resource inspection / Asset preloading
 
-### Load a sound in advance
+### Load sounds for two players
 
-Save [coin.wav](/assets/coin.wav) beside the script. Check the batch between frames and take ownership of the first sound when ready.
+Save [coin.wav](/assets/coin.wav) beside the script. Both players request
+the same sound, so the batch decodes it once. Each player gets a handle
+they can free independently. The optional victory sound can be absent.
 
 ```blit
 import resource
 import audio
 import time
 
-paths := ["coin.wav"]
-batch := resource.preload(sounds = paths)
-free(paths)
+batch := resource.preload(sounds = ["coin.wav", "coin.wav", "victory.wav"])
 for then
     info := resource.info(batch)
     ready := info.completed == info.total
@@ -131,11 +131,24 @@ for then
     if ready then break end
     await time.frame()
 end
-coin := resource.take_preloaded(batch, 0)
-print(audio.length(coin))
-free(coin)
+left := resource.take_preloaded(batch, 0)
+right := resource.take_preloaded(batch, 1)
+try
+    victory := resource.take_preloaded(batch, 2)
+    free(victory)
+catch message
+    print(message)
+end
 free(batch)
+free(left)
+print(audio.length(right))
+free(right)
 ```
+
+If the optional file is missing, the message identifies the sound at
+index 2 and its path. Images come first in a mixed batch. To abandon a
+level change, free the unfinished batch before starting another one.
+Keep any handles you already took and free them when you finish using them.
 
 ## Resource inspection / Asset watches
 
