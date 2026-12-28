@@ -29,6 +29,20 @@ def fixture(root, name, content):
 
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder).resolve()
+    for expression, code, message in (
+        ("tween.value(alpha, 1, 1)", "BL2002", "use await tween.value"),
+        ("await tween.value(limit, 0, 1)", "BL2002", "cannot animate a constant"),
+        ("await tween.value(alpha + 1, 0, 1)", "BL2002", "writable variable"),
+        ("await tween.value([alpha][0], 0, 1)", "BL2002", "tween.property"),
+        ("await tween.value(label, 0, 1)", "BL2001", "number, vec2 or color"),
+        ("await tween.value(alpha, vec2(0, 1), 1)", "BL2001", "expected number, got vec2"),
+        ("await tween.value(to = 0, seconds = 1)", "BL2002", "missing argument 'target'"),
+    ):
+        entry = fixture(root, "fade.bl", 'import tween\nalpha := 0\nconst limit := 255\nlabel := "OK"\n' + expression)
+        _, [event] = run(entry, "--check")
+        assert event["code"] == code and message in event["message"], event
+        assert event["location"]["start"]["line"] == 5, event
+
     entry = fixture(root, "types-ζ.bl", 'fn f()\r\n\tprint("😀") x : number = false\r\nend\r\n')
     _, [event] = run(entry, "--check", "--color=always")
     assert event["code"] == "BL2001" and event["severity"] == "error", event

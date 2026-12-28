@@ -1030,6 +1030,30 @@ static bool record_rooted_asset_paths(Compiler *c, const AssetArgument *argument
     return true;
 }
 
+static Expr compile_closure(Compiler *c, const Node *node, uint32_t dst);
+
+// Lower the setter through normal assignment and closure capture. The
+// generated parameter cannot shadow any identifier in the source.
+static bool tween_setter(Compiler *c, Node *target, Type type, uint32_t dst)
+{
+    Span span = target->span;
+    Node *nodes = allocate(c, span, 3 * sizeof *nodes);
+    Parameter *sample = allocate(c, span, sizeof *sample);
+    if (!nodes || !sample) return false;
+    *sample = (Parameter){.name = text_from_cstr("<sample>"), .type = type, .span = span};
+    nodes[0] = (Node){.kind = AST_NAME, .span = span, .as.text = sample->name};
+    nodes[1] = (Node){.kind = AST_ASSIGN, .span = span,
+                      .as.assignment = {target, TOK_ASSIGN, span, nodes}};
+    nodes[2] = (Node){.kind = AST_FN, .span = span,
+                      .as.function = {.parameters = sample, .result = TYPE_VOID, .body = nodes + 1}};
+    // Keep the source reference recorded by the initial read, never the
+    // synthetic parameter or a second rename edit at the same position.
+    size_t references = c->program->references.count;
+    Expr closure = compile_closure(c, &nodes[2], dst);
+    c->program->references.count = references;
+    return closure.type == TYPE_FN && !c->diag->code;
+}
+
 static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode mode)
 {
     const Symbol *nominal = nominal_receiver(c, node->as.call.callee);
@@ -1082,6 +1106,11 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     const ParameterInfo *parameters = NULL;
     uint32_t required = 0, maximum = NO_INDEX;
     NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
+    bool value_tween = operation == NATIVE_TWEEN_VALUE;
+    if (value_tween && mode != CALL_AWAITED) {
+        error(c, node->span, "BL2002", "use await tween.value to animate a variable");
+        return expression_type(TYPE_INFER);
+    }
     const Native *coordinate_form = native_coordinate_signature(operation);
     uint32_t coordinate_index = native_coordinate_parameter(operation);
     const Argument *positional_coordinate = NULL;
@@ -1141,7 +1170,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     uint32_t minimum = positional_coordinate ? coordinate_form->minimum_arguments : required;
     bool script = target.callable != NO_INDEX && !target.native;
-    if ((!script && count < minimum) || count > maximum) {
+    if ((!script && !value_tween && count < minimum) || count > maximum) {
         error(c, node->span, "BL2002", "wrong number of arguments");
         return expression_type(TYPE_INFER);
     }
@@ -1167,7 +1196,11 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     if (enum_target) {
         count = 1;
     }
-    CallSite site = {.count = count + first_argument};
+    Node *variable = NULL;
+    Type variable_type = TYPE_INFER;
+    Expr endpoint = expression_type(TYPE_INFER);
+    Span endpoint_span = node->span;
+    CallSite site = {.count = count + first_argument + (value_tween ? 1 : 0)};
     if (site.count) {
         site.arguments = allocate(c, node->span, (size_t)site.count * sizeof *site.arguments);
         if (!site.arguments) {
@@ -1304,9 +1337,16 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 return expression_type(TYPE_INFER);
             }
         }
+        if (value_tween && parameter == 0) {
+            variable = arg->value;
+            variable_type = value.type;
+        } else if (value_tween && parameter == 1) {
+            endpoint = value;
+            endpoint_span = arg->value->span;
+        }
         site.arguments[first_argument + i++] = (CallArgument){arg->name, arg->value->span, slot};
     }
-    if (script && supplied_required < required) {
+    if ((script || value_tween) && supplied_required < required) {
         for (uint32_t j = positional; j < required; ++j) {
             const Argument *arg = node->as.call.arguments;
             while (arg && !text_equal(arg->name, parameters[j].name)) arg = arg->next;
@@ -1332,6 +1372,28 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         !text_equal(site.arguments[0].name, parameters[0].name)) {
         error(c, node->span, "BL2002", "assert requires the condition argument");
         return expression_type(TYPE_INFER);
+    }
+    if (value_tween) {
+        if (!variable || variable->kind != AST_NAME) {
+            error(c, variable ? variable->span : node->span, "BL2002",
+                  "tween.value needs a writable variable, use tween.property for fields or elements");
+            return expression_type(TYPE_INFER);
+        }
+        Binding binding;
+        if (!resolve_binding(c, variable, &binding, true)) return expression_type(TYPE_INFER);
+        if (binding.constant) {
+            error(c, variable->span, "BL2002", "cannot animate a constant with tween.value");
+            return expression_type(TYPE_INFER);
+        }
+        if (!type_is_number(variable_type) && variable_type != TYPE_VEC2 && variable_type != TYPE_COLOR &&
+            variable_type != TYPE_ANY) {
+            error(c, variable->span, "BL2001", "tween.value needs a number, vec2 or color variable");
+            return expression_type(TYPE_INFER);
+        }
+        if (!require_type(c, endpoint_span, variable_type, endpoint)) return expression_type(TYPE_INFER);
+        uint32_t setter = reg(c, variable->span);
+        if (!tween_setter(c, variable, variable_type, setter)) return expression_type(TYPE_INFER);
+        site.arguments[i] = (CallArgument){native_tween_value_call.parameters[maximum].name, variable->span, setter};
     }
     uint32_t index = (uint32_t)c->fn->calls.count;
     if (c->fn->calls.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->calls, site)) {

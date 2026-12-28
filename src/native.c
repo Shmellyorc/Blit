@@ -1097,6 +1097,13 @@ static const ParameterInfo tween_callback_parameters[] = {
     GAME_PARAMETER("callback", TYPE_FN), GAME_PARAMETER("ease", TYPE_EASING_CURVE), GAME_PARAMETER("automatic", TYPE_BOOL),
     GAME_PARAMETER("unscaled", TYPE_BOOL),
 };
+static const ParameterInfo tween_value_parameters[] = {
+    GAME_PARAMETER("target", TYPE_ANY), GAME_PARAMETER("to", TYPE_ANY), GAME_PARAMETER("seconds", TYPE_FLOAT),
+    GAME_PARAMETER("ease", TYPE_EASING_CURVE), GAME_PARAMETER("unscaled", TYPE_BOOL),
+    GAME_PARAMETER("<setter>", TYPE_FN),
+};
+// Only a resolved, awaited call supplies the compiler-generated final argument.
+const Native native_tween_value_call = {TEXT("value"), tween_value_parameters, 3, 6, TYPE_TWEEN_STATE};
 static const ParameterInfo tween_wait_parameters[] = {
     GAME_PARAMETER("seconds", TYPE_FLOAT), GAME_PARAMETER("automatic", TYPE_BOOL), GAME_PARAMETER("unscaled", TYPE_BOOL),
 };
@@ -2164,6 +2171,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_ANIMATION_DURATION] = {TEXT("duration"), animation_duration_parameters, 2, 2, TYPE_FLOAT},
     [NATIVE_TWEEN_PROPERTY] = {TEXT("property"), tween_property_parameters, 4, 7, TYPE_TWEEN},
     [NATIVE_TWEEN_CALLBACK] = {TEXT("callback"), tween_callback_parameters, 4, 7, TYPE_TWEEN},
+    [NATIVE_TWEEN_VALUE] = {TEXT("value"), tween_value_parameters, 3, 5, TYPE_TWEEN_STATE},
     [NATIVE_TWEEN_WAIT] = {TEXT("wait"), tween_wait_parameters, 1, 3, TYPE_TWEEN},
     [NATIVE_TWEEN_SEQUENCE] = {TEXT("sequence"), tween_group_parameters, 1, 3, TYPE_TWEEN},
     [NATIVE_TWEEN_PARALLEL] = {TEXT("parallel"), tween_group_parameters, 1, 3, TYPE_TWEEN},
@@ -2538,6 +2546,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
         {NATIVE_DRAW_CLEAR, NATIVE_DRAW_POLYGON, NATIVE_DRAW_ROUNDED_RECT},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
+        {NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_VALUE, NATIVE_TWEEN_VALUE},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GRADE, NATIVE_BLIT_GRADE},
         {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},
         {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},

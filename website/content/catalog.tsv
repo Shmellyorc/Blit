@@ -661,6 +661,7 @@ tween	update	function	void	tween : tween	seconds : float
 tween	status	function	tween_state	tween : tween
 tween	is_playing	function	bool	tween : tween
 tween	finished	function	signal	tween : tween
+tween	value	function	tween_state	target : any	to : any	seconds : float	?ease : easing_curve	?unscaled : bool
 tilemap	create	function	tilemap	width : int	height : int	tile_width : int	tile_height : int	?projection : tilemap_projection	?automatic : bool	?unscaled : bool
 tilemap	size	function	vec2	map : tilemap
 tilemap	tile_size	function	vec2	map : tilemap

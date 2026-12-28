@@ -563,6 +563,8 @@ target := {x := 0.0}
 motion := tween.property(target, "x", 1.0, 1, ease = easing.curve.IN_QUAD)
 tween.play(motion)
 reason : tween.state = await tween.play(tween = motion)
+alpha := 0
+await tween.value(alpha, 255, 0.5)
 """
     assert replace(timeline, version + 29) == []
     signature = client.query("textDocument/signatureHelp", choose(source_uri, timeline, 4, "ease ="))
@@ -573,6 +575,13 @@ reason : tween.state = await tween.play(tween = motion)
         assert hints["signatures"][0]["label"] == label, hints
         info = client.query("textDocument/hover", choose(source_uri, timeline, line, "play"))
         assert label in info["contents"]["value"], info
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, timeline, 8, "255"))
+    assert hints["activeParameter"] == 1 and "ease : easing_curve" in hints["signatures"][0]["label"], hints
+    variable = choose(source_uri, timeline, 8, "alpha")
+    edits = client.query("textDocument/rename", dict(variable, newName="opacity"))["changes"][source_uri]
+    assert sorted(edit["range"]["start"]["line"] for edit in edits) == [7, 8], edits
+    choices = client.query("textDocument/completion", variable)
+    assert not any(item["label"] == "<sample>" for item in choices), choices
     easing_choices = {"LINEAR"} | {f"{direction}_{family}"
                                    for direction in ("IN", "OUT", "IN_OUT")
                                    for family in ("SINE", "QUAD", "CUBIC", "QUART", "QUINT", "EXPO", "CIRC",

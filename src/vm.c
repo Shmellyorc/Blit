@@ -7132,15 +7132,18 @@ static bool native_tween_group(Vm *vm, const Frame *frame, NativeId operation, c
 static bool native_tween_leaf(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     TweenSpec spec = {.ease = NATIVE_EASE_LINEAR};
-    size_t seconds_arg = operation == NATIVE_TWEEN_PROPERTY ? 3 : operation == NATIVE_TWEEN_CALLBACK ? 2 : 0;
+    bool direct = operation == NATIVE_TWEEN_VALUE;
+    size_t seconds_arg = operation == NATIVE_TWEEN_PROPERTY ? 3 : operation == NATIVE_TWEEN_WAIT ? 0 : 2;
     if (!game_clock_duration(args[seconds_arg].value.as.decimal, &spec.duration)) {
         return tween_failure(vm, frame, operation, "invalid tween duration");
     }
     size_t options_arg = operation == NATIVE_TWEEN_WAIT ? 1 : 5;
-    TweenOptions options = {!args[options_arg].bound || args[options_arg].value.as.boolean,
-                            args[options_arg + 1].bound && args[options_arg + 1].value.as.boolean};
-    if (operation != NATIVE_TWEEN_WAIT && args[4].bound) {
-        spec.ease = (NativeId)(NATIVE_EASE_LINEAR + args[4].value.as.enumeration.integer);
+    size_t unscaled = direct ? 4 : options_arg + 1;
+    TweenOptions options = {direct || !args[options_arg].bound || args[options_arg].value.as.boolean,
+                            args[unscaled].bound && args[unscaled].value.as.boolean};
+    size_t ease = direct ? 3 : 4;
+    if (operation != NATIVE_TWEEN_WAIT && args[ease].bound) {
+        spec.ease = (NativeId)(NATIVE_EASE_LINEAR + args[ease].value.as.enumeration.integer);
     }
     if (operation == NATIVE_TWEEN_PROPERTY) {
         spec.kind = TWEEN_PROPERTY;
@@ -7153,11 +7156,11 @@ static bool native_tween_leaf(Vm *vm, const Frame *frame, NativeId operation, co
         if (!index_value(vm, frame, spec.target, spec.key, NULL, &spec.from)) {
             return false;
         }
-    } else if (operation == NATIVE_TWEEN_CALLBACK) {
+    } else if (operation == NATIVE_TWEEN_CALLBACK || direct) {
         spec.kind = TWEEN_CALLBACK;
         spec.from = args[0].value;
         spec.to = args[1].value;
-        spec.callback = args[3].value;
+        spec.callback = args[direct ? 5 : 3].value;
         if (spec.callback.kind != VALUE_FN && spec.callback.kind != VALUE_CLOSURE) {
             return tween_failure(vm, frame, operation, "tween callback must be a synchronous function with one argument and no result");
         }
@@ -7165,6 +7168,11 @@ static bool native_tween_leaf(Vm *vm, const Frame *frame, NativeId operation, co
         const Function *fn = vm->program->functions.data[function];
         if (fn->may_await || fn->parameter_count != 1 || (fn->result != TYPE_VOID && !fn->implicit_result)) {
             return tween_failure(vm, frame, operation, "tween callback must be a synchronous function with one argument and no result");
+        }
+        if (direct) {
+            spec.storage = fn->parameters[0].type;
+            const char *failure = value_coerce(spec.to, spec.storage, &spec.to);
+            if (failure) return tween_failure(vm, frame, operation, failure);
         }
     } else {
         spec.kind = TWEEN_WAIT;
@@ -11186,6 +11194,12 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         id == NATIVE_ANIMATION_SIZE || id == NATIVE_ANIMATION_DURATION) {
         return native_animation_edit(vm, frame, id, args, result);
     }
+    if (id == NATIVE_TWEEN_VALUE) {
+        Slot track = {0};
+        if (!native_tween_leaf(vm, frame, id, args, &track.value)) return false;
+        heap_root_scope(&vm->heap, track.value, active_scope(vm)->id);
+        return native_tween(vm, frame, NATIVE_TWEEN_PLAY, &track, result, true);
+    }
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result, awaited);
     }
@@ -11636,6 +11650,13 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         if (!native) {
             return false;
         }
+        if (native_id == NATIVE_TWEEN_VALUE) {
+            if (!awaited || !site.count || !text_equal(site.arguments[site.count - 1].name,
+                                                       native_tween_value_call.parameters[native->parameter_count].name)) {
+                return runtime_error(vm, caller, "tween.value requires a direct call with await and a writable variable");
+            }
+            native = &native_tween_value_call;
+        }
         uint32_t required = native->minimum_arguments;
         uint32_t count = native->parameter_count;
         if (native_id == NATIVE_CONVERT && receiver) {
@@ -11682,7 +11703,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         vm->fiber->dialog_destination = destination;
         return true;
     }
-    if (native_id == NATIVE_TWEEN_PLAY && awaited && vm->fiber->tween.playback) {
+    if ((native_id == NATIVE_TWEEN_PLAY || native_id == NATIVE_TWEEN_VALUE) && awaited && vm->fiber->tween.playback) {
         vm->fiber->tween.destination = destination;
         return true;
     }

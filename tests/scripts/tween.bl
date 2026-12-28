@@ -248,4 +248,57 @@ for i in 8 then
     result := await tween.play(tween.sequence([tween.wait(0), tween.wait(0.125)]))
     assert(result == tween.state.FINISHED)
 end
+
+// Direct values use a normal assignment in the variable's lexical scope.
+alpha := 0
+await tween.value(alpha, 255, 0.5)
+assert(alpha == 255)
+
+fn fade_panel()
+    alpha : int = 0
+    halfway := -1
+    fn watch()
+        await time.wait(0.25)
+        halfway = alpha
+    end
+    watch()
+    result : tween.state = await tween.value(to = 255.0, seconds = 0.5, target = alpha,
+        ease = easing.curve.IN_QUAD)
+    assert(result == tween.state.FINISHED and halfway == 64 and alpha == 255)
+
+    position := vec2(0, 2)
+    fn move_panel()
+        await tween.value(position, vec2(5, -8), 0.125)
+    end
+    await move_panel()
+    assert(position == vec2(5, -8))
+    tint := #00000000
+    await tween.value(tint, #88776655, 0)
+    assert(tint == #88776655)
+
+    light : byte = 0
+    time.set_scale(0)
+    await tween.value(light, 255, 0.125, ease = easing.curve.OUT_BACK, unscaled = true)
+    time.set_scale(1)
+    assert(light == 255)
+    goal : any = 300
+    tick := time.ticks()
+    try
+        await tween.value(light, goal, 1)
+        assert(false)
+    catch message
+        assert(message == "tween.value: byte value must be in 0..255")
+    end
+    assert(time.ticks() == tick and light == 255)
+
+    alias := tween.value
+    try
+        await alias(alpha, 1, 0)
+        assert(false)
+    catch message
+        assert(message == "tween.value requires a direct call with await and a writable variable")
+    end
+end
+await fade_panel()
+assert(alpha == 255)
 print("tween timing and ownership verified")

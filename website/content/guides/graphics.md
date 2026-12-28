@@ -876,6 +876,27 @@ free(hero)
 
 ## Tween timelines
 
+### Fade to black and back
+
+Animate an ordinary variable directly. A drawing function can read `alpha`
+on each frame to tint a black overlay. Swap the scene while the overlay
+is opaque. Here the print marks that point.
+
+```blit
+import tween
+import easing
+
+alpha := 0
+await tween.value(alpha, 255, 0.5)
+print("Change scene", alpha)
+await tween.value(alpha, 0, 0.5, ease = easing.curve.OUT_QUAD)
+print("Visible again", alpha)
+```
+
+The call waits for the fade and cleans up its own timeline. Use
+`unscaled = true` for a menu that should keep fading when game time
+is paused. For a handle you can pause or stop, create a track as below.
+
 ### Move halfway
 
 With automatic updates off, a half-second step advances this one-second track to 50.

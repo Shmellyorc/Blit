@@ -16,6 +16,7 @@ typedef struct {
     TweenKind kind;
     uint64_t duration;
     NativeId ease;
+    Type storage;
     Value target;
     Value key;
     Value callback;

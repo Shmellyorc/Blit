@@ -503,6 +503,7 @@ typedef enum {
     NATIVE_ANIMATION_SIZE, NATIVE_ANIMATION_DURATION,
     NATIVE_IMAGE_ALPHA_BOUNDS,
     NATIVE_BLIT_GRADE,
+    NATIVE_TWEEN_VALUE,
     NATIVE_COUNT,
 } NativeId;
 
@@ -514,6 +515,7 @@ typedef struct {
     Type result;
 } Native;
 
+extern const Native native_tween_value_call;
 extern const Native natives[NATIVE_COUNT];
 extern const Native native_dict_add;
 extern const Native *const native_coordinate_signatures[NATIVE_COUNT];

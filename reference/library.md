@@ -1103,6 +1103,7 @@ cancels the timeline.
 
 | Function | Behavior |
 | --- | --- |
+| `await tween.value(target, to, seconds, ease = easing.curve.LINEAR, unscaled = false) -> tween.state` | Animates a writable number, `vec2` or color variable from its current value. Updates automatically. |
 | `tween.property(target, key, to, seconds, ease = easing.curve.LINEAR, automatic = true, unscaled = false) -> tween` | Animates an existing dictionary or record field, or an array element. `key` is the dictionary key or array index. Curve members correspond to the direct `easing` functions, for example `easing.curve.IN_QUAD` and `easing.in_quad(amount)`. |
 | `tween.callback(from, to, seconds, callback, ease = easing.curve.LINEAR, automatic = true, unscaled = false) -> tween` | Calls a synchronous function with one interpolated value and no return value. A callback can stop or release its own tween. |
 | `tween.wait(seconds, automatic = true, unscaled = false) -> tween` | Inserts a delay. A duration of zero is instantaneous. |
@@ -1112,6 +1113,23 @@ cancels the timeline.
 | `tween.update(tween, seconds)` | Advances a manual timeline. |
 | `tween.status(tween) -> tween.state`, `tween.is_playing(tween) -> bool` | Read the current state or test whether it is playing. The states are `IDLE`, `PLAYING`, `PAUSED`, `FINISHED`, `CANCELED` and `STOPPED`. |
 | `tween.finished(tween) -> signal` | Returns a borrowed signal whose listeners receive `tween.state.FINISHED`, `CANCELED` or `STOPPED`. Store it in a variable before awaiting it. |
+
+For `await tween.value(alpha, 255, 0.5)`, Blit reads `alpha` when it reaches
+that argument and writes each sample back to the same variable. Arguments
+are evaluated once in written order. Local, captured and module variables
+work. Use a direct call with `await`. The call needs the variable's name, so
+passing `tween.value` around as a function will fail. Import aliases work.
+Use `tween.property` for fields or indexed values and `tween.callback` for a
+custom setter. No tween handle needs freeing for `tween.value`.
+
+The endpoint must fit the variable before playback starts. For example,
+an `int` accepts `5.0` and rounds intermediate samples, while `5.5` fails.
+For a `byte` or `short`, curves such as Back and Elastic can overshoot.
+Blit clamps intermediate samples to the storage range. Keep floating-point
+endpoints far enough from the numeric limits for the entire curve to fit.
+An overflow during an automatic update raises a scheduler error outside
+the waiting call. Each run writes independently. Await the first run before
+starting another on the same variable if their order matters.
 
 Passing a child array directly, as in `tween.sequence([pause, tween.wait(0.2)])`,
 keeps the named tween `pause` with its owner. Blit releases the temporary

@@ -373,6 +373,14 @@ static bool sample_track(Tween *tween, const TweenHost *host, TweenTrack *track,
             return false;
         }
     }
+    // Easing may overshoot even when both endpoints fit a narrow variable.
+    if (track->spec.storage == TYPE_BYTE || track->spec.storage == TYPE_SHORT) {
+        int64_t limit = track->spec.storage == TYPE_BYTE ? UINT8_MAX : UINT16_MAX;
+        int64_t sample;
+        if (value_as_integer(mixed, &sample)) {
+            mixed = value_integer(sample < 0 ? 0 : sample > limit ? limit : sample);
+        }
+    }
     return host->apply(host->context, &track->spec, mixed);
 }
 
