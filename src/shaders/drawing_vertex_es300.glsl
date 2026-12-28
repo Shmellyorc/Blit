@@ -18,7 +18,7 @@ out vec4 blit_varying_1;
 flat out uint blit_varying_2;
 flat out vec4 blit_varying_3;
 flat out float blit_varying_4;
-flat out vec2 out_var_TEXCOORD5;
+flat out vec2 blit_varying_5;
 
 void main()
 {
@@ -42,5 +42,5 @@ void main()
     blit_varying_2 = in_var_TEXCOORD3;
     blit_varying_3 = in_var_TEXCOORD4;
     blit_varying_4 = in_var_TEXCOORD5;
-    out_var_TEXCOORD5 = _62;
+    blit_varying_5 = _62;
 }

@@ -23,7 +23,7 @@ in highp vec4 blit_varying_1;
 flat in uint blit_varying_2;
 flat in highp vec4 blit_varying_3;
 flat in highp float blit_varying_4;
-flat in highp vec2 in_var_TEXCOORD5;
+flat in highp vec2 blit_varying_5;
 layout(location = 0) out highp vec4 out_var_SV_Target0;
 
 void main()
@@ -207,7 +207,7 @@ void main()
                             _1635 = _1631 * blit_varying_3.y;
                             break;
                         } while(false);
-                        _1638 = _1635 * dot(_1567, normalize(vec3((_1578 * in_var_TEXCOORD5.x) - (_1582 * in_var_TEXCOORD5.y), (_1578 * in_var_TEXCOORD5.y) + (_1582 * in_var_TEXCOORD5.x), blit_varying_4)));
+                        _1638 = _1635 * dot(_1567, normalize(vec3((_1578 * blit_varying_5.x) - (_1582 * blit_varying_5.y), (_1578 * blit_varying_5.y) + (_1582 * blit_varying_5.x), blit_varying_4)));
                     }
                     else
                     {
@@ -1507,7 +1507,7 @@ void main()
                 {
                     _1504 = _1496;
                 }
-                highp vec2 _1517 = vec2((_1504.x * in_var_TEXCOORD5.x) - (_1504.y * in_var_TEXCOORD5.y), (_1504.x * in_var_TEXCOORD5.y) + (_1504.y * in_var_TEXCOORD5.x));
+                highp vec2 _1517 = vec2((_1504.x * blit_varying_5.x) - (_1504.y * blit_varying_5.y), (_1504.x * blit_varying_5.y) + (_1504.y * blit_varying_5.x));
                 _1527 = vec4(((vec3(_1517.x, _1517.y, _1504.z) * 127.0) + vec3(128.0)) * (_1472.w * 0.0039215688593685626983642578125), _1472.w);
             }
             else
