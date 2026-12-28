@@ -707,6 +707,11 @@ static const ParameterInfo wave_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("amplitude", TYPE_VEC2),
     GAME_PARAMETER("wavelength", TYPE_FLOAT), GAME_PARAMETER("phase", TYPE_FLOAT),
 };
+static const ParameterInfo ripple_parameters[] = {
+    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("center", TYPE_VEC2),
+    GAME_PARAMETER("radius", TYPE_FLOAT), GAME_PARAMETER("amplitude", TYPE_FLOAT),
+    GAME_PARAMETER("wavelength", TYPE_FLOAT), GAME_PARAMETER("width", TYPE_FLOAT),
+};
 static const ParameterInfo distort_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("strength", TYPE_VEC2),
 };
@@ -1998,6 +2003,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_REPEAT] = {TEXT("repeat"), repeat_texture_parameters, 2, 4, TYPE_VOID},
     [NATIVE_BLIT_NINEPATCH] = {TEXT("ninepatch"), ninepatch_parameters, 6, 6, TYPE_VOID},
     [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 2, 5, TYPE_VOID},
+    [NATIVE_BLIT_RIPPLE] = {TEXT("ripple"), ripple_parameters, 4, 7, TYPE_VOID},
     [NATIVE_BLIT_DISTORT] = {TEXT("distort"), distort_parameters, 3, 3, TYPE_VOID},
     [NATIVE_BLIT_LIGHT] = {TEXT("light"), light_parameters, 2, 13, TYPE_VOID},
     [NATIVE_BLIT_NORMAL] = {TEXT("normal"), draw_blit_parameters, 2, 6, TYPE_VOID},
@@ -2498,7 +2504,7 @@ bool native_draw_source_argument(NativeId id, uint32_t parameter)
 {
     if (parameter == 0) {
         return id == NATIVE_DRAW_BLIT || id == NATIVE_BLIT_NORMAL ||
-               id == NATIVE_BLIT_PUSH_MASK || id == NATIVE_BLIT_PATCH ||
+               id == NATIVE_BLIT_PUSH_MASK || id == NATIVE_BLIT_PATCH || id == NATIVE_BLIT_RIPPLE ||
                id == NATIVE_BLIT_GRADE || id == NATIVE_BLIT_GLOW || id == NATIVE_BLIT_LIGHTMAP ||
                (id >= NATIVE_BLIT_REPEAT && id <= NATIVE_BLIT_SHADOW);
     }
@@ -2584,6 +2590,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_VALUE, NATIVE_TWEEN_VALUE},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GRADE, NATIVE_BLIT_GRADE},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GLOW, NATIVE_BLIT_SUN},
+        {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_RIPPLE, NATIVE_BLIT_RIPPLE},
         {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},
         {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
         {NATIVE_CAMERA_CREATE, NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS},

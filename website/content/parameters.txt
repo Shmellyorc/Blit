@@ -357,6 +357,13 @@ blit.phase Where to start in the wave cycle.
 blit.points Vertices of the mask in order.
 blit.positions Destination positions of the mesh vertices.
 blit.retention How much of the previous image to keep.
+blit.ripple.source Image, canvas or animator to sample. The caller keeps ownership. Switch away from a canvas before sampling it.
+blit.ripple.bounds Destination rectangle for the entire source. Distances use logical units in this coordinate system.
+blit.ripple.center Impact point in the same coordinates as the bounds. Each component must be between -1000000000 and 1000000000.
+blit.ripple.radius Distance from the impact to the middle of the band from 0 to 1000000. Increase it over time to expand the ring.
+blit.ripple.amplitude Signed displacement scale from -1000000 to 1000000. Defaults to 3. Zero draws the undisturbed source.
+blit.ripple.wavelength Distance between successive crests from 0.00001 to 1000000. Defaults to 16.
+blit.ripple.width Full width of the moving band from 0.00001 to 1000000. Defaults to 32.
 blit.right Width of the right border.
 blit.second Ending color or palette.
 blit.source Source for the effect.

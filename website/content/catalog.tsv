@@ -475,6 +475,7 @@ blit	lightmap	function	void	source : image or canvas or animator	map : image or 
 blit	light	function	void	center : vec2	radius : float	?color : color	?intensity : float	?falloff : float	?direction : float	?spread : float	?softness : float	?normals : canvas	?height : float	?blockers : array	?shadow_radius : float	?shadow_samples : int
 blit	normal	function	void	source : image or canvas or animator	position : vec2 or rect	?region : rect	?scale : vec2	?rotation : float	?origin : vec2
 blit	sun	function	void	direction : float	?elevation : float	?color : color	?intensity : float	?normals : canvas
+blit	ripple	function	void	source : image or canvas or animator	bounds : rect	center : vec2	radius : float	?amplitude : float	?wavelength : float	?width : float
 physics	world	function	physics_world	?gravity : vec2	?pixels_per_meter : float	?automatic : bool
 physics	update	function	void	?seconds : float	?world : any
 physics	gravity	function	vec2	?world : any

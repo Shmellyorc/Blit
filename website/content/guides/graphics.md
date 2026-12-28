@@ -578,6 +578,59 @@ fn exit()
 end
 ```
 
+### Send a ripple across a pond
+
+Draw the bottom of the pond once. Increase the radius in `update` to
+send a ring out from the impact. The ripples bend the lines on the
+bottom while the float, drawn last, stays sharp.
+
+```blit
+import blit
+import canvas
+import draw
+import window
+
+window.create(320, 180, "Pond")
+pond := canvas.create(320, 180, canvas.resolution.FIXED)
+impact := vec2(114, 76)
+radius := 0.0
+
+draw.target(pond)
+draw.clear(#155067)
+for i in 20 then
+    for j in 12 then
+        draw.rect(rect(i * 16, j * 16, 15, 15), #389899)
+    end
+end
+draw.target(nil)
+
+fn update(dt : number)
+    radius += 96 * dt
+    if radius > 272 then radius = 0 end
+end
+
+fn draw()
+    blit.ripple(pond, rect(0, 0, 320, 180), impact, radius,
+        amplitude = 4, wavelength = 18, width = 48)
+    draw.circle(impact, 5, #fc683b)
+    draw.circle(impact, 2, #fff5db)
+end
+
+fn exit()
+    free(pond)
+end
+```
+
+Use the same coordinates for `impact` and the destination rectangle.
+Moving the rectangle leaves the impact in place. Add the rectangle's
+origin to a local impact point if the ring should move with it.
+
+For two splashes, draw the first ripple to a second canvas, switch back
+to the window and draw the next ripple using that canvas as the source.
+Each pass bends the previous result, so changing the order can change
+where the rings cross. Reuse both canvases across frames. Sampling the
+active drawing target raises an error.
+
 ### Draw a tiled panel
 
 Select a region of the source image and keep the corners at their original size. The edge tiles stop at the border of the next corner. The center stays transparent.

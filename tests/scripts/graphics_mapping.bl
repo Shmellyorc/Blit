@@ -126,4 +126,55 @@ for y in 7 then
 end
 free(comparison)
 free(mapped)
+
+fn check_ripple()
+    atlas := image.create(26, 1, #ff00ff)
+    for i in 24 then
+        image.set_pixel(atlas, i + 1, 0, #102030)
+    end
+    image.set_pixel(atlas, 5, 0, #ff0000)
+    image.set_pixel(atlas, 9, 0, #00ff00)
+    image.set_pixel(atlas, 13, 0, #0000ff)
+    image.set_pixel(atlas, 21, 0, #ffff00)
+    image.set_pixel(atlas, 24, 0, #ffffff)
+    strip := image.slice(atlas, 1, 0, 24, 1)
+    free(atlas)
+    pond := canvas.create(28, 6, canvas.resolution.FIXED)
+    draw.camera(nil)
+    draw.target(pond)
+    canvas.set_filter(pond, window.filter.NEAREST)
+    draw.clear(#00000000)
+    band := rect(2, 2, 24, 1)
+    impact := vec2(10.5, 2.5)
+    try
+        blit.ripple(pond, band, impact, 4)
+        assert(false)
+    catch message
+        assert(message == "blit.ripple: cannot sample the active drawing target")
+    end
+    try
+        blit.ripple(strip, band, impact, 4, width = 0)
+        assert(false)
+    catch message
+        assert(message == "blit.ripple: width must be between 0.00001 and 1000000")
+    end
+    blit.ripple(strip, band, impact, 4, 2, 8, 16)
+    blit.ripple(strip, rect(2, 3, 24, 1), vec2(10.5, 3.5), 4, wavelength = 8, amplitude = -40)
+    blit.ripple(strip, rect(2, 4, 24, 1), vec2(10.5, 4.5), 4, amplitude = 0)
+    free(strip)
+    pixels := canvas.to_image(pond)
+    assert(image.get_pixel(pixels, 1, 2) == #00000000)
+    assert(image.get_pixel(pixels, 4, 2) == #ff0000)
+    assert(image.get_pixel(pixels, 10, 2) == #00ff00)
+    // A quarter wavelength to each side samples the same blue crest.
+    for x in 12..17 step 2 then
+        assert(image.get_pixel(pixels, x, 2) == #0000ff)
+    end
+    assert(image.get_pixel(pixels, 22, 2) == #ffff00)
+    assert(image.get_pixel(pixels, 16, 3) == #ffffff)
+    assert(image.get_pixel(pixels, 16, 4) == #102030)
+    free(pixels)
+    free(pond)
+end
+check_ripple()
 print("graphics_mapping verified")

@@ -121,6 +121,18 @@ float2 mapping_coordinates(uint mode, float2 uv, float2 destination, float2 dime
         float2 world = a.xy + depth * float2(lateral * b.y - b.z, lateral * b.z + b.y);
         return world / dimensions;
     }
+    case 17: {
+        // Measure the ring in destination units even on stretched sources.
+        float2 delta = uv * destination - a.xy;
+        float distance_from_center = length(delta);
+        float offset = distance_from_center - a.z;
+        if (abs(offset) >= b.y) return uv;
+        float envelope = 1.0f - smoothstep(0.0f, b.y, abs(offset));
+        float shift = a.w * envelope * sin(tau * (offset / b.x));
+        // Fade the radial direction through the center to avoid a pinhole.
+        float2 direction = delta / max(distance_from_center, 0.25f * b.x);
+        return saturate(uv - direction * shift / destination);
+    }
     default:
         return uv;
     }

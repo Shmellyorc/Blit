@@ -127,7 +127,7 @@ float4 mapped_color(VertexOutput input)
     if (mode == 15) {
         return transition_color(input, uv, effect[0].zw, effect[2], effect[3], effect[4]);
     }
-    if (mode >= 9) {
+    if (mode >= 9 && mode <= 14) {
         return filter_texture(input, mode, uv, dims, effect[2], effect[3], effect[4]);
     }
     if (mode == 8) {

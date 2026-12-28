@@ -83,6 +83,7 @@ fn effects(source : any)
     blit.repeat(source, rect(2, 2, 8, 8))
     blit.ninepatch(source, rect(14, 2, 8, 8), 1, 1, 1, 1)
     blit.patch(source, ninepatch(rect(0, 0, 4, 4), rect(1, 1, 1, 1)), rect(26, 2, 8, 8))
+    blit.ripple(source, rect(2, 72, 8, 8), vec2(6, 76), 3)
     blit.wave(source, rect(38, 2, 8, 8))
     blit.distort(source, rect(2, 14, 8, 8), vec2(0.25, 0.5))
     blit.lightmap(source, source, rect(14, 62, 8, 8), strength = 0.8)
@@ -131,7 +132,7 @@ fn compare(target : canvas, player : animator, still : image, linear : bool)
     draw.blit(player, rect(22.25, 65, 8, 9), region = rect(0, 0, 2, 3), scale = vec2(-0.5, 0.5),
         origin = vec2(0.5, 1), rotation = 90, tint = #ccffdd)
     actual := canvas.to_image(target)
-    for y in 72 then
+    for y in 80 then
         for x in 48 then
             assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y))
         end
@@ -153,7 +154,7 @@ sprite = animation.instance(definition, automatic = false)
 free(definition)
 free(sheet)
 animation.play(sprite, "effect")
-target = canvas.create(48, 72, canvas.resolution.FIXED)
+target = canvas.create(48, 80, canvas.resolution.FIXED)
 compare(target, sprite, first_frame, false)
 animation.set_frame(sprite, 1)
 compare(target, sprite, second_frame, true)

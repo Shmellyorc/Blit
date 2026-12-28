@@ -5085,6 +5085,30 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         a[2] = (float)wavelength; a[3] = (float)fmod(phase, 1);
         break;
     }
+    case NATIVE_BLIT_RIPPLE: {
+        Vec2 center = args[2].value.as.vec2;
+        double radius = args[3].value.as.decimal;
+        double amplitude = args[4].bound ? args[4].value.as.decimal : 3;
+        double wavelength = args[5].bound ? args[5].value.as.decimal : 16;
+        double width = args[6].bound ? args[6].value.as.decimal : 32;
+        if (!(fabs(center.x) <= 1e9 && fabs(center.y) <= 1e9))
+            return texture_failure(vm, frame, operation, "center exceeds the supported drawing range");
+        if (!(radius >= 0 && radius <= 1e6))
+            return texture_failure(vm, frame, operation, "radius must be between 0 and 1000000");
+        if (!(fabs(amplitude) <= 1e6))
+            return texture_failure(vm, frame, operation, "amplitude must be between -1000000 and 1000000");
+        if (!(wavelength >= 1e-5 && wavelength <= 1e6))
+            return texture_failure(vm, frame, operation, "wavelength must be between 0.00001 and 1000000");
+        if (!(width >= 1e-5 && width <= 1e6))
+            return texture_failure(vm, frame, operation, "width must be between 0.00001 and 1000000");
+        options.mode = TEXTURE_RIPPLE;
+        // Subtract in world space before narrowing to GPU precision.
+        a[0] = (float)(center.x - options.bounds.x);
+        a[1] = (float)(center.y - options.bounds.y);
+        a[2] = (float)radius; a[3] = (float)amplitude;
+        b[0] = (float)wavelength; b[1] = (float)(width * 0.5);
+        break;
+    }
     case NATIVE_BLIT_LIGHTMAP: {
         double strength = args[3].bound ? args[3].value.as.decimal : 1;
         if (!(strength >= 0 && strength <= 1)) {
@@ -11269,7 +11293,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id == NATIVE_BLIT_LIGHT || id == NATIVE_BLIT_SUN) {
         return native_light(vm, frame, id, args);
     }
-    if ((id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) || id == NATIVE_BLIT_LIGHTMAP) {
+    if ((id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) ||
+        id == NATIVE_BLIT_LIGHTMAP || id == NATIVE_BLIT_RIPPLE) {
         return native_texture(vm, frame, id, args);
     }
     if ((id >= NATIVE_BLIT_PIXELATE && id <= NATIVE_BLIT_TRAIL) || id == NATIVE_BLIT_GRADE || id == NATIVE_BLIT_GLOW) {
@@ -11718,7 +11743,7 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
                  (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
                  operation == NATIVE_BLIT_GRADE || operation == NATIVE_BLIT_GLOW ||
                  operation == NATIVE_BLIT_LIGHTMAP || operation == NATIVE_BLIT_LIGHT ||
-                 operation == NATIVE_BLIT_NORMAL || operation == NATIVE_BLIT_SUN ||
+                 operation == NATIVE_BLIT_NORMAL || operation == NATIVE_BLIT_SUN || operation == NATIVE_BLIT_RIPPLE ||
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_NORMALS ||
                  operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
                  operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||

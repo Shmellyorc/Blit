@@ -87,7 +87,7 @@ float4 mapped_color(VertexOutput input, texture2d<float> source, sampler filter,
         return transition_color(source, filter, map_source, map_filter, input.bounds, effect,
                                 uv, effect[0].zw, effect[2], effect[3], effect[4]);
     }
-    if (mode >= 9) {
+    if (mode >= 9 && mode <= 14) {
         return filter_texture(source, filter, input.bounds, mode, uv, dims, effect[2], effect[3], effect[4]);
     }
     if (mode == 8) {
