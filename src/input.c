@@ -1459,6 +1459,20 @@ static void buffer_press(Input *input, InputAction *action, SDL_JoystickID pad, 
     action->external_press = external;
 }
 
+void input_map_external_action(Input *input, InputActionKey key, bool down)
+{
+    InputProfile *profile = &input->bindings;
+    size_t index = action_index(profile, key, context_index(profile, key.context));
+    if (index < profile->action_count) {
+        InputAction *action = profile->actions + index;
+        if (action->external_press) {
+            discard_press(input, action);
+        }
+        action->external_down = down;
+        refresh_action(input, action);
+    }
+}
+
 void input_external_action(Input *input, InputActionKey key, bool down)
 {
     InputProfile *profile = &input->bindings;

@@ -113,6 +113,7 @@ void input_cancel_capture(Input *input);
 Text input_captured_control(const Input *input);
 const char *input_action(const Input *input, InputActionKey key, InputQuery query, double *value);
 const char *input_consume_press(Input *input, InputActionKey key, uint64_t window, bool *consumed);
+void input_map_external_action(Input *input, InputActionKey key, bool down);
 void input_external_action(Input *input, InputActionKey key, bool down);
 void input_clear_external_actions(Input *input);
 const char *input_context_enable(Input *input, Text name, bool enabled);

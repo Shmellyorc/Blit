@@ -1122,12 +1122,16 @@ The default window accepts only the current input poll, including every
 catch-up step in the same frame. A positive window includes its deadline.
 Age advances at each poll in unscaled seconds, even when game time is paused.
 Replays use recorded intervals. The window must be nonnegative and fit
-the nanosecond clock. A press while airborne can expire before the next
+the nanosecond clock. As with timers, the runtime multiplies the supplied
+number by one billion and rounds up to whole nanoseconds.
+A press while airborne can expire before the next
 fixed step, so check in a contact callback if the landing itself matters.
 
 Losing focus, closing the window, disabling a context, replacing a binding
 or restoring a profile clears the affected requests. Disconnecting,
 remapping or reassigning a controller clears requests from that controller.
+Mapping a held Steam Input control updates the held state without queuing a
+press. Remapping drops any request from the previous mapping.
 Changing scenes alone keeps shared actions. Disable the gameplay context
 while a menu is open or clear individual presses on entry.
 

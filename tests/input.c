@@ -94,6 +94,8 @@ static int buffered_actions(void)
     input_clear_external_actions(input);
     CHECK(!input_consume_press(input, jump, 0, &used) && !used);
     CHECK(!input_handle_event(input, window_id, &down));
+    input_map_external_action(input, jump, true);
+    input_map_external_action(input, jump, false);
     input_clear_external_actions(input);
     CHECK(!input_consume_press(input, jump, 0, &used) && used);
     CHECK(!input_window_closed(input));

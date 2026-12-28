@@ -14121,14 +14121,6 @@ static bool steam_input_bind(Vm *vm, const Frame *frame, const Slot *args)
     if (steam_execute(&vm->steam, &request, &reply) != BLIT_STEAM_OK) {
         return steam_error(vm, frame, NATIVE_STEAM_INPUT_BIND, reply.error);
     }
-    // An external binding can supply a held action before the next platform poll.
-    if (!vm->automatic_frames && vm->input_trace.mode != INPUT_TRACE_REPLAY && !input_has_pending_presses(vm->input)) {
-        uint64_t now;
-        if (!scheduler_now(vm, &now)) {
-            return steam_error(vm, frame, NATIVE_STEAM_INPUT_BIND, "cannot read input clock");
-        }
-        input_set_poll_time(vm->input, now);
-    }
     size_t index = 0;
     for (; index < vm->steam_action_count; ++index) {
         InputActionKey previous = steam_input_key(vm->steam_actions + index);
@@ -14144,7 +14136,7 @@ static bool steam_input_bind(Vm *vm, const Frame *frame, const Slot *args)
     }
     vm->steam_actions[index] = map;
     if (vm->input_trace.mode != INPUT_TRACE_REPLAY) {
-        input_external_action(vm->input, key, reply.value != 0);
+        input_map_external_action(vm->input, key, reply.value != 0);
     }
     return true;
 }
