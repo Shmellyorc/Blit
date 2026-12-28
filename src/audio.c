@@ -91,6 +91,7 @@ struct Audio {
     size_t stream_count;
     uint32_t first_free;
     bool offline;
+    bool prime_streams;
 };
 
 static const char *const dead_voice = "audio voice has expired";
@@ -837,7 +838,7 @@ bool audio_has_finish_deadline(Audio *audio, bool allow_device)
         Voice *voice = audio->slots[i].voice;
         if (voice && voice->finished.kind == VALUE_SIGNAL && (voice_end(audio, voice) != AUDIO_FINISH_NONE ||
             (allow_device && !audio->offline && (voice->stop_at ||
-             (ma_sound_is_playing(&voice->sound) && !ma_sound_is_looping(&voice->sound)))))) {
+             (ma_sound_is_playing(&voice->sound) && !blit_audio_looping(&voice->sound)))))) {
             return true;
         }
     }
@@ -899,6 +900,9 @@ static ma_result start_voice(Audio *audio, Voice *voice, const AudioPlay *option
         release_voice_source(audio, voice);
         return status;
     }
+    voice->sound.blitLoopBegin = loop_start;
+    voice->sound.blitLoopEnd = options->custom_loop ? loop_end : backing->frames;
+    blit_audio_set_loop(&voice->sound, options->loop);
     ma_sound_set_volume(&voice->sound, (float)options->volume);
     ma_sound_set_pitch(&voice->sound, (float)options->pitch);
     ma_sound_set_pan_mode(&voice->sound, ma_pan_mode_balance);
@@ -991,13 +995,26 @@ bool audio_voice_playing(const Audio *audio, ObjectHandle handle)
     return voice && ma_sound_is_playing(&voice->sound);
 }
 
+static void schedule_stream_prime(Audio *audio, Voice *voice)
+{
+    if (audio->offline && voice->stream) {
+        audio->prime_streams = true;
+    }
+}
+
+static ma_result resume_voice(Audio *audio, Voice *voice)
+{
+    schedule_stream_prime(audio, voice);
+    return ma_sound_start(&voice->sound);
+}
+
 const char *audio_voice_pause(Audio *audio, ObjectHandle handle, bool pause)
 {
     Voice *voice = find_voice(audio, handle);
     if (!voice) {
         return dead_voice;
     }
-    ma_result status = pause ? ma_sound_stop(&voice->sound) : ma_sound_start(&voice->sound);
+    ma_result status = pause ? ma_sound_stop(&voice->sound) : resume_voice(audio, voice);
     return status == MA_SUCCESS ? NULL : ma_result_description(status);
 }
 
@@ -1033,7 +1050,14 @@ const char *audio_voice_set(Audio *audio, ObjectHandle handle, AudioProperty pro
         if (value >= (double)voice->backing->frames / rate) {
             return "seek position is outside the sound";
         }
-        ma_result status = ma_sound_seek_to_pcm_frame(&voice->sound, (ma_uint64)(value * rate));
+        schedule_stream_prime(audio, voice);
+        ma_uint64 frame = (ma_uint64)(value * rate);
+        // A cursor converted to seconds can multiply back to just below
+        // its frame. Preserve exact round trips and floor other positions.
+        if ((double)(frame + 1) / rate == value) {
+            ++frame;
+        }
+        ma_result status = ma_sound_seek_to_pcm_frame(&voice->sound, frame);
         return status == MA_SUCCESS ? NULL : ma_result_description(status);
     }
     }
@@ -1046,12 +1070,8 @@ const char *audio_voice_cursor(Audio *audio, ObjectHandle handle, double *second
     if (!voice) {
         return dead_voice;
     }
-    float cursor;
-    ma_result status = ma_sound_get_cursor_in_seconds(&voice->sound, &cursor);
-    if (status == MA_SUCCESS) {
-        *seconds = cursor;
-    }
-    return status == MA_SUCCESS ? NULL : ma_result_description(status);
+    *seconds = (double)blit_audio_cursor(&voice->sound) / voice->backing->rate;
+    return NULL;
 }
 
 const char *audio_voice_repeat(Audio *audio, ObjectHandle handle, bool repeat)
@@ -1060,18 +1080,8 @@ const char *audio_voice_repeat(Audio *audio, ObjectHandle handle, bool repeat)
     if (!voice) {
         return dead_voice;
     }
-    bool reload = voice->stream && (SDL_GetAtomicInt(&voice->stream->looping) != repeat);
-    ma_sound_set_looping(&voice->sound, repeat);
-    if (reload) {
-        ma_uint64 cursor;
-        ma_result status = ma_sound_get_cursor_in_pcm_frames(&voice->sound, &cursor);
-        if (status == MA_SUCCESS) {
-            status = ma_sound_seek_to_pcm_frame(&voice->sound, cursor);
-        }
-        if (status != MA_SUCCESS) {
-            return ma_result_description(status);
-        }
-    }
+    blit_audio_set_loop(&voice->sound, repeat);
+    schedule_stream_prime(audio, voice);
     return NULL;
 }
 
@@ -1107,7 +1117,7 @@ const char *audio_crossfade(Audio *audio, ObjectHandle from, ObjectHandle to, do
         return "crossfade deadline exceeds the mixer clock range";
     }
     ma_sound_set_fade_start_in_pcm_frames(&incoming->sound, frames ? 0.0f : 1.0f, 1, frames, now);
-    ma_result status = ma_sound_start(&incoming->sound);
+    ma_result status = resume_voice(audio, incoming);
     if (status != MA_SUCCESS) {
         return ma_result_description(status);
     }
@@ -1291,6 +1301,17 @@ const char *audio_render(Audio *audio, size_t frames, float **output)
     float *pcm = malloc(frames * AUDIO_CHANNELS * sizeof *pcm);
     if (!pcm) {
         return "out of memory rendering audio";
+    }
+    // Queue stream seeks before processing offline jobs so even a one-frame
+    // render starts on the new page. Coalesce repeated requests per voice.
+    if (audio->prime_streams) {
+        for (size_t i = 0; i < audio->count; ++i) {
+            Voice *voice = audio->slots[i].voice;
+            if (voice && voice->stream && ma_sound_is_playing(&voice->sound)) {
+                blit_audio_prepare(&voice->sound);
+            }
+        }
+        audio->prime_streams = false;
     }
     size_t mixed = 0;
     while (mixed < frames) {

@@ -35,6 +35,42 @@ if(found EQUAL -1)
 endif()
 string(REPLACE "${same_frame_shortcut}" "" miniaudio "${miniaudio}")
 
+# A sound may prefetch hundreds of source frames. Report only the input
+# actually consumed by pitch conversion, once per mixer pass. The hooks
+# live in miniaudio_backend.c and apply only to Blit playback voices.
+function(patch_sound before after)
+    string(FIND "${miniaudio}" "${before}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "Recheck the Blit mixer hook for this miniaudio revision: ${before}")
+    endif()
+    string(REPLACE "${before}" "${after}" patched "${miniaudio}")
+    set(miniaudio "${patched}" PARENT_SCOPE)
+endfunction()
+patch_sound("    ma_uint32 processingCacheCap;" [=[    ma_uint32 processingCacheCap;
+    ma_atomic_uint64 blitCursor;
+    ma_atomic_uint32 blitLooping;
+    ma_uint64 blitLoopBegin, blitLoopEnd;]=])
+patch_sound("    ma_sound* pSound = (ma_sound*)pNode;" [=[    ma_sound* pSound = (ma_sound*)pNode;
+    ma_uint32 consumed = 0;]=])
+patch_sound([=[    seekTarget = ma_atomic_load_64(&pSound->seekTarget);
+    if (seekTarget != MA_SEEK_TARGET_NONE) {
+        ma_data_source_seek_to_pcm_frame(pSound->pDataSource, seekTarget);]=]
+    [=[    if (pSound->blitLoopEnd != 0) {
+        blit_audio_prepare(pSound);
+        seekTarget = MA_SEEK_TARGET_NONE;
+    } else {
+        seekTarget = ma_atomic_load_64(&pSound->seekTarget);
+    }
+    if (seekTarget != MA_SEEK_TARGET_NONE) {
+        ma_data_source_seek_to_pcm_frame(pSound->pDataSource, seekTarget);]=])
+patch_sound("                pSound->processingCacheFramesRemaining -= frameCountIn;"
+    [=[                pSound->processingCacheFramesRemaining -= frameCountIn;
+                consumed += frameCountIn;]=])
+patch_sound("    *pFrameCountOut = totalFramesRead;" [=[    *pFrameCountOut = totalFramesRead;
+    if (pSound->blitLoopEnd != 0 && consumed != 0) {
+        blit_audio_advance(pSound, consumed);
+    }]=])
+
 # Browsers can deliver several queued ScriptProcessor callbacks for the same
 # playback interval after the game yields the main thread. Mix that interval
 # once so the audio clock and voice cursors follow the output device.
