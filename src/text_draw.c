@@ -19,7 +19,7 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
         .position = {origin.x + placement->x + glyph.left, origin.y + placement->y - glyph.top},
         .scale = {glyph.scale, glyph.scale}, .tint = color,
         .linear = distance_field || (placement->face->face && glyph.scale != 1),
-        .has_filter = placement->face->face != NULL, .distance_field = distance_field,
+        .has_filter = placement->face->face != NULL, .distance_field = distance_field, .glyph = true,
     };
     if (snap) {
         // Align the glyph before offsetting the mask so every stroke shares the fill's sample grid.

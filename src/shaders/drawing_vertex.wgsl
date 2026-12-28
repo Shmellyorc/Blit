@@ -15,7 +15,7 @@ var<private> v_5 : f32;
 var<private> v_6 : vec2<f32>;
 
 fn draw_vertex_inner(v_7 : vec2<f32>, v_8 : vec2<f32>, v_9 : vec4<f32>, v_10 : u32, v_11 : vec4<f32>, v_12 : f32, v_13 : f32) {
-  let v_14 = (v_10 >= 8u);
+  let v_14 = ((v_10 & 24u) != 0u);
   let v_15 = select(v_13, 1.0f, v_14);
   let v_16 = (v_7 * v_15);
   var v_17 : vec2<f32>;

@@ -5,6 +5,45 @@ import camera
 import window
 import image
 
+// Two independently packed images have the same shape. At zoom 1.25 the
+// center of pixel 213 falls exactly on a texel boundary. Both passes must
+// choose the same side, regardless of the atlas origin.
+material := canvas.create(64, 64, canvas.resolution.FIXED)
+draw.target(material)
+draw.clear(#00000000)
+draw.rect(rect(11, 11, 20, 42), #ff9675)
+paint := canvas.to_image(material)
+draw.clear(#00000000)
+draw.rect(rect(11, 11, 20, 42), #80ff80)
+relief := canvas.to_image(material)
+free(material)
+surface := canvas.create(432, 270, canvas.resolution.FIXED, window.filter.NEAREST)
+pivot := vec2(21, 21)
+crop := rect(11, 11, 42, 42)
+place := vec2(300, 230)
+view := camera.create(place, 1.25)
+draw.target(surface)
+draw.camera(view)
+draw.clear(#00000000)
+draw.blit(paint, place, crop, vec2(2, 1.5), 0, pivot)
+base_pixels := canvas.to_image(surface)
+draw.clear(#00000000)
+blit.normal(relief, place, crop, vec2(2, 1.5), 0, pivot)
+draw.camera(nil)
+normal_pixels := canvas.to_image(surface)
+assert(image.get_pixel(base_pixels, 212, 156) == #ff9675)
+assert(image.get_pixel(normal_pixels, 212, 156) == #80ff80)
+assert(image.get_pixel(base_pixels, 214, 156).a == 0)
+for row in 90..180 then
+    assert(image.get_pixel(base_pixels, 213, row).a == image.get_pixel(normal_pixels, 213, row).a)
+end
+free(normal_pixels)
+free(base_pixels)
+free(surface)
+free(view)
+free(relief)
+free(paint)
+
 // Two independent slices of the same atlas page, with bright guard pixels.
 sheet := image.create(10, 1, #ff00ff)
 for x in 4 then image.set_pixel(sheet, x + 1, 0, #ffffff) end

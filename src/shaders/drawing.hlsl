@@ -30,9 +30,10 @@ cbuffer WebViewport : register(b0, space1)
 VertexOutput draw_vertex(VertexInput input)
 {
     VertexOutput result;
-    float weight = input.source >= 8u ? 1.0f : input.weight;
+    bool oriented = (input.source & 24u) != 0u;
+    float weight = oriented ? 1.0f : input.weight;
     result.position = float4(input.position * weight, 0.0, weight);
-    result.axis = input.source >= 8u ? float2(cos(input.weight), sin(input.weight)) : float2(1, 0);
+    result.axis = oriented ? float2(cos(input.weight), sin(input.weight)) : float2(1, 0);
 #ifdef BLIT_WEBGL
     result.position.y *= viewport_transform.x;
 #endif
@@ -175,9 +176,19 @@ float4 draw_fragment(VertexOutput input) : SV_Target0
         if (input.source >= 8u) normals = sample_page(input.source & 3u, target_uv);
         sample_color = light_color(input.source, normals, input.uv, input.bounds, input.axis, input.distance_smoothing);
     } else {
-        sample_color = effect[0].x > 0 ? mapped_color(input) :
-                       sample_page(input.source & 3u, clamp(input.uv, input.bounds.xy, input.bounds.zw));
-        if (input.source >= 16u) sample_color = write_normal(sample_color, input.source, input.axis);
+        if ((input.source & 32u) != 0u) {
+            int3 texel = int3(sprite_texel(input.source, input.uv, input.bounds), 0);
+            switch (input.source & 3u) {
+            case 0: sample_color = texture0.Load(texel); break;
+            case 1: sample_color = texture1.Load(texel); break;
+            case 2: sample_color = texture2.Load(texel); break;
+            default: sample_color = texture3.Load(texel); break;
+            }
+        } else {
+            sample_color = effect[0].x > 0 ? mapped_color(input) :
+                           sample_page(input.source & 3u, clamp(input.uv, input.bounds.xy, input.bounds.zw));
+        }
+        if ((input.source & 16u) != 0u) sample_color = write_normal(sample_color, input.source, input.axis);
     }
     if (!lighting && input.distance_smoothing > 0.0) {
         const float edge = 128.0 / 255.0;

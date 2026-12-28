@@ -22,25 +22,25 @@ flat out vec2 blit_varying_5;
 
 void main()
 {
-    bool _50 = in_var_TEXCOORD3 >= 8u;
-    float _51 = _50 ? 1.0 : in_var_TEXCOORD6;
-    vec2 _52 = in_var_TEXCOORD0 * _51;
-    vec4 _55 = vec4(_52, 0.0, _51);
-    vec2 _62;
-    if (_50)
+    bool _52 = (in_var_TEXCOORD3 & 24u) != 0u;
+    float _53 = _52 ? 1.0 : in_var_TEXCOORD6;
+    vec2 _54 = in_var_TEXCOORD0 * _53;
+    vec4 _57 = vec4(_54, 0.0, _53);
+    vec2 _64;
+    if (_52)
     {
-        _62 = vec2(cos(in_var_TEXCOORD6), sin(in_var_TEXCOORD6));
+        _64 = vec2(cos(in_var_TEXCOORD6), sin(in_var_TEXCOORD6));
     }
     else
     {
-        _62 = vec2(1.0, 0.0);
+        _64 = vec2(1.0, 0.0);
     }
-    _55.y = _52.y * WebViewport.viewport_transform.x;
-    gl_Position = _55;
+    _57.y = _54.y * WebViewport.viewport_transform.x;
+    gl_Position = _57;
     blit_varying_0 = in_var_TEXCOORD1;
     blit_varying_1 = in_var_TEXCOORD2;
     blit_varying_2 = in_var_TEXCOORD3;
     blit_varying_3 = in_var_TEXCOORD4;
     blit_varying_4 = in_var_TEXCOORD5;
-    blit_varying_5 = _62;
+    blit_varying_5 = _64;
 }

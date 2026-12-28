@@ -101,6 +101,7 @@ typedef struct {
     Rect region;
     double rotation;
     bool distance_field;
+    bool glyph;
     bool normal;
     uint32_t tint;
     bool linear;

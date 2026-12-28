@@ -39,6 +39,15 @@ float light_amount(float2 local_uv, float4 profile)
     return amount * profile.y;
 }
 
+// Resolve nearest ties before converting to the packed orientation.
+int2 sprite_texel(uint tag, float2 local_uv, float4 bounds)
+{
+    int2 pixel = int2(floor(local_uv));
+    int2 size = int2(bounds.zw);
+    if ((tag & 64u) != 0u) pixel = int2(size.x - 1 - pixel.y, pixel.x);
+    return int2(bounds.xy) + clamp(pixel, int2(0, 0), size - 1);
+}
+
 float2 rotate_direction(float2 v, float2 axis)
 {
     return float2(v.x * axis.x - v.y * axis.y, v.x * axis.y + v.y * axis.x);

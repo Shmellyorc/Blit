@@ -991,7 +991,8 @@ static const char *sprite_points(const Graphics *graphics, const RenderSurface *
 // in their low two bits. The sprite geometry always has unit perspective
 // weight, so these tags can carry a rotation there without a larger vertex.
 enum { DRAW_LIGHT = 4, DRAW_SUN = 5, DRAW_LIT_POINT = 8, DRAW_LIT_SUN = 12,
-       DRAW_NORMAL = 16, NORMAL_FLIP_X = 4, NORMAL_FLIP_Y = 8 };
+       DRAW_NORMAL = 16, NORMAL_FLIP_X = 4, NORMAL_FLIP_Y = 8,
+       SPRITE_TEXELS = 32, SPRITE_ROTATED = 64 };
 _Static_assert(GPU_DRAW_SOURCES == 4, "lighting tags must match the drawing shaders");
 
 static float drawing_angle(double degrees)
@@ -1049,6 +1050,26 @@ static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface,
         slot |= DRAW_NORMAL;
         if (options->scale.x < 0) slot |= NORMAL_FLIP_X;
         if (options->scale.y < 0) slot |= NORMAL_FLIP_Y;
+    }
+    // Interpolating atlas UVs can round the same nearest tie differently
+    // on two sprites. Select the texel in the original region first, then
+    // apply the atlas offset and packing rotation using integer coordinates.
+    // Preserve glyph rasterization, including fractional text placement.
+    if (!options->linear && !options->glyph &&
+        source.x == floor(source.x) && source.y == floor(source.y) &&
+        source.width == floor(source.width) && source.height == floor(source.height)) {
+        slot |= SPRITE_TEXELS;
+        if (rotated) slot |= SPRITE_ROTATED;
+        bounds[0] = (float)source.x;
+        bounds[1] = (float)source.y;
+        bounds[2] = (float)source.width;
+        bounds[3] = (float)source.height;
+        float w = (float)((rotated ? source.height : source.width) * (crop.x > 0 ? crop.x : 1));
+        float h = (float)((rotated ? source.width : source.height) * (crop.y > 0 ? crop.y : 1));
+        for (size_t i = 0; i < 4; ++i) {
+            vertices[i].u = i == 1 || i == 2 ? w : 0;
+            vertices[i].v = i >= 2 ? h : 0;
+        }
     }
     float angle = options->normal ? drawing_angle(options->rotation) : 1;
     for (size_t i = 0; i < 4; ++i) {

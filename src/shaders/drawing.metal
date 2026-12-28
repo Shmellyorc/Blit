@@ -25,8 +25,9 @@ struct VertexOutput
 
 vertex VertexOutput draw_vertex(VertexInput input [[stage_in]])
 {
-    float weight = input.source >= 8u ? 1.0f : input.weight;
-    float2 axis = input.source >= 8u ? float2(cos(input.weight), sin(input.weight)) : float2(1, 0);
+    bool oriented = (input.source & 24u) != 0u;
+    float weight = oriented ? 1.0f : input.weight;
+    float2 axis = oriented ? float2(cos(input.weight), sin(input.weight)) : float2(1, 0);
     return {float4(input.position * weight, 0.0, weight), input.uv, input.color, input.source,
             input.bounds, input.distance_smoothing, axis};
 }
@@ -149,6 +150,14 @@ fragment float4 draw_fragment(VertexOutput input [[stage_in]],
     bool lighting = input.source >= 4u && input.source < 16u;
     if (input.source == 4u || input.source == 5u) {
         sample_color = light_color(input.source, float4(0), input.uv, input.bounds, input.axis, input.distance_smoothing);
+    } else if ((input.source & 32u) != 0u) {
+        uint2 texel = uint2(sprite_texel(input.source, input.uv, input.bounds));
+        switch (input.source & 3u) {
+        case 0: sample_color = texture0.read(texel); break;
+        case 1: sample_color = texture1.read(texel); break;
+        case 2: sample_color = texture2.read(texel); break;
+        default: sample_color = texture3.read(texel); break;
+        }
     } else if (effect[0].x > 0) {
         sample_color = mapped_color(input, texture0, sampler0, texture1, sampler1, effect);
     } else {
@@ -161,10 +170,9 @@ fragment float4 draw_fragment(VertexOutput input [[stage_in]],
         }
         if (lighting) {
             sample_color = light_color(input.source, sample_color, input.uv, input.bounds, input.axis, input.distance_smoothing);
-        } else if (input.source >= 16u) {
-            sample_color = write_normal(sample_color, input.source, input.axis);
         }
     }
+    if ((input.source & 16u) != 0u) sample_color = write_normal(sample_color, input.source, input.axis);
     if (!lighting && input.distance_smoothing > 0.0) {
         const float edge = 128.0 / 255.0;
         sample_color = float4(smoothstep(edge - input.distance_smoothing, edge + input.distance_smoothing,
