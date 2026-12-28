@@ -78,6 +78,8 @@ font.create Load a bitmap font with one cell per character in the supplied glyph
 font.from_image Build a bitmap font using the character order supplied for the image.
 font.charset Immutable glyph-order strings. ASCII and RAYLIB follow U+0020 through U+007E. UPPERCASE follows A through Z, LOWERCASE follows a through z, and DIGITS follows 0 through 9. ALPHANUMERIC starts with one space followed by uppercase letters, lowercase letters, and digits in that order.
 blit.blend Select how subsequent draws combine with the destination.
+physics.overlap_point Return an owned array of borrowed bodies containing the world point. Lines and chains have no filled area.
+physics.nearest Find the closest collision shape within a positive radius. Returns nil or an owned hit with borrowed body, world point and distance in pixels.
 physics.joint Connect two bodies with a constraint. Choose the joint kind before specifying kind-specific anchors, limits and motor settings.
 physics.joint_force Query the constraint force as a vector.
 physics.joint_torque Read the torque exerted by the joint.

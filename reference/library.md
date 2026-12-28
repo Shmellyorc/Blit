@@ -824,6 +824,8 @@ body from the same world to ignore.
 
 | Function | Geometry |
 | --- | --- |
+| `physics.overlap_point(point, …)` | All bodies whose filled shapes contain the world point, including their boundaries. Lines and chains have no filled area. |
+| `physics.nearest(point, radius, …)` | The closest matching shape within a positive radius in pixels, including lines and chains. |
 | `physics.raycast(start, finish, …)` | A segment connecting two world points. |
 | `physics.cast_rect(bounds, motion, …)`, `physics.overlap_rect(bounds, …)` | An axis-aligned world rectangle. |
 | `physics.cast_circle(center, radius, motion, …)`, `physics.overlap_circle(center, radius, …)` | A world circle. |
@@ -835,6 +837,18 @@ requested displacement. A miss returns nil. Use an overlap query for bodies
 already intersecting the query shape. Overlap queries return an owned array
 with one borrowed reference per matching body. Freeing a result leaves its
 bodies alive.
+
+`physics.nearest` returns `nil` on a miss. A hit is an owned dictionary
+with a borrowed `body`, the closest world-space `point` and the `distance`
+in pixels. It measures to the collision geometry, including offsets. Inside
+a shape it returns the query point and zero distance. The radius includes
+its boundary and must be greater than zero and at most 1,000,000,000.
+
+Overlap arrays follow body handle order. For equal measured distances
+`nearest` uses that same order, then the lowest X and Y on a single body.
+Handle order can change when bodies are freed and replaced. Box2D stores
+coordinates with finite precision. At large world coordinates, subpixel
+gaps and nearly equal distances can round to the same value.
 
 ### Contact signals
 

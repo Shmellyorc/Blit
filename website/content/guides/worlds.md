@@ -18,6 +18,37 @@ free(w)
 
 ## Rigid-body physics / World queries
 
+### Pick a lever and check its reach
+
+Use world coordinates for the pointer and the hand. The lever's handle sits 20 pixels left of its body origin. Its nearest edge is only 12 pixels from the hand, so the player can reach it with a 16-pixel grab.
+
+```blit
+import physics
+
+w := physics.world(automatic = false)
+lever := physics.create(physics.body.STATIC, vec2(80, 40), w)
+physics.add_circle(lever, 8, offset = vec2(-20, 0), layer = 2)
+
+cursor := vec2(60, 40)
+picked := physics.overlap_point(cursor, w, mask = 2)
+assert(count(picked) == 1 and picked[0] == lever)
+free(picked)
+
+hand := vec2(40, 40)
+hit := physics.nearest(hand, 16, w, mask = 2)
+if hit != nil then
+    assert(hit.body == lever)
+    print(hit.point, hit.distance)
+    free(hit)
+end
+free(lever)
+free(w)
+```
+
+Use `overlap_point` to inspect all bodies under the pointer. To pick a visible sprite on top of another, apply your own draw order to the matches. Use `nearest` when any reachable target on the chosen layers will do. Keep the search radius close to the player's reach in crowded areas. A miss returns `nil`, and a point already inside the target gives distance zero.
+
+Both results borrow their bodies. Free the array or hit dictionary when finished. Free the lever separately. Pass `sensors = true` to include trigger shapes or `ignore = player` to skip the player's body.
+
 ### Find the floor
 
 Cast down and check for a hit. Release the result dictionary separately from the floor it references.
