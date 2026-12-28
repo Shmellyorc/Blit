@@ -1,0 +1,25 @@
+import "shared.bl"
+
+owned : any = nil
+items : any = nil
+
+fn set_scenes(data : array[string])
+    items = data
+end
+
+fn enter(data : array[string])
+    owned = data
+    set_scenes(data)
+    shared.record("array-{items[0]}")
+    items[0] = "{items[0]}-scene"
+end
+
+fn update(delta : float)
+    assert(delta > 0)
+    shared.record("update-{items[0]}-{items[1]}")
+end
+
+fn exit()
+    free(owned)
+    shared.record("array-exit")
+end

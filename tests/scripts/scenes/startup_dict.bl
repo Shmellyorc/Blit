@@ -1,0 +1,18 @@
+import "shared.bl"
+
+options : any = nil
+
+fn enter(data : dict)
+    options = data
+    assert(options.items[0] == "game")
+    options.items[0] = "scene"
+    assert(options.alias[0] == "scene")
+    shared.record("dict-enter")
+    if options.fail then throw "startup failed" end
+end
+
+fn exit()
+    assert(options.alias[0] == "scene")
+    free(options)
+    shared.record("dict-exit")
+end

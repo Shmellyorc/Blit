@@ -85,6 +85,7 @@ typedef struct {
     const Module *module;
     const Symbol *callbacks[SCENE_CALLBACK_COUNT];
     Slot *globals;
+    Value startup;
     ObjectHandle *connections;
     size_t connection_count;
     size_t connection_capacity;
@@ -11538,6 +11539,8 @@ static unsigned native_temporary_collections(NativeId operation)
         return 1u << 1;
     case NATIVE_RESOURCE_PRELOAD:
         return 3; // image and sound paths
+    case NATIVE_SCENE_ADD:
+        return 1u << 5; // startup collection is copied before the call returns
     case NATIVE_ANIMATION_SET_CLIP:
         return (1u << 2) | (1u << 5);
     case NATIVE_ANIMATION_ADD:
@@ -11674,7 +11677,7 @@ static bool native_result(Vm *vm, NativeId native, bool ok)
 }
 
 static bool invoke_function(Vm *vm, Frame caller, Value value, const Function *fn, CallSite site,
-                            uint32_t destination, const Value *captured)
+                            uint32_t destination, const Value *captured, ArgumentAccess access)
 {
     Frame origin = caller;
     uint64_t scene = value_script_scene(value);
@@ -11704,7 +11707,7 @@ static bool invoke_function(Vm *vm, Frame caller, Value value, const Function *f
         --count;
     }
     if (!bind_arguments(vm, &caller, site, signature, count - fn->default_count, count,
-                        parameters, ARGUMENT_BORROW, captured)) {
+                        parameters, access, captured)) {
         pop_frame(vm, true);
         return false;
     }
@@ -11734,7 +11737,7 @@ static bool run_lifecycle_callback(Vm *vm, Frame caller, Value callable)
     ++vm->lifecycle_depth;
     ++vm->cleanup_depth;
     vm->lifecycle_debug_depth = debug_callback ? vm->cleanup_depth : 0;
-    bool ok = invoke_function(vm, caller, callable, fn, (CallSite){0}, NO_INDEX, NULL) &&
+    bool ok = invoke_function(vm, caller, callable, fn, (CallSite){0}, NO_INDEX, NULL, ARGUMENT_BORROW) &&
               execute_guarded(vm, 0, 0, false);
     if (ok && fiber->result.kind != VALUE_VOID) {
         if (fiber->result_frame) heap_unwind(&vm->heap, fiber->result_frame);
@@ -11952,7 +11955,7 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     if (fn->may_await && !awaited && !vm->cleanup_depth) {
         return spawn_function(vm, caller, value, fn, site, destination, captured);
     }
-    return invoke_function(vm, caller, value, fn, site, destination, captured);
+    return invoke_function(vm, caller, value, fn, site, destination, captured, ARGUMENT_BORROW);
 }
 
 static void wake_signal_waiter(Fiber *fiber, ObjectHandle signal, uint64_t when)
@@ -13289,7 +13292,7 @@ static bool scene_available(Vm *vm, const Frame *frame)
     return true;
 }
 
-static bool scene_attach(Vm *vm, const Frame *frame, const Slot *args, const Scene *previous,
+static bool scene_attach(Vm *vm, const Frame *frame, const Slot *args, Value startup, const Scene *previous,
                          Module *module, Program *stage, Value *result)
 {
     const Program *code = stage->root ? stage : vm->program;
@@ -13298,30 +13301,64 @@ static bool scene_attach(Vm *vm, const Frame *frame, const Slot *args, const Sce
     if (!program_scene_callbacks(code, module, callbacks, &diagnostic)) {
         return scene_diagnostic(vm, frame, &diagnostic);
     }
-    bool ok;
+    const Symbol *entry = callbacks[LIFECYCLE_ENTER];
+    const Function *enter = entry ? code->functions.data[entry->function] : NULL;
+    if (startup.kind != VALUE_VOID && (!enter || !enter->parameter_count)) {
+        return runtime_error(vm, frame, "scene.add: startup data requires a scene enter callback with one parameter");
+    }
+    if (startup.kind == VALUE_VOID && enter && enter->parameter_count > enter->default_count) {
+        return runtime_error(vm, frame, "scene.add: the scene enter callback requires startup data");
+    }
+    bool collection = startup.kind == VALUE_ARRAY || startup.kind == VALUE_DICT;
+    if (!collection && value_is_managed(startup)) {
+        return runtime_error(vm, frame, "scene.add: cannot pass a native resource as startup data");
+    }
+    if (startup.kind != VALUE_VOID) {
+        // Validate against the staged types before committing this scene's code.
+        Heap preview = vm->heap;
+        if (stage->root) preview.types = stage->types;
+        Type type = enter->parameters[0].type;
+        Value accepted;
+        const char *failure = heap_coerce(&preview, startup, type, &accepted);
+        if (failure) {
+            return vm_error(vm, frame, active_span(frame), "BL5001",
+                            "scene.add: enter expects %s startup data: %s", types_name(&preview.types, type), failure);
+        }
+    }
     Scene *scene = calloc(1, sizeof *scene);
     if (scene && module->global_count) {
         scene->globals = calloc(module->global_count, sizeof *scene->globals);
     }
-    if (!scene || (module->global_count && !scene->globals) ||
-        !reserve(&vm->scenes, &vm->scene_capacity, vm->scene_count + 1, sizeof *vm->scenes)) {
+    bool ok = scene && (!module->global_count || scene->globals) &&
+              reserve(&vm->scenes, &vm->scene_capacity, vm->scene_count + 1, sizeof *vm->scenes);
+    if (!ok) {
         vm_error(vm, frame, active_span(frame), "BL0001", "cannot allocate scene instance");
-        ok = false;
     } else {
-        ok = install_scene_code(vm, stage, frame);
+        scene->id = vm->last_frame + 1;
+        if (collection) {
+            Span span = active_span(frame);
+            AllocationSite site = {&frame->fn->module->source, span};
+            ok = check_heap(vm, frame, span, heap_copy_isolated(&vm->heap, startup, scene->id, site, &scene->startup));
+        } else {
+            scene->startup = startup;
+            value_retain(startup);
+        }
     }
+    ok = ok && install_scene_code(vm, stage, frame);
     if (!ok) {
         if (scene) {
+            if (scene->id) heap_unwind(&vm->heap, scene->id);
+            value_release(scene->startup);
             free(scene->globals);
             free(scene);
         }
         return false;
     }
+    vm->last_frame = scene->id;
     scene->module = module;
     for (size_t i = 0; i < SCENE_CALLBACK_COUNT; ++i) {
         scene->callbacks[i] = callbacks[i];
     }
-    scene->id = ++vm->last_frame;
     scene->layer = args[1].bound ? args[1].value.as.integer : previous ? previous->layer : 0;
     scene->active = args[2].bound ? args[2].value.as.boolean : !previous || previous->active;
     scene->visible = args[3].bound ? args[3].value.as.boolean : !previous || previous->visible;
@@ -13333,7 +13370,7 @@ static bool scene_attach(Vm *vm, const Frame *frame, const Slot *args, const Sce
     return true;
 }
 
-static bool xpack_add_scene(Vm *vm, const Frame *frame, int64_t id, const Slot *args,
+static bool xpack_add_scene(Vm *vm, const Frame *frame, int64_t id, const Slot *args, Value startup,
                             const Scene *previous, Value *result)
 {
     XPack *pack = xpack_find(&vm->xpacks, id);
@@ -13347,7 +13384,7 @@ static bool xpack_add_scene(Vm *vm, const Frame *frame, int64_t id, const Slot *
     if (pack->module_count) {
         Module *module = xpack_module(vm->program, pack->first_module, pack->module_count, path);
         Program stage = {0};
-        return module ? scene_attach(vm, frame, args, previous, module, &stage, result) :
+        return module ? scene_attach(vm, frame, args, startup, previous, module, &stage, result) :
                         runtime_error(vm, frame, "scene is absent from the XPack");
     }
     Program expansion = {0}, stage = {0};
@@ -13365,7 +13402,7 @@ static bool xpack_add_scene(Vm *vm, const Frame *frame, int64_t id, const Slot *
     if (!ok) {
         scene_diagnostic(vm, frame, &diagnostic);
     } else {
-        ok = scene_attach(vm, frame, args, previous, module, &stage, result);
+        ok = scene_attach(vm, frame, args, startup, previous, module, &stage, result);
     }
     if (ok) {
         pack->first_module = first;
@@ -13376,13 +13413,14 @@ static bool xpack_add_scene(Vm *vm, const Frame *frame, int64_t id, const Slot *
     return ok;
 }
 
-static bool scene_add(Vm *vm, const Frame *frame, const Slot *args, const Scene *previous, Value *result)
+static bool scene_add(Vm *vm, const Frame *frame, const Slot *args, Value startup, const Scene *previous,
+                      Value *result)
 {
     if (!scene_available(vm, frame)) {
         return false;
     }
     if (frame->fn->module->pack) {
-        return xpack_add_scene(vm, frame, frame->fn->module->pack, args, previous, result);
+        return xpack_add_scene(vm, frame, frame->fn->module->pack, args, startup, previous, result);
     }
     Program stage = {0};
     Module *module = NULL;
@@ -13398,7 +13436,7 @@ static bool scene_add(Vm *vm, const Frame *frame, const Slot *args, const Scene 
     if (!ok) {
         scene_diagnostic(vm, frame, &diagnostic);
     } else {
-        ok = scene_attach(vm, frame, args, previous, module, &stage, result);
+        ok = scene_attach(vm, frame, args, startup, previous, module, &stage, result);
     }
     program_destroy(&stage);
     return ok;
@@ -13520,7 +13558,7 @@ static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const S
 {
     if (operation == NATIVE_XPACK_ADD_SCENE) {
         return scene_available(vm, frame) &&
-               xpack_add_scene(vm, frame, args[0].value.as.integer, args + 1, NULL, result);
+               xpack_add_scene(vm, frame, args[0].value.as.integer, args + 1, (Value){0}, NULL, result);
     }
     if (operation == NATIVE_XPACK_UNMOUNT) {
         const char *error = xpack_unmount(&vm->xpacks, &vm->vfs, args[0].value.as.integer);
@@ -13994,7 +14032,8 @@ static bool native_steam(Vm *vm, const Frame *frame, NativeId op, const Slot *ar
     }
 }
 
-static bool run_scene_code(Vm *vm, Frame caller, Scene *scene, uint32_t index, bool delta, double seconds)
+static bool run_scene_code(Vm *vm, Frame caller, Scene *scene, uint32_t index,
+                           Value argument, ArgumentAccess access)
 {
     const Function *fn = vm->program->functions.data[index];
     if (fn->may_await) {
@@ -14008,13 +14047,15 @@ static bool run_scene_code(Vm *vm, Frame caller, Scene *scene, uint32_t index, b
     }
     size_t frames = vm->fiber->frames.count;
     size_t scopes = vm->fiber->scopes.count;
-    CallArgument argument = {.span = active_span(&caller)};
-    CallSite site = {.arguments = &argument, .count = delta ? 1 : 0};
-    Value dt = {.kind = VALUE_FLOAT, .as.decimal = seconds};
+    CallArgument location = {.span = active_span(&caller)};
+    CallSite site = {.arguments = &location, .count = argument.kind != VALUE_VOID};
     caller.scene = scene;
     Value callable = value_scene_function(index, scene ? scene->id : 0);
-    bool ok = invoke_function(vm, caller, callable, fn, site, NO_INDEX, delta ? &dt : NULL) &&
-              execute_guarded(vm, frames, scopes, false);
+    bool ok = invoke_function(vm, caller, callable, fn, site, NO_INDEX, &argument, access);
+    if (ok && access == ARGUMENT_SHARE) {
+        ok = check_heap(vm, &caller, location.span, heap_lifecycle_complete(&vm->heap, argument));
+    }
+    ok = ok && execute_guarded(vm, frames, scopes, false);
     if (!ok) {
         save_trace(vm);
         while (vm->fiber->frames.count > frames) {
@@ -14033,8 +14074,13 @@ static bool run_scene_code(Vm *vm, Frame caller, Scene *scene, uint32_t index, b
 static bool call_scene(Vm *vm, Frame caller, Scene *scene, size_t role, double seconds)
 {
     const Symbol *callback = scene->callbacks[role];
-    return !callback || run_scene_code(vm, caller, scene, callback->function,
-                                      role == LIFECYCLE_UPDATE || role == LIFECYCLE_FIXED_UPDATE, seconds);
+    if (!callback) return true;
+    if (role == LIFECYCLE_ENTER && scene->startup.kind != VALUE_VOID) {
+        return run_scene_code(vm, caller, scene, callback->function, scene->startup, ARGUMENT_SHARE);
+    }
+    bool delta = role == LIFECYCLE_UPDATE || role == LIFECYCLE_FIXED_UPDATE;
+    Value argument = delta ? (Value){VALUE_FLOAT, {.decimal = seconds}} : (Value){0};
+    return run_scene_code(vm, caller, scene, callback->function, argument, ARGUMENT_BORROW);
 }
 
 static bool initialize_shared_module(Vm *vm, Frame caller, const Module *module)
@@ -14057,7 +14103,7 @@ static bool initialize_shared_module(Vm *vm, Frame caller, const Module *module)
     }
     if (ok) {
         size_t pending = vm->pending.count;
-        ok = run_scene_code(vm, caller, NULL, module->initializer, false, 0);
+        ok = run_scene_code(vm, caller, NULL, module->initializer, (Value){0}, ARGUMENT_BORROW);
         if (ok && !vm->exit_requested) ok = complete_shared_module(vm, caller, module);
         if (!ok || (vm->exit_requested && vm->module_states[index] != MODULE_READY)) {
             Fiber *origin = vm->fiber;
@@ -14092,12 +14138,15 @@ static bool enter_scene(Vm *vm, Frame caller, Scene *scene)
             return false;
         }
     }
-    if (!run_scene_code(vm, caller, scene, scene->module->initializer, false, 0)) {
+    if (!run_scene_code(vm, caller, scene, scene->module->initializer, (Value){0}, ARGUMENT_BORROW)) {
         return false;
     }
     scene->entered = !vm->exit_requested;
     scene->was_active = scene->active;
-    return !scene->entered || call_scene(vm, caller, scene, LIFECYCLE_ENTER, 0);
+    bool ok = !scene->entered || call_scene(vm, caller, scene, LIFECYCLE_ENTER, 0);
+    value_release(scene->startup);
+    scene->startup = (Value){0};
+    return ok;
 }
 
 static bool fiber_uses_scene(const Fiber *fiber, const Scene *scene)
@@ -14173,6 +14222,7 @@ static void retire_scene(Vm *vm, Frame caller, Scene *scene, bool run_exit)
         }
     }
     heap_unwind(&vm->heap, scene->id);
+    value_release(scene->startup);
     for (size_t i = 0; i < scene->module->global_count; ++i) {
         release_slot(&scene->globals[i]);
     }
@@ -14295,7 +14345,7 @@ static bool scene_compose_custom(Vm *vm, Frame frame, const Slot *args, Rect bou
     CallSite site = {arguments, sizeof arguments / sizeof *arguments};
     size_t frames = vm->fiber->frames.count;
     size_t scopes = vm->fiber->scopes.count;
-    bool ok = invoke_function(vm, frame, effect, fn, site, NO_INDEX, values) &&
+    bool ok = invoke_function(vm, frame, effect, fn, site, NO_INDEX, values, ARGUMENT_BORROW) &&
               execute_guarded(vm, frames, scopes, false);
     if (!ok) {
         save_trace(vm);
@@ -14368,14 +14418,14 @@ static bool scene_transition(Vm *vm, Frame frame, const Slot *args)
 static bool native_scene(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     switch (operation) {
-    case NATIVE_SCENE_ADD: return scene_add(vm, frame, args, NULL, result);
+    case NATIVE_SCENE_ADD: return scene_add(vm, frame, args, args[5].value, NULL, result);
     case NATIVE_SCENE_GET: return scene_get(vm, frame, value_string_text(args[0].value), result);
     case NATIVE_SCENE_REPLACE: {
         Scene *previous = find_scene(vm, args[0].value.as.scene);
         if (!previous || previous->retiring) {
             return runtime_error(vm, frame, "scene.replace: scene instance has been removed");
         }
-        if (!scene_add(vm, frame, args + 1, previous, result)) {
+        if (!scene_add(vm, frame, args + 1, (Value){0}, previous, result)) {
             return false;
         }
         previous->retiring = true;
@@ -14517,7 +14567,7 @@ static bool spawn_function(Vm *vm, Frame caller, Value value, const Function *fn
     record_fiber_origin(child, parent);
     vm->fiber = child;
     ++vm->startup_depth;
-    bool ok = invoke_function(vm, caller, value, fn, site, NO_INDEX, site.count ? arguments : NULL);
+    bool ok = invoke_function(vm, caller, value, fn, site, NO_INDEX, site.count ? arguments : NULL, ARGUMENT_BORROW);
     if (arguments != local) {
         free(arguments);
     }
@@ -14978,7 +15028,7 @@ static bool call_lifecycle(Vm *vm, Lifecycle role, double delta)
     CallSite site = {.arguments = &argument, .count = fn->parameter_count};
     Value parameter = {VALUE_FLOAT, {.decimal = delta}};
     vm->fiber = vm->foreground;
-    if (!invoke_function(vm, caller, value_function(symbol->function), fn, site, NO_INDEX, &parameter) ||
+    if (!invoke_function(vm, caller, value_function(symbol->function), fn, site, NO_INDEX, &parameter, ARGUMENT_BORROW) ||
         !execute_guarded(vm, 0, 0, false) ||
         (vm->foreground->waiting && !drive_scheduler(vm, vm->foreground, false))) {
         return false;

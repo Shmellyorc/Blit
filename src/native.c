@@ -1396,7 +1396,7 @@ static const ParameterInfo debug_entities_parameters[] = {
 static const ParameterInfo debug_performance_parameters[] = {GAME_PARAMETER("position", TYPE_VEC2)};
 static const ParameterInfo scene_add_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("layer", TYPE_INT), GAME_PARAMETER("active", TYPE_BOOL),
-    GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("input_enabled", TYPE_BOOL),
+    GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("input_enabled", TYPE_BOOL), GAME_PARAMETER("data", TYPE_ANY),
 };
 static const ParameterInfo xpack_mount_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("overlay", TYPE_BOOL),
@@ -2285,7 +2285,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PARTICLES_DRAWN] = {TEXT("drawn"), particles_parameters, 1, 1, TYPE_INT},
     [NATIVE_PARTICLES_COLLISION] = {TEXT("collision"), particles_collision_parameters, 1, 4, TYPE_VOID},
     [NATIVE_PARTICLES_TRAIL] = {TEXT("trail"), particles_trail_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_SCENE_ADD] = {TEXT("add"), scene_add_parameters, 1, 5, TYPE_SCENE},
+    [NATIVE_SCENE_ADD] = {TEXT("add"), scene_add_parameters, 1, 6, TYPE_SCENE},
     [NATIVE_SCENE_REPLACE] = {TEXT("replace"), scene_replace_parameters, 2, 6, TYPE_SCENE},
     [NATIVE_SCENE_REMOVE] = {TEXT("remove"), scene_handle_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_SCENE_CLEAR] = {TEXT("clear"), NULL, 0, 0, TYPE_VOID},

@@ -1,0 +1,6 @@
+throw "scene initializer failed"
+
+fn enter(items : array[string])
+    free(items)
+    assert(false, "enter ran after the initializer failed")
+end

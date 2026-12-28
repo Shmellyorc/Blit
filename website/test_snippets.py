@@ -42,6 +42,8 @@ def check(blit):
         (root / "enemy.bl").write_text("export health := 3\n")
         (root / "player.bl").write_bytes((DATA / "player.bl").read_bytes())
         (root / "ores.bl").write_text(file_example("language/imports-and-exports", "ores.bl"))
+        scene_source = file_example("interfaces/layered-scenes", "transition.bl")
+        (root / "transition.bl").write_text(scene_source)
         count = 0
         for folder in ["docs", "stdlib", "tools"]:
             for path in (OUT / folder).rglob("*.html"):
@@ -51,7 +53,8 @@ def check(blit):
                 for block in html.fromstring(path.read_text()).xpath(
                     '//pre[@aria-label="blit source"]/code'
                 ):
-                    script.write_text(block.text_content())
+                    source = block.text_content()
+                    script.write_text('import "./transition"\n' if source == scene_source else source)
                     run = subprocess.run([blit, "--check", script], capture_output=True, text=True)
                     assert not run.returncode and not run.stderr, (path, run.stderr)
                     count += 1

@@ -1,0 +1,5 @@
+import "shared.bl"
+
+fn enter(value : int = 9)
+    shared.record("value-{value}")
+end

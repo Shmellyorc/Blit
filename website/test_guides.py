@@ -63,6 +63,11 @@ def run(blit, source, root):
         (root / "menu.bl").write_text(file_example("interfaces/layered-scenes", "menu.bl"))
     if '"world.bl"' in source:
         (root / "world.bl").write_text(file_example("interfaces/layered-scenes", "world.bl"))
+    if '"scenes/transition.bl"' in source:
+        (root / "scenes").mkdir()
+        (root / "scenes/transition.bl").write_text(
+            file_example("interfaces/layered-scenes", "transition.bl")
+        )
     if "en.json" in source:
         page = html.parse(str(OUT / "docs" / VERSION / "interfaces/localization/index.html"))
         (catalog,) = page.xpath('//pre[@aria-label="json source"]/code')
@@ -166,6 +171,8 @@ def check(blit, match):
                 compile(source, key, "exec")
             if lang != "blit":
                 continue
+            if path.parent.name == "layered-scenes" and listing.xpath('.//button[@aria-label="Copy transition.bl"]'):
+                continue  # The host example runs this file as a scene.
             total += 1
             with tempfile.TemporaryDirectory() as tmp:
                 try:

@@ -168,7 +168,13 @@ bool program_callbacks(const Program *program, Module *module, const Symbol **ca
         }
         const Function *fn = program->functions.data[symbol->function];
         bool delta = role == LIFECYCLE_FIXED_UPDATE || role == LIFECYCLE_UPDATE;
-        if (fn->parameter_count != (uint32_t)delta) {
+        if (scene && role == LIFECYCLE_ENTER) {
+            if (fn->parameter_count > 1) {
+                diagnostic_set(diag, &module->source, symbol->span, "BL2002",
+                               "scene callback enter must take zero or one argument");
+                return false;
+            }
+        } else if (fn->parameter_count != (uint32_t)delta) {
             diagnostic_set(diag, &module->source, symbol->span, "BL2002",
                            "%s callback %s must take %u argument(s)", scene ? "scene" : "entry",
                            names[role], (unsigned)delta);

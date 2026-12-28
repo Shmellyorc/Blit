@@ -23,7 +23,7 @@ typedef enum {
     HEAP_UNCOPYABLE_TILE_WORLD, HEAP_UNCOPYABLE_ROOM_STREAM, HEAP_UNCOPYABLE_TILE_ROOM,
     HEAP_UNKNOWN_FIELD,
     HEAP_NO_DEFAULT,
-    HEAP_MUTATION_GUARDED, HEAP_LIFECYCLE_FAILED, HEAP_LIFECYCLE_REENTRY,
+    HEAP_MUTATION_GUARDED, HEAP_LIFECYCLE_FAILED, HEAP_LIFECYCLE_REENTRY, HEAP_EXTERNAL_BORROW,
 } HeapStatus;
 
 typedef struct {
@@ -279,6 +279,7 @@ HeapStatus heap_clear(Heap *heap, Value collection);
 HeapStatus heap_find(Heap *heap, Value collection, Value target, Value *key);
 HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,
                      AllocationSite site, Value *result);
+HeapStatus heap_copy_isolated(Heap *heap, Value collection, uint64_t frame, AllocationSite site, Value *result);
 void heap_begin_root_journal(Heap *heap, HeapRootJournal *journal, uint64_t after_frame, uint64_t after_scope);
 void heap_end_root_journal(Heap *heap, HeapRootJournal *journal);
 void heap_unwind(Heap *heap, uint64_t frame);

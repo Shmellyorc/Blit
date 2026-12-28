@@ -150,6 +150,19 @@ instance. HUD and overlay layers can stay in place. To animate the change,
 render the old and new views to separate canvases and composite them with
 `scene.transition`, as shown below.
 
+### Give a scene its startup data
+
+Pass `data` to `scene.add` for a scene that declares one parameter in
+`enter`. For example, queue a transition with
+`scene.add("scenes/transition.bl", layer = 100, data = ["scenes/game.bl", "scenes/hud.bl"])`.
+The transition can declare `fn enter(items : array[string])` and keep the
+array in a scene variable for later callbacks.
+
+Each queued instance owns a deep copy of the supplied collection. The caller
+can edit or free its own copy immediately. Nested owned values are copied and
+internal aliases keep their relationships. External managed borrows cause an
+error. Free the scene's copy when finished with it, for example in `exit`.
+
 ## Layered scenes / Canvas transitions
 
 ### Preview a wipe

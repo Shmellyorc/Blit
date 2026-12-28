@@ -761,7 +761,7 @@ particles	draw	function	void	emitter : particle_emitter
 particles	drawn	function	int	emitter : particle_emitter
 particles	collision	function	void	emitter : particle_emitter	?bounds : any	?mode : particle_collision_mode	?restitution : float
 particles	trail	function	void	emitter : particle_emitter	samples : int	?interval : float	?width : float
-scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
+scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool	?data : any
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance
 scene	clear	function	void
