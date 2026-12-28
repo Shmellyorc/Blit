@@ -156,7 +156,9 @@ Pass `data` to `scene.add` for a scene that declares one parameter in
 `enter`. For example, queue a transition with
 `scene.add("scenes/transition.bl", layer = 100, data = ["scenes/game.bl", "scenes/hud.bl"])`.
 The transition can declare `fn enter(items : array[string])` and keep the
-array in a scene variable for later callbacks.
+array in a scene variable for later callbacks. Assign `paths = items`
+inside `enter`. If you pass `items` to a helper, the helper borrows the
+array. Keep `paths` as the owner and call `free(paths)` in `exit`.
 
 Each queued instance owns a deep copy of the supplied collection. The caller
 can edit or free its own copy immediately. Nested owned values are copied and

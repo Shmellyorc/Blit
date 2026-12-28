@@ -1884,7 +1884,10 @@ scene.flush()
 ```
 
 In `scenes/transition.bl`, keep the owned array in a scene variable if later
-callbacks need it. Free the copy when finished with it.
+callbacks need it. Assign it directly in `enter` before calling a helper
+such as `set_scenes(items)`. A helper receives a borrow. Assigning that
+borrow to another variable does not transfer ownership, so only free
+the copy through the owning variable.
 
 ```blit transition.bl
 items : any = nil
