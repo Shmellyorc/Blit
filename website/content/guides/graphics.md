@@ -635,6 +635,47 @@ free(actor)
 free(clip)
 ```
 
+### Grade the world and keep the HUD in color
+
+Draw the world into a canvas, switch to the window and apply the color
+adjustments in one draw. Here the world fades to gray when the player
+runs out of oxygen. Drawing the warning light last keeps it red.
+
+```blit
+import blit
+import canvas
+import draw
+import math
+import window
+
+window.create(320, 180, "Oxygen warning")
+world := canvas.create(320, 180, canvas.resolution.FIXED)
+air := 1.0
+
+fn update(dt : number)
+    air = math.max(0, air - dt / 5)
+end
+
+fn draw()
+    draw.target(world)
+    draw.clear(#197eba)
+    draw.circle(vec2(160, 90), 24, #ffd052)
+    draw.target(nil)
+    blit.grade(world, rect(0, 0, 320, 180), saturation = air, brightness = 0.6 + air * 0.4)
+    draw.circle(vec2(12, 12), 5, #ff3322)
+end
+
+fn exit()
+    free(world)
+end
+```
+
+The call borrows the canvas, so you can reuse it next frame. Always switch
+targets before sampling it. You can also pass an image or animator to
+grade a single sprite. The controls run in a fixed order. Brightness,
+contrast, saturation and hue share one clamp before the RGBA mask, so
+bright areas can retain detail that separate passes would lose.
+
 ### Shift the hue
 
 Turn a red swatch green by rotating its hue by 120 degrees.

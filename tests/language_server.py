@@ -1207,6 +1207,7 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import "/lib/Rules.bl" as api\nprint(api.', 'score', '(7))'),
         ('import "/lib/Factories.bl" as lib\nitem := lib.model.', 'create', '(1, 2)\nfree(item)'),
         ('import math as calc\nprint(calc.', 'clamp', '(2, 0, 4))'),
+        ('import blit\nfn tint(img : image)\n    blit.', 'grade', '(img, rect(0, 0, 1, 1), hue = 120)\nend'),
         ('import math as calc\nprint(', 'calc', '.clamp(2, 0, 4))'),
         ('fn play(score : number)\n    print("🐟", ', 'score', ')\nend'),
         ('fn play() end\n', 'play', '()'),
@@ -1235,6 +1236,18 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             assert token in {item["label"] for item in items}, (code, cursor)
             for item in items:
                 check_edit(code, item, before, after, item["label"])
+
+    grade = ('import blit\nfn tint(img : image)\n'
+             '    blit.grade(img, rect(0, 0, 1, 1), mask = #ff000080, hue = 120)\nend')
+    assert replace(grade, revision) == []
+    revision += 1
+    hint = client.query("textDocument/signatureHelp", choose(source_uri, grade, 2, "mask = ", True))
+    assert hint["activeParameter"] == 6 and "image or canvas or animator" in hint["signatures"][0]["label"], hint
+    bad_grade = grade.replace("grade(img,", "grade(123,")
+    [diagnostic] = replace(bad_grade, revision)
+    revision += 1
+    assert diagnostic["code"] == "BL2001" and "expected image, canvas or animator" in diagnostic["message"], diagnostic
+    assert diagnostic["range"]["start"] == position(bad_grade, 2, "123"), diagnostic
 
     escaped_dir = library / "Scenes {🐟}"
     escaped_dir.mkdir()

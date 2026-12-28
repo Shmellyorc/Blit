@@ -469,6 +469,7 @@ blit	blur	function	void	source : image or canvas or animator	bounds : rect	?radi
 blit	shadow	function	void	source : image or canvas or animator	bounds : rect	?offset : vec2	?radius : int	?color : color
 blit	trail	function	void	?retention : float
 blit	patch	function	void	source : image or canvas or animator	patch : ninepatch	bounds : rect	?tint : color	?origin : vec2	?rotation : float
+blit	grade	function	void	source : image or canvas or animator	bounds : rect	?brightness : float	?contrast : float	?saturation : float	?hue : float	?mask : color
 physics	world	function	physics_world	?gravity : vec2	?pixels_per_meter : float	?automatic : bool
 physics	update	function	void	?seconds : float	?world : any
 physics	gravity	function	vec2	?world : any

@@ -575,6 +575,7 @@ rectangle. Source-pixel effects use the backing texture's raster coordinates eve
 | `blit.pixelate(source, bounds, block = vec2(2, 2))` | Samples the center of each source-pixel block. |
 | `blit.dissolve(source, bounds, amount, seed = 0, edge = 0, edge_color = #ffcc66)` | Uses stable seeded thresholds per source pixel. Amount zero draws every pixel and one dissolves every pixel. Edge width and color optionally tint the remaining border. |
 | `blit.dither(source, bounds, levels = 2, strength = 1)` | Quantizes each RGB channel to 2 through 256 levels with 4×4 ordered dithering. Strength ranges from zero through one. |
+| `blit.grade(source, bounds, brightness = 1, contrast = 1, saturation = 1, hue = 0, mask = #ffffffff)` | Combines the five color controls in one draw. Omitted controls preserve the original setting. Hue takes any finite angle in degrees. The other three numeric settings each range from zero through 64. |
 | `blit.brightness(source, bounds, amount)`, `blit.contrast(source, bounds, amount)`, `blit.saturation(source, bounds, amount)` | Multiply brightness, contrast about midpoint gray, or saturation relative to luminance. One preserves the original setting. Allowed multipliers range from zero through 64. |
 | `blit.hue(source, bounds, degrees)` | Rotates RGB colors around the neutral gray axis and clamps the result into the color gamut. |
 | `blit.channel_mask(source, bounds, mask)` | Multiplies each RGBA channel by its corresponding normalized value in the mask color. |
@@ -582,6 +583,15 @@ rectangle. Source-pixel effects use the backing texture's raster coordinates eve
 | `blit.blur(source, bounds, radius = 3)` | Applies a separable Gaussian blur to premultiplied pixels, with a source-pixel radius of 0 through 32. The draw includes the blur outside the original bounds. |
 | `blit.shadow(source, bounds, offset = vec2(3, 3), radius = 3, color = #00000080)` | Draws the blurred alpha as a colored shadow. Offset uses logical pixels. |
 | `blit.trail(retention = 0.85)` | Multiplies all premultiplied pixels in the target by the retention factor. Draw new pixels after fading the previous frame. The active clip limits the fade. |
+
+`blit.grade` applies brightness, contrast, saturation and hue in that order
+to straight RGB. It clamps the result once, then multiplies by the RGBA mask.
+Named argument order does not affect the result. Separate canvas passes can
+produce different colors because each pass clips and rounds its output.
+
+The source is borrowed and stays unchanged. To grade a whole scene, draw it
+to a canvas, switch targets, then grade the canvas. Draw the HUD afterward
+to preserve its colors. Sampling the active target raises an error.
 
 See [the animated blit showcase](../examples/blit_showcase.bl) for palette
 cycling, moving feathered clips, projection and wave deformation.

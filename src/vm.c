@@ -5008,28 +5008,39 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
     return texture_failure(vm, frame, operation, graphics_draw_texture(vm->graphics, source, map, &options));
 }
 
-static bool configure_tone(Vm *vm, const Frame *frame, NativeId operation, Value value, TextureDraw *options)
+static bool configure_tone(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, TextureDraw *options)
 {
     options->mode = TEXTURE_TONE;
     for (size_t i = 0; i < 4; ++i) {
         options->parameters[0][i] = 1;
         options->parameters[1][i] = 1;
     }
-    if (operation == NATIVE_BLIT_CHANNEL_MASK) {
-        texture_color(value.as.color, options->parameters[1], false);
-    } else if (operation == NATIVE_BLIT_HUE) {
-        if (!isfinite(value.as.decimal)) {
-            return texture_failure(vm, frame, operation, "hue rotation must be finite");
+    // The combined form follows the same channel order as the individual tone operations.
+    bool grade = operation == NATIVE_BLIT_GRADE;
+    for (unsigned i = 0; i < (grade ? 5u : 1u); ++i) {
+        const Slot *arg = &args[2 + i];
+        if (!arg->bound) continue;
+        NativeId setting = grade ? (NativeId)(NATIVE_BLIT_BRIGHTNESS + i) : operation;
+        if (setting == NATIVE_BLIT_CHANNEL_MASK) {
+            texture_color(arg->value.as.color, options->parameters[1], false);
+        } else if (setting == NATIVE_BLIT_HUE) {
+            if (!isfinite(arg->value.as.decimal)) {
+                return texture_failure(vm, frame, operation, "hue rotation must be finite");
+            }
+            double angle = fmod(arg->value.as.decimal, 360) * (3.14159265358979323846 / 180);
+            options->parameters[0][3] = (float)cos(angle);
+            options->parameters[2][0] = (float)sin(angle);
+        } else {
+            double amount = arg->value.as.decimal;
+            if (!(amount >= 0 && amount <= 64)) {
+                if (grade) {
+                    return vm_error(vm, frame, active_span(frame), "BL5001", "blit.grade: %s must be between 0 and 64",
+                                    natives[setting].name.data);
+                }
+                return texture_failure(vm, frame, operation, "tone multiplier must be between 0 and 64");
+            }
+            options->parameters[0][setting - NATIVE_BLIT_BRIGHTNESS] = (float)amount;
         }
-        double angle = fmod(value.as.decimal, 360) * (3.14159265358979323846 / 180);
-        options->parameters[0][3] = (float)cos(angle);
-        options->parameters[2][0] = (float)sin(angle);
-    } else {
-        double amount = value.as.decimal;
-        if (!(amount >= 0 && amount <= 64)) {
-            return texture_failure(vm, frame, operation, "tone multiplier must be between 0 and 64");
-        }
-        options->parameters[0][operation - NATIVE_BLIT_BRIGHTNESS] = (float)amount;
     }
     return true;
 }
@@ -5091,9 +5102,10 @@ static bool native_texture_filter(Vm *vm, const Frame *frame, NativeId operation
         a[1] = (float)strength;
         break;
     }
+    case NATIVE_BLIT_GRADE:
     case NATIVE_BLIT_BRIGHTNESS: case NATIVE_BLIT_CONTRAST: case NATIVE_BLIT_SATURATION:
     case NATIVE_BLIT_HUE: case NATIVE_BLIT_CHANNEL_MASK:
-        if (!configure_tone(vm, frame, operation, args[2].value, &options)) {
+        if (!configure_tone(vm, frame, operation, args, &options)) {
             return false;
         }
         break;
@@ -11074,7 +11086,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) {
         return native_texture(vm, frame, id, args);
     }
-    if (id >= NATIVE_BLIT_PIXELATE && id <= NATIVE_BLIT_TRAIL) {
+    if ((id >= NATIVE_BLIT_PIXELATE && id <= NATIVE_BLIT_TRAIL) || id == NATIVE_BLIT_GRADE) {
         return native_texture_filter(vm, frame, id, args);
     }
     if (id >= NATIVE_PHYSICS_WORLD && id <= NATIVE_PHYSICS_ADD_CHAIN) {
@@ -11509,7 +11521,7 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
                  operation == NATIVE_DRAW_TEXT || operation == NATIVE_LEGACY_DRAW_TEXT ||
                  operation == NATIVE_DRAW_POLYGON || operation == NATIVE_DRAW_ROUNDED_RECT ||
                  (operation >= NATIVE_BLIT_PUSH_RECT && operation <= NATIVE_BLIT_CLEAR_CLIPS) ||
-                 (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
+                 (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) || operation == NATIVE_BLIT_GRADE ||
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
                  operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||
                  (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES) ||

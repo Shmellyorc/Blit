@@ -304,6 +304,11 @@ blit.dither Mix nearby palette colors to approximate missing shades.
 blit.edge Width of the visible transition edge.
 blit.edge_color Color along the transition edge.
 blit.first Starting color or palette.
+blit.grade.brightness Brightness multiplier from 0 to 64. Defaults to 1.
+blit.grade.contrast Contrast multiplier about middle gray from 0 to 64. Defaults to 1.
+blit.grade.hue Hue rotation in degrees. Defaults to 0.
+blit.grade.mask RGBA multipliers applied after clamping. Defaults to opaque white.
+blit.grade.saturation Saturation multiplier from 0 to 64. Use 0 for grayscale or 1 for the original saturation.
 blit.inner Draw the outline inside the shape.
 blit.key Color to match in a color key mask.
 blit.left Width of the left border.

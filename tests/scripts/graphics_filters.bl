@@ -18,6 +18,44 @@ blit.contrast(ramp, rect(0, 5, 4, 1), 0)
 blit.dissolve(ramp, rect(0, 6, 4, 1), 0.5)
 blit.dissolve(ramp, rect(0, 7, 4, 1), 0.5, seed = 23)
 blit.dissolve(ramp, rect(0, 8, 4, 1), 1)
+
+// Compare every setting with its individual draw, then check the single-clamp order.
+grades := canvas.create(4, 10, canvas.resolution.FIXED)
+draw.target(grades)
+draw.clear(#00000000)
+blit.grade(ramp, rect(0, 0, 4, 1))
+blit.grade(ramp, rect(0, 1, 4, 1), hue = 480)
+blit.grade(ramp, rect(0, 2, 4, 1), saturation = 0)
+blit.grade(ramp, rect(0, 3, 4, 1), mask = #ff000080)
+blit.grade(ramp, rect(0, 4, 4, 1), brightness = 0.5)
+blit.grade(ramp, rect(0, 5, 4, 1), contrast = 0)
+blit.grade(ramp, rect(0, 6, 4, 1), saturation = 0, brightness = 2)
+blit.grade(ramp, rect(0, 7, 4, 1), 0.5, 2, 1, -240, #00ff0080)
+blit.push_rect(rect(1, 8, 2, 1))
+blit.grade(ramp, rect(0, 8, 4, 1), hue = 120)
+blit.pop_clip()
+blit.grade(ramp, rect(0, 9, 4, 1), brightness = 2, contrast = 0.5, mask = #80ffffff)
+try
+    blit.grade(grades, rect(-100, -100, 4, 1))
+    assert(false)
+catch message
+    assert(message == "blit.grade: cannot sample the active drawing target")
+end
+try
+    blit.grade(ramp, rect(0, 0, 4, 1), saturation = -0.1)
+    assert(false)
+catch message
+    assert(message == "blit.grade: saturation must be between 0 and 64")
+end
+try
+    blit.grade(ramp, rect(0, 0, 4, 1), contrast = 65)
+    assert(false)
+catch message
+    assert(message == "blit.grade: contrast must be between 0 and 64")
+end
+draw.target(surface)
+blit.grade(grades, rect(19, 0, 4, 10))
+free(grades)
 free(ramp)
 
 mid := image.create(4, 4, #808080)
@@ -89,6 +127,19 @@ assert(image.get_pixel(raster, 4, 14) == shadow)
 assert(image.get_pixel(raster, 0, 15) == #48bf84)
 assert(image.get_pixel(raster, 22, 14).a > 0)
 assert(image.get_pixel(raster, 8, 13) == #00000000)
+for x in 4 then
+    for y in 1..6 then
+        assert(image.get_pixel(raster, 19 + x, y) == image.get_pixel(raster, x, y))
+    end
+end
+assert(image.get_pixel(raster, 19, 0) == #ff0000)
+assert(image.get_pixel(raster, 19, 6) == #6c6c6c)
+assert(image.get_pixel(raster, 19, 7) == #00800080)
+assert(image.get_pixel(raster, 19, 8) == #00000000)
+assert(image.get_pixel(raster, 20, 8) == #0000ff)
+assert(image.get_pixel(raster, 21, 8) == #ff0000)
+assert(image.get_pixel(raster, 22, 8) == #00000000)
+assert(image.get_pixel(raster, 22, 9) == #80ffff)
 free(raster)
 free(surface)
 print("graphics_filters verified")

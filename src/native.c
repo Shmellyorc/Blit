@@ -738,6 +738,11 @@ static const ParameterInfo dither_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("levels", TYPE_INT),
     GAME_PARAMETER("strength", TYPE_FLOAT),
 };
+static const ParameterInfo grade_parameters[] = {
+    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT),
+    GAME_PARAMETER("brightness", TYPE_FLOAT), GAME_PARAMETER("contrast", TYPE_FLOAT),
+    GAME_PARAMETER("saturation", TYPE_FLOAT), GAME_PARAMETER("hue", TYPE_FLOAT), GAME_PARAMETER("mask", TYPE_COLOR),
+};
 static const ParameterInfo tone_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("amount", TYPE_FLOAT),
 };
@@ -1970,6 +1975,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_PIXELATE] = {TEXT("pixelate"), pixelate_parameters, 2, 3, TYPE_VOID},
     [NATIVE_BLIT_DISSOLVE] = {TEXT("dissolve"), dissolve_parameters, 3, 6, TYPE_VOID},
     [NATIVE_BLIT_DITHER] = {TEXT("dither"), dither_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_BLIT_GRADE] = {TEXT("grade"), grade_parameters, 2, 7, TYPE_VOID},
     [NATIVE_BLIT_BRIGHTNESS] = {TEXT("brightness"), tone_parameters, 3, 3, TYPE_VOID},
     [NATIVE_BLIT_CONTRAST] = {TEXT("contrast"), tone_parameters, 3, 3, TYPE_VOID},
     [NATIVE_BLIT_SATURATION] = {TEXT("saturation"), tone_parameters, 3, 3, TYPE_VOID},
@@ -2451,7 +2457,7 @@ bool native_draw_source_argument(NativeId id, uint32_t parameter)
 {
     if (parameter == 0) {
         return id == NATIVE_DRAW_BLIT || id == NATIVE_BLIT_PUSH_MASK || id == NATIVE_BLIT_PATCH ||
-               (id >= NATIVE_BLIT_REPEAT && id <= NATIVE_BLIT_SHADOW);
+               id == NATIVE_BLIT_GRADE || (id >= NATIVE_BLIT_REPEAT && id <= NATIVE_BLIT_SHADOW);
     }
     return parameter == 1 && id == NATIVE_BLIT_DISPLACE;
 }
@@ -2532,6 +2538,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
         {NATIVE_DRAW_CLEAR, NATIVE_DRAW_POLYGON, NATIVE_DRAW_ROUNDED_RECT},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
+        {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GRADE, NATIVE_BLIT_GRADE},
         {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},
         {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
         {NATIVE_CAMERA_CREATE, NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS},
