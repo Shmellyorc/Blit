@@ -7,6 +7,7 @@ import resource
 import runtime
 import text
 import tilemap
+import tween
 
 fn live_allocations() -> int
     stats := runtime.stats()
@@ -27,6 +28,44 @@ fn frame_event(name : string, frame : int)
 end
 
 initial := live_allocations()
+// A group copies the tracks. Inline arrays surrender only their anonymous children.
+delay := tween.wait(0.25)
+done := tween.finished(delay)
+group := tween.sequence(automatic = false, children = [
+    delay, tween.parallel([tween.wait(0.5), tween.wait(0.25)]), delay
+])
+assert(done == tween.finished(delay))
+free(delay)
+tween.play(group)
+tween.update(group, 1)
+assert(tween.status(group) == tween.state.FINISHED)
+free(group)
+assert(live_allocations() == initial)
+
+fn combine(track : tween) -> tween
+    return tween.parallel([track, tween.wait(0.125)])
+end
+
+tracks := [tween.wait(1)]
+copy := combine(tracks[0])
+free(copy)
+assert(tween.status(tracks[0]) == tween.state.IDLE)
+free(tracks)
+assert(live_allocations() == initial)
+
+prop := { x := 0.0 }
+move := tween.property(prop, "x", 1.0, 1)
+try
+    tween.parallel([move, tween.property(prop, "x", 2.0, 1)])
+    assert(false)
+catch issue
+    assert(issue == "tween.parallel: parallel tweens cannot overlap on the same property")
+end
+assert(tween.status(move) == tween.state.IDLE)
+free(move)
+free(prop)
+assert(live_allocations() == initial)
+
 sheet := image.create(8, 2, #ffffff)
 first := animation.create(sheet, 2, 2)
 second := animation.create(sheet, 2, 2)

@@ -11566,13 +11566,15 @@ static unsigned native_temporary_collections(NativeId operation)
     }
 }
 
-static Value registered_arguments(Vm *vm, const Frame *frame, CallSite site, const Value *captured)
+// These calls borrow named entries even when the enclosing array is a temporary.
+static Value borrowed_arguments(Vm *vm, const Frame *frame, NativeId operation, CallSite site, const Value *captured)
 {
-    Text name = natives[NATIVE_TILEMAP_REGISTER_ENTITY].parameters[3].name;
+    uint32_t parameter = operation == NATIVE_TILEMAP_REGISTER_ENTITY ? 3 : 0;
+    Text name = natives[operation].parameters[parameter].name;
     uint32_t positional = 0;
     for (uint32_t i = 0; i < site.count; ++i) {
         CallArgument arg = site.arguments[i];
-        if (arg.name.length ? text_equal(arg.name, name) : positional++ == 3) {
+        if (arg.name.length ? text_equal(arg.name, name) : positional++ == parameter) {
             return captured ? captured[i] : read_value(vm, frame, arg.reg);
         }
     }
@@ -11621,8 +11623,10 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         bool instantiate = native_id == NATIVE_TILEMAP_INSTANTIATE;
         ArgumentAccess access = native_id == NATIVE_FREE ? ARGUMENT_RELEASE :
             native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ? ARGUMENT_INSPECT : ARGUMENT_SHARE;
-        Value extra = native_id == NATIVE_TILEMAP_REGISTER_ENTITY ? registered_arguments(vm, caller, site, captured) :
-                                                                  (Value){.kind = VALUE_NIL};
+        bool borrows_entries = native_id == NATIVE_TILEMAP_REGISTER_ENTITY ||
+                               native_id == NATIVE_TWEEN_SEQUENCE || native_id == NATIVE_TWEEN_PARALLEL;
+        Value extra = borrows_entries ? borrowed_arguments(vm, caller, (NativeId)native_id, site, captured) :
+                                        (Value){.kind = VALUE_NIL};
         bool ok = (extra.kind != VALUE_ARRAY || check_heap(vm, caller, active_span(caller),
                     heap_borrow_temporary_arguments(&vm->heap, extra, caller->id, read_live_root, vm))) &&
                   bind_arguments(vm, caller, site, native->parameters, required, count, args, access, captured) &&

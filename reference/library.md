@@ -1112,6 +1112,12 @@ cancels the timeline.
 | `tween.status(tween) -> tween.state`, `tween.is_playing(tween) -> bool` | Read the current state or test whether it is playing. The states are `IDLE`, `PLAYING`, `PAUSED`, `FINISHED`, `CANCELED` and `STOPPED`. |
 | `tween.finished(tween) -> signal` | Returns a borrowed signal whose listeners receive `tween.state.FINISHED`, `CANCELED` or `STOPPED`. Store it in a variable before awaiting it. |
 
+Passing a child array directly, as in `tween.sequence([pause, tween.wait(0.2)])`,
+keeps the named tween `pause` with its owner. Blit releases the temporary
+array and the anonymous wait after copying the tracks. If you store the array
+in a variable first, the usual array ownership rules apply. Free that array
+when you are done with its children. Free the resulting timeline separately.
+
 Automatic timelines follow the scaled game clock unless `unscaled` is enabled.
 Completed sequence tracks apply their end values before the next tracks read
 their starting values. Deep copying a collection that owns a tween raises an

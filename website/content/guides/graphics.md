@@ -914,15 +914,17 @@ free(item)
 ### Wait before moving
 
 The first quarter second goes to the delay. The next quarter moves the item 20 units.
+The timeline copies the tracks. Blit releases the inline array and both
+anonymous tweens. You still own the timeline and its target.
 
 ```blit
 import tween
 
 item := { x := 0.0 }
-tracks := [tween.wait(0.25),
-    tween.property(item, "x", 80.0, 1)]
-line := tween.sequence(tracks, automatic = false)
-free(tracks)
+line := tween.sequence([
+    tween.wait(0.25),
+    tween.property(item, "x", 80.0, 1)
+], automatic = false)
 tween.play(line)
 tween.update(line, 0.5)
 print(item.x)
