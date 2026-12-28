@@ -663,9 +663,34 @@ static const char *glyph_bitmap(const FT_Bitmap *bitmap, int left, int top, doub
     return image_take_pixels((int)bitmap->width, (int)bitmap->rows, rgba, &result->image);
 }
 
+// Some FreeType builds can select a color strike but cannot decode its PNGs.
+// Use the same HarfBuzz font and pixel size as shaping, then cache the glyph
+// through the usual raster path. The blob owns the bytes until decoding ends.
+static const char *embedded_png(FontBacking *face, uint32_t index, FontGlyph *result)
+{
+    hb_blob_t *blob = hb_ot_color_glyph_reference_png(face->shaping, index);
+    unsigned length;
+    const char *data = hb_blob_get_data(blob, &length);
+    hb_glyph_extents_t bounds;
+    const char *failure = "FreeType could not load the requested glyph";
+    if (length >= 8 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8) &&
+        hb_font_get_glyph_extents(face->shaping, index, &bounds) && bounds.height < 0) {
+        Image *image = NULL;
+        failure = image_load(NULL, (FileBytes){.data = (uint8_t *)data, .count = length}, &image);
+        if (!failure) {
+            double scale = -(double)bounds.height / (64.0 * image_view(image).height);
+            *result = (FontGlyph){.image = image, .scale = scale,
+                                  .left = bounds.x_bearing / 64.0, .top = bounds.y_bearing / 64.0};
+        }
+    }
+    hb_blob_destroy(blob);
+    return failure;
+}
+
 static const char *rasterize(FontBacking *face, uint32_t index, int stroke, FontGlyph *result)
 {
     if (FT_Load_Glyph(face->face, index, FT_LOAD_DEFAULT | (stroke ? FT_LOAD_NO_BITMAP : FT_LOAD_COLOR))) {
+        if (!stroke && FT_HAS_COLOR(face->face)) return embedded_png(face, index, result);
         return "FreeType could not load the requested glyph";
     }
     FT_GlyphSlot slot = face->face->glyph;

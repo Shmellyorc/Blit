@@ -371,9 +371,12 @@ static const char *shape_bidi_run(LayoutState *state, SBRun run, size_t line_sta
         if (cached && cached->face && cached->codepoint == cp) {
             character = *cached;
         } else {
-            bool mark = combining(unicode, cp);
+            // Join controls shape the preceding font run even if another
+            // face supplies a nominal glyph for the control itself.
+            bool join = cp == 0x200c || cp == 0x200d;
+            bool mark = join || combining(unicode, cp);
             character = (CharacterCoverage){cp, hb_unicode_script(unicode, cp),
-                                            font_pick(state->font, cp, mark ? previous : NULL)};
+                                            join && previous ? previous : font_pick(state->font, cp, mark ? previous : NULL)};
             // Combining marks may use the font of the preceding character.
             if (cached && !mark) *cached = character;
         }

@@ -24,6 +24,11 @@ print(font.has_glyph(face, "ß"))
 free(face)
 ```
 
+To include color symbols, add a fallback with embedded PNG glyphs.
+Use white for the text color to preserve the original colors. A font
+can cover each character separately and still lack a joined symbol.
+Test the whole label with the same font list you will use in the game.
+
 ### Load a texture font
 
 Load a saved `.texturefont` with `font.load()` and pass the resulting font to

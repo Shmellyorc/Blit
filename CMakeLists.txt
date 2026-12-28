@@ -905,6 +905,9 @@ if(BUILD_TESTING)
             set_tests_properties(runtime_bundle PROPERTIES TIMEOUT 55)
         endif()
         if(BLIT_GPU_TESTS)
+            add_test(NAME color_font COMMAND ${Python3_EXECUTABLE} -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_font.py" $<TARGET_FILE:blit>)
+            set_tests_properties(color_font PROPERTIES TIMEOUT 30 LABELS gpu)
             add_test(NAME profiler.gpu COMMAND ${Python3_EXECUTABLE} -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/profiler.py" $<TARGET_FILE:blitprof> gpu "${CMAKE_CURRENT_SOURCE_DIR}")
             set_tests_properties(profiler.gpu PROPERTIES TIMEOUT 30 LABELS gpu)

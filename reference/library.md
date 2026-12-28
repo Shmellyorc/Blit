@@ -355,6 +355,12 @@ line at the point's x coordinate and the top of the block at its y
 coordinate. `CENTER` centers each line and puts the vertical center of
 the block at the point.
 
+For color emoji, add a font with embedded PNG glyphs as a fallback.
+Choose a face that covers the whole sequence. Join controls stay with
+the preceding face so a supported emoji sequence can form one glyph.
+White text preserves the original colors. Other text colors tint them.
+The primary face still sets the line height.
+
 The returned size includes character spacing and spacing between lines.
 It excludes outline, shadow and the extra room in the rectangle.
 Compare the measured height with the rectangle height to detect overflow.
