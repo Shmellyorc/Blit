@@ -13,6 +13,8 @@ void visibility_destroy(LightVisibility *view)
 {
     for (unsigned i = 0; i < 4; ++i) free(view->sides[i].data);
     free(view->scratch.data);
+    free(view->blockers.data);
+    free(view->blockers.points);
 }
 
 static bool room(LightSide *side, size_t count)
@@ -20,13 +22,11 @@ static bool room(LightSide *side, size_t count)
     return count <= side->capacity || reserve(&side->data, &side->capacity, count, sizeof *side->data);
 }
 
-const char *visibility_begin(LightVisibility *view, Vec2 center, double radius)
+static const char *reset_view(LightVisibility *view, Vec2 center, double radius)
 {
-    if (!(fabs(center.x) <= 1e9 && fabs(center.y) <= 1e9)) return "center exceeds the supported drawing range";
-    if (!(radius >= 0 && radius <= 1e6)) return "radius must be between 0 and 1000000";
     view->center = center;
     view->radius = radius;
-    view->blocked = !radius;
+    view->blocked = radius == 0;
     view->clipped = false;
     for (unsigned i = 0; i < 4; ++i) {
         LightSide *side = &view->sides[i];
@@ -34,6 +34,38 @@ const char *visibility_begin(LightVisibility *view, Vec2 center, double radius)
         side->data[0] = (LightSpan){-1, 1, 1, 1};
         side->count = 1;
     }
+    return NULL;
+}
+
+const char *visibility_begin(LightVisibility *view, Vec2 center, double radius)
+{
+    if (!(fabs(center.x) <= 1e9 && fabs(center.y) <= 1e9)) return "center exceeds the supported drawing range";
+    if (!(radius >= 0 && radius <= 1e6)) return "radius must be between 0 and 1000000";
+    view->blockers.reach = 0;
+    view->blockers.count = view->blockers.used = 0;
+    return reset_view(view, center, radius);
+}
+
+// Validate and copy the borrowed geometry once. No VM references survive
+// the call, even when a later blocker fails validation.
+void visibility_collect(LightVisibility *view, double shadow_radius)
+{
+    view->blockers.reach = fmax(view->radius, shadow_radius);
+}
+
+static const char *collect(LightVisibility *view, Rect box, const Vec2 *points, size_t count)
+{
+    LightBlockers *b = &view->blockers;
+    if (box.x > view->center.x + b->reach || box.x + box.width < view->center.x - b->reach ||
+        box.y > view->center.y + b->reach || box.y + box.height < view->center.y - b->reach) return NULL;
+    if (!reserve(&b->data, &b->capacity, b->count + 1, sizeof *b->data)) return no_space;
+    if (count) {
+        if (count > SIZE_MAX - b->used ||
+            !reserve(&b->points, &b->allocated, b->used + count, sizeof *b->points)) return no_space;
+        memcpy(b->points + b->used, points, count * sizeof *points);
+    }
+    b->data[b->count++] = (LightBlocker){box, b->used, count};
+    b->used += count;
     return NULL;
 }
 
@@ -175,12 +207,8 @@ static bool segment(LightVisibility *view, Vec2 a, Vec2 b)
     return true;
 }
 
-const char *visibility_rect(LightVisibility *view, Rect box)
+static const char *cast_rect(LightVisibility *view, Rect box)
 {
-    if (!(box.width > 0 && box.height > 0 && fabs(box.x) <= 1e9 && fabs(box.y) <= 1e9 &&
-          fabs(box.x + box.width) <= 1e9 && fabs(box.y + box.height) <= 1e9)) {
-        return "blockers require positive rectangles with corners in the drawing range";
-    }
     double x = box.x - view->center.x, y = box.y - view->center.y;
     double u = box.x + box.width - view->center.x, v = box.y + box.height - view->center.y;
     double r = view->radius;
@@ -202,17 +230,18 @@ const char *visibility_rect(LightVisibility *view, Rect box)
     return NULL;
 }
 
-const char *visibility_wall(LightVisibility *view, const Vec2 *points, size_t count)
+const char *visibility_rect(LightVisibility *view, Rect box)
 {
-    if (count == 2) {
-        Vec2 a = points[0], b = points[1];
-        if (!(fabs(a.x) <= 1e9 && fabs(a.y) <= 1e9 && fabs(b.x) <= 1e9 && fabs(b.y) <= 1e9) ||
-            (a.x == b.x && a.y == b.y)) return "blocker walls require two distinct points in the drawing range";
-    } else {
-        PolygonContour contour;
-        if (polygon_contour(points, count, 1e9, &contour) != POLYGON_OK)
-            return "blocker polygons require 3..128 points forming a simple polygon";
+    if (!(box.width > 0 && box.height > 0 && fabs(box.x) <= 1e9 && fabs(box.y) <= 1e9 &&
+          fabs(box.x + box.width) <= 1e9 && fabs(box.y + box.height) <= 1e9)) {
+        return "blockers require positive rectangles with corners in the drawing range";
     }
+    if (view->blockers.reach > 0) return collect(view, box, NULL, 0);
+    return cast_rect(view, box);
+}
+
+static const char *cast_wall(LightVisibility *view, const Vec2 *points, size_t count)
+{
     bool inside = false;
     Vec2 p = view->center;
     for (size_t i = 0; i < count && !view->blocked; ++i) {
@@ -225,4 +254,40 @@ const char *visibility_wall(LightVisibility *view, const Vec2 *points, size_t co
     }
     if (inside) view->blocked = true;
     return NULL;
+}
+
+const char *visibility_wall(LightVisibility *view, const Vec2 *points, size_t count)
+{
+    if (count == 2) {
+        Vec2 a = points[0], b = points[1];
+        if (!(fabs(a.x) <= 1e9 && fabs(a.y) <= 1e9 && fabs(b.x) <= 1e9 && fabs(b.y) <= 1e9) ||
+            (a.x == b.x && a.y == b.y)) return "blocker walls require two distinct points in the drawing range";
+    } else {
+        PolygonContour contour;
+        if (polygon_contour(points, count, 1e9, &contour) != POLYGON_OK)
+            return "blocker polygons require 3..128 points forming a simple polygon";
+    }
+    if (view->blockers.reach > 0) {
+        Vec2 lo = points[0], hi = points[0];
+        for (size_t i = 1; i < count; ++i) {
+            lo.x = fmin(lo.x, points[i].x);
+            lo.y = fmin(lo.y, points[i].y);
+            hi.x = fmax(hi.x, points[i].x);
+            hi.y = fmax(hi.y, points[i].y);
+        }
+        return collect(view, (Rect){lo.x, lo.y, hi.x - lo.x, hi.y - lo.y}, points, count);
+    }
+    return cast_wall(view, points, count);
+}
+
+const char *visibility_sample(LightVisibility *view, Vec2 center, double radius)
+{
+    const char *failure = reset_view(view, center, radius);
+    const LightBlockers *b = &view->blockers;
+    for (size_t i = 0; i < b->count && !failure && !view->blocked; ++i) {
+        const LightBlocker *shape = &b->data[i];
+        failure = shape->count ? cast_wall(view, b->points + shape->first, shape->count) :
+                                 cast_rect(view, shape->box);
+    }
+    return failure;
 }

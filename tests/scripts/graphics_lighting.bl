@@ -423,4 +423,85 @@ fn check_fans()
     free(field)
 end
 check_fans()
+
+// One SCREEN blend at half exposure. Blending a series of dim lights
+// separately would also darken the fully exposed side of the wall.
+fn check_soft()
+    field := canvas.create(128, 96, canvas.resolution.FIXED)
+    wall := [vec2(64.5, -100), vec2(64.5, 48.5)]
+    lamp := vec2(22.5, 48.5)
+    draw.target(field)
+    draw.clear(#405f92)
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.light(lamp, 170, #e0a040, falloff = 0, blockers = [wall], shadow_radius = 18)
+    frame := canvas.to_image(field)
+    assert(image.get_pixel(frame, 106, 10) == #405f92)
+    half := image.get_pixel(frame, 106, 48)
+    assert(half.r >= 147 and half.r <= 149 and half.g >= 144 and half.g <= 146)
+    assert(half.b >= 159 and half.b <= 161)
+    full := image.get_pixel(frame, 106, 90)
+    assert(full.r >= 231 and full.r <= 233 and full.g >= 194 and full.g <= 196)
+    free(frame)
+
+    // Applying the mask to each ray would round away this faint exposure.
+    draw.clear(#00000000)
+    veil := image.create(1, 1, #ffffff10)
+    blit.push_mask(veil, vec2(106, 48))
+    blit.light(lamp, 170, falloff = 0, blockers = [wall], shadow_radius = 18, shadow_samples = 255)
+    blit.pop_clip()
+    free(veil)
+    frame = canvas.to_image(field)
+    assert(image.get_pixel(frame, 106, 48).a == 8)
+    assert(image.get_pixel(frame, 107, 48).a == 0)
+    free(frame)
+
+    // The same disk straddles a solid edge. Covered samples contribute
+    // zero, even though the other half can still light the open side.
+    blit.blend(blit.blend_mode.REPLACE)
+    draw.clear(#000000)
+    solid := rect(22.5, 0, 20, 96)
+    blit.push_rect(rect(0, 20, 128, 60))
+    blit.light(lamp, 170, falloff = 0, shadow_samples = 255, blockers = [solid], shadow_radius = 18)
+    blit.pop_clip()
+    frame = canvas.to_image(field)
+    assert(image.get_pixel(frame, 0, 10) == #000000)
+    edge := image.get_pixel(frame, 0, 48)
+    assert(edge.r >= 124 and edge.r <= 131)
+    assert(image.get_pixel(frame, 106, 48) == #000000)
+    free(frame)
+
+    emit := blit.light
+    try
+        emit(lamp, 10, blockers = [wall], shadow_radius = interrupted_beam())
+        assert(false)
+    catch message
+        assert(message == "interrupted")
+    end
+    for i in 4 then
+        try
+            if i == 0 then blit.light(lamp, 8, blockers = [wall], shadow_radius = -1) end
+            if i == 1 then blit.light(lamp, 8, shadow_radius = 1000001) end
+            if i == 2 then blit.light(lamp, 8, shadow_samples = 0) end
+            if i == 3 then blit.light(lamp, 8, shadow_radius = 18, shadow_samples = 256) end
+            assert(false)
+        catch message
+            if i < 2 then
+                assert(message == "blit.light: shadow_radius must be between 0 and 1000000")
+            else
+                assert(message == "blit.light: shadow_samples must be between 1 and 255")
+            end
+        end
+    end
+    wall[1] = vec2(64.5, 96)
+    draw.clear(#102030)
+    emit(lamp, 170, falloff = 0, blockers = [wall], shadow_radius = 100, shadow_samples = 1)
+    free(wall)
+    frame = canvas.to_image(field)
+    assert(image.get_pixel(frame, 0, 48) == #ffffff)
+    assert(image.get_pixel(frame, 106, 48) == #102030)
+    free(frame)
+    draw.target(nil)
+    free(field)
+end
+check_soft()
 print("graphics_lighting verified")

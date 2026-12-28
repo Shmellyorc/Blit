@@ -326,7 +326,9 @@ blit.light.direction Clockwise angle in degrees from the right. Defaults to 0.
 blit.light.spread Full cone angle in degrees from 0 through 360. Defaults to a circular light.
 blit.light.softness Fraction of each half of the beam to soften, from 0 through 1. Defaults to 0.
 blit.light.normals Optional canvas of world-space surface normals aligned with the drawing target.
-blit.light.blockers Optional array of rectangles, two-point walls or simple polygons in the same coordinates as the light. Casts hard shadows for this call.
+blit.light.blockers Optional array of rectangles, two-point walls or simple polygons in the same coordinates as the light. Casts shadows for this call.
+blit.light.shadow_radius Radius of the emitting disc in logical units from 0 through 1000000. Defaults to 0 for hard shadows.
+blit.light.shadow_samples Visibility samples across the disc from 1 through 255. Defaults to 64. One uses the center alone.
 blit.light.height Height above the surface in logical units, positive and at most 1000000. Requires normals.
 blit.sun.direction Clockwise angle in degrees from right toward the sun.
 blit.sun.elevation Degrees above the horizon, from 0 to 90. Defaults to 45.

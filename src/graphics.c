@@ -70,6 +70,7 @@ struct Canvas {
 struct Graphics {
     GraphicsMetrics *metrics;
     LightVisibility visibility;
+    GpuTarget shadow, shadow_spare;
     SDL_Window *window;
     SDL_DisplayID display;
     bool defer_close;
@@ -500,6 +501,8 @@ void graphics_destroy(Graphics *graphics)
         drop_window(graphics);
         release_surface(&graphics->filter.surface);
         release_surface(&graphics->filter_spare.surface);
+        gpu_texture_release(graphics->shadow.texture);
+        gpu_texture_release(graphics->shadow_spare.texture);
         atlas_destroy(&graphics->atlas);
         gpu_draw_destroy(&graphics->drawing);
         if (graphics->device) {
@@ -847,7 +850,7 @@ static bool prepare_indices(Graphics *graphics, size_t extra)
     return true;
 }
 
-static const char *flush_effect(Graphics *graphics, const float *effect)
+static const char *flush_effect(Graphics *graphics, const float *effect, GpuTexture *mask)
 {
     if (!graphics->vertex_count) {
         discard_batch(graphics);
@@ -876,7 +879,7 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
         return NULL;
     }
     GpuComposition composition = {
-        .clip = surface->clips ? surface->clips->texture : NULL,
+        .clip = mask ? mask : surface->clips ? surface->clips->texture : NULL,
         .backdrop = surface->blend >= BLEND_REPLACE ? surface->backdrop : NULL,
         .width = surface->width, .height = surface->height, .blend = surface->blend, .effect = effect,
         .scissor = surface->scissor_enabled || surface->clips ? &scissor : NULL,
@@ -899,7 +902,7 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
 
 static const char *flush_batch(Graphics *graphics)
 {
-    return flush_effect(graphics, NULL);
+    return flush_effect(graphics, NULL, NULL);
 }
 
 static const char *finish_draw(Graphics *graphics, const RenderSurface *surface)
@@ -1587,7 +1590,7 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
         graphics->vertices[i] = vertex;
     }
     graphics->vertex_count = count;
-    failure = flush_effect(graphics, &effect[0][0]);
+    failure = flush_effect(graphics, &effect[0][0], NULL);
     if (failure) {
         discard_batch(graphics);
     }
@@ -1617,11 +1620,17 @@ static const char *reserve_light(Graphics *graphics, RenderSurface *surface, Can
     return reserve_batch(graphics, count, input.texture, normals && graphics_target_linear(graphics), slot);
 }
 
-static const char *submit_light(Graphics *graphics, RenderSurface *surface, const GpuVertex vertices[4])
+static const char *submit_light(Graphics *graphics, RenderSurface *surface, const GpuVertex vertices[4],
+                                GpuTexture *mask)
 {
     GpuVertex quad[] = {vertices[0], vertices[1], vertices[2], vertices[0], vertices[2], vertices[3]};
     memcpy(graphics->vertices + graphics->vertex_count, quad, sizeof quad);
     graphics->vertex_count += 6;
+    if (mask) {
+        const char *failure = flush_effect(graphics, NULL, mask);
+        if (failure) discard_batch(graphics);
+        return failure;
+    }
     return finish_draw(graphics, surface);
 }
 
@@ -1651,7 +1660,7 @@ const char *graphics_draw_sun(Graphics *graphics, double direction, double eleva
         vertices[i].source = normals ? DRAW_LIT_SUN | slot : DRAW_SUN;
         memcpy(vertices[i].bounds, profile, sizeof profile);
     }
-    return submit_light(graphics, surface, vertices);
+    return submit_light(graphics, surface, vertices, NULL);
 }
 
 LightVisibility *graphics_visibility(Graphics *graphics)
@@ -1746,6 +1755,157 @@ static void light_fan(Graphics *graphics, const LightFan *fan, const LightVisibi
     graphics->indexed_vertices = graphics->vertex_count;
 }
 
+static const char *shadow_pass(Graphics *graphics, GpuTarget *target, const SDL_Rect *clip,
+                               GpuTexture *intersect, const GpuMesh *mesh)
+{
+    const char *failure = reserve_command_draws(graphics, 1);
+    if (failure) return failure;
+    GpuComposition composition = {
+        .width = target->width, .height = target->height, .scissor = clip,
+        .coverage = intersect ? COVERAGE_INTERSECT : COVERAGE_SUM, .clip = intersect,
+    };
+    if (!gpu_draw_triangles(&graphics->drawing, graphics->commands, *target, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                            NULL, 0, false, &composition, mesh)) return gpu_error(graphics);
+    target->clear = false;
+    if (graphics->drawing.metrics) ++graphics->drawing.metrics->batches;
+    return NULL;
+}
+
+static const char *shadow_batch(Graphics *graphics, GpuTarget *target, const SDL_Rect *clip)
+{
+    GpuMesh mesh = {
+        .vertices = graphics->vertices, .count = (Uint32)graphics->vertex_count,
+        .indices = graphics->indices, .index_count = (Uint32)graphics->index_count,
+    };
+    const char *failure = shadow_pass(graphics, target, clip, NULL, &mesh);
+    discard_batch(graphics);
+    return failure;
+}
+
+static const char *shadow_quad(Graphics *graphics, GpuTarget *target, const SDL_Rect *clip,
+                               GpuTexture *intersect, unsigned weight)
+{
+    GpuVertex quad[6];
+    const Vec2 corners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+    for (unsigned i = 0; i < 6; ++i)
+        quad[i] = gpu_vertex(corners[i], 0.5f, 0.5f, 1, 1, 0xffffff00u | weight);
+    GpuMesh mesh = {.vertices = quad, .count = 6};
+    return shadow_pass(graphics, target, clip, intersect, &mesh);
+}
+
+// Each ray runs from a disk sample to a receiver inside the original light.
+// Enlarge the visibility square, but keep the final shading profile centered.
+static const char *shadow_coverage(Graphics *graphics, RenderSurface *surface, const LightDraw *light,
+                                   const Vec2 corners[4], GpuTexture **mask, bool *visible)
+{
+    SDL_Rect clip = drawing_clip(graphics, surface);
+    double left = corners[0].x, top = corners[0].y, right = left, bottom = top;
+    for (size_t i = 1; i < 4; ++i) {
+        left = fmin(left, corners[i].x);
+        right = fmax(right, corners[i].x);
+        top = fmin(top, corners[i].y);
+        bottom = fmax(bottom, corners[i].y);
+    }
+    int w = surface->width, h = surface->height;
+    int x = scissor_edge(left - 1, w), y = scissor_edge(top - 1, h);
+    clip = intersect_clip(clip, (SDL_Rect){x, y, scissor_edge(right + 1, w) - x, scissor_edge(bottom + 1, h) - y});
+    if (!clip.w || !clip.h) {
+        *visible = false;
+        return NULL;
+    }
+    const char *failure = flush_batch(graphics);
+    if (!failure) failure = ensure_surface(graphics, surface);
+    if (failure) return failure;
+    // Support alternating a lightmap and the main target without allocating
+    // per switch. Limit the additional RGBA8 texture to four MiB.
+    GpuTarget *target = &graphics->shadow;
+    if (target->width != w || target->height != h) {
+        const int spare_pixels = 1024 * 1024;
+        if (target->width * target->height <= spare_pixels) {
+            GpuTarget prior = *target;
+            *target = graphics->shadow_spare;
+            graphics->shadow_spare = prior;
+        } else if (w * h <= spare_pixels) {
+            target = &graphics->shadow_spare;
+        }
+    }
+    if (!target->texture || target->width != w || target->height != h) {
+        GpuTexture *texture = create_target_texture(graphics, w, h);
+        if (!texture) return gpu_error(graphics);
+        gpu_texture_release(target->texture);
+        *target = (GpuTarget){.texture = texture, .width = w, .height = h};
+    }
+    target->clear = true;
+    target->clear_color = (SDL_FColor){0};
+    LightVisibility *view = light->visibility;
+    unsigned count = light->shadow_samples, full = 0, total = 0;
+    double radius = light->radius + light->shadow_radius;
+    for (unsigned i = 0; i < count; ++i) {
+        // Round cumulative coverage to keep a fully visible lamp at exactly
+        // 255 even when count does not divide 255. Blocked samples still count.
+        unsigned cumulative = ((i + 1) * 255 + count / 2) / count;
+        unsigned weight = cumulative - total;
+        total = cumulative;
+        double angle = 0.26179938779914944 + i * 2.39996322972865332;
+        double r = light->shadow_radius * sqrt((i + 0.5) / count);
+        Vec2 center = {light->center.x + r * cos(angle), light->center.y + r * sin(angle)};
+        failure = visibility_sample(view, center, radius);
+        if (failure) break;
+        if (view->blocked) continue;
+        if (!view->clipped) {
+            full += weight;
+            continue;
+        }
+        size_t triangles = light_triangles(view);
+        if (triangles > VERTEX_BATCH_LIMIT / 3) {
+            failure = "blockers exceed the light geometry limit";
+            break;
+        }
+        if (graphics->vertex_count + triangles + 1 > VERTEX_BATCH_LIMIT) {
+            failure = shadow_batch(graphics, target, &clip);
+            if (failure) break;
+        }
+        if (!reserve(&graphics->vertices, &graphics->vertex_capacity, graphics->vertex_count + triangles + 1,
+                     sizeof *graphics->vertices) || !prepare_indices(graphics, triangles * 3)) {
+            failure = "out of memory storing shadow geometry";
+            break;
+        }
+        Vec2 points[] = {center, {center.x + radius, center.y}, {center.x, center.y + radius}};
+        for (size_t j = 0; j < 3; ++j) {
+            if (graphics->transform.zoom != 0) points[j] = camera_world_to_screen(&graphics->transform, points[j]);
+            points[j] = raster_point(graphics, surface, points[j]);
+        }
+        LightFan fan = {
+            .center = gpu_vertex(points[0], 0, 0, w, h, 0xffffff00u | weight),
+            .origin = {2 * points[0].x / w - 1, 1 - 2 * points[0].y / h},
+            .x = {2 * (points[1].x - points[0].x) / w, 2 * (points[0].y - points[1].y) / h},
+            .y = {2 * (points[2].x - points[0].x) / w, 2 * (points[0].y - points[2].y) / h},
+        };
+        light_fan(graphics, &fan, view);
+    }
+    if (failure) {
+        discard_batch(graphics);
+        return failure;
+    }
+    if (full == 255) return NULL;
+    if (target->clear && !graphics->vertex_count && !full) {
+        *visible = false;
+        return NULL;
+    }
+    if (graphics->vertex_count) {
+        if (target->clear) {
+            target->clear_color = rgba(0xffffff00u | full);
+            full = 0;
+        }
+        failure = shadow_batch(graphics, target, &clip);
+    }
+    if (!failure && full) failure = shadow_quad(graphics, target, &clip, NULL, full);
+    // Intersect once, after accumulation, to retain low clip alpha values.
+    if (!failure && surface->clips) failure = shadow_quad(graphics, target, &clip, surface->clips->texture, 255);
+    *mask = target->texture;
+    return failure;
+}
+
 const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
 {
     if (!(fabs(light->center.x) <= 1e9 && fabs(light->center.y) <= 1e9)) {
@@ -1765,7 +1925,7 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
         const char *error = texture_source_error(graphics, (TextureSource){.canvas = light->normals});
         if (error) return error;
     }
-    if (!light->radius || !light->intensity || !light->spread || !(light->color & 255)) return NULL;
+    if (light->radius == 0 || light->intensity == 0 || light->spread == 0 || !(light->color & 255)) return NULL;
 
     // Use the sprite transform so the beam rotates and scales with its camera.
     if (light->visibility && light->visibility->blocked) return NULL;
@@ -1782,6 +1942,11 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
     uint32_t slot;
     size_t triangles = clipped ? light_triangles(light->visibility) : 0;
     if (triangles > VERTEX_BATCH_LIMIT / 3) return "blockers exceed the light geometry limit";
+    GpuTexture *mask = NULL;
+    if (light->visibility && light->visibility->blockers.count) {
+        failure = shadow_coverage(graphics, surface, light, corners, &mask, &visible);
+        if (failure || !visible) return failure;
+    }
     failure = reserve_light(graphics, surface, light->normals, clipped ? triangles + 1 : 6, &slot);
     if (failure) return failure;
 
@@ -1806,7 +1971,7 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
         vertex.bounds[3] = inner;
         vertices[i] = vertex;
     }
-    if (!clipped) return submit_light(graphics, surface, vertices);
+    if (!clipped) return submit_light(graphics, surface, vertices, mask);
 
     // Keep the visibility square in world axes. Rotate only the beam coordinates.
     LightFan fan = {

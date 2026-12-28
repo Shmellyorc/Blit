@@ -4946,6 +4946,8 @@ static bool light_blockers(Vm *vm, const Frame *frame, LightDraw *light, Value a
     if (!count) return true;
     LightVisibility *view = graphics_visibility(vm->graphics);
     const char *error = visibility_begin(view, light->center, light->radius);
+    if (!error && light->shadow_samples > 1 && light->shadow_radius > 0)
+        visibility_collect(view, light->shadow_radius);
     for (size_t i = 0; i < count && !error; ++i) {
         Value shape;
         if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, array, i, &shape))) return false;
@@ -4988,7 +4990,14 @@ static bool native_light(Vm *vm, const Frame *frame, NativeId id, const Slot *ar
                                                                elevation, color, intensity, normals));
     }
     if (args[9].bound && !normals) return texture_failure(vm, frame, id, "height requires a normal canvas");
+    double radius = args[11].bound ? args[11].value.as.decimal : 0;
+    int64_t samples = args[12].bound ? args[12].value.as.integer : 64;
+    if (!(radius >= 0 && radius <= 1e6))
+        return texture_failure(vm, frame, id, "shadow_radius must be between 0 and 1000000");
+    if (samples < 1 || samples > 255)
+        return texture_failure(vm, frame, id, "shadow_samples must be between 1 and 255");
     LightDraw light = {
+        .shadow_radius = radius, .shadow_samples = (unsigned)samples,
         .center = args[0].value.as.vec2, .radius = args[1].value.as.decimal,
         .color = args[2].bound ? args[2].value.as.color : UINT32_MAX,
         .intensity = args[3].bound ? args[3].value.as.decimal : 1,

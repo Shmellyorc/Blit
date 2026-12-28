@@ -120,7 +120,7 @@ void gpu_draw_destroy(GpuDraw *draw)
     if (!device) {
         return;
     }
-    for (size_t i = 0; i <= BLEND_REPLACE; ++i) {
+    for (size_t i = 0; i < sizeof draw->targets / sizeof draw->targets[0]; ++i) {
         if (draw->targets[i].pipeline) {
             SDL_ReleaseGPUGraphicsPipeline(device, draw->targets[i].pipeline);
         }
@@ -181,6 +181,15 @@ static SDL_GPUGraphicsPipeline *create_pipeline(GpuDraw *draw, SDL_GPUTextureFor
             .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
         },
     };
+    if (blend == COVERAGE_SUM) {
+        color.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    } else if (blend == COVERAGE_INTERSECT) {
+        color.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+        color.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+        color.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+        color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+    }
     SDL_GPUGraphicsPipelineCreateInfo info = {
         .vertex_shader = draw->vertex_shader, .fragment_shader = draw->fragment_shader,
         .vertex_input_state = {
@@ -268,6 +277,7 @@ static bool draw_sdl_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, Gp
 {
     unsigned blend = composition ? composition->blend : BLEND_ALPHA;
     unsigned pipeline_mode = blend >= BLEND_REPLACE ? BLEND_REPLACE : blend;
+    if (composition && composition->coverage) pipeline_mode = composition->coverage;
     GpuDrawPipeline *slot = presenting ? &draw->presentation : &draw->targets[pipeline_mode];
     if (!slot->pipeline || slot->format != format) {
         SDL_GPUGraphicsPipeline *pipeline = create_pipeline(draw, format, pipeline_mode);

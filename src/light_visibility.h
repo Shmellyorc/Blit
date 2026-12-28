@@ -15,6 +15,20 @@ typedef struct {
 } LightSide;
 
 typedef struct {
+    Rect box;
+    size_t first, count;
+} LightBlocker;
+
+typedef struct {
+    LightBlocker *data;
+    size_t count, capacity;
+    Vec2 *points;
+    size_t used, allocated;
+    double reach;
+} LightBlockers;
+
+typedef struct {
+    LightBlockers blockers;
     Vec2 center;
     double radius;
     bool blocked, clipped;
@@ -23,6 +37,8 @@ typedef struct {
 
 void visibility_destroy(LightVisibility *view);
 const char *visibility_begin(LightVisibility *view, Vec2 center, double radius);
+void visibility_collect(LightVisibility *view, double shadow_radius);
+const char *visibility_sample(LightVisibility *view, Vec2 center, double radius);
 const char *visibility_rect(LightVisibility *view, Rect box);
 const char *visibility_wall(LightVisibility *view, const Vec2 *points, size_t count);
 

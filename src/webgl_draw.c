@@ -296,7 +296,11 @@ bool webgl_draw_triangles(WebGlDraw *draw, GpuTarget target, const GpuDrawSource
         glDisable(GL_SCISSOR_TEST);
     }
     GpuBlend blend = composition ? composition->blend : BLEND_ALPHA;
-    if (blend >= BLEND_REPLACE) {
+    if (composition && composition->coverage) {
+        glEnable(GL_BLEND);
+        if (composition->coverage == COVERAGE_SUM) glBlendFunc(GL_ONE, GL_ONE);
+        else glBlendFunc(GL_ZERO, GL_SRC_ALPHA);
+    } else if (blend >= BLEND_REPLACE) {
         glDisable(GL_BLEND);
     } else {
         glEnable(GL_BLEND);

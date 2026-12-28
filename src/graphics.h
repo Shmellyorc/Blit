@@ -92,7 +92,9 @@ typedef struct {
     Vec2 center;
     double radius, intensity, falloff, direction, spread, softness, height;
     Canvas *normals;
-    const LightVisibility *visibility;
+    LightVisibility *visibility;
+    double shadow_radius;
+    unsigned shadow_samples;
     uint32_t color;
 } LightDraw;
 

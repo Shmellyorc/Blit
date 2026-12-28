@@ -48,12 +48,17 @@ typedef struct {
     bool linear;
 } GpuDrawSource;
 
+// Internal mask passes use the ordinary alpha shader with fixed-function
+// blend factors. Public blend modes keep their existing backdrop semantics.
+typedef enum { COVERAGE_NONE, COVERAGE_SUM = BLEND_REPLACE + 1, COVERAGE_INTERSECT } GpuCoverage;
+
 typedef struct {
     GpuTexture *clip;
     GpuTexture *backdrop;
     int width;
     int height;
     GpuBlend blend;
+    GpuCoverage coverage;
     const float *effect;
     const SDL_Rect *scissor;
 } GpuComposition;
@@ -103,7 +108,7 @@ struct GpuDraw {
     SDL_GPUTransferBuffer *image_upload;
     Uint32 buffer_capacity;
     Uint32 image_capacity;
-    GpuDrawPipeline targets[BLEND_REPLACE + 1];
+    GpuDrawPipeline targets[COVERAGE_INTERSECT + 1];
     GpuDrawPipeline presentation;
     uint64_t draw_calls;
     RenderMetrics *metrics;

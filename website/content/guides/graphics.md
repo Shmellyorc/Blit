@@ -734,7 +734,7 @@ fn draw()
     blit.light(vec2(224, 102), 68, #ff983f, intensity = 1.5)
     lamp := vec2(40, 90 + 24 * math.sin(seconds))
     blit.light(lamp, 272, #cbfaff, falloff = 1, spread = 60,
-               softness = 0.35, blockers = posts)
+               softness = 0.35, blockers = posts, shadow_radius = 6)
     draw.circle(lamp, 6, #ffffff)
     blit.blend(blit.blend_mode.ALPHA)
     draw.target(nil)
@@ -752,14 +752,24 @@ end
 
 As the searchlight moves, its shadow swings behind the post. Only the
 searchlight receives `posts`, so the warm lamp still lights the pier there.
-The shadow has a hard edge. The `softness` setting softens the outer edge
-of the beam.
+The searchlight has a six-unit lens radius. Its shadow is sharp near
+the post and spreads into a softer edge across the planks. Set
+`shadow_radius = 0` for a sharp shadow all the way across the pier.
+The `softness` setting controls the outer edge of the beam independently.
+
+For an animated effect, try `shadow_radius = 6 + 4 * math.sin(seconds)`.
+The circle of light keeps its reach as the shadow changes. Blit checks
+64 points across the lens by default. Try `shadow_samples = 16` for
+small lamps, or 128 for a close view of a slatted fence. More samples
+cost more drawing time. With too few, the shadow can show steps and a
+thin opening may let no light through.
 
 Pass blockers in the same world coordinates as the light. Draw the world
 and lights through the same camera, then reset it for the composite and
 draw the HUD afterward. A screen clip still uses target coordinates.
 Keep offscreen blockers if they stand between the lamp and the camera's
-view. A lamp inside or on a blocker goes dark.
+view. A hard light goes dark on contact. A soft light can still shine
+from the uncovered part of the lens.
 
 Each light borrows the array for the call. You can move a post by changing
 its rectangle before the next draw. For a thin fence, use an entry with
@@ -768,8 +778,11 @@ irregular building, use 3 to 128 points along its outline. Blit joins the
 last point to the first. Avoid crossing edges or repeating a vertex.
 
 Reuse both canvases. For a level with baked lighting, draw its lightmap
-over the ambient color before adding moving lights. Group lights that
-share a clip under `SCREEN` so they can draw in one batch.
+over the ambient color before adding moving lights. Group hard lights that
+share a clip under `SCREEN` so they can draw in one batch. Blit computes
+each soft light's shadow separately and blends that light once. Group
+draws by canvas when switching between large targets. Blit can reuse a
+second shadow texture up to 4 MiB, enough for a 1024 by 1024 canvas.
 
 ### Light a rotating sprite
 
