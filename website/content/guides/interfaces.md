@@ -29,6 +29,24 @@ Use white for the text color to preserve the original colors. A font
 can cover each character separately and still lack a joined symbol.
 Test the whole label with the same font list you will use in the game.
 
+### Add color symbols to a label
+
+Supply the path to an emoji font bundled with your game. The label font
+retains the fallback, so you can free the temporary handle right away.
+Keep the returned font for drawing and free it when the menu closes.
+
+```blit
+import font
+
+fn label_font(path : string) -> font
+    icons := font.load(path)
+    defer free(icons)
+    label := font.default()
+    font.add_fallback(label, icons)
+    return label
+end
+```
+
 ### Load a texture font
 
 Load a saved `.texturefont` with `font.load()` and pass the resulting font to

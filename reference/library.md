@@ -356,11 +356,11 @@ coordinate. `CENTER` centers each line and puts the vertical center of
 the block at the point.
 
 For color emoji, add a font with embedded PNG glyphs as a fallback.
-Choose a face that covers the whole sequence. For joined emoji, skin tones and emoji presentation selectors, Blit
-looks for one color face that covers the sequence. Join controls stay with
-the preceding face so a supported emoji sequence can form one glyph.
-White text preserves the original colors. Other text colors tint them.
-The primary face still sets the line height.
+For joined emoji, skin tones and emoji presentation selectors, Blit
+looks for one color face that covers the sequence. The face must also
+support the full combination for it to form a single glyph. Plain symbols
+use the usual font order. White text preserves the original colors.
+Other text colors tint them. The primary face still sets the line height.
 
 The returned size includes character spacing and spacing between lines.
 It excludes outline, shadow and the extra room in the rectangle.
@@ -383,8 +383,9 @@ signed distance fields for scalable glyphs.
 
 Texture font outlines use hard pixel edges with nearest filtering and
 smooth coverage with linear filtering. Scalable font outlines remain
-smooth. Shadows on texture fonts and color glyphs use the glyph alpha multiplied by
-the alpha in `shadow_color`, and follows the destination's sampling filter.
+smooth. Shadows on texture fonts and color glyphs use the RGB channels
+of `shadow_color`. The alpha of each glyph pixel multiplies the shadow
+alpha. Texture font shadows follow the destination's sampling filter.
 
 Text can be a string or an array of strings and dictionaries containing
 `text` and an optional `color`. HarfBuzz shapes each font and script run.
