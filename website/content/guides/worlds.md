@@ -546,6 +546,46 @@ Walkers with the same destination share a search. The grid refreshes it
 after an edit. Each step is a value you can keep. For separate trips to
 different destinations, use `find_into` to reuse a route array.
 
+### Follow a route from an exact position
+
+A scout stands near the lower edge of a cell. The cell below is a wall.
+The smoothed route connects two cell centers. If the scout heads straight
+to the second center, the shortcut crosses that wall.
+
+```blit
+import image
+import pathfinding as nav
+import tilemap as tiles
+
+map := tiles.create(3, 2, 16, 16)
+sheet := image.create(16, 16, #ffffff)
+tiles.add_tileset(map, sheet)
+free(sheet)
+tiles.set(map, 0, 1, 1)
+tiles.set_collision(map, 1)
+grid := tiles.build_navigation(map, diagonals = true)
+actor := vec2(2, 15)
+goal := vec2(42, 26)
+route := nav.find(grid, tiles.world_to_tile(map, actor), end = tiles.world_to_tile(map, goal), smooth = true)
+assert(count(route) == 2)
+a := tiles.tile_to_world(map, route[0], center = true)
+b := tiles.tile_to_world(map, route[1], center = true)
+assert(tiles.raycast(map, a, b) == nil)
+assert(tiles.raycast(map, actor, a) == nil and tiles.raycast(map, b, goal) == nil)
+hit := tiles.raycast(map, actor, b)
+assert(hit != nil and hit.cell == vec2(0, 1))
+print("actor", actor, "center route", a, b, "shortcut blocked", hit.cell, hit.position)
+free(hit)
+free(route)
+free(grid)
+free(map)
+```
+
+Move the scout from `actor` to `a`, then to `b` and finally to `goal`.
+This example checks a point moving through a layer where every occupied
+cell is a wall. In a game, check for an empty route before indexing it
+and allow extra space for a character with a collision shape.
+
 ## Geometry
 
 ### Hit-test a button

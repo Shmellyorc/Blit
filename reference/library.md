@@ -1844,6 +1844,13 @@ obstacles and corner rules permit them. Use the default for movement that
 needs every visited grid cell. `pathfinding.cost` always reports the
 weighted grid distance.
 
+Smoothed shortcuts connect **cell centers**. Convert each waypoint with
+`tilemap.tile_to_world` and pass `center = true`. For a point starting
+off center, visit the first center before following the route and move
+from the last center to the exact destination. Skipping the first center
+can cut through a blocked neighbor. A character with a physical radius
+also needs clearance around walls.
+
 ### Map-derived navigation
 
 `tilemap.build_navigation(map, rules = nil, area = nil, diagonals = false,
