@@ -111,6 +111,9 @@ rpc.arguments Omit for a call or notification with no arguments.
 steam.mount_workshop.key Omit for an unencrypted XPack.
 string.equals.ignore_case Defaults to false.
 tilemap.draw.background Defaults to false.
+tilemap.draw_normals.layer Defaults to -1 for all visible layers.
+tilemap.draw_normals.position Defaults to vec2(0, 0).
+tilemap.set_normals.sheet Omit to remove the pairing and use flat normals.
 time.start.seconds Omit to reuse the timer's duration.
 window.create.filter Defaults to window.filter.NEAREST.
 window.set_viewport.filter Omit to keep the current sampling mode.

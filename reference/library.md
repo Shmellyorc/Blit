@@ -1255,6 +1255,8 @@ the earliest created layer until you change the order.
 | `tilemap.layer(map, name)` | Return the zero-based index for an exact, case-sensitive layer name, or nil for a missing name. If names repeat, the first layer in draw order matches. |
 | `tilemap.set_layer(map, layer, visible, opacity, offset, tint)` | Changes only supplied options. Tint multiplies the layer artwork's RGBA channels and combines with opacity. |
 | `tilemap.add_tileset(map, sheet, tile_width, tile_height, margin = 0, spacing = 0, offset = vec2(0, 0)) -> int` | Returns the first new tile ID. Omitted tile dimensions take the map's cell size. Complete sheet cells are assigned consecutively in row-major order. The map keeps the original sheet pixels after edits to or release of the source image. |
+| `tilemap.set_normals(map, first_tile, sheet)` | Pair a tileset with a normal image. Pass the first ID from `tilemap.add_tileset` or the imported sheet's `first_tile`. Omit `sheet` to remove the pairing. |
+| `tilemap.draw_normals(map, position = vec2(0, 0), layer = -1)` | Draw world-space surface directions for the same visible tiles and image layers as `tilemap.draw`. Uses the active target and camera. Excludes the level background. Updates `tilemap.drawn`. |
 | `tilemap.set(map, x, y, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets a cell. Tile zero erases it. Rotation is clockwise in multiples of 90 degrees, applied after flips. |
 | `tilemap.get(map, x, y, layer = 0)`, `tilemap.cell(map, x, y, layer = 0)` | Return a tile ID or an owned dictionary with `tile`, `flip_x`, `flip_y`, and `diagonal`. For the packed transform, transpose first, then flip the indicated output axes. |
 | `tilemap.tile_to_world(map, tile, center = false)`, `tilemap.world_to_tile(map, world)` | Convert between local world pixels and logical cell coordinates. |
@@ -1389,6 +1391,34 @@ level has no background image. The returned image can be edited independently
 and remains usable after freeing the map. Free the image separately. Free the
 metadata snapshot once to release its nested arrays and dictionaries.
 The snapshot remains valid after freeing the source map.
+
+### Lighting tile layers
+
+Pair a normal sheet with the original artwork using the same image
+dimensions, margin, spacing and tile positions. As with `blit.normal`,
+RGB encodes the surface direction and `#8080ff` is flat. The tile artwork
+supplies coverage, even where the normal image is transparent. Layer tint
+affects coverage through alpha only. Opacity and overlapping placements
+follow the color pass. Unpaired tiles and image layers write flat normals
+using their own artwork's coverage. Empty cells leave the target alone.
+
+Use the Blit tile ID from `tilemap.add_tileset` or the matching sheet in
+`tilemap.info(map).tilesets`. Store the info snapshot and free it after
+reading the ID. Each image in a Tiled image collection is independent.
+For a placed image, get its Blit ID with `tilemap.get`. An interior tile
+of a sheet, a tile without artwork, or a size mismatch raises a runtime
+error and leaves the previous pairing intact. The map keeps a snapshot.
+Editing or freeing the supplied image is safe. Replacing the pairing,
+clearing it or freeing the map releases the map's reference.
+
+Draw color and normals at the same position, layer selection, camera and
+target size. Clear the normal canvas to opaque `#8080ff` to avoid masking
+the light a second time. The normal pass tracks flips, rotation, parallax,
+overlapping LDtk placements and the selected animation frame, including
+frames from other sheets. Paired automatic maps sample animation once per
+game frame. On a manual map, call `tilemap.advance` before both passes.
+For static scenery, keep both canvases until the visible contents change.
+Use separate canvases for layers that need independent lighting.
 
 ### Level backgrounds
 

@@ -103,6 +103,7 @@ typedef struct {
     bool distance_field;
     bool glyph;
     bool normal;
+    bool flat_normal;
     uint32_t tint;
     bool linear;
     bool has_filter;

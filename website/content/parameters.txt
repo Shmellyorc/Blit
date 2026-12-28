@@ -589,6 +589,10 @@ tilemap.build_collision.world Physics world to receive the new bodies.
 tilemap.collision Collision group to update.
 tilemap.corners Rule for diagonal moves around blocked corners.
 tilemap.entity One record returned by tilemap.entities.
+tilemap.draw_normals.layer Layer name or index to draw. Use -1 for all visible layers.
+tilemap.draw_normals.position World position of the map, matching the color pass.
+tilemap.set_normals.first_tile First Blit tile ID of the sheet or the tile ID of one image in a Tiled collection.
+tilemap.set_normals.sheet Matching normal image. RGB supplies direction and the tile artwork supplies alpha. The map keeps a snapshot.
 tilemap.finish End of the ray in world coordinates.
 tilemap.format Map format to read. AUTO detects it from the file.
 tilemap.frames Tile IDs to show in order.

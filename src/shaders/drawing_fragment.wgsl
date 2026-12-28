@@ -1297,130 +1297,140 @@ fn draw_fragment_inner(v_1 : vec4<f32>, v_2 : vec2<f32>, v_3 : vec4<f32>, v_4 : 
         let v_364 = v_56;
         var v_365 : vec4<f32>;
         if (((v_4 & 16u) != 0u)) {
-          let v_366 = v_364.w;
-          let v_367 = (128.0f * v_366);
-          let v_368 = ((v_364.xyz * 255.0f) - vec3<f32>(v_367, v_367, v_367));
-          var v_369 : vec3<f32>;
-          if ((dot(v_368, v_368) < 0.25f)) {
-            v_369 = vec3<f32>(0.0f, 0.0f, 1.0f);
-          } else {
-            v_369 = normalize(v_368);
+          var v_366 : vec4<f32>;
+          switch(0u) {
+            default: {
+              if (((v_4 & 128u) != 0u)) {
+                v_366 = (vec4<f32>(0.50196081399917602539f, 0.50196081399917602539f, 1.0f, 1.0f) * v_364.w);
+                break;
+              }
+              let v_367 = v_364.w;
+              let v_368 = (128.0f * v_367);
+              let v_369 = ((v_364.xyz * 255.0f) - vec3<f32>(v_368, v_368, v_368));
+              var v_370 : vec3<f32>;
+              if ((dot(v_369, v_369) < 0.25f)) {
+                v_370 = vec3<f32>(0.0f, 0.0f, 1.0f);
+              } else {
+                v_370 = normalize(v_369);
+              }
+              let v_371 = v_370;
+              var v_372 : vec3<f32>;
+              if (((v_4 & 4u) != 0u)) {
+                var v_373 : vec3<f32> = v_371;
+                v_373.x = -(v_371.x);
+                v_372 = v_373;
+              } else {
+                v_372 = v_371;
+              }
+              let v_374 = v_372;
+              var v_375 : vec3<f32>;
+              if (((v_4 & 8u) != 0u)) {
+                var v_376 : vec3<f32> = v_374;
+                v_376.y = -(v_374.y);
+                v_375 = v_376;
+              } else {
+                v_375 = v_374;
+              }
+              let v_377 = v_375;
+              let v_378 = v_377.x;
+              let v_379 = v_7.x;
+              let v_380 = v_377.y;
+              let v_381 = v_7.y;
+              let v_382 = (((vec3<f32>(vec2<f32>(((v_378 * v_379) - (v_380 * v_381)), ((v_378 * v_381) + (v_380 * v_379))).xy, v_377.z) * 127.0f) + vec3<f32>(128.0f)) * (v_367 * 0.0039215688593685627f));
+              v_366 = vec4<f32>(v_382.x, v_382.y, v_382.z, v_367);
+            }
           }
-          let v_370 = v_369;
-          var v_371 : vec3<f32>;
-          if (((v_4 & 4u) != 0u)) {
-            var v_372 : vec3<f32> = v_370;
-            v_372.x = -(v_370.x);
-            v_371 = v_372;
-          } else {
-            v_371 = v_370;
-          }
-          let v_373 = v_371;
-          var v_374 : vec3<f32>;
-          if (((v_4 & 8u) != 0u)) {
-            var v_375 : vec3<f32> = v_373;
-            v_375.y = -(v_373.y);
-            v_374 = v_375;
-          } else {
-            v_374 = v_373;
-          }
-          let v_376 = v_374;
-          let v_377 = v_376.x;
-          let v_378 = v_7.x;
-          let v_379 = v_376.y;
-          let v_380 = v_7.y;
-          let v_381 = (((vec3<f32>(vec2<f32>(((v_377 * v_378) - (v_379 * v_380)), ((v_377 * v_380) + (v_379 * v_378))).xy, v_376.z) * 127.0f) + vec3<f32>(128.0f)) * (v_366 * 0.0039215688593685627f));
-          v_365 = vec4<f32>(v_381.x, v_381.y, v_381.z, v_366);
+          v_365 = v_366;
         } else {
           v_365 = v_364;
         }
         v_13 = v_365;
       }
-      let v_382 = v_13;
-      var v_383 : bool;
+      let v_383 = v_13;
+      var v_384 : bool;
       if (!(v_12)) {
-        v_383 = (v_6 > 0.0f);
+        v_384 = (v_6 > 0.0f);
       } else {
-        v_383 = false;
+        v_384 = false;
       }
-      var v_384 : vec4<f32>;
-      if (v_383) {
-        let v_385 = smoothstep((0.50196081399917602539f - v_6), (0.50196081399917602539f + v_6), v_382.w);
-        v_384 = vec4<f32>(v_385, v_385, v_385, v_385);
+      var v_385 : vec4<f32>;
+      if (v_384) {
+        let v_386 = smoothstep((0.50196081399917602539f - v_6), (0.50196081399917602539f + v_6), v_383.w);
+        v_385 = vec4<f32>(v_386, v_386, v_386, v_386);
       } else {
-        v_384 = v_382;
+        v_385 = v_383;
       }
-      let v_386 = v_384;
-      var v_387 : f32;
+      let v_387 = v_385;
+      var v_388 : f32;
       if ((ClipOptions.clip_options.z > 0.0f)) {
-        v_387 = textureSampleLevel(clip_texture_image, clip_texture_sampler, v_10, 0.0f).w;
+        v_388 = textureSampleLevel(clip_texture_image, clip_texture_sampler, v_10, 0.0f).w;
       } else {
-        v_387 = 1.0f;
+        v_388 = 1.0f;
       }
-      let v_388 = v_387;
-      let v_389 = ((v_386 * v_3) * v_388);
-      let v_390 = u32(ClipOptions.clip_options.w);
-      if ((v_390 < 3u)) {
-        v_9 = v_389;
+      let v_389 = v_388;
+      let v_390 = ((v_387 * v_3) * v_389);
+      let v_391 = u32(ClipOptions.clip_options.w);
+      if ((v_391 < 3u)) {
+        v_9 = v_390;
         break;
       }
-      let v_391 = textureSampleLevel(backdrop_texture_image, backdrop_texture_sampler, v_10, 0.0f);
-      if ((v_390 == 3u)) {
-        var v_392 : bool;
+      let v_392 = textureSampleLevel(backdrop_texture_image, backdrop_texture_sampler, v_10, 0.0f);
+      if ((v_391 == 3u)) {
+        var v_393 : bool;
         if (v_12) {
-          v_392 = (v_386.w == 0.0f);
+          v_393 = (v_387.w == 0.0f);
         } else {
-          v_392 = false;
+          v_393 = false;
         }
-        if (v_392) {
-          v_9 = v_391;
+        if (v_393) {
+          v_9 = v_392;
           break;
         }
-        v_9 = (v_389 + (v_391 * (1.0f - v_388)));
+        v_9 = (v_390 + (v_392 * (1.0f - v_389)));
         break;
       }
-      let v_393 = v_391.xyz;
-      let v_394 = v_391.w;
-      let v_395 = max(v_394, 0.00000099999999747524f);
-      let v_396 = (v_393 / vec3<f32>(v_395, v_395, v_395));
-      let v_397 = v_389.xyz;
-      let v_398 = v_389.w;
-      let v_399 = max(v_398, 0.00000099999999747524f);
-      let v_400 = (v_397 / vec3<f32>(v_399, v_399, v_399));
-      var v_401 : vec3<f32>;
-      switch(v_390) {
+      let v_394 = v_392.xyz;
+      let v_395 = v_392.w;
+      let v_396 = max(v_395, 0.00000099999999747524f);
+      let v_397 = (v_394 / vec3<f32>(v_396, v_396, v_396));
+      let v_398 = v_390.xyz;
+      let v_399 = v_390.w;
+      let v_400 = max(v_399, 0.00000099999999747524f);
+      let v_401 = (v_398 / vec3<f32>(v_400, v_400, v_400));
+      var v_402 : vec3<f32>;
+      switch(v_391) {
         default: {
-          v_401 = mix(((v_396 * 2.0f) * v_400), (vec3<f32>(1.0f) - (((vec3<f32>(1.0f) - v_396) * 2.0f) * (vec3<f32>(1.0f) - v_400))), step(vec3<f32>(0.5f), v_396));
+          v_402 = mix(((v_397 * 2.0f) * v_401), (vec3<f32>(1.0f) - (((vec3<f32>(1.0f) - v_397) * 2.0f) * (vec3<f32>(1.0f) - v_401))), step(vec3<f32>(0.5f), v_397));
         }
         case 4u: {
-          v_401 = (v_396 * v_400);
+          v_402 = (v_397 * v_401);
         }
         case 5u: {
-          v_401 = clamp((v_396 + v_400), vec3<f32>(), vec3<f32>(1.0f));
+          v_402 = clamp((v_397 + v_401), vec3<f32>(), vec3<f32>(1.0f));
         }
         case 6u: {
-          v_401 = clamp((v_396 - v_400), vec3<f32>(), vec3<f32>(1.0f));
+          v_402 = clamp((v_397 - v_401), vec3<f32>(), vec3<f32>(1.0f));
         }
         case 7u: {
-          v_401 = min(v_396, v_400);
+          v_402 = min(v_397, v_401);
         }
         case 8u: {
-          v_401 = max(v_396, v_400);
+          v_402 = max(v_397, v_401);
         }
         case 9u: {
-          v_401 = abs((v_396 - v_400));
+          v_402 = abs((v_397 - v_401));
         }
       }
-      let v_402 = (1.0f - v_398);
-      let v_403 = (((v_397 * (1.0f - v_394)) + (v_393 * v_402)) + ((v_401 * v_398) * v_394));
-      v_9 = vec4<f32>(v_403.x, v_403.y, v_403.z, (v_398 + (v_394 * v_402)));
+      let v_403 = (1.0f - v_399);
+      let v_404 = (((v_398 * (1.0f - v_395)) + (v_394 * v_403)) + ((v_402 * v_399) * v_395));
+      v_9 = vec4<f32>(v_404.x, v_404.y, v_404.z, (v_399 + (v_395 * v_403)));
     }
   }
   v = v_9;
 }
 
 @fragment
-fn draw_fragment(@builtin(position) v_404 : vec4<f32>, @location(0u) v_405 : vec2<f32>, @location(1u) v_406 : vec4<f32>, @location(2u) @interpolate(flat) v_407 : u32, @location(3u) @interpolate(flat) v_408 : vec4<f32>, @location(4u) @interpolate(flat) v_409 : f32, @location(5u) @interpolate(flat) v_410 : vec2<f32>) -> @location(0u) vec4<f32> {
-  draw_fragment_inner(v_404, v_405, v_406, v_407, v_408, v_409, v_410);
+fn draw_fragment(@builtin(position) v_405 : vec4<f32>, @location(0u) v_406 : vec2<f32>, @location(1u) v_407 : vec4<f32>, @location(2u) @interpolate(flat) v_408 : u32, @location(3u) @interpolate(flat) v_409 : vec4<f32>, @location(4u) @interpolate(flat) v_410 : f32, @location(5u) @interpolate(flat) v_411 : vec2<f32>) -> @location(0u) vec4<f32> {
+  draw_fragment_inner(v_405, v_406, v_407, v_408, v_409, v_410, v_411);
   return v;
 }

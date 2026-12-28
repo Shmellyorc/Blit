@@ -142,6 +142,91 @@ free(map)
 free(tile)
 ```
 
+### Light a tiled floor
+
+The tiles have transparent gutters and bevels on their left and right edges.
+A quarter turn rotates both the artwork and the direction of the bevels.
+As the lamp moves, neighboring tiles catch the light at different angles.
+
+Save the first ID from `tilemap.add_tileset` and use it to attach the normal
+sheet. Match the artwork's dimensions and layout. Blit uses the artwork's
+alpha, so the normal sheet can be opaque. The map keeps the pixels after
+you free both images. Call `tilemap.set_normals(floor, first)` to go back
+to flat tiles.
+
+This floor never moves, so draw the color and normal canvases once. For a
+moving camera, animated tiles or edits, redraw both with the same camera
+and layer selection before calculating the light. The opaque flat clear
+keeps light on the background between tiles.
+
+```blit
+import blit
+import canvas
+import draw
+import image
+import math
+import tilemap
+import window
+
+window.create(320, 192, "Copper floor")
+floor := tilemap.create(20, 12, 16, 16)
+tile := image.create(16, 16, #00000000)
+skin := image.create(16, 16, #8080ff)
+for y in 1..15 then
+    for x in 1..15 then
+        image.set_pixel(tile, x, y, #ed9965)
+        if x <= 3 then
+            image.set_pixel(skin, x, y, #2680da)
+        else if x >= 13 then
+            image.set_pixel(skin, x, y, #da80da)
+        end
+    end
+end
+first := tilemap.add_tileset(floor, tile)
+tilemap.set_normals(floor, first, skin)
+free(tile)
+free(skin)
+for y in 12 then
+    for x in 20 then
+        tilemap.set(floor, x, y, first, rotation = 90 * ((x + y) % 2))
+    end
+end
+
+world := canvas.create(320, 192, canvas.resolution.FIXED)
+normals := canvas.create(320, 192, canvas.resolution.FIXED)
+lights := canvas.create(320, 192, canvas.resolution.FIXED)
+draw.target(world)
+draw.clear(#253042)
+tilemap.draw(floor)
+draw.target(normals)
+draw.clear(#8080ff)
+tilemap.draw_normals(floor)
+draw.target(nil)
+
+seconds := 0.0
+fn update(dt : number)
+    seconds += dt
+end
+
+fn draw()
+    lamp := vec2(160 + 96 * math.cos(seconds), 96 + 52 * math.sin(seconds))
+    draw.target(lights)
+    draw.clear(#383344)
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.light(lamp, 130, #fff1cc, intensity = 2, normals = normals, height = 38)
+    blit.blend(blit.blend_mode.ALPHA)
+    draw.target(nil)
+    blit.lightmap(world, lights, rect(0, 0, 320, 192))
+end
+
+fn exit()
+    free(lights)
+    free(normals)
+    free(world)
+    free(floor)
+end
+```
+
 ## Tilemaps / Map imports
 
 ### Inspect a level

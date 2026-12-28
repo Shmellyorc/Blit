@@ -63,6 +63,8 @@ float3 read_normal(float4 texel)
 
 float4 write_normal(float4 texel, uint tag, float2 axis)
 {
+    // Unmapped artwork occludes earlier directions with its own coverage.
+    if ((tag & 128u) != 0u) return float4(128.0f / 255.0f, 128.0f / 255.0f, 1, 1) * texel.a;
     float3 n = read_normal(texel);
     if ((tag & 4u) != 0u) n.x = -n.x;
     if ((tag & 8u) != 0u) n.y = -n.y;

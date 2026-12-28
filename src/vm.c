@@ -7922,7 +7922,7 @@ static bool native_tilemap_properties(Vm *vm, const Frame *frame, NativeId opera
 static bool native_tilemap_draw(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map, const Slot *args)
 {
     int64_t layer = -1;
-    if ((operation == NATIVE_TILEMAP_DRAW && !tilemap_resolve_layer(vm, frame, operation, map, args + 2, -1, &layer)) ||
+    if ((operation != NATIVE_TILEMAP_DRAW_BACKGROUND && !tilemap_resolve_layer(vm, frame, operation, map, args + 2, -1, &layer)) ||
         !apply_draw_camera(vm, frame)) {
         return false;
     }
@@ -7947,8 +7947,9 @@ static bool native_tilemap_draw(Vm *vm, const Frame *frame, NativeId operation, 
         return tilemap_failure(vm, frame, operation, "cannot read the animation clock");
     }
     CpuMark mark = begin_measurement(&vm->stats);
-    const char *failure = tilemap_draw(map, vm->graphics, view, position, layer, args[3].bound && args[3].value.as.boolean,
-        game_clock_elapsed(&vm->game_clock, true), game_clock_elapsed(&vm->game_clock, false));
+    bool normals = operation == NATIVE_TILEMAP_DRAW_NORMALS;
+    bool background = !normals && args[3].bound && args[3].value.as.boolean;
+    const char *failure = tilemap_draw(map, vm->graphics, view, position, layer, background, normals, &vm->game_clock);
     if (!failure && (vm->stats.enabled || vm->options->profile)) {
         size_t items = tilemap_drawn(map);
         measure_tilemap(&vm->stats, mark, false, items);
@@ -8606,6 +8607,13 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     case NATIVE_TILEMAP_LAYER_COUNT: *result = value_integer((int64_t)tilemap_layer_count(map)); return true;
     case NATIVE_TILEMAP_ADD_LAYER: case NATIVE_TILEMAP_LAYER_INFO: case NATIVE_TILEMAP_SET_LAYER:
         return native_tilemap_layer(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_SET_NORMALS: {
+        Image *sheet = NULL;
+        if (args[2].bound && !check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[2].value, &sheet))) {
+            return false;
+        }
+        return tilemap_failure(vm, frame, operation, tilemap_set_normals(map, args[1].value.as.integer, sheet));
+    }
     case NATIVE_TILEMAP_ADD_TILESET: return native_tilemap_tileset(vm, frame, map, args, result);
     case NATIVE_TILEMAP_IN_BOUNDS: case NATIVE_TILEMAP_SET: case NATIVE_TILEMAP_GET: case NATIVE_TILEMAP_CELL:
         return native_tilemap_cells(vm, frame, operation, map, args, result);
@@ -8635,7 +8643,7 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
             {VALUE_FLOAT, {.decimal = hit.fraction}}};
         return named_values(vm, frame, fields, items, sizeof items / sizeof *items, result);
     }
-    case NATIVE_TILEMAP_DRAW: case NATIVE_TILEMAP_DRAW_BACKGROUND:
+    case NATIVE_TILEMAP_DRAW: case NATIVE_TILEMAP_DRAW_NORMALS: case NATIVE_TILEMAP_DRAW_BACKGROUND:
         return native_tilemap_draw(vm, frame, operation, map, args);
     case NATIVE_TILEMAP_DRAWN: *result = value_integer((int64_t)tilemap_drawn(map)); return true;
     case NATIVE_TILEMAP_ANIMATE: return native_tilemap_animate(vm, frame, map, args);
@@ -11291,7 +11299,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result, awaited);
     }
-    if ((id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) || id == NATIVE_TILEMAP_RAYCAST) {
+    if ((id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) ||
+        id == NATIVE_TILEMAP_RAYCAST || id == NATIVE_TILEMAP_SET_NORMALS || id == NATIVE_TILEMAP_DRAW_NORMALS) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id == NATIVE_GRID_LINE || (id >= NATIVE_GRID_CELL_TO_WORLD && id <= NATIVE_GRID_OCCUPIED_CELLS)) {
@@ -11613,6 +11622,7 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_ANIMATION_ADD: case NATIVE_ANIMATION_UPDATE: case NATIVE_ANIMATION_SET_PROGRESS:
     case NATIVE_ANIMATION_EVENT: case NATIVE_ANIMATION_FINISHED: case NATIVE_TWEEN_FINISHED:
     case NATIVE_TILEMAP_ADD_LAYER: case NATIVE_TILEMAP_SET_LAYER: case NATIVE_TILEMAP_ADD_TILESET: case NATIVE_TILEMAP_SET:
+    case NATIVE_TILEMAP_SET_NORMALS:
     case NATIVE_TILEMAP_ANIMATE: case NATIVE_TILEMAP_ADVANCE: case NATIVE_TILEMAP_SET_COLLISION:
     case NATIVE_TILEMAP_SET_PROPERTIES: case NATIVE_TILEMAP_REGISTER_ENTITY: case NATIVE_TILEMAP_UPDATE_COLLISION:
     case NATIVE_TILEMAP_UPDATE_NAVIGATION: case NATIVE_TILEMAP_LOAD_ROOM: case NATIVE_TILEMAP_LOAD_ADJACENT:
@@ -11654,7 +11664,8 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
                  operation == NATIVE_BLIT_GRADE || operation == NATIVE_BLIT_GLOW ||
                  operation == NATIVE_BLIT_LIGHTMAP || operation == NATIVE_BLIT_LIGHT ||
                  operation == NATIVE_BLIT_NORMAL || operation == NATIVE_BLIT_SUN ||
-                 operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
+                 operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_NORMALS ||
+                 operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
                  operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||
                  (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES) ||
                  operation == NATIVE_DEBUG_DRAW_PERFORMANCE;

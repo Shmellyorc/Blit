@@ -42,6 +42,7 @@ size_t image_backing_bytes(const Image *image);
 ImageView image_view(const Image *image);
 Rect image_alpha_bounds(const Image *image);
 void image_copy_premultiplied(uint8_t *destination, size_t pitch, ImageView view, int padding, bool rotated);
+const char *image_clone_with_alpha(const Image *image, const Image *source, Image **result);
 const char *image_copy_pixels(const Image *image, FileBytes *result);
 const char *image_get_pixel(const Image *image, int x, int y, uint32_t *color);
 const char *image_set_pixel(Image *image, int x, int y, uint32_t color);

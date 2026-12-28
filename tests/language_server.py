@@ -1245,6 +1245,8 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import math as calc\nprint(calc.', 'clamp', '(2, 0, 4))'),
         ('import blit\nblit.', 'light', '(vec2(0, 0), 4, spread = 90)'),
         ('import blit\nblit.', 'sun', '(45, elevation = 30)'),
+        ('import tilemap\nfn shade(m : tilemap) tilemap.', 'draw_normals', '(m, layer = 0) end'),
+        ('import tilemap\nfn bind(m : tilemap, s : image) tilemap.', 'set_normals', '(m, 1, s) end'),
         ('import blit\nfn face(img : image)\n    blit.', 'normal', '(img, vec2.ZERO, rotation = 90)\nend'),
         ('import blit\nfn lit(img : image)\n    blit.', 'lightmap', '(img, img, rect(0, 0, 1, 1))\nend'),
         ('import blit\nfn light(img : image)\n    blit.', 'glow', '(img, rect(0, 0, 1, 1), radius = 0)\nend'),

@@ -1181,6 +1181,9 @@ static const ParameterInfo tilemap_tileset_parameters[] = {
     GAME_PARAMETER("tile_width", TYPE_INT), GAME_PARAMETER("tile_height", TYPE_INT),
     GAME_PARAMETER("margin", TYPE_INT), GAME_PARAMETER("spacing", TYPE_INT), GAME_PARAMETER("offset", TYPE_VEC2),
 };
+static const ParameterInfo tilemap_set_normals_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("first_tile", TYPE_INT), GAME_PARAMETER("sheet", TYPE_IMAGE),
+};
 static const ParameterInfo tilemap_set_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("x", TYPE_INT), GAME_PARAMETER("y", TYPE_INT),
     GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("flip_x", TYPE_BOOL),
@@ -2244,6 +2247,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_GRID_ELLIPSE] = {TEXT("ellipse"), grid_ellipse_parameters, 2, 3, TYPE_ARRAY},
     [NATIVE_GRID_OCCUPIED_CELLS] = {TEXT("occupied_cells"), grid_occupied_parameters, 2, 3, TYPE_ARRAY},
     [NATIVE_TILEMAP_DRAW] = {TEXT("draw"), tilemap_draw_parameters, 1, 4, TYPE_VOID},
+    [NATIVE_TILEMAP_SET_NORMALS] = {TEXT("set_normals"), tilemap_set_normals_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_TILEMAP_DRAW_NORMALS] = {TEXT("draw_normals"), tilemap_draw_parameters, 1, 3, TYPE_VOID},
     [NATIVE_TILEMAP_DRAWN] = {TEXT("drawn"), tilemap_parameters, 1, 1, TYPE_INT},
     [NATIVE_TILEMAP_ANIMATE] = {TEXT("animate"), tilemap_animate_parameters, 4, 4, TYPE_VOID},
     [NATIVE_TILEMAP_ADVANCE] = {TEXT("advance"), tilemap_advance_parameters, 2, 2, TYPE_VOID},
@@ -2581,6 +2586,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_DROPPED_FILES, NATIVE_INPUT_DROPPED_FILES},
         {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
+        {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_SET_NORMALS, NATIVE_TILEMAP_DRAW_NORMALS},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},

@@ -111,7 +111,7 @@ free(item)
     prior_count = 1010  # Earlier version 4 native table.
     # Historical tables before static geometry and subsequent drawing effects.
     for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114), (1103, 114), (1104, 114),
-                              (1105, 114), (1106, 114)):
+                              (1105, 114), (1106, 114), (1108, 114)):
         prior_image = bytearray(raw)
         struct.pack_into("<I", prior_image, 12, table_size)
         struct.pack_into("<I", prior_image, 20, types)
@@ -125,10 +125,14 @@ free(item)
         ("light", 1105, "vec2(0, 0), 1"),
         ("normal", 1106, "img, vec2.ZERO"),
         ("sun", 1106, "45"),
+        ("set_normals", 1108, "map, 1, img"),
+        ("draw_normals", 1108, "map"),
         ("lightmap", 1104, "img, img, rect(0, 0, 1, 1)"),
     ):
         effect = temporary / f"{operation}.bl"
-        effect.write_text(f"import blit\nfn tint(img : image) blit.{operation}({args}) end\n", encoding="utf-8")
+        module = "tilemap" if operation in ("set_normals", "draw_normals") else "blit"
+        effect.write_text(f"import {module}\nfn tint(img : image, map : tilemap) {module}.{operation}({args}) end\n",
+                          encoding="utf-8")
         command(EMITTER, effect, alternate)
         new_effect = bytearray(alternate.read_bytes())
         struct.pack_into("<I", new_effect, 12, previous)

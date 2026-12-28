@@ -271,6 +271,33 @@ const char *image_copy_pixels(const Image *image, FileBytes *result)
     return NULL;
 }
 
+// Keep matching sheets shared. A masked copy keeps the source's GPU
+// placement policy, including dedicated textures for edited images.
+const char *image_clone_with_alpha(const Image *image, const Image *source, Image **result)
+{
+    ImageView src = image_view(image), mask = image_view(source);
+    if (src.width != mask.width || src.height != mask.height) {
+        return "image dimensions must match when copying alpha";
+    }
+    FileBytes pixels = {0};
+    for (int y = 0; y < src.height; ++y) {
+        const uint8_t *a = src.pixels + (size_t)y * src.stride;
+        const uint8_t *b = mask.pixels + (size_t)y * mask.stride;
+        for (int x = 3; x < src.width * 4; x += 4) {
+            if (a[x] == b[x]) continue;
+            if (!pixels.data) {
+                const char *failure = image_copy_pixels(image, &pixels);
+                if (failure) return failure;
+            }
+            pixels.data[(size_t)y * (size_t)src.width * 4 + (size_t)x] = b[x];
+        }
+    }
+    if (!pixels.data) return image_clone(image, result);
+    const char *failure = image_take_pixels(src.width, src.height, pixels.data, result);
+    if (!failure) (*result)->backing->gpu.dynamic = image->backing->gpu.dynamic;
+    return failure;
+}
+
 static const char *prepare_edit(Image *image)
 {
     ImageBacking *backing = image->backing;

@@ -2,6 +2,7 @@
 #define BLIT_TILEMAP_H
 
 #include "camera.h"
+#include "game_clock.h"
 #include "graphics.h"
 #include "image.h"
 
@@ -152,6 +153,7 @@ const char *tilemap_set_layer_image(Tilemap *map, int64_t layer, const Image *im
 const char *tilemap_add_tileset(Tilemap *map, const Image *sheet, TilesetLayout layout, int64_t *first);
 const char *tilemap_add_tileset_count(Tilemap *map, const Image *sheet, TilesetLayout layout,
                                       size_t requested, int64_t *first);
+const char *tilemap_set_normals(Tilemap *map, int64_t first_tile, const Image *sheet);
 const char *tilemap_add_tile(Tilemap *map, const Image *image, Vec2 offset, bool solid, int64_t *id);
 const char *tilemap_set_cell(Tilemap *map, int64_t layer, int64_t x, int64_t y, uint32_t cell);
 const char *tilemap_fill(Tilemap *map, int64_t layer, Rect area, uint32_t cell);
@@ -190,7 +192,7 @@ const char *tilemap_set_layer_data(Tilemap *map, int64_t layer, Text json);
 const char *tilemap_animate(Tilemap *map, int64_t tile, const TileFrame *frames, size_t count);
 const char *tilemap_advance(Tilemap *map, double seconds);
 const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position, int64_t layer,
-                         bool background, long double scaled, long double unscaled);
+                         bool background, bool normals, const GameClock *clock);
 const char *tilemap_draw_background(const Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position);
 const char *tilemap_draw_collision(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position,
                                    int64_t layer, uint32_t color);

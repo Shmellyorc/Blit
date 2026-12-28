@@ -992,7 +992,7 @@ static const char *sprite_points(const Graphics *graphics, const RenderSurface *
 // weight, so these tags can carry a rotation there without a larger vertex.
 enum { DRAW_LIGHT = 4, DRAW_SUN = 5, DRAW_LIT_POINT = 8, DRAW_LIT_SUN = 12,
        DRAW_NORMAL = 16, NORMAL_FLIP_X = 4, NORMAL_FLIP_Y = 8,
-       SPRITE_TEXELS = 32, SPRITE_ROTATED = 64 };
+       SPRITE_TEXELS = 32, SPRITE_ROTATED = 64, NORMAL_FLAT = 128 };
 _Static_assert(GPU_DRAW_SOURCES == 4, "lighting tags must match the drawing shaders");
 
 static float drawing_angle(double degrees)
@@ -1048,6 +1048,7 @@ static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface,
     }
     if (options->normal) {
         slot |= DRAW_NORMAL;
+        if (options->flat_normal) slot |= NORMAL_FLAT;
         if (options->scale.x < 0) slot |= NORMAL_FLIP_X;
         if (options->scale.y < 0) slot |= NORMAL_FLIP_Y;
     }

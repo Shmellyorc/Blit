@@ -72,6 +72,12 @@ typedef struct {
 } TileAnimation;
 
 typedef struct {
+    Image *art;
+    Image *normals;
+    uint32_t first_tile;
+} TileSheet;
+
+typedef struct {
     Image *image;
     Vec2 offset;
     TileAnimation *animation;
@@ -79,6 +85,9 @@ typedef struct {
     size_t collision_count;
     size_t collision_capacity;
     Text properties;
+    // A sheet contributes at least one of at most 65535 tiles. Image
+    // coordinates are bounded by the maximum image dimension of 16384.
+    uint16_t sheet, source_x, source_y;
 } TileDefinition;
 
 typedef struct {
@@ -114,6 +123,15 @@ struct Tilemap {
         TileTilesetInfo *data;
         size_t count, capacity;
     } tilesets;
+    // Also track runtime sheets and the individual images of a collection.
+    struct {
+        TileSheet *data;
+        size_t count, capacity;
+    } sheets;
+    long double draw_time;
+    int64_t draw_tick;
+    size_t normal_sheets;
+    bool drew_normals;
     Vec2 overhang;
     Vec2 origin;
     long double elapsed;
@@ -160,6 +178,7 @@ const char *tilemap_create(int64_t width, int64_t height, int64_t tile_width, in
     map->tile_height = (int)tile_height;
     map->projection = projection;
     map->level.uid = -1;
+    map->draw_tick = -1;
     map->automatic = automatic;
     map->unscaled = unscaled;
     map->overhang = (Vec2){(double)tile_width, (double)tile_height};
@@ -217,6 +236,11 @@ void tilemap_destroy(Tilemap *map)
     arena_destroy(&map->metadata);
     free(map->neighbors.data);
     free(map->tilesets.data);
+    for (size_t i = 0; i < map->sheets.count; ++i) {
+        image_destroy(map->sheets.data[i].art);
+        image_destroy(map->sheets.data[i].normals);
+    }
+    free(map->sheets.data);
     free(map->layers);
     free(map->tiles);
     free(map->visible);
@@ -565,6 +589,41 @@ static void include_overhang(Tilemap *map, int width, int height, Vec2 offset)
     map->overhang.y = fmax(map->overhang.y, extent + fabs(offset.y));
 }
 
+static const char *remember_sheet(Tilemap *map, const Image *image, size_t begin)
+{
+    TileSheet sheet = {.first_tile = (uint32_t)begin + 1};
+    const char *failure = image_clone(image, &sheet.art);
+    if (failure) return failure;
+    if (!VECTOR_PUSH(&map->sheets, sheet)) {
+        image_destroy(sheet.art);
+        return "out of memory retaining tileset image";
+    }
+    return NULL;
+}
+
+const char *tilemap_set_normals(Tilemap *map, int64_t first_tile, const Image *sheet)
+{
+    const TileDefinition *tile = get_tile(map, first_tile);
+    TileSheet *set = tile && tile->image ? map->sheets.data + tile->sheet : NULL;
+    if (!set || set->first_tile != first_tile) {
+        return "expected the first tile ID of a tileset image";
+    }
+    Image *replacement = NULL;
+    if (sheet) {
+        ImageView src = image_view(sheet), art = image_view(set->art);
+        if (src.width != art.width || src.height != art.height) {
+            return "normal sheet dimensions must match the tileset image";
+        }
+        const char *failure = image_clone_with_alpha(sheet, set->art, &replacement);
+        if (failure) return failure;
+    }
+    if (replacement) ++map->normal_sheets;
+    if (set->normals) --map->normal_sheets;
+    image_destroy(set->normals);
+    set->normals = replacement;
+    return NULL;
+}
+
 const char *tilemap_add_tileset_count(Tilemap *map, const Image *sheet, TilesetLayout layout,
                                       size_t requested, int64_t *first)
 {
@@ -604,7 +663,15 @@ const char *tilemap_add_tileset_count(Tilemap *map, const Image *sheet, TilesetL
             }
             return failure;
         }
-        map->tiles[map->tile_count++] = (TileDefinition){.image = slice, .offset = layout.offset};
+        map->tiles[map->tile_count++] = (TileDefinition){
+            .image = slice, .offset = layout.offset, .sheet = (uint16_t)map->sheets.count,
+            .source_x = (uint16_t)x, .source_y = (uint16_t)y,
+        };
+    }
+    const char *failure = remember_sheet(map, sheet, begin);
+    if (failure) {
+        while (map->tile_count > begin) image_destroy(map->tiles[--map->tile_count].image);
+        return failure;
     }
     include_overhang(map, layout.width, layout.height, layout.offset);
     *first = (int64_t)begin + 1;
@@ -631,7 +698,7 @@ const char *tilemap_add_tile(Tilemap *map, const Image *image, Vec2 offset, bool
         return failure;
     }
     size_t index = map->tile_count++;
-    map->tiles[index] = (TileDefinition){.image = copy, .offset = offset};
+    map->tiles[index] = (TileDefinition){.image = copy, .offset = offset, .sheet = (uint16_t)map->sheets.count};
     int64_t tile = (int64_t)index + 1;
     if (solid) {
         const Rect bounds = {0, 0, 1, 1};
@@ -643,6 +710,13 @@ const char *tilemap_add_tile(Tilemap *map, const Image *image, Vec2 offset, bool
         }
     }
     if (image) {
+        failure = remember_sheet(map, image, index);
+        if (failure) {
+            clear_collision(map->tiles + index);
+            image_destroy(copy);
+            --map->tile_count;
+            return failure;
+        }
         ImageView size = image_view(image);
         include_overhang(map, size.width, size.height, offset);
     }
@@ -1686,7 +1760,7 @@ static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int 
 }
 
 static const char *draw_tile(const Tilemap *map, const TileDraw *draw, Graphics *graphics, Vec2 origin,
-                             uint32_t tint, long double elapsed, Rect visible, bool *drawn)
+                             uint32_t tint, long double elapsed, Rect visible, bool normals, bool *drawn)
 {
     const TileDefinition *tile = animated_tile(map, get_tile(map, draw->cell & TILEMAP_CELL_ID), elapsed);
     if (!tile->image) {
@@ -1717,8 +1791,19 @@ static const char *draw_tile(const Tilemap *map, const TileDraw *draw, Graphics 
         .rotation = diagonal ? 90 : 0,
         .tint = (tint & UINT32_C(0xffffff00)) | (((tint & 255u) * draw->placement.alpha + 127u) / 255u),
     };
+    Image *image = tile->image;
+    if (normals) {
+        Image *companion = map->sheets.data[tile->sheet].normals;
+        options.normal = true;
+        options.flat_normal = !companion;
+        if (companion) {
+            image = companion;
+            options.has_region = true;
+            options.region = (Rect){tile->source_x, tile->source_y, size.width, size.height};
+        }
+    }
     *drawn = true;
-    return graphics_blit_image(graphics, tile->image, &options);
+    return graphics_blit_image(graphics, image, &options);
 }
 
 static bool image_layer_range(double *first, double step, double minimum, double maximum, bool repeat, size_t *count)
@@ -1738,7 +1823,7 @@ static bool image_layer_range(double *first, double step, double minimum, double
 }
 
 static const char *draw_image_layer(const TileLayer *layer, Graphics *graphics, Vec2 origin,
-                                    uint32_t tint, Rect visible, size_t *drawn)
+                                    uint32_t tint, Rect visible, bool normals, size_t *drawn)
 {
     ImageView size = image_view(layer->image);
     size_t columns, rows;
@@ -1753,7 +1838,7 @@ static const char *draw_image_layer(const TileLayer *layer, Graphics *graphics, 
     for (size_t y = 0; y < rows; ++y) {
         for (size_t x = 0; x < columns; ++x) {
             SpriteDraw options = {.position = {origin.x + (double)x * size.width, origin.y + (double)y * size.height},
-                                  .scale = {1, 1}, .tint = tint};
+                                  .scale = {1, 1}, .tint = tint, .normal = normals, .flat_normal = normals};
             const char *failure = graphics_blit_image(graphics, layer->image, &options);
             if (failure) {
                 return failure;
@@ -1876,7 +1961,7 @@ const char *tilemap_draw_background(const Tilemap *map, Graphics *graphics, cons
 }
 
 const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position, int64_t layer,
-                         bool background, long double scaled, long double unscaled)
+                         bool background, bool normals, const GameClock *clock)
 {
     Vec2 size;
     size_t begin, end;
@@ -1894,7 +1979,14 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
         }
     }
     Vec2 center = camera ? camera_screen_to_world(camera, (Vec2){size.x * 0.5, size.y * 0.5}) : (Vec2){0, 0};
-    long double elapsed = map->automatic ? (map->unscaled ? unscaled : scaled) : map->elapsed;
+    // Two passes can straddle an animation deadline. Keep one automatic
+    // sample per game frame for paired maps. Manual advances remain explicit.
+    bool same_frame = map->draw_tick == clock->ticks;
+    long double elapsed = map->elapsed;
+    if (map->automatic) {
+        bool paired = normals || map->normal_sheets || map->drew_normals;
+        elapsed = paired && same_frame ? map->draw_time : game_clock_elapsed(clock, !map->unscaled);
+    }
     size_t drawn = 0;
     for (size_t i = begin; i < end; ++i) {
         const TileLayer *item = map->layers + i;
@@ -1911,12 +2003,12 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
             return "tilemap layer drawing position is outside the supported range";
         }
         uint32_t alpha = (uint32_t)lround(item->info.opacity * (item->tint & 255u));
-        uint32_t tint = (item->tint & UINT32_C(0xffffff00)) | alpha;
+        uint32_t tint = ((normals ? UINT32_MAX : item->tint) & UINT32_C(0xffffff00)) | alpha;
         if (!alpha) {
             continue;
         }
         if (item->image) {
-            const char *failure = draw_image_layer(item, graphics, origin, tint, visible, &drawn);
+            const char *failure = draw_image_layer(item, graphics, origin, tint, visible, normals, &drawn);
             if (failure) {
                 return failure;
             }
@@ -1929,13 +2021,16 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
         }
         for (size_t j = 0; j < map->visible_count; ++j) {
             bool submitted;
-            failure = draw_tile(map, map->visible + j, graphics, origin, tint, elapsed, visible, &submitted);
+            failure = draw_tile(map, map->visible + j, graphics, origin, tint, elapsed, visible, normals, &submitted);
             if (failure) {
                 return failure;
             }
             drawn += submitted;
         }
     }
+    map->draw_time = elapsed;
+    map->draw_tick = clock->ticks;
+    map->drew_normals = normals || (same_frame && map->drew_normals);
     map->drawn = drawn;
     return NULL;
 }

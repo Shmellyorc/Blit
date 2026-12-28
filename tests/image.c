@@ -42,6 +42,7 @@ int main(void)
     int status = 1;
     ImageCache cache = {0};
     Image *source = NULL, *first = NULL, *second = NULL, *slice = NULL, *third = NULL;
+    Image *paired = NULL, *aligned = NULL;
     FileBytes encoded = {0}, cropped = {0}, copied = {0};
     uint32_t color;
     CHECK(rotated_upload_pixels());
@@ -57,6 +58,16 @@ int main(void)
     CHECK(!image_get_pixel(second, 1, 2, &color) && color == UINT32_C(0x11223300));
     CHECK(!image_slice(second, 1, 2, 2, 2, &slice));
     CHECK(image_view(slice).stride == 20);
+    CHECK(image_clone_with_alpha(slice, first, &paired) && !paired);
+    CHECK(!image_clone_with_alpha(slice, slice, &aligned));
+    CHECK(image_view(aligned).pixels == image_view(slice).pixels);
+    image_destroy(aligned);
+    aligned = NULL;
+    CHECK(!image_slice(first, 1, 2, 2, 2, &aligned));
+    CHECK(!image_clone_with_alpha(slice, aligned, &paired));
+    CHECK(image_view(paired).stride == 8);
+    CHECK(!image_get_pixel(paired, 0, 0, &color) && color == UINT32_C(0x112233ff));
+    CHECK(!image_get_pixel(paired, 1, 1, &color) && color == UINT32_C(0x375bae89));
     CHECK(!image_encode(slice, IMAGE_BMP, 100, true, &cropped));
     image_destroy(first);
     first = NULL;
@@ -72,6 +83,8 @@ int main(void)
     status = 0;
 
 done:
+    image_destroy(paired);
+    image_destroy(aligned);
     image_destroy(first);
     image_destroy(second);
     image_destroy(third);
