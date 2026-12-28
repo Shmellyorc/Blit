@@ -1231,6 +1231,49 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                 for item in items:
                     check_edit(code, item, before, after, item["label"])
 
+    # Restore the missing quote only for analysis. A following string must
+    # remain outside the edit, including when it looks like punctuation.
+    for header, target, token, members in (
+        ('state := enum { READY, REST, DONE }', 'state', 'READY', {'READY', 'REST', 'DONE'}),
+        ('import "/lib/Rules.bl" as api', 'api.state', 'READY', {'READY', 'DONE'}),
+        ('import window as win', 'win.scale', 'FIT', {'FIT', 'FILL', 'NONE', 'PIXEL_PERFECT', 'STRETCH'}),
+    ):
+        for lead, tail in (
+            ('print("🐟", convert("', ', ' + target + '), "message")'),
+            ('print(convert("', ', ' + target + '), convert("' + token + '", ' + target + '))'),
+            ('print(convert(value = "', '\t, to = ' + target + '), [", loot"])'),
+            ('print(convert("', '\r\n    , ' + target + '))'),
+            ('print(convert(to = ' + target + ', value = "', '), "), loot")'),
+            ('item := convert(to = ' + target + ', value = "', ''),
+        ):
+            before = header + '\r\n' + lead
+            code = before + token + tail
+            issues = replace(code, revision)
+            revision += 1
+            assert any(d["code"] in ("BL1002", "BL1003") for d in issues), (code, issues)
+            for cursor in range(len(token) + 1):
+                prefix = token[:cursor]
+                request = choose(source_uri, code, 1, lead + prefix, True)
+                items = client.query("textDocument/completion", request)
+                expected = {name for name in members if name.startswith(prefix)}
+                assert {x["label"] for x in items} == expected, (code, cursor, items)
+                for item in items:
+                    assert item["kind"] == 20, item
+                    check_edit(code, item, before, tail, item["label"])
+
+    # A local value can shadow an enum, and a target string is not a value.
+    for lead, tail in (
+        ('kind := enum { READY }\nfn read(kind : string) print(convert("', ', kind)) end'),
+        ('kind := enum { READY }\nprint(convert(to = "', ', value = kind))'),
+        ('kind := enum { READY }\nprint("', ', kind)'),
+        ('kind := enum { READY }\nprint(convert("', ', int))'),
+    ):
+        code = lead + 'RE' + tail
+        assert replace(code, revision)
+        revision += 1
+        request = choose(source_uri, code, 1, lead.split("\n")[-1] + 'RE', True)
+        assert not any(x["kind"] == 20 for x in client.query("textDocument/completion", request))
+
     # A mid-token completion must replace the existing suffix without consuming adjacent syntax.
     (library / "Play as pilot.bl").touch()
     for before, token, after in (

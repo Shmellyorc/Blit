@@ -1321,20 +1321,31 @@ static bool literal_base(const Source *source, CallContext call, Signature sig, 
     }
 }
 
+// Insert only after the text being completed. All offsets through the
+// replacement range remain identical to the open document.
+static char *close_string(Source *source, size_t offset, bool close_call)
+{
+    const char end[] = "\")";
+    size_t added = close_call ? 2 : 1;
+    if (source->length > SIZE_MAX - added) return NULL;
+    char *text = malloc(source->length + added);
+    if (!text) return NULL;
+    memcpy(text, source->data, offset);
+    memcpy(text + offset, end, added);
+    memcpy(text + offset + added, source->data + offset, source->length - offset);
+    source->data = text;
+    source->length += added;
+    return text;
+}
+
 static void complete_unterminated_asset_root(Completion *list, LanguageServer *server, const NativeAssetPath *path,
                                              size_t start, size_t offset)
 {
     const Source *source = list->source;
     if (offset < source->length && source->data[offset] != '\r' && source->data[offset] != '\n') return;
-    const char end[] = "\")";
-    size_t added = sizeof end - 1;
-    if (source->length > SIZE_MAX - added) return;
-    char *text = malloc(source->length + added);
+    Source repaired = *source;
+    char *text = close_string(&repaired, offset, true);
     if (!text) return;
-    memcpy(text, source->data, offset);
-    memcpy(text + offset, end, added);
-    memcpy(text + offset + added, source->data + offset, source->length - offset);
-    Source repaired = {.path = source->path, .data = text, .length = source->length + added};
     Program alternative = {.recover_syntax = true};
     Diagnostic diag = {0};
     lsp_compile_override(server, &repaired, &alternative, &diag);
@@ -1992,6 +2003,60 @@ static char *repair_statement(LanguageServer *server, Source *source, size_t off
     return copy;
 }
 
+// A missing quote can hide the conversion target inside the value string.
+// Restore it before analysis so normal resolution decides whether the target
+// is an enum, even when the next argument contains another call.
+static char *repair_conversion(Source *source, size_t offset, size_t error)
+{
+    Span word = word_at(source, offset);
+    if (!word.start || source->data[word.start - 1] != '"') return NULL;
+    size_t end = offset;
+    while (end < source->length && identifier_byte((unsigned char)source->data[end])) ++end;
+    size_t next = end;
+    while (next < source->length && isspace((unsigned char)source->data[next])) ++next;
+    char delimiter = next < source->length ? source->data[next] : 0;
+    bool close_call = delimiter != ',' && delimiter != ')';
+    if (close_call && delimiter && !memchr(source->data + end, '\n', next - end)) return NULL;
+
+    // Avoid scanning the document for unrelated incomplete literals.
+    size_t before = word.start - 1;
+    while (before && isspace((unsigned char)source->data[before - 1])) --before;
+    if (!before || (source->data[before - 1] != '(' && source->data[before - 1] != '=')) return NULL;
+    bool named = source->data[--before] == '=';
+    while (before && isspace((unsigned char)source->data[before - 1])) --before;
+    const Native *convert = &natives[NATIVE_CONVERT];
+    Text expected = named ? convert->parameters[0].name : convert->name;
+    if (!text_equal(slice(source, word_at(source, before)), expected)) return NULL;
+
+    CallContext call = enclosing_call(source, offset);
+    if (call.open.kind != TOK_LPAREN) return NULL;
+    Span callee = call_word(source, call);
+    if (!text_equal(slice(source, callee), convert->name)) return NULL;
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
+    Token value = lexer_next(&lexer);
+    if (named) {
+        if (value.kind != TOK_NAME || lexer_next(&lexer).kind != TOK_ASSIGN) return NULL;
+        value = lexer_next(&lexer);
+    } else if (call.positional || delimiter != ',') {
+        return NULL;
+    }
+    if (value.span.start != word.start - 1 || value.span.end < end) return NULL;
+    if (value.kind == TOK_STRING || value.kind == TOK_STRING_START) {
+        // A later literal or brace can look like the end of this value. Only
+        // intervene when the call terminator was swallowed on the error line.
+        size_t prev = value.span.end - 1;
+        while (prev > end && isblank((unsigned char)source->data[prev - 1])) --prev;
+        if (prev <= end || !strchr(",=([", source->data[prev - 1]) ||
+            error < word.start || error > source->length ||
+            memchr(source->data + word.start, '\n', error - word.start) ||
+            !memchr(source->data + end, ')', value.span.end - end)) return NULL;
+    } else if (value.kind != TOK_ERROR) {
+        return NULL;
+    }
+    return close_string(source, end, close_call);
+}
+
 static void repair_completion(LanguageServer *server, const Source *source, size_t offset, Program *program)
 {
     size_t start = offset, end = offset;
@@ -2137,18 +2202,22 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         *error = "position must identify a UTF-16 boundary in this document";
         return true;
     }
+    char *closed = is_completion && doc->syntax_error != SIZE_MAX ?
+                   repair_conversion(&source, offset, doc->syntax_error) : NULL;
     Program program = {.recover_syntax = is_completion || is_signature,
                        .discover_members = is_completion || is_signature || is_hover || is_definition};
     Diagnostic diag = {0};
-    bool compiled = lsp_compile(server, doc->path, true, &program, &diag);
+    bool compiled = closed ? lsp_compile_override(server, &source, &program, &diag) :
+                             lsp_compile(server, doc->path, true, &program, &diag);
     const SemanticReference *ref = symbol_at(&program, &source, offset);
     char *repaired = NULL;
-    if (program.discover_members && !ref && (!compiled || doc->syntax_error != SIZE_MAX)) {
-        repaired = repair_statement(server, &source, offset, &program, &diag, doc->syntax_error);
+    size_t syntax_error = closed ? SIZE_MAX : doc->syntax_error;
+    if (program.discover_members && !ref && (!compiled || syntax_error != SIZE_MAX)) {
+        repaired = repair_statement(server, &source, offset, &program, &diag, syntax_error);
         if (repaired) ref = symbol_at(&program, &source, offset);
     }
     if (is_completion) {
-        if (!repair_member(server, &source, offset, &program) && !ref) {
+        if (!closed && !repair_member(server, &source, offset, &program) && !ref) {
             repair_completion(server, &source, offset, &program);
         }
         completion(server, &program, &source, offset, out);
@@ -2195,6 +2264,7 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         references(server, &program, ref, include.kind == VALUE_BOOL && include.as.boolean, (Text){0}, out, error);
     }
     free(repaired);
+    free(closed);
     program_destroy(&program);
     return true;
 }
