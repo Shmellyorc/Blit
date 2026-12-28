@@ -750,6 +750,7 @@ pathfinding	block_many	function	void	grid : path_grid	cells : any	?blocked : boo
 pathfinding	set_weights	function	void	grid : path_grid	cells : any	weights : any
 pathfinding	find_into	function	bool	grid : path_grid	start : vec2	end : vec2	output : array	?smooth : bool
 pathfinding	reachable	function	array	grid : path_grid	start : vec2	max_cost : float
+pathfinding	next_step	function	any	grid : path_grid	start : vec2	end : vec2
 particles	create	function	particle_emitter	?capacity : int	?position : vec2	?seed : int	?automatic : bool	?unscaled : bool	?local : bool
 particles	shape	function	void	emitter : particle_emitter	shape : particle_shape	?area : any
 particles	rate	function	void	emitter : particle_emitter	rate : float

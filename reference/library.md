@@ -1795,6 +1795,7 @@ The word `end` remains reserved outside argument labels.
 | `pathfinding.set_weights(grid, cells, weights)` | Apply one weight to a cell array or integral rectangle. For a cell array, pass a parallel weight array to give each cell its own cost. Obstacles are retained. |
 | `pathfinding.find(grid, start, end, smooth = false) -> array[vec2]` | Runs A* and returns an owned array. A route includes both endpoints. A blocked endpoint or unreachable destination gives an empty array. |
 | `pathfinding.find_into(grid, start, end, output, smooth = false) -> bool` | Reuse an existing array of `vec2` or `any`. Replace its contents with the path and return `true`, or clear it and return `false` if no route exists. Invalid input leaves the output intact. |
+| `pathfinding.next_step(grid, start, end)` | Return one adjacent `vec2` cell on a cheapest route, the same cell when already at an open destination, or `nil` for blocked endpoints or no route. The value needs no `free`. |
 | `pathfinding.cost(grid, start, end)` | Returns the total route cost, or `nil` if no route exists. |
 | `pathfinding.reachable(grid, start, max_cost) -> array[vec2]` | Returns every cell within a finite, nonnegative movement budget, in ascending route cost. The start is included at zero cost when open. A blocked start gives an empty array. |
 
@@ -1805,6 +1806,29 @@ same cell costs zero. Invalid or fractional cells raise errors outside
 Free the returned path after use. Existing paths remain valid after grid
 updates and after releasing the grid. Deep copies of owners containing
 a path grid are unsupported.
+
+For several walkers heading to one goal, ask for one step per walker.
+The grid searches backwards from the goal, continuing only as far as
+needed for each new start. Use local grid cells. On a regional tilemap
+grid, subtract `pathfinding.origin(grid)` from a map cell before asking
+and add it back to the returned cell.
+
+```blit
+import pathfinding
+
+board := pathfinding.grid(8, 4)
+cell := vec2(1, 2)
+step_to := pathfinding.next_step(board, cell, end = vec2(7, 3))
+if step_to != nil then cell = step_to end
+free(board)
+print(cell)
+```
+
+Group calls by goal. Editing terrain, searching for a different goal or
+using the workspace for another search discards the saved search.
+For an isolated trip across open ground or frequently alternating goals,
+`find_into` can be faster. Equal-cost paths can differ between the two
+calls. Walkers do not reserve cells or avoid each other automatically.
 
 Use positive integral rectangle extents for bulk edits. A rectangle must
 fit inside the grid, and every coordinate and weight in a list is checked

@@ -20,6 +20,7 @@ typedef struct {
     uint32_t x, y;
     double max_cost;
     bool directed;
+    bool reverse;
 } SearchTarget;
 
 struct PathGrid {
@@ -36,6 +37,7 @@ struct PathGrid {
     double heuristic_weight;
     Vec2 origin;
     uint32_t generation;
+    uint32_t reverse_goal;
     uint32_t width;
     uint32_t height;
     bool diagonals;
@@ -56,6 +58,7 @@ const char *path_grid_create(int64_t width, int64_t height, bool diagonals, Path
     grid->diagonals = diagonals;
     grid->corners = corners;
     grid->heuristic_weight = 1;
+    grid->reverse_goal = UINT32_MAX;
     *result = grid;
     return NULL;
 }
@@ -177,7 +180,7 @@ static void update_minimum(PathGrid *grid, double minimum, bool whole)
         whole ? minimum : fmin(grid->heuristic_weight, minimum);
 }
 
-static const char *reserve_terrain(PathGrid *grid, bool needs_blocked, bool needs_weights)
+static const char *prepare_edit(PathGrid *grid, bool needs_blocked, bool needs_weights)
 {
     size_t cells = (size_t)grid->width * grid->height;
     uint8_t *blocked = grid->blocked;
@@ -197,6 +200,8 @@ static const char *reserve_terrain(PathGrid *grid, bool needs_blocked, bool need
             return "out of memory storing path terrain weights";
         }
     }
+    // Every terrain edit passes here after validation and before its first write.
+    grid->reverse_goal = UINT32_MAX;
     grid->blocked = blocked;
     grid->weights = weights;
     return NULL;
@@ -215,7 +220,7 @@ const char *path_grid_edit_rect(PathGrid *grid, Rect rect, PathEditKind kind, do
     if (changing_weights && !path_weight_valid(weight)) {
         return invalid_weight;
     }
-    const char *failure = reserve_terrain(grid, kind == PATH_EDIT_BLOCK, changing_weights && weight != 1);
+    const char *failure = prepare_edit(grid, kind == PATH_EDIT_BLOCK, changing_weights && weight != 1);
     if (failure) {
         return failure;
     }
@@ -258,7 +263,7 @@ const char *path_grid_edit_cells(PathGrid *grid, const PathEdit *edits, size_t c
             needs_weights |= weight != 1;
         }
     }
-    const char *failure = reserve_terrain(grid, count && kind == PATH_EDIT_BLOCK, needs_weights);
+    const char *failure = prepare_edit(grid, count && kind == PATH_EDIT_BLOCK, needs_weights);
     if (failure) {
         return failure;
     }
@@ -307,7 +312,7 @@ const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, si
         }
         needs_blocked |= terrain[i].blocked;
     }
-    const char *failure = reserve_terrain(grid, needs_blocked, needs_weights);
+    const char *failure = prepare_edit(grid, needs_blocked, needs_weights);
     if (failure || (!grid->blocked && !grid->weights)) {
         return failure;
     }
@@ -451,6 +456,9 @@ static bool visit_neighbors(PathGrid *grid, uint32_t cell, SearchTarget target)
     int x = (int)(cell % grid->width), y = (int)(cell / grid->width);
     unsigned count = grid->diagonals ? 8 : 4;
     double cost_here = grid->nodes[cell].cost;
+    // A forward step pays for entering its destination. In reverse that
+    // destination is the cell being expanded, even for a diagonal step.
+    double incoming = target.reverse ? cell_weight(grid, cell) : 0;
     for (unsigned i = 0; i < count; ++i) {
         int next_x = x + steps[i][0], next_y = y + steps[i][1];
         if (next_x < 0 || next_y < 0 || (uint32_t)next_x >= grid->width || (uint32_t)next_y >= grid->height) {
@@ -464,7 +472,8 @@ static bool visit_neighbors(PathGrid *grid, uint32_t cell, SearchTarget target)
         if (diagonal && !diagonal_open(grid, (uint32_t)x, (uint32_t)y, (uint32_t)next_x, (uint32_t)next_y)) {
             continue;
         }
-        double cost = cost_here + cell_weight(grid, neighbor) * (diagonal ? diagonal_cost : 1);
+        double weight = target.reverse ? incoming : cell_weight(grid, neighbor);
+        double cost = cost_here + weight * (diagonal ? diagonal_cost : 1);
         if (cost > target.max_cost) {
             continue;
         }
@@ -516,6 +525,7 @@ static const char *start_search(PathGrid *grid, uint32_t first, double remaining
             return "out of memory allocating path search workspace";
         }
     }
+    grid->reverse_goal = UINT32_MAX;
     if (!++grid->generation) {
         memset(grid->nodes, 0, cells * sizeof *grid->nodes);
         ++grid->generation;
@@ -542,7 +552,7 @@ const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, G
         *result = (GridPath){.found = true};
         return NULL;
     }
-    SearchTarget target = {(uint32_t)end.x, (uint32_t)end.y, INFINITY, true};
+    SearchTarget target = {(uint32_t)end.x, (uint32_t)end.y, INFINITY, true, false};
     const char *failure = start_search(grid, first, heuristic(grid, (uint32_t)start.x, (uint32_t)start.y, target.x, target.y));
     if (failure) {
         return failure;
@@ -556,6 +566,45 @@ const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, G
             return "out of memory growing the path search queue";
         }
     }
+    return NULL;
+}
+
+const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, uint32_t *next)
+{
+    *next = UINT32_MAX;
+    if (!path_grid_contains(grid, start) || !path_grid_contains(grid, end)) {
+        return invalid_cell;
+    }
+    uint32_t first = cell_index(grid, start), goal = cell_index(grid, end);
+    if (is_blocked(grid, first) || is_blocked(grid, goal)) {
+        return NULL;
+    }
+    if (first == goal) {
+        *next = first;
+        return NULL;
+    }
+    if (grid->reverse_goal != goal) {
+        const char *failure = start_search(grid, goal, 0);
+        if (failure) {
+            return failure;
+        }
+        grid->reverse_goal = goal;
+    }
+    // Resume Dijkstra until the requested start has a settled cost. Expand
+    // it too so a later search can continue through this cell.
+    SearchTarget target = {.max_cost = INFINITY, .reverse = true};
+    const SearchNode *node = &grid->nodes[first];
+    while (node->generation != grid->generation || node->queue_index != UINT32_MAX) {
+        if (!grid->queue_count) {
+            return NULL;
+        }
+        uint32_t cell = queue_pop(grid);
+        if (!visit_neighbors(grid, cell, target)) {
+            grid->reverse_goal = UINT32_MAX;
+            return "out of memory growing the path search queue";
+        }
+    }
+    *next = node->parent;
     return NULL;
 }
 

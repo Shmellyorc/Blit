@@ -111,7 +111,7 @@ free(item)
     prior_count = 1010  # Earlier version 4 native table.
     # Historical tables before static geometry and subsequent drawing effects.
     for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114), (1103, 114), (1104, 114),
-                              (1105, 114), (1106, 114), (1108, 114), (1110, 114), (1111, 114), (1112, 114)):
+                              (1105, 114), (1106, 114), (1108, 114), (1110, 114), (1111, 114), (1112, 114), (1113, 114)):
         prior_image = bytearray(raw)
         struct.pack_into("<I", prior_image, 12, table_size)
         struct.pack_into("<I", prior_image, 20, types)
@@ -120,6 +120,7 @@ free(item)
         assert prior.stdout == baseline.stdout and not prior.stderr, prior
 
     for operation, previous, args in (
+        ("next_step", 1113, "board, vec2.ZERO, vec2.ZERO"),
         ("grade", 1101, "img, rect(0, 0, 1, 1)"),
         ("glow", 1103, "img, rect(0, 0, 1, 1)"),
         ("light", 1105, "vec2(0, 0), 1"),
@@ -136,7 +137,9 @@ free(item)
         module = "tilemap" if operation in ("set_normals", "draw_normals", "from_gid") else "blit"
         if operation == "texture":
             module = "noise"
-        effect.write_text(f"import {module}\nfn tint(img : image, map : tilemap) {module}.{operation}({args}) end\n",
+        elif operation == "next_step":
+            module = "pathfinding"
+        effect.write_text(f"import {module}\nfn probe(img : image, map : tilemap, board : path_grid) {module}.{operation}({args}) end\n",
                           encoding="utf-8")
         command(EMITTER, effect, alternate)
         new_effect = bytearray(alternate.read_bytes())

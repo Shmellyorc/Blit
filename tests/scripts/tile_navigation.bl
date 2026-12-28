@@ -27,7 +27,10 @@ assert(tilemap.pick(map, tilemap.tile_to_world(map, detour[2], center = true)) =
 
 add(rules, { layer := "Terrain", cost_field := "discount" })
 pathfinding.set_weight(grid, start, 5)
+turn := pathfinding.next_step(grid, vec2(1, 1), goal)
+assert(turn != nil and turn != vec2(2, 1))
 tilemap.update_navigation(grid, map, rules, region = rect(2, 1, 1, 1))
+assert(pathfinding.next_step(grid, vec2(1, 1), goal) == vec2(2, 1))
 assert(pathfinding.weight(grid, start) == 5 and pathfinding.weight(grid, vec2(2, 1)) == 0.25)
 assert(pathfinding.cost(grid, start, goal) == 3.25)
 

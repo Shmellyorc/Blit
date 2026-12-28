@@ -1246,6 +1246,7 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import "/lib/Rules.bl" as api\nprint(api.', 'score', '(7))'),
         ('import "/lib/Factories.bl" as lib\nitem := lib.model.', 'create', '(1, 2)\nfree(item)'),
         ('import math as calc\nprint(calc.', 'clamp', '(2, 0, 4))'),
+        ('import pathfinding as nav\nfn walk(g : path_grid) print(nav.', 'next_step', '(g, vec2.ZERO, end = vec2(1, 1))) end'),
         ('import blit\nblit.', 'light', '(vec2(0, 0), 4, spread = 90)'),
         ('import blit\nblit.', 'sun', '(45, elevation = 30)'),
         ('import tilemap\nfn shade(m : tilemap) tilemap.', 'draw_normals', '(m, layer = 0) end'),
@@ -1313,6 +1314,19 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             assert items and (not token or token in {item["label"] for item in items}), (token, cursor)
             for item in items:
                 check_edit(code, item, before, after, item["label"])
+
+    walk = ('import pathfinding as nav\nfn walk(g : path_grid)\n'
+            '    print(nav.next_step(end = vec2.ONE, grid = g, start = vec2.ZERO))\nend')
+    assert replace(walk, revision) == []
+    revision += 1
+    for param, index in (("end", 2), ("grid", 0), ("start", 1)):
+        hint = client.query("textDocument/signatureHelp", choose(source_uri, walk, 2, param + " = ", True))
+        assert hint["activeParameter"] == index and "end : vec2" in hint["signatures"][0]["label"], hint
+    bad = walk.replace("vec2.ONE", "123")
+    [diagnostic] = replace(bad, revision)
+    revision += 1
+    assert diagnostic["code"] == "BL2001" and "vec2" in diagnostic["message"], diagnostic
+    assert diagnostic["range"]["start"] == position(bad, 2, "123")
 
     placed = ('import tilemap as tiles\nfn mark(m : tilemap, base : vec2)\n'
               '    p := tiles.tile_to_world(m, vec2.ZERO, layer = "Ground", center = true, position = base)\n'

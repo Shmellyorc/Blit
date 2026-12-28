@@ -516,6 +516,36 @@ free(route)
 free(board)
 ```
 
+### Guide a group through a gate
+
+Three walkers share an exit. The wall blocks every route until the gate opens.
+Ask for one step per turn and let a walker wait if its route closes.
+At the exit, `next_step` returns the exit itself. Walkers may share cells.
+
+```blit
+import pathfinding as nav
+board := nav.grid(6, 3)
+goal := vec2(5, 1)
+walkers := [vec2(0, 0), vec2(0, 1), vec2(0, 2)]
+nav.block_many(board, rect(2, 0, 1, 3))
+assert(nav.next_step(board, walkers[0], goal) == nil)
+nav.block(board, vec2(2, 1), false)
+for turn in 6 then
+    for i in count(walkers) then
+        step_to := nav.next_step(end = goal, grid = board, start = walkers[i])
+        if step_to != nil then walkers[i] = step_to end
+    end
+end
+for cell in walkers then assert(cell == goal) end
+print(walkers)
+free(walkers)
+free(board)
+```
+
+Walkers with the same destination share a search. The grid refreshes it
+after an edit. Each step is a value you can keep. For separate trips to
+different destinations, use `find_into` to reuse a route array.
+
 ## Geometry
 
 ### Hit-test a button

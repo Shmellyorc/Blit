@@ -20,6 +20,7 @@ time.timer Create an owned stopped timer. Repeat and unscaled both default to fa
 time.start Start or restart a timer, optionally replacing its duration in seconds.
 time.stop Cancel the current timer wait.
 time.repeat Enable or disable restarting on completion. Repeating timers need a positive duration.
+pathfinding.next_step Return one cell toward a shared destination, the current cell at the goal, or nil if unreachable.
 geometry.point_in_rect Test a point against rectangle bounds.
 geometry.point_in_circle Test whether the point lies inside the circle defined by center and radius.
 geometry.point_on_segment Test whether the point lies along the finite segment between the endpoints.

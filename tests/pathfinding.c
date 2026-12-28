@@ -62,6 +62,21 @@ static void check_routes(PathGrid *grid, unsigned mask, const double weights[CEL
 {
     double expected[CELLS][CELLS];
     reference_distances(expected, mask, weights, diagonals, corners);
+    // Query several starts per destination. Equal-cost routes may use different first steps.
+    for (unsigned target = 0; target < CELLS; ++target) {
+        for (unsigned source = 0; source < CELLS; ++source) {
+            Vec2 a = {source % WIDTH, source / WIDTH}, b = {target % WIDTH, target / WIDTH};
+            uint32_t next;
+            CHECK(path_grid_next_step(grid, a, b, &next) == NULL);
+            if (!isfinite(expected[source][target])) {
+                CHECK(next == UINT32_MAX);
+                continue;
+            }
+            CHECK(next < CELLS && (next == source) == (source == target));
+            double step = reference_edge(source, next, mask, weights, diagonals, corners);
+            CHECK(fabs(step + expected[next][target] - expected[source][target]) <= 1e-10);
+        }
+    }
     for (unsigned source = 0; source < CELLS; ++source) {
         for (unsigned target = 0; target < CELLS; ++target) {
             GridPath path;
