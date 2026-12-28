@@ -90,6 +90,8 @@ struct Graphics {
     GpuVertex *vertices;
     size_t vertex_count;
     size_t vertex_capacity;
+    uint16_t *indices;
+    size_t index_count, index_capacity, indexed_vertices;
     GpuDrawSource sources[GPU_DRAW_SOURCES];
     size_t source_count;
     uint64_t generation;
@@ -102,7 +104,7 @@ struct Graphics {
 
 static const char *no_window = "no window is open";
 
-enum { VERTEX_BATCH_LIMIT = 32766, D3D12_SAMPLER_HEAP_SIZE = 2048, BLUR_SPARE_PIXEL_LIMIT = 256 * 256 };
+enum { D3D12_SAMPLER_HEAP_SIZE = 2048, BLUR_SPARE_PIXEL_LIMIT = 256 * 256 };
 static const char *flush_batch(Graphics *graphics);
 static void drop_window(Graphics *graphics);
 static const char *configure_screen(Graphics *graphics, int width, int height, ViewportMode mode);
@@ -123,6 +125,7 @@ static void discard_batch(Graphics *graphics)
     }
     graphics->source_count = 0;
     graphics->vertex_count = 0;
+    graphics->index_count = graphics->indexed_vertices = 0;
 }
 
 static void free_clips(ClipLayer *clip)
@@ -503,6 +506,7 @@ void graphics_destroy(Graphics *graphics)
             SDL_DestroyGPUDevice(graphics->device);
         }
         visibility_destroy(&graphics->visibility);
+        free(graphics->indices);
         free(graphics->vertices);
         graphics_stop_video();
         free(graphics);
@@ -829,6 +833,20 @@ static SDL_Rect drawing_clip(const Graphics *graphics, const RenderSurface *surf
     return surface->clips ? surface->clips->coverage : (SDL_Rect){0, 0, surface->width, surface->height};
 }
 
+// Only shadowed lights need indices. Fill intervening triangle lists in
+// order, so sprites, shapes and lamps can still share one submission.
+static bool prepare_indices(Graphics *graphics, size_t extra)
+{
+    size_t ordinary = graphics->vertex_count - graphics->indexed_vertices;
+    if (!reserve(&graphics->indices, &graphics->index_capacity, graphics->index_count + ordinary + extra,
+                 sizeof *graphics->indices)) return false;
+    for (size_t i = graphics->indexed_vertices; i < graphics->vertex_count; ++i) {
+        graphics->indices[graphics->index_count++] = (uint16_t)i;
+    }
+    graphics->indexed_vertices = graphics->vertex_count;
+    return true;
+}
+
 static const char *flush_effect(Graphics *graphics, const float *effect)
 {
     if (!graphics->vertex_count) {
@@ -863,10 +881,13 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
         .width = surface->width, .height = surface->height, .blend = surface->blend, .effect = effect,
         .scissor = surface->scissor_enabled || surface->clips ? &scissor : NULL,
     };
+    if (graphics->index_count && !prepare_indices(graphics, 0)) return "out of memory storing drawing indices";
+    GpuMesh mesh = {
+        .vertices = graphics->vertices, .count = (Uint32)graphics->vertex_count,
+        .indices = graphics->indices, .index_count = (Uint32)graphics->index_count,
+    };
     if (!gpu_draw_triangles(&graphics->drawing, graphics->commands, target, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                            graphics->sources, graphics->source_count, false, &composition,
-                            graphics->vertices,
-                            (Uint32)graphics->vertex_count)) {
+                            graphics->sources, graphics->source_count, false, &composition, &mesh)) {
         return gpu_error(graphics);
     }
     if (graphics->drawing.metrics) {
@@ -1638,7 +1659,7 @@ LightVisibility *graphics_visibility(Graphics *graphics)
     return &graphics->visibility;
 }
 
-static size_t light_vertices(const LightVisibility *view)
+static size_t light_triangles(const LightVisibility *view)
 {
     size_t triangles = 0;
     double last = view->sides[3].data[view->sides[3].count - 1].right;
@@ -1649,7 +1670,7 @@ static size_t light_vertices(const LightVisibility *view)
             last = lines.data[i].right;
         }
     }
-    return triangles * 3;
+    return triangles;
 }
 
 typedef struct {
@@ -1678,36 +1699,51 @@ static GpuVertex light_endpoint(const LightFan *fan, unsigned side, double slope
     return point;
 }
 
-static void light_fan(GpuVertex *out, const LightFan *fan, const LightVisibility *view)
+static void light_fan(Graphics *graphics, const LightFan *fan, const LightVisibility *view)
 {
+    // Each triangle contributes one unique perimeter vertex. Adjacent spans
+    // share the nearer endpoint even where the visible depth jumps.
+    GpuVertex *vertices = graphics->vertices;
+    uint16_t *out = graphics->indices + graphics->index_count;
+    uint16_t center = (uint16_t)graphics->vertex_count;
+    vertices[graphics->vertex_count++] = fan->center;
+    uint16_t first = (uint16_t)graphics->vertex_count;
     LightSide previous = view->sides[3];
     double last = previous.data[previous.count - 1].right;
+    vertices[graphics->vertex_count++] = light_endpoint(fan, 0, -1, fmax(last, view->sides[0].data[0].left));
+    uint16_t a = first;
     for (unsigned side = 0; side < 4; ++side) {
         LightSide lines = view->sides[side];
         for (size_t i = 0; i < lines.count; ++i) {
             LightSpan line = lines.data[i];
             double next = i + 1 < lines.count ? lines.data[i + 1].left : view->sides[(side + 1) % 4].data[0].left;
-            // Split both radial edges at nearer neighbors. Adjacent triangles
-            // share identical endpoints even at the tip of a long shadow.
-            GpuVertex a = light_endpoint(fan, side, line.lo, fmax(last, line.left));
-            GpuVertex b = light_endpoint(fan, side, line.hi, fmax(next, line.right));
-            *out++ = fan->center;
+            uint16_t b = first;
+            if (side != 3 || i + 1 < lines.count) {
+                b = (uint16_t)graphics->vertex_count;
+                vertices[graphics->vertex_count++] = light_endpoint(fan, side, line.hi, fmax(next, line.right));
+            }
+            *out++ = center;
             *out++ = a;
             *out++ = b;
             if (last > line.left) {
                 *out++ = a;
-                a = light_endpoint(fan, side, line.lo, line.left);
+                a = (uint16_t)graphics->vertex_count;
+                vertices[graphics->vertex_count++] = light_endpoint(fan, side, line.lo, line.left);
                 *out++ = a;
                 *out++ = b;
             }
             if (next > line.right) {
                 *out++ = a;
-                *out++ = light_endpoint(fan, side, line.hi, line.right);
+                *out++ = (uint16_t)graphics->vertex_count;
+                vertices[graphics->vertex_count++] = light_endpoint(fan, side, line.hi, line.right);
                 *out++ = b;
             }
+            a = b;
             last = line.right;
         }
     }
+    graphics->index_count = (size_t)(out - graphics->indices);
+    graphics->indexed_vertices = graphics->vertex_count;
 }
 
 const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
@@ -1744,9 +1780,9 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
     const char *failure = sprite_points(graphics, surface, (Vec2){2, 2}, &placement, (Vec2){0}, corners, &visible);
     if (failure || !visible) return failure;
     uint32_t slot;
-    size_t count = clipped ? light_vertices(light->visibility) : 6;
-    if (count > VERTEX_BATCH_LIMIT) return "blockers exceed the light geometry limit";
-    failure = reserve_light(graphics, surface, light->normals, count, &slot);
+    size_t triangles = clipped ? light_triangles(light->visibility) : 0;
+    if (triangles > VERTEX_BATCH_LIMIT / 3) return "blockers exceed the light geometry limit";
+    failure = reserve_light(graphics, surface, light->normals, clipped ? triangles + 1 : 6, &slot);
     if (failure) return failure;
 
     // Keep one profile per quad without breaking a batch between lights.
@@ -1784,8 +1820,8 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
     fan.center.x = (float)fan.origin.x;
     fan.center.y = (float)fan.origin.y;
     fan.center.u = fan.center.v = 0;
-    light_fan(graphics->vertices + graphics->vertex_count, &fan, light->visibility);
-    graphics->vertex_count += count;
+    if (!prepare_indices(graphics, triangles * 3)) return "out of memory storing drawing indices";
+    light_fan(graphics, &fan, light->visibility);
     return finish_draw(graphics, surface);
 }
 
@@ -2242,8 +2278,9 @@ static bool composite_surface(Graphics *graphics, GpuTarget target, SDL_GPUTextu
         gpu_vertex(left_bottom, 0, 1, width, height, UINT32_MAX),
     };
     GpuDrawSource source = {texture, linear};
+    GpuMesh mesh = {.vertices = quad, .count = sizeof quad / sizeof quad[0]};
     return gpu_draw_triangles(&graphics->drawing, graphics->commands, target, format, &source, 1, !target.texture,
-                              NULL, quad, sizeof quad / sizeof quad[0]);
+                              NULL, &mesh);
 }
 
 static Rect screen_in_viewport(const Graphics *graphics, const Viewport *viewport)

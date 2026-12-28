@@ -142,6 +142,9 @@ void gpu_draw_destroy(GpuDraw *draw)
     if (draw->vertices) {
         SDL_ReleaseGPUBuffer(device, draw->vertices);
     }
+    if (draw->indices) {
+        SDL_ReleaseGPUBuffer(device, draw->indices);
+    }
     if (draw->white) {
         SDL_ReleaseGPUTexture(device, draw->white);
     }
@@ -189,6 +192,26 @@ static SDL_GPUGraphicsPipeline *create_pipeline(GpuDraw *draw, SDL_GPUTextureFor
         .target_info = {.color_target_descriptions = &color, .num_color_targets = 1},
     };
     return SDL_CreateGPUGraphicsPipeline(draw->device, &info);
+}
+
+static bool ensure_indices(GpuDraw *draw, Uint32 needed)
+{
+    if (draw->index_capacity >= needed) return true;
+#ifdef __EMSCRIPTEN__
+    // SDL WebGPU can rebind the previous index buffer on a non-indexed
+    // pass. Keep a single buffer alive until device teardown.
+    Uint32 size = 3 * VERTEX_BATCH_LIMIT * (Uint32)sizeof(uint16_t);
+#else
+    Uint32 size = 4096;
+    while (size < needed) size *= 2;
+#endif
+    SDL_GPUBufferCreateInfo info = {.usage = SDL_GPU_BUFFERUSAGE_INDEX, .size = size};
+    SDL_GPUBuffer *buffer = SDL_CreateGPUBuffer(draw->device, &info);
+    if (!buffer) return false;
+    if (draw->indices) SDL_ReleaseGPUBuffer(draw->device, draw->indices);
+    draw->indices = buffer;
+    draw->index_capacity = size;
+    return true;
 }
 
 static bool ensure_buffers(GpuDraw *draw, Uint32 needed)
@@ -240,7 +263,7 @@ GpuVertex gpu_vertex(Vec2 position, float u, float v, double width, double heigh
 
 static bool draw_sdl_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, GpuTarget target,
                         SDL_GPUTextureFormat format, const GpuDrawSource *sources, size_t source_count,
-                        bool presenting, const GpuComposition *composition, const GpuVertex *vertices, Uint32 count,
+                        bool presenting, const GpuComposition *composition, const GpuMesh *mesh,
                         const float *fragment_uniforms)
 {
     unsigned blend = composition ? composition->blend : BLEND_ALPHA;
@@ -256,18 +279,23 @@ static bool draw_sdl_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, Gp
         }
         *slot = (GpuDrawPipeline){format, pipeline};
     }
-    if (count > UINT32_MAX / sizeof *vertices) {
-        return SDL_SetError("GPU vertex upload exceeds its supported range");
-    }
-    Uint32 size = count * (Uint32)sizeof *vertices;
-    if (!ensure_buffers(draw, size)) {
+    Uint32 size = mesh->count * (Uint32)sizeof *mesh->vertices;
+    Uint32 index_bytes = mesh->index_count * (Uint32)sizeof *mesh->indices;
+    // WebGPU buffer copies must cover a multiple of four bytes.
+    Uint32 padded = (index_bytes + 3u) & ~3u;
+    if (!ensure_buffers(draw, size + padded) || !ensure_indices(draw, padded)) {
         return false;
     }
     void *upload = SDL_MapGPUTransferBuffer(draw->device, draw->upload, true);
     if (!upload) {
         return false;
     }
-    memcpy(upload, vertices, size);
+    memcpy(upload, mesh->vertices, size);
+    if (index_bytes) {
+        unsigned char *indices = (unsigned char *)upload + size;
+        memcpy(indices, mesh->indices, index_bytes);
+        if (index_bytes < padded) memset(indices + index_bytes, 0, padded - index_bytes);
+    }
     SDL_UnmapGPUTransferBuffer(draw->device, draw->upload);
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
     if (!copy) {
@@ -276,6 +304,12 @@ static bool draw_sdl_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, Gp
     SDL_GPUTransferBufferLocation from = {.transfer_buffer = draw->upload};
     SDL_GPUBufferRegion to = {.buffer = draw->vertices, .size = size};
     SDL_UploadToGPUBuffer(copy, &from, &to, true);
+    if (padded) {
+        from.offset = size;
+        to.buffer = draw->indices;
+        to.size = padded;
+        SDL_UploadToGPUBuffer(copy, &from, &to, true);
+    }
     SDL_EndGPUCopyPass(copy);
     SDL_GPUColorTargetInfo output = {
         .texture = target.texture ? target.texture->handle : target.swapchain,
@@ -311,15 +345,24 @@ static bool draw_sdl_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, Gp
     if (composition && composition->scissor) {
         SDL_SetGPUScissor(pass, composition->scissor);
     }
-    SDL_DrawGPUPrimitives(pass, count, 1, 0, 0);
+    if (mesh->index_count) {
+        SDL_GPUBufferBinding elements = {.buffer = draw->indices};
+        SDL_BindGPUIndexBuffer(pass, &elements, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+        SDL_DrawGPUIndexedPrimitives(pass, mesh->index_count, 1, 0, 0, 0);
+    } else {
+        SDL_DrawGPUPrimitives(pass, mesh->count, 1, 0, 0);
+    }
     SDL_EndGPURenderPass(pass);
     return true;
 }
 
 bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, GpuTarget target,
                         SDL_GPUTextureFormat format, const GpuDrawSource *sources, size_t source_count,
-                        bool presenting, const GpuComposition *composition, const GpuVertex *vertices, Uint32 count)
+                        bool presenting, const GpuComposition *composition, const GpuMesh *mesh)
 {
+    if (mesh->count > VERTEX_BATCH_LIMIT || mesh->index_count > 3 * VERTEX_BATCH_LIMIT) {
+        return SDL_SetError("GPU geometry upload exceeds its supported range");
+    }
     float fragment_uniforms[1 + GPU_EFFECT_VECTORS][4] = {0};
     GpuTexture *clip = composition ? composition->clip : NULL;
     GpuTexture *backdrop = composition ? composition->backdrop : NULL;
@@ -337,12 +380,12 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, GpuTarget
 #ifdef __EMSCRIPTEN__
     if (draw->webgl) {
         ok = webgl_draw_triangles(draw->webgl, target, sources, source_count, presenting, composition,
-                                  vertices, count, &fragment_uniforms[0][0]);
+                                  mesh, &fragment_uniforms[0][0]);
     } else
 #endif
     {
         ok = draw_sdl_triangles(draw, commands, target, format, sources, source_count, presenting, composition,
-                                vertices, count, &fragment_uniforms[0][0]);
+                                mesh, &fragment_uniforms[0][0]);
     }
     if (!ok) {
         return false;
@@ -351,7 +394,8 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, GpuTarget
     if (draw->metrics) {
         ++draw->metrics->draw_calls;
         ++draw->metrics->vertex_uploads;
-        draw->metrics->upload_bytes += (uint64_t)count * sizeof *vertices;
+        draw->metrics->upload_bytes += (uint64_t)mesh->count * sizeof *mesh->vertices +
+                                       (uint64_t)mesh->index_count * sizeof *mesh->indices;
         uint64_t identities[GPU_DRAW_SAMPLERS] = {0};
         for (size_t i = 0; i < source_count; ++i) {
             if (sources[i].texture) {

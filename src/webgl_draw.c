@@ -23,7 +23,7 @@ struct WebGlDraw {
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context;
     GLuint program;
     GLuint array;
-    GLuint vertex_buffer;
+    GLuint vertex_buffer, index_buffer;
     GLuint uniform_buffers[UNIFORM_COUNT];
     GLuint samplers[2];
     GLuint white;
@@ -192,6 +192,7 @@ void webgl_destroy(WebGlDraw *draw)
             glDeleteSamplers(2, draw->samplers);
             glDeleteBuffers(UNIFORM_COUNT, draw->uniform_buffers);
             glDeleteBuffers(1, &draw->vertex_buffer);
+            glDeleteBuffers(1, &draw->index_buffer);
             glDeleteVertexArrays(1, &draw->array);
             glDeleteProgram(draw->program);
         }
@@ -280,7 +281,7 @@ bool webgl_read(const GpuTexture *texture, int width, int height, uint8_t *pixel
 
 bool webgl_draw_triangles(WebGlDraw *draw, GpuTarget target, const GpuDrawSource *sources,
                           size_t source_count, bool presenting, const GpuComposition *composition,
-                          const GpuVertex *vertices, Uint32 count, const float *fragment_uniforms)
+                          const GpuMesh *mesh, const float *fragment_uniforms)
 {
     glBindFramebuffer(GL_FRAMEBUFFER, target.texture ? target.texture->gl_framebuffer : 0);
     glViewport(0, 0, target.width, target.height);
@@ -327,7 +328,15 @@ bool webgl_draw_triangles(WebGlDraw *draw, GpuTarget target, const GpuDrawSource
         glBindSampler(i, draw->samplers[material[i].linear]);
     }
     glBindBuffer(GL_ARRAY_BUFFER, draw->vertex_buffer);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(count * sizeof *vertices), vertices, GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)count);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(mesh->count * sizeof *mesh->vertices), mesh->vertices, GL_STREAM_DRAW);
+    if (mesh->index_count) {
+        if (!draw->index_buffer) glGenBuffers(1, &draw->index_buffer);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, draw->index_buffer);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(mesh->index_count * sizeof *mesh->indices),
+                     mesh->indices, GL_STREAM_DRAW);
+        glDrawElements(GL_TRIANGLES, (GLsizei)mesh->index_count, GL_UNSIGNED_SHORT, NULL);
+    } else {
+        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)mesh->count);
+    }
     return true;
 }

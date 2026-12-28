@@ -17,6 +17,15 @@ typedef struct {
     float weight;
 } GpuVertex;
 
+enum { VERTEX_BATCH_LIMIT = 32766 };
+
+typedef struct {
+    const GpuVertex *vertices;
+    Uint32 count;
+    const uint16_t *indices;
+    Uint32 index_count;
+} GpuMesh;
+
 enum { GPU_DRAW_SOURCES = 4, GPU_DRAW_SAMPLERS = GPU_DRAW_SOURCES + 2, GPU_EFFECT_VECTORS = 7 };
 
 typedef struct GpuDraw GpuDraw;
@@ -88,6 +97,8 @@ struct GpuDraw {
     SDL_GPUTexture *white;
     SDL_GPUSampler *sampler[2];
     SDL_GPUBuffer *vertices;
+    SDL_GPUBuffer *indices;
+    Uint32 index_capacity;
     SDL_GPUTransferBuffer *upload;
     SDL_GPUTransferBuffer *image_upload;
     Uint32 buffer_capacity;
@@ -105,7 +116,7 @@ void gpu_draw_destroy(GpuDraw *draw);
 GpuVertex gpu_vertex(Vec2 position, float u, float v, double width, double height, uint32_t color);
 bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, GpuTarget target,
                         SDL_GPUTextureFormat format, const GpuDrawSource *sources, size_t source_count,
-                        bool presenting, const GpuComposition *composition, const GpuVertex *vertices, Uint32 count);
+                        bool presenting, const GpuComposition *composition, const GpuMesh *mesh);
 bool gpu_image_prepare(GpuDraw *draw, GpuImage *image, ImageView view);
 void gpu_image_destroy(GpuImage *image);
 GpuTexture *gpu_texture_create(GpuDraw *draw, const SDL_GPUTextureCreateInfo *info);

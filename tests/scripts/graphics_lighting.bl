@@ -1,3 +1,4 @@
+import runtime
 import blit
 import canvas
 import draw
@@ -380,4 +381,46 @@ fn check_shadows()
     free(target)
 end
 check_shadows()
+// A wall ending on a diagonal creates seven triangles per light. Mix
+// ordinary quads before, between and after the lights, then cross a batch
+// boundary. An odd number of indices needs padding on some backends.
+fn check_fans()
+    field := canvas.create(24, 16, canvas.resolution.FIXED)
+    draw.target(field)
+    draw.clear(#000000)
+    walls := [[vec2(12, 4), vec2(12, 10)]]
+    lamp := vec2(8, 8)
+    runtime.measure()
+    draw.rect(rect(0, 0, 24, 16), #101010)
+    for i in 4093 then
+        if i == 2 then draw.rect(rect(18, 7, 2, 2), #ff0000) end
+        blit.light(lamp, 24, #00ff00, falloff = 0, blockers = walls)
+    end
+    draw.rect(rect(14, 7, 2, 2), #0000ff)
+    pixels := canvas.to_image(field)
+    report := runtime.stats()
+    assert(report.batches == 1 and report.vertex_uploads == 1)
+    assert(report.gpu_upload_bytes == (4093 * 8 + 18) * 48 + (4093 * 21 + 18) * 2)
+    assert(image.get_pixel(pixels, 19, 8) == #ff0000)
+    assert(image.get_pixel(pixels, 15, 8) == #0000ff)
+    assert(image.get_pixel(pixels, 12, 8) == #101010)
+    assert(image.get_pixel(pixels, 11, 8) == #00ff00)
+    free(pixels)
+    free(report)
+    runtime.measure(false)
+    draw.clear(#000000)
+    for i in 4096 then
+        blit.light(lamp, 24, #ffff00, falloff = 0, blockers = walls)
+    end
+    free(walls)
+    draw.rect(rect(0, 0, 1, 1), #ff00ff)
+    draw.target(nil)
+    pixels = canvas.to_image(field)
+    assert(image.get_pixel(pixels, 0, 0) == #ff00ff)
+    assert(image.get_pixel(pixels, 2, 2) == #ffff00)
+    assert(image.get_pixel(pixels, 12, 8) == #000000)
+    free(pixels)
+    free(field)
+end
+check_fans()
 print("graphics_lighting verified")
