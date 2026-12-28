@@ -202,7 +202,7 @@ static bool missing_local_asset(const Program *program, const SemanticReference 
     return missing;
 }
 
-static bool publish(LanguageServer *server, const EditorDocument *doc, bool clear)
+static bool publish(LanguageServer *server, EditorDocument *doc, bool clear)
 {
     WireOutput out = {0};
     wire_raw(&out, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
@@ -217,6 +217,9 @@ static bool publish(LanguageServer *server, const EditorDocument *doc, bool clea
         Diagnostic diag = {0};
         Source source = lsp_source(doc);
         bool complete = lsp_compile(server, doc->path, true, &program, &diag);
+        // Call recovery may suppress the original syntax error during completion.
+        doc->syntax_error = diag.source && diag.code && !strncmp(diag.code, "BL1", 3) &&
+            !strcmp(diag.source->path, doc->path) ? diag.span.start : SIZE_MAX;
         AssetOutputs outputs = {0};
         bool comma = false;
         for (size_t i = 0; i < program.warnings.count; ++i) {
@@ -281,7 +284,7 @@ static bool doc_open(LanguageServer *server, Heap *heap, Value doc)
         free(path);
         return true;
     }
-    if (!VECTOR_PUSH(server, ((EditorDocument){path, uri, text, version}))) {
+    if (!VECTOR_PUSH(server, ((EditorDocument){path, uri, text, version, SIZE_MAX}))) {
         free(path);
         return false;
     }

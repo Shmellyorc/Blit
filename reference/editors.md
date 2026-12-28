@@ -46,6 +46,16 @@ receiver's type. It follows declared return types, imported types, fields
 included with `using`, and indexes into typed collections. Completion for a
 named dictionary instance includes the methods visible to the current module.
 
+Accepting a suggestion midway through a name replaces the whole name.
+In a quoted path, completion replaces the current path component and
+keeps the rest of the path. For `convert`, the `to` argument offers
+built-in scalar types alongside visible variables and enums.
+
+While you edit, completion, hover, signature help and Go to Definition
+can still work around an unrelated error in the same file. A broken
+declaration or an ambiguous scope may leave a symbol unresolved. Fix
+the reported errors before renaming a symbol.
+
 In Beacon Crossing, a typed `hero` exposes `hero.cell.x` and the methods of
 `hero.cell`, a `vec2`. The `unit` in the heterogeneous update loop has type
 `any`. Its receiver methods resolve when the game runs.

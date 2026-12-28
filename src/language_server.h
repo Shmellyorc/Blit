@@ -9,6 +9,7 @@ typedef struct {
     Value uri;
     Value text;
     int64_t version;
+    size_t syntax_error;
 } EditorDocument;
 
 typedef struct {

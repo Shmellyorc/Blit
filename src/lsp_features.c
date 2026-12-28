@@ -1819,6 +1819,90 @@ static void references(LanguageServer *server, const Program *program, const Sem
     path_set_destroy(&directories);
 }
 
+// Omit one unrelated, broken statement only in the read-only editor overlay.
+// Keep byte offsets and line endings so references still map to the open file.
+static char *repair_statement(LanguageServer *server, Source *source, size_t offset, Program *program,
+                              const Diagnostic *failure, size_t syntax_error)
+{
+    size_t at = syntax_error;
+    if (failure->code && same_file(failure->source, source) &&
+        (!strncmp(failure->code, "BL2", 3) || !strcmp(failure->code, "BL3001"))) at = failure->span.start;
+    if (at > source->length) return NULL;
+    size_t start = at, end = at;
+    while (start && source->data[start - 1] != '\n') --start;
+    // A dangling declaration or member access can be diagnosed at the next statement.
+    size_t previous = start;
+    while (previous && isspace((unsigned char)source->data[previous - 1])) --previous;
+    if (at == syntax_error && previous && strchr("=.,(", source->data[previous - 1])) {
+        size_t prior = previous;
+        while (prior && source->data[prior - 1] != '\n') --prior;
+        Diagnostic check = {0};
+        Lexer scan = {.source = source, .diag = &check, .cursor = prior};
+        for (;;) {
+            Token token = lexer_next(&scan);
+            if (token.kind == TOK_ERROR || token.kind == TOK_EOF || token.span.end > previous) break;
+            if (token.span.end == previous && (token.kind == TOK_DECLARE || token.kind == TOK_DOT ||
+                token.kind == TOK_LPAREN || token.kind == TOK_COMMA)) {
+                start = prior;
+                end = previous;
+                break;
+            }
+        }
+    }
+    while (end < source->length && source->data[end] != '\r' && source->data[end] != '\n') ++end;
+    if (start == end || (offset >= start && offset <= end)) return NULL;
+
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = start};
+    Token name = lexer_next(&lexer);
+    if (name.kind == TOK_CONST || name.kind == TOK_DEFER) name = lexer_next(&lexer);
+    if (name.kind != TOK_NAME || name.span.start >= end) return NULL;
+    Token next = lexer_next(&lexer);
+    bool declaration = next.kind == TOK_DECLARE || next.kind == TOK_COLON;
+    // Several statements can share a line. Keep other declarations and scope boundaries intact.
+    for (Token token = next; token.span.start < end && token.kind != TOK_EOF; token = lexer_next(&lexer)) {
+        if (token.kind == TOK_ERROR) {
+            if (token.span.end < end) return NULL;
+            break;
+        }
+        if ((token.span.start != next.span.start && (token.kind == TOK_DECLARE || token.kind == TOK_COLON)) ||
+            (token.kind >= TOK_CONST && token.kind <= TOK_USING &&
+             token.kind != TOK_TRUE && token.kind != TOK_FALSE && token.kind != TOK_NIL &&
+             token.kind != TOK_AND && token.kind != TOK_OR && token.kind != TOK_NOT)) return NULL;
+    }
+    if (declaration) {
+        // Never expose an outer binding by hiding a broken local declaration.
+        Text identifier = token_text(source, name);
+        lexer = (Lexer){.source = source, .diag = &diag, .cursor = end};
+        TokenKind prior = TOK_EOF;
+        for (;;) {
+            Token token = lexer_next(&lexer);
+            if (token.kind == TOK_EOF) break;
+            if (token.kind == TOK_ERROR) return NULL;
+            if (token.kind == TOK_NAME && prior != TOK_DOT &&
+                text_equal(token_text(source, token), identifier)) return NULL;
+            prior = token.kind;
+        }
+    }
+    char *copy = malloc(source->length);
+    if (!copy) return NULL;
+    memcpy(copy, source->data, source->length);
+    memset(copy + start, ' ', end - start);
+    Source view = {.path = source->path, .data = copy, .length = source->length};
+    Program alternative = {.recover_syntax = true, .discover_members = true};
+    Diagnostic retry = {0};
+    if (!lsp_compile_override(server, &view, &alternative, &retry) &&
+        alternative.references.count <= program->references.count) {
+        program_destroy(&alternative);
+        free(copy);
+        return NULL;
+    }
+    program_destroy(program);
+    *program = alternative;
+    *source = view;
+    return copy;
+}
+
 static void repair_completion(LanguageServer *server, const Source *source, size_t offset, Program *program)
 {
     size_t start = offset, end = offset;
@@ -1885,6 +1969,11 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     Program alternative = {.recover_syntax = true, .discover_members = program->discover_members};
     Diagnostic diag = {0};
     lsp_compile_override(server, &repaired, &alternative, &diag);
+    // Completing the member syntax can uncover a different error in a module initializer.
+    char *statement = NULL;
+    if (diag.code && !member_receiver(&alternative, source, prefix.start)) {
+        statement = repair_statement(server, &repaired, offset, &alternative, &diag, SIZE_MAX);
+    }
     receiver = symbol_at(&alternative, source, prefix.start - 1);
     bool found = member_receiver(&alternative, source, prefix.start) != NULL ||
                  (receiver && receiver->kind == SEMANTIC_TYPE);
@@ -1894,6 +1983,7 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     } else {
         program_destroy(&alternative);
     }
+    free(statement);
     free(copy);
     return found;
 }
@@ -1963,6 +2053,11 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     Diagnostic diag = {0};
     bool compiled = lsp_compile(server, doc->path, true, &program, &diag);
     const SemanticReference *ref = symbol_at(&program, &source, offset);
+    char *repaired = NULL;
+    if (program.discover_members && !ref && (!compiled || doc->syntax_error != SIZE_MAX)) {
+        repaired = repair_statement(server, &source, offset, &program, &diag, doc->syntax_error);
+        if (repaired) ref = symbol_at(&program, &source, offset);
+    }
     if (is_completion) {
         if (!repair_member(server, &source, offset, &program) && !ref) {
             repair_completion(server, &source, offset, &program);
@@ -2010,6 +2105,7 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         Value include = wire_get(heap, context, "includeDeclaration");
         references(server, &program, ref, include.kind == VALUE_BOOL && include.as.boolean, (Text){0}, out, error);
     }
+    free(repaired);
     program_destroy(&program);
     return true;
 }

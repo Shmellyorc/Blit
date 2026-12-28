@@ -1230,6 +1230,66 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                 insertion = item["label"].replace("{", r"\{").replace("}", r"\}")
                 check_edit(code, item, before, after, insertion)
 
+    # A separate broken statement must not hide valid declarations in the current overlay.
+    gameplay = ('import "/lib/Rules.bl" as api\n'
+                'fn play() -> number\n'
+                '    player := api.totals(amount = 3)\n'
+                '    defer free(player)\n'
+                '    return api.score(player.amount, 1)\n'
+                'end\nprint(play())\n')
+    for broken, expected_code in (('print(unknown)', 'BL2002'), ('score : number = "bad"', 'BL2001'),
+                                  ('print(1))', 'BL1003'), ('print("unfinished', 'BL1002'),
+                                  ('unused :=', 'BL1003'), ('print(api.missing)', 'BL3001'),
+                                  ('const bad := unknown', 'BL2002'), ('defer print(unknown)', 'BL2002')):
+        for line in (1, 4, 7):
+            lines = gameplay.splitlines()
+            lines.insert(line, broken)
+            code = "\r\n".join(lines) + "\r\n"
+            [issue] = replace(code, revision)
+            revision += 1
+            assert issue["code"] == expected_code, issue
+            row = lines.index("    return api.score(player.amount, 1)")
+            use = choose(source_uri, code, row, "player")
+            hover = client.query("textDocument/hover", use)
+            assert hover and hover["contents"]["value"] == "player : totals", (code, hover)
+            definition = client.query("textDocument/definition", use)
+            assert definition["uri"] == source_uri
+            assert definition["range"]["start"] == position(code, 2 if line > 1 else 3, "player")
+            function = choose(source_uri, code, row, "score")
+            assert client.query("textDocument/definition", function)["uri"] == rules_uri
+            arg = choose(source_uri, code, row, "amount, ", True)
+            assert client.query("textDocument/signatureHelp", arg)["activeParameter"] == 1
+            member = choose(source_uri, code, row, "player.a", True)
+            items = client.query("textDocument/completion", member)
+            item = next(x for x in items if x["label"] == "amount")
+            before, after = code.split("player.amount")
+            check_edit(code, item, before + "player.", after, "amount")
+            client.query("textDocument/rename", dict(use, newName="actor"), error=-32602)
+
+    for previous in ("// check the player.", "print(42) // sample :=", "// an unfinished call("):
+        code = gameplay.replace("fn play()", previous + "\nprint(missing)\nfn play()")
+        assert replace(code, revision)
+        revision += 1
+        use = choose(source_uri, code, 6, "player")
+        assert client.query("textDocument/definition", use)["range"]["start"]["line"] == 4
+    for prefix in ("player.", "player.a"):
+        code = gameplay.replace("return api.score(player.amount, 1)", prefix) + "print(unknown)\n"
+        assert replace(code, revision)
+        revision += 1
+        items = client.query("textDocument/completion", choose(source_uri, code, 4, prefix, True))
+        assert "amount" in {x["label"] for x in items}, items
+    for statement in ("print(missing) fuel := 42", "other := missing fuel := 42",
+                      "print(2) @ fuel := 42", "print(2) 1e+ fuel := 42", "print(2) #1 fuel := 42",
+                      "fuel := missing", "fuel : number = missing"):
+        code = f'fuel := "outer"\nfn play()\n    {statement}\n    print(fuel)\nend\n'
+        assert replace(code, revision)
+        revision += 1
+        use = choose(source_uri, code, 3, "fuel")
+        assert client.query("textDocument/definition", use) is None, statement
+        assert client.query("textDocument/hover", use) is None, statement
+
+    assert replace(gameplay, revision) == []
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None
