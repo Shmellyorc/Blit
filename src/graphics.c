@@ -1433,7 +1433,8 @@ static bool effect_outside(const Graphics *graphics, const RenderSurface *surfac
     return outside || !clip.w || !clip.h;
 }
 
-const char *graphics_draw_texture(Graphics *graphics, TextureSource source, TextureSource map, const TextureDraw *options)
+static const char *draw_texture_region(Graphics *graphics, TextureSource source, TextureSource map,
+                                       const TextureDraw *options, int width, int height)
 {
     RenderSurface *surface = drawing_surface(graphics);
     if (!surface) {
@@ -1468,6 +1469,14 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
     }
     if (failure) {
         return failure;
+    }
+    if (width && height) {
+        // Restrict sampling to the used top-left rectangle of the scratch
+        // canvas using the same texture bounds as an atlas slice.
+        texture.uv[2] = (float)width / (float)texture.width;
+        texture.uv[3] = (float)height / (float)texture.height;
+        texture.width = width;
+        texture.height = height;
     }
     float effect[GPU_EFFECT_VECTORS][4] = {
         {(float)options->mode, options->linear, (float)bounds.width, (float)bounds.height},
@@ -1519,6 +1528,11 @@ const char *graphics_draw_texture(Graphics *graphics, TextureSource source, Text
         discard_batch(graphics);
     }
     return failure;
+}
+
+const char *graphics_draw_texture(Graphics *graphics, TextureSource source, TextureSource map, const TextureDraw *options)
+{
+    return draw_texture_region(graphics, source, map, options, 0, 0);
 }
 
 Vec2 graphics_source_size(TextureSource source)
@@ -1581,7 +1595,23 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
     }
     scratch->graphics = graphics;
     scratch->resolution = CANVAS_FIXED;
-    failure = canvas_resize(scratch, width, height);
+    // Radius changes add the same padding on both axes. Keep the largest
+    // backing seen within that range without retaining a second large texture.
+    int extra = scratch->logical_width - width;
+    bool fits = extra > 0 && extra <= 64 && scratch->logical_height - height == extra &&
+                (size_t)scratch->logical_width * (size_t)scratch->logical_height > BLUR_SPARE_PIXEL_LIMIT;
+    // Changing the backing size shifts rounding at texel boundaries. Only
+    // reuse a larger texture for pixel-aligned, one-to-one nearest sampling.
+    if (fits) {
+        Vec2 origin = raster_point(graphics, surface, (Vec2){vertical.bounds.x, vertical.bounds.y});
+        fits = !vertical.linear && transform.zoom == 0 &&
+               vertical.bounds.width * surface->scale.x == width &&
+               vertical.bounds.height * surface->scale.y == height &&
+               floor(origin.x) == origin.x && floor(origin.y) == origin.y;
+    }
+    if (!fits) {
+        failure = canvas_resize(scratch, width, height);
+    }
     if (!failure) {
         failure = graphics_set_target(graphics, scratch);
     }
@@ -1602,7 +1632,8 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
     if (failure) {
         return failure;
     }
-    return graphics_draw_texture(graphics, (TextureSource){.canvas = scratch}, (TextureSource){0}, &vertical);
+    return draw_texture_region(graphics, (TextureSource){.canvas = scratch}, (TextureSource){0},
+                               &vertical, width, height);
 }
 
 const char *graphics_set_target(Graphics *graphics, Canvas *canvas)

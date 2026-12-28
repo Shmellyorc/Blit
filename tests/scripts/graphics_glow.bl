@@ -1,6 +1,7 @@
 import blit
 import canvas
 import draw
+import window
 import image
 
 // A slice surrounded by opaque texels must only light up its own footprint.
@@ -113,4 +114,57 @@ catch message
     assert(message == "blit.glow: softness must be between 0 and 1")
 end
 free(raster)
+// Changing the radius can leave extra storage behind the sampled region.
+// Check the entire smaller pass against its result before the large pass.
+lights := image.create(319, 183, #00000000)
+image.set_pixel(lights, 0, 0, #ffffff)
+image.set_pixel(lights, 159, 91, #00ffff)
+image.set_pixel(lights, 318, 182, #ffff00)
+frame := canvas.create(327, 191, canvas.resolution.FIXED)
+area := rect(4, 4, 319, 183)
+draw.target(frame)
+draw.clear(#00000000)
+blit.blur(lights, area, 4)
+first := canvas.to_image(frame)
+blit.glow(lights, area, 12)
+draw.clear(#00000000)
+blit.glow(lights, area, 4)
+second := canvas.to_image(frame)
+for y in 191 then
+    for x in 327 then
+        assert(image.get_pixel(first, x, y) == image.get_pixel(second, x, y))
+    end
+end
+free(first)
+free(second)
+draw.clear(#00000000)
+blit.shadow(lights, area, offset = vec2.ZERO, radius = 0, color = #112233)
+last := canvas.to_image(frame)
+assert(image.get_pixel(last, 322, 186) == #112233)
+assert(image.get_pixel(last, 323, 186) == #00000000)
+free(last)
+free(frame)
+free(lights)
+// At 1.5x the destination pixel at x=500 lies exactly between two texels.
+// Its nearest choice must not depend on which radius was drawn last.
+edge := canvas.create(320, 180, canvas.resolution.FIXED)
+scaled := canvas.create(748, 448, canvas.resolution.FIXED, window.filter.NEAREST)
+draw.target(edge)
+draw.clear(#00000000)
+draw.rect(rect(319, 0, 1, 180), #ffee22)
+draw.target(scaled)
+draw.clear(#091322)
+blit.blur(edge, rect(22, 27, 480, 270), 0)
+cold := canvas.to_image(scaled)
+blit.blur(edge, rect(23, 24, 320, 180), 12)
+draw.clear(#091322)
+blit.blur(edge, rect(22, 27, 480, 270), 0)
+warm := canvas.to_image(scaled)
+assert(image.get_pixel(cold, 499, 53) == #091322)
+assert(image.get_pixel(cold, 501, 53) == #ffee22)
+assert(image.get_pixel(cold, 500, 53) == image.get_pixel(warm, 500, 53))
+free(cold)
+free(warm)
+free(scaled)
+free(edge)
 print("graphics_glow verified")
