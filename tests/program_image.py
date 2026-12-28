@@ -141,7 +141,7 @@ free(item)
     assert diagnostic["code"] == "BL4002" and "identifier is unavailable" in diagnostic["message"], result
 
     for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "binary",
-                     "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "pathfinding",
+                     "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "temporary_collections", "pathfinding",
                      "particles", "compression", "noise", "tilemap_edit", "game_values", "reverse_iteration"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
         local = assetless / f"{filename}.blc"

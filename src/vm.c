@@ -77,6 +77,7 @@ typedef struct {
     Value value;
     Type type;
     bool bound;
+    bool pending_children;
     uint64_t scope;
     Cell *cell;
 } Slot;
@@ -131,6 +132,7 @@ typedef struct {
     uint32_t destination;
     bool catches;
     bool cells;
+    bool pending_children;
 } Scope;
 
 typedef struct {
@@ -818,6 +820,17 @@ static bool pop_scope(Vm *vm, Frame frame, bool unwinding)
             }
         }
         active_scope(vm)->iterators = 0;
+    }
+    if (unwinding && scope.pending_children) {
+        // Restore only still-live bindings, before deferred cleanup runs.
+        // An option expression may have replaced the original owner.
+        for (uint32_t i = 0; i < frame.fn->register_count; ++i) {
+            Slot *slot = get_register(vm, &frame, i);
+            if (slot->pending_children && slot->scope == scope.id) {
+                slot->pending_children = false;
+                heap_borrow_temporary_arguments(&vm->heap, slot->value, frame.id, read_live_root, vm);
+            }
+        }
     }
     if (vm->fiber->defers.count > scope.defer_base) {
         Failure first = take_failure(vm);
@@ -11616,6 +11629,7 @@ static Value borrowed_arguments(Vm *vm, const Frame *frame, NativeId operation, 
     for (uint32_t i = 0; i < site.count; ++i) {
         CallArgument arg = site.arguments[i];
         if (arg.name.length ? text_equal(arg.name, name) : positional++ == parameter) {
+            if (!captured) get_register(vm, frame, arg.reg)->pending_children = false;
             return captured ? captured[i] : read_value(vm, frame, arg.reg);
         }
     }
@@ -12916,6 +12930,19 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
                 return false;
             }
             break;
+        case OP_GUARD_CHILDREN: {
+            // An indirect callee can also be an unrelated script function.
+            Value callee = read_value(vm, frame, ins.b);
+            Slot *slot = get_register(vm, frame, ins.a);
+            if (callee.kind == VALUE_NATIVE && (callee.as.function == NATIVE_TWEEN_SEQUENCE ||
+                                                 callee.as.function == NATIVE_TWEEN_PARALLEL) &&
+                !slot->bound && !slot->cell && slot->value.kind == VALUE_ARRAY) {
+                slot->scope = active_scope(vm)->id;
+                slot->pending_children = true;
+                active_scope(vm)->pending_children = true;
+            }
+            break;
+        }
         case OP_ARRAY:
             if (!execute_array(vm, frame, ins)) {
                 return false;

@@ -1137,8 +1137,10 @@ array and the anonymous wait after copying the tracks. If you store the array
 in a variable first, the usual array ownership rules apply. Free that array
 when you are done with its children. Free the resulting timeline separately.
 
-If a later argument can throw, evaluate it before building an inline child
-array. Until the call starts, that array owns the children it adopted.
+If an option expression throws after the child array is built, Blit releases
+the temporary and its anonymous tracks. Named children still in their
+original variables remain available to the error handler. If the expression
+reassigned a variable, the replacement stays in place.
 
 Use `tween.play(line)` to start and continue immediately. Use
 `result := await tween.play(line)` when the next step depends on the outcome.

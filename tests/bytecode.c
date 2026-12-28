@@ -32,6 +32,18 @@ static void validate(Instruction *instructions, size_t count, uint32_t registers
 int main(void)
 {
     Span spans[5] = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 4}};
+    Instruction group[] = {
+        {.op = OP_NATIVE, .a = 0, .b = NATIVE_TWEEN_SEQUENCE},
+        {.op = OP_CONST, .a = 1},
+        {.op = OP_GUARD_CHILDREN, .a = 1, .b = 0},
+        {.op = OP_RETURN, .a = NO_INDEX},
+    };
+    validate(group, 4, 3, spans, NULL);
+    group[2].b = 2;
+    validate(group, 4, 3, spans, "read of an uninitialized register");
+    group[2].b = 3;
+    validate(group, 4, 3, spans, "invalid opcode, operand or source span");
+
     Instruction join[] = {
         {.op = OP_CONST, .a = 0, .b = 0},
         {.op = OP_JUMP_TRUE, .a = 0, .b = 3},

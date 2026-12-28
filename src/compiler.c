@@ -1273,6 +1273,16 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         } else {
             value = compile_expected(c, arg->value, slot, arg == positional_coordinate ? TYPE_ANY : expected);
         }
+        // A later option can throw after a temporary has adopted named
+        // children, before the group can restore their original ownership.
+        if (arg->next && !c->diag->code &&
+            (operation == NATIVE_TWEEN_SEQUENCE || operation == NATIVE_TWEEN_PARALLEL ||
+             target.callable == NO_INDEX) &&
+            (arg->name.length ? text_equal(arg->name, natives[NATIVE_TWEEN_SEQUENCE].parameters[0].name) : i == 0) &&
+            (arg->value->kind == AST_ARRAY || arg->value->kind == AST_CALL || arg->value->kind == AST_AWAIT) &&
+            (type_base(value.type) == TYPE_ARRAY || value.type == TYPE_ANY)) {
+            instruction(c, arg->value->span, OP_GUARD_CHILDREN, slot, callee, 0);
+        }
         if (arg == positional_coordinate && !c->diag->code) {
             Type coordinate = coordinate_form->parameters[coordinate_index].type;
             if (value.type == coordinate) {

@@ -1065,20 +1065,17 @@ static uint32_t image_version(const Program *program)
 
 static uint32_t image_opcode_count(const Program *program, uint32_t version)
 {
-    // Images that do not use reverse collection iteration still load on earlier players.
+    // Keep the previous table size when the program needs no newer opcodes.
+    uint32_t count = version == DEFAULT_IMAGE_VERSION ? OP_ITER_BEGIN_REVERSE : OP_JUMP_BOUND;
     for (size_t i = 0; i < program->functions.count; ++i) {
-        const Function *fn = program->functions.data[i];
-        if (!fn->iterations.count) {
-            continue;
-        }
-        const Instructions *instructions = &fn->instructions;
+        const Instructions *instructions = &program->functions.data[i]->instructions;
         for (size_t ip = 0; ip < instructions->count; ++ip) {
-            if (instructions->data[ip].op == OP_ITER_BEGIN_REVERSE) {
-                return OP_COUNT;
-            }
+            Opcode op = (Opcode)instructions->data[ip].op;
+            if (op == OP_GUARD_CHILDREN) return OP_COUNT;
+            if (op == OP_ITER_BEGIN_REVERSE) count = OP_GUARD_CHILDREN;
         }
     }
-    return version == DEFAULT_IMAGE_VERSION ? OP_ITER_BEGIN_REVERSE : OP_JUMP_BOUND;
+    return count;
 }
 
 static bool image_body(ImageCodec *codec)
@@ -1121,7 +1118,7 @@ static bool image_body(ImageCodec *codec)
         }
     }
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
-        opcode_count == OP_COUNT || (version == DEFAULT_IMAGE_VERSION ?
+        opcode_count == OP_COUNT || opcode_count == OP_GUARD_CHILDREN || (version == DEFAULT_IMAGE_VERSION ?
         opcode_count == OP_ITER_BEGIN_REVERSE :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_JUMP_BOUND);
     if ((!version_3 && version != IMAGE_VERSION && version != RECEIVER_IMAGE_VERSION &&

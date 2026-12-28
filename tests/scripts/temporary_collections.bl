@@ -7,6 +7,7 @@ import resource
 import runtime
 import text
 import tilemap
+import time
 import tween
 
 fn live_allocations() -> int
@@ -40,6 +41,56 @@ tween.play(group)
 tween.update(group, 1)
 assert(tween.status(group) == tween.state.FINISHED)
 free(group)
+assert(live_allocations() == initial)
+
+// A throwing option unwinds the temporary before the native group is entered.
+fn missing_option() -> bool
+    throw "missing option"
+    return false
+end
+
+fn check_pending_group()
+    owner := tween.wait(1)
+    make := tween.parallel
+    try
+        make(automatic = true, children = [owner, tween.wait(1)], unscaled = missing_option())
+        assert(false)
+    catch message
+        assert(message == "missing option")
+    end
+    assert(tween.status(owner) == tween.state.IDLE)
+    free(owner)
+end
+check_pending_group()
+assert(live_allocations() == initial)
+
+pending := tween.wait(1)
+try
+    tween.sequence([pending], automatic = missing_option())
+    assert(false)
+catch message
+    assert(message == "missing option")
+end
+assert(tween.status(pending) == tween.state.IDLE)
+fn make_parts() -> array
+    await time.frame
+    return [pending, tween.wait(0.25)]
+end
+try
+    tween.parallel(await make_parts(), automatic = missing_option())
+    assert(false)
+catch message
+    assert(message == "missing option")
+end
+assert(tween.status(pending) == tween.state.IDLE)
+
+fn replace_pending() -> bool
+    pending = tween.wait(2)
+    return false
+end
+replaced := tween.sequence([pending], automatic = replace_pending())
+free(replaced)
+free(pending)
 assert(live_allocations() == initial)
 
 fn combine(track : tween) -> tween
