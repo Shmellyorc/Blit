@@ -53,7 +53,7 @@ const char *preload_create(PreloadSource *sources, size_t count, PreloadBatch **
     batch->progress.total = count;
     for (size_t i = 0; i < count; ++i) {
         batch->items[i].source = sources[i];
-        sources[i].file = (VfsSource){0};
+        sources[i] = (PreloadSource){0};
     }
     *result = batch;
     return NULL;
@@ -75,6 +75,7 @@ static void release_batch(PreloadBatch *batch)
     }
     for (size_t i = 0; i < batch->progress.total; ++i) {
         vfs_release_source(&batch->items[i].source.file);
+        free(batch->items[i].source.label);
         destroy_asset(batch->items[i].asset);
     }
     SDL_DestroyMutex(batch->lock);
@@ -311,6 +312,15 @@ const char *preload_result(PreloadBatch *batch, size_t index, PreloadState *stat
     }
     SDL_UnlockMutex(batch->lock);
     return error;
+}
+
+const char *preload_request_path(const PreloadBatch *batch, size_t index, PreloadKind *kind)
+{
+    if (index >= batch->progress.total) {
+        return NULL;
+    }
+    *kind = batch->items[index].source.kind;
+    return batch->items[index].source.label;
 }
 
 void preload_consume(PreloadBatch *batch, size_t index)

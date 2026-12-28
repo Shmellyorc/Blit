@@ -4,6 +4,43 @@ import fs
 import image
 import resource
 import time
+import font
+import text
+
+fn missing_asset(operation : string)
+    try
+        if operation == "audio.load" then free(audio.load("absent.wav")) end
+        if operation == "audio.stream" then free(audio.stream("absent.wav")) end
+        if operation == "font.load" then free(font.load("absent.texturefont")) end
+        if operation == "font.create" then free(font.create("absent.png", "A")) end
+    catch message
+        assert(text.starts_with(message, "{operation} '"), message)
+        return
+    end
+    assert(false)
+end
+missing_asset("audio.load")
+missing_asset("audio.stream")
+missing_asset("font.load")
+missing_asset("font.create")
+
+fs.write_text("missing-sheet.texturefont",
+              "\{\"source\":\"glyphs.png\",\"characters\":\"A\",\"spacing\":1,\"line_spacing\":0\}")
+try
+    free(font.load("missing-sheet.texturefont"))
+    assert(false)
+catch message
+    assert(text.ends_with(message, "glyphs.png': cannot read texture font source"), message)
+end
+fs.remove("missing-sheet.texturefont")
+fs.write_text("broken.wav", "no audio samples")
+try
+    free(audio.load("broken.wav"))
+    assert(false)
+catch message
+    assert(text.ends_with(message, "broken.wav': cannot decode sound, expected WAV, FLAC, MP3 or Ogg Vorbis"), message)
+end
+fs.remove("broken.wav")
 
 pixels := image.create(3, 2, #336699)
 image.save(pixels, "preload.png")
@@ -21,8 +58,9 @@ mount := archive.mount(pack, "mounted")
 free(pack)
 
 images := ["mounted/image.png", "missing.png", "preload.png"]
-sounds := ["mounted/sound.flac", "bands.flac"]
+sounds := ["mounted/sound.flac", "bands.flac", "missing 雨.wav"]
 batch : preload_batch = resource.preload(images, sounds)
+sounds[2] = "changed.wav"
 free(images)
 free(sounds)
 archive.unmount(mount)
@@ -34,15 +72,15 @@ original_sound := audio.load("bands.flac")
 completed := false
 for attempt in 500 then
     info := resource.info(batch)
-    assert(info.total == 5 and info.completed <= 5 and info.failed <= info.completed)
-    completed = info.completed == 5
+    assert(info.total == 6 and info.completed <= 6 and info.failed <= info.completed)
+    completed = info.completed == 6
     free(info)
     if completed then break end
     await time.wait(0.002, unscaled = true)
 end
 assert(completed)
 finished := resource.info(batch)
-assert(finished.completed == 5 and finished.failed == 1)
+assert(finished.completed == 6 and finished.failed == 2)
 free(finished)
 
 loaded_image := resource.take_preloaded(batch, 0)
@@ -69,14 +107,18 @@ try
 catch message
     assert(message == "preload result has already been taken")
 end
-failed := false
-try
-    item := resource.take_preloaded(batch, 1)
-    free(item)
-catch message
-    failed = true
+fn check_failure(index : int, label : string)
+    try
+        item := resource.take_preloaded(batch, index)
+        free(item)
+    catch message
+        assert(text.starts_with(message, "resource.take_preloaded: {label}"), message)
+        return
+    end
+    assert(false)
 end
-assert(failed)
+check_failure(1, "image at index 1 'missing.png': ")
+check_failure(5, "sound at index 5 'missing 雨.wav': ")
 
 // Progress reporting and the worker can hand off to a second batch at completion.
 pending_paths := ["preload.png", "preload.png", "preload.png"]

@@ -105,8 +105,9 @@ const char *texture_font_asset_read(const Vfs *vfs, const char *file, TextureFon
 }
 
 const char *texture_font_asset_load(const Vfs *vfs, ImageCache *images, FontStore *fonts,
-                                    const char *file, const char *root, Font **result)
+                                    const char *file, const char *root, Font **result, char **failed_sheet)
 {
+    *failed_sheet = NULL;
     TextureFontAsset definition = {0};
     const char *failure = texture_font_asset_read(vfs, file, &definition);
     if (!failure && root && !path_contains(root, definition.image))
@@ -116,6 +117,10 @@ const char *texture_font_asset_load(const Vfs *vfs, ImageCache *images, FontStor
     if (!failure) {
         int status = vfs_read_file(vfs, definition.image, IMAGE_FILE_LIMIT, &bytes);
         failure = status ? "cannot read texture font source" : image_load(images, bytes, &sheet);
+        if (failure) {
+            *failed_sheet = definition.image;
+            definition.image = NULL;
+        }
     }
     if (!failure) failure = font_texture(fonts, sheet,
                     (Text){definition.characters, definition.character_bytes}, definition.options, result);

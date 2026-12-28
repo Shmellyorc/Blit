@@ -3,6 +3,14 @@ import archive
 import font
 import image
 import fs
+import text
+
+try
+    locale.load("missing-catalog.json")
+    assert(false)
+catch message
+    assert(text.starts_with(message, "locale.load '"), message)
+end
 
 assert(count(locale.system_language()) > 0)
 empty := locale.languages()

@@ -411,13 +411,19 @@ double audio_sound_length(const Sound *sound)
     return (double)sound->data->frames / sound->data->rate;
 }
 
+static const char *decoder_failure(ma_result status)
+{
+    return status == MA_ERROR ? "cannot decode sound, expected WAV, FLAC, MP3 or Ogg Vorbis" :
+                               ma_result_description(status);
+}
+
 static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
 {
     ma_decoder_config config = ma_decoder_config_init(ma_format_f32, AUDIO_CHANNELS, AUDIO_RATE);
     ma_decoder decoder;
     ma_result status = ma_decoder_init_memory(encoded.data, encoded.count, &config, &decoder);
     if (status != MA_SUCCESS) {
-        return ma_result_description(status);
+        return decoder_failure(status);
     }
     const char *failure = NULL;
     while (status == MA_SUCCESS) {
@@ -445,7 +451,7 @@ static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
     }
     ma_decoder_uninit(&decoder);
     if (!failure && status != MA_SUCCESS && status != MA_AT_END) {
-        failure = ma_result_description(status);
+        failure = decoder_failure(status);
     }
     return failure ? failure : data->frames ? NULL : "audio stream contains no samples";
 }
@@ -579,7 +585,7 @@ const char *audio_sound_stream(SoundCache *cache, const Vfs *vfs, const char *pa
             return "could not read audio stream";
         }
         if (decoded != MA_SUCCESS) {
-            return ma_result_description(decoded);
+            return decoder_failure(decoded);
         }
         return rate < 1000 || rate > 192000 ? "stream sample rate must be in 1000..192000 Hz" :
                "audio stream must have a positive, representable duration";

@@ -233,7 +233,7 @@ void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCa
             vfs_release_source(&file);
             continue;
         }
-        PreloadSource source = {file, watch->target.kind == VALUE_IMAGE ? PRELOAD_IMAGE : PRELOAD_SOUND, 0};
+        PreloadSource source = {.file = file, .kind = watch->target.kind == VALUE_IMAGE ? PRELOAD_IMAGE : PRELOAD_SOUND};
         PreloadBatch *batch = NULL;
         error = preload_create(&source, 1, &batch);
         vfs_release_source(&source.file);

@@ -15,6 +15,7 @@ typedef struct {
     VfsSource file;
     PreloadKind kind;
     int error;
+    char *label;
 } PreloadSource;
 
 typedef struct {
@@ -33,7 +34,7 @@ typedef struct {
     size_t failed;
 } PreloadProgress;
 
-// Consumes pinned sources on success.
+// Consumes pinned sources and optional diagnostic labels on success.
 const char *preload_create(PreloadSource *sources, size_t count, PreloadBatch **result);
 const char *preload_start(PreloadService **service, PreloadBatch *batch, bool synchronous);
 void preload_service_destroy(PreloadService *service);
@@ -45,6 +46,7 @@ PreloadProgress preload_progress(PreloadBatch *batch);
 size_t preload_storage_size(PreloadBatch *batch);
 // The main thread consumes a ready result only after creating its managed handle.
 const char *preload_result(PreloadBatch *batch, size_t index, PreloadState *state, PreloadedAsset *asset);
+const char *preload_request_path(const PreloadBatch *batch, size_t index, PreloadKind *kind);
 void preload_consume(PreloadBatch *batch, size_t index);
 
 #endif

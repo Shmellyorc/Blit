@@ -1686,23 +1686,59 @@ static bool native_path(Vm *vm, const Frame *frame, NativeId operation, const Sl
     return copied;
 }
 
+// File operations also include functions added outside the original ID
+// ranges. Resolve those through the same catalog as an imported call.
+static const char *file_operation_module(NativeId operation)
+{
+    if (operation == NATIVE_CHECKED_SAVE) {
+        return "binary";
+    }
+    size_t count;
+    const NativeLibrary *libraries = native_libraries(&count);
+    for (size_t i = 0; i < count; ++i) {
+        if (operation >= libraries[i].first && operation <= libraries[i].last) {
+            return libraries[i].name.data;
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (native_library_function(&libraries[i], natives[operation].name) == operation) {
+            return libraries[i].name.data;
+        }
+    }
+    return "file";
+}
+
+// Keep the filename and leave room for the reason in the VM diagnostic.
+static Text diagnostic_path(Text path)
+{
+    if (path.length > 320) {
+        size_t start = path.length - 320;
+        while (start < path.length && ((unsigned char)path.data[start] & 0xc0) == 0x80) {
+            ++start;
+        }
+        return (Text){path.data + start, path.length - start};
+    }
+    return path;
+}
+
+static bool file_failure(Vm *vm, const Frame *frame, NativeId operation, const char *path, const char *message)
+{
+    const char *module = file_operation_module(operation);
+    if (path) {
+        Text name = diagnostic_path(text_from_cstr(path));
+        return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s '%s%s': %s",
+                        module, natives[operation].name.data, name.data == path ? "" : "...", name.data, message);
+    }
+    return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s: %s",
+                    module, natives[operation].name.data, message);
+}
+
 static bool file_operation_error(Vm *vm, const Frame *frame, NativeId operation, const char *path, int error)
 {
     const char *message = error == EILSEQ ? "invalid UTF-8" : error == EFBIG ? "file size or read limit exceeded" :
                           error == EROFS ? "mounted archive paths are read-only" :
                           error == EBADF ? "file mode does not allow this operation" : strerror(error);
-    const char *module = operation <= NATIVE_FS_USERDATA ? "fs" :
-                         operation <= NATIVE_BINARY_LOAD || operation == NATIVE_BINARY_LOAD_CHECKED ||
-                         operation == NATIVE_CHECKED_SAVE ? "binary" :
-                         operation == NATIVE_INPUT_SAVE_BINDINGS || operation == NATIVE_INPUT_LOAD_BINDINGS ? "input" :
-                         operation >= NATIVE_IMAGE_CREATE && operation <= NATIVE_IMAGE_PALETTE ? "image" :
-                         operation >= NATIVE_FONT_DEFAULT && operation <= NATIVE_LEGACY_FONT_MEASURE ? "font" : "archive";
-    if (path) {
-        return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s '%s': %s",
-                        module, natives[operation].name.data, path, message);
-    }
-    return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s: %s",
-                    module, natives[operation].name.data, message);
+    return file_failure(vm, frame, operation, path, message);
 }
 
 static bool native_bytes(Vm *vm, const Frame *frame, FileBytes bytes, Value *result)
@@ -2018,6 +2054,15 @@ static bool prepare_preload_sources(Vm *vm, const Frame *frame, PreloadSource *s
         sources[i].kind = kind;
         sources[i].error = vfs_pin_file(&vm->vfs, path, &sources[i].file);
         free(path);
+        Text original = value_string_text(name);
+        Text label = diagnostic_path(original);
+        size_t prefix = original.length == label.length ? 0 : 3;
+        sources[i].label = malloc(prefix + label.length + 1);
+        if (!sources[i].label) {
+            return runtime_error(vm, frame, "out of memory storing preload path");
+        }
+        snprintf(sources[i].label, prefix + label.length + 1, "%s%.*s", prefix ? "..." : "",
+                 (int)label.length, label.data);
     }
     return true;
 }
@@ -2044,6 +2089,7 @@ static bool native_preload(Vm *vm, const Frame *frame, const Slot *args, Value *
     const char *error = ok ? preload_create(sources, total, &batch) : NULL;
     for (size_t i = 0; i < total; ++i) {
         vfs_release_source(&sources[i].file);
+        free(sources[i].label);
     }
     free(sources);
     if (!ok) {
@@ -2081,6 +2127,12 @@ static bool native_take_preloaded(Vm *vm, const Frame *frame, const Slot *args, 
     PreloadedAsset asset;
     const char *error = preload_result(batch, index, &state, &asset);
     if (error) {
+        PreloadKind kind;
+        const char *label = preload_request_path(batch, index, &kind);
+        if (label) {
+            return vm_error(vm, frame, span, "BL5001", "resource.take_preloaded: %s at index %zu '%s': %s",
+                            kind == PRELOAD_IMAGE ? "image" : "sound", index, label, error);
+        }
         return vm_error(vm, frame, span, "BL5001", "resource.take_preloaded: %s", error);
     }
     if (state == PRELOAD_TAKEN) {
@@ -4564,8 +4616,15 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
             failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
             if (!failure && operation == NATIVE_FONT_LOAD && texture_font_asset_path(text_from_cstr(path))) {
                 int64_t index = args[1].bound ? args[1].value.as.integer : 0;
+                char *failed_sheet = NULL;
                 failure = index ? "texture font has only one face" :
-                    texture_font_asset_load(&vm->vfs, &vm->images, &vm->fonts, path, NULL, &produced);
+                    texture_font_asset_load(&vm->vfs, &vm->images, &vm->fonts, path, NULL, &produced, &failed_sheet);
+                if (failure && !index) {
+                    file_failure(vm, frame, operation, failed_sheet ? failed_sheet : path, failure);
+                    free(failed_sheet);
+                    free(path);
+                    return false;
+                }
                 free(path);
             } else if (!failure) {
                 FileBytes bytes = {0};
@@ -5790,8 +5849,11 @@ static bool native_sound(Vm *vm, const Frame *frame, NativeId operation, const S
             failure = audio_sound_decode(&vm->sounds, bytes, &sound);
             free(bytes.data);
         }
+        if (failure) {
+            file_failure(vm, frame, operation, path, failure);
+        }
         free(path);
-        if (!sound && !failure) {
+        if (!sound) {
             return false;
         }
     } else {
