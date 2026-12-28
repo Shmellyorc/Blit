@@ -795,9 +795,44 @@ static void complete_path_entry(Completion *list, Text name, bool directory, Tex
     string_builder_destroy(&insertion.builder);
 }
 
-// Keep source offsets for edits and decoded text for filtering and directory lookup.
-static bool path_component(Completion *list, size_t quote, size_t offset, bool imported, Arena *decoded, Text *parent)
+// In an unfinished argument the lexer can pair the opening quote with
+// the start of a later string. Keep that argument and its separator.
+static bool later_argument_quote(const Source *source, size_t start, size_t quote)
 {
+    const char *text = source->data;
+    size_t prev = quote, next = quote + 1;
+    while (prev > start && isblank((unsigned char)text[prev - 1])) --prev;
+    if (prev == start || !strchr(",=", text[prev - 1])) return false;
+    while (next < source->length && isblank((unsigned char)text[next])) ++next;
+    if (next == source->length || strchr(",)]}", text[next])) return false;
+    while (next < source->length && !strchr("\"\r\n", text[next])) ++next;
+    return next < source->length && text[next] == '"';
+}
+
+// On an unfinished line, punctuation may belong to a real filename rather
+// than the surrounding call. Prefer the longest matching directory entry.
+static void extend_path_edit(Completion *list, const FileNames *names, size_t limit)
+{
+    if (!limit) return;
+    const char *text = list->source->data;
+    for (size_t i = 0; i < names->count; ++i) {
+        const char *name = names->data[i];
+        size_t at = list->prefix.start;
+        while (*name && at < limit) {
+            if (text[at] == '\\' && at + 1 < limit && strchr("\"{}", text[at + 1])) ++at;
+            if (text[at] != *name) break;
+            ++name;
+            ++at;
+        }
+        if (!*name && at > list->edit_end && (at == limit || strchr(" \t,)]}", text[at]))) list->edit_end = at;
+    }
+}
+
+// Keep source offsets for edits and decoded text for filtering and directory lookup.
+static bool path_component(Completion *list, size_t quote, size_t offset, bool imported, Arena *decoded,
+                           Text *parent, size_t *unfinished)
+{
+    *unfinished = 0;
     const Source *source = list->source;
     size_t leaf = quote;
     for (size_t i = quote; i < offset; ++i) {
@@ -824,15 +859,25 @@ static bool path_component(Completion *list, size_t quote, size_t offset, bool i
     while (end < source->length && !source_path_separator(source, end, source->length) &&
            !strchr("\"{\r\n", source->data[end])) {
         if (boundary == source->length && (imported ?
-            (source->length - end >= 4 && !memcmp(source->data + end, " as ", 4)) :
+            (source->length - end >= 3 && isblank((unsigned char)source->data[end]) &&
+             !memcmp(source->data + end + 1, "as", 2) &&
+             (end + 3 == source->length || strchr(" \t\r\n", source->data[end + 3]))) :
             strchr(",)]}", source->data[end]) != NULL)) {
             boundary = end;
         }
         if (source->data[end] == '\\' && end + 1 < source->length && !strchr("\r\n", source->data[end + 1])) ++end;
         ++end;
     }
-    // Only treat punctuation as syntax when the path runs into an unterminated line.
-    if (boundary < end && (end == source->length || strchr("\r\n", source->data[end]))) end = boundary;
+    // A later argument's opening quote or a trailing comment can also
+    // terminate the scan when the path's own closing quote is missing.
+    if (boundary < end && (end == source->length || strchr("\r\n", source->data[end]) ||
+        (source->data[end] == '/' && end + 1 < source->length && source->data[end + 1] == '/') ||
+        (!imported && source->data[end] == '"' && later_argument_quote(source, boundary, end)))) {
+        *unfinished = end;
+        end = boundary;
+        // Keep the padding before an alias or argument delimiter outside the edit.
+        while (end > offset && isblank((unsigned char)source->data[end - 1])) --end;
+    }
     list->edit_end = end;
     return true;
 }
@@ -843,7 +888,8 @@ static void complete_asset_path(Completion *list, const Program *program, const 
     const Source *source = list->source;
     Arena decoded = {0};
     Text directory;
-    if (!path_component(list, quote, offset, false, &decoded, &directory)) {
+    size_t unfinished;
+    if (!path_component(list, quote, offset, false, &decoded, &directory, &unfinished)) {
         arena_destroy(&decoded);
         return;
     }
@@ -856,6 +902,7 @@ static void complete_asset_path(Completion *list, const Program *program, const 
         Text separator = separator_width ? slice(source, (Span){end, end + separator_width}) : text_from_cstr("/");
         FileNames entries = {0};
         if (!file_list(actual, &entries)) {
+            extend_path_edit(list, &entries, unfinished);
             for (size_t i = 0; i < entries.count; ++i) {
                 const char *entry = entries.data[i];
                 Text name = text_from_cstr(entry);
@@ -926,7 +973,8 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
     }
     Arena decoded = {0};
     Text relative;
-    if (!path_component(list, at + 1, cursor, true, &decoded, &relative)) {
+    size_t unfinished;
+    if (!path_component(list, at + 1, cursor, true, &decoded, &relative, &unfinished)) {
         arena_destroy(&decoded);
         // Do not insert ordinary symbols between an escape and its character.
         return source->data[cursor - 1] == '\\';
@@ -945,6 +993,7 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
     if (canonical && path_contains(project, canonical)) {
         FileNames names = {0};
         if (!file_list(canonical, &names)) {
+            extend_path_edit(list, &names, unfinished);
             for (size_t i = 0; i < names.count; ++i) {
                 Text name = text_from_cstr(names.data[i]);
                 if (!name.length || name.data[0] == '.' || !completion_prefix(list, name)) {
@@ -1364,13 +1413,15 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
         return false;
     }
     if (quoted && first.kind == TOK_STRING_START && !path) return true;
+    bool closed = quoted && !path && first.kind == TOK_STRING &&
+                  !later_argument_quote(source, quote, first.span.end - 1);
     const NativeConstantGroup *constants = argument_constants(sig, parameter);
     if (constants) {
         const Import *import = charset_import(source, module, callee);
         if (!import) return false;
         size_t end = offset;
         if (quoted) {
-            end = first.kind == TOK_STRING ? first.span.end : list->edit_end;
+            end = closed ? first.span.end : list->edit_end;
         } else {
             for (size_t i = start; i < offset; ++i) {
                 if (!qualified_name_byte((unsigned char)source->data[i])) return false;
@@ -1409,7 +1460,7 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
         size_t count = native ? native->count : 0;
         const EnumMember *members = native ? NULL : types_enum_members(&program->types, sig.enum_conversion, &count);
         list->prefix = (Span){quote, offset};
-        if (first.kind == TOK_STRING) list->edit_end = first.span.end - 1;
+        if (closed) list->edit_end = first.span.end - 1;
         for (size_t i = 0; i < count; ++i) {
             Text name = native ? native->names[i] : members[i].name;
             if (name.length) {
@@ -1423,10 +1474,11 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
         return false;
     }
     list->prefix = (Span){quote, offset};
-    if (first.kind == TOK_STRING) {
+    if (closed) {
         list->edit_end = first.span.end - 1;
-    } else if (first.kind == TOK_ERROR) {
-        list->edit_end = input_edit_end(source, quote, list->edit_end, first.span.end, callable, parameter);
+    } else {
+        size_t limit = first.kind == TOK_STRING ? first.span.end - 1 : first.span.end;
+        list->edit_end = input_edit_end(source, quote, list->edit_end, limit, callable, parameter);
     }
     list->fold_prefix = true;
     for (size_t i = 0; option.data; option = native_input_option(callable, parameter, ++i)) {

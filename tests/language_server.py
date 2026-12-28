@@ -1229,11 +1229,16 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                     check_edit(code, item, before, after, item["label"])
 
     # A mid-token completion must replace the existing suffix without consuming adjacent syntax.
+    (library / "Play as pilot.bl").touch()
     for before, token, after in (
         ('import ', 'math', ' as calc'),
         ('import "/', 'lib', '/Rules.bl" as api'),
         ('import "/lib/', 'Rules.bl', '" as api'),
         ('import "/lib/', 'Rules.bl', ' as api'),
+        ('import "/lib/', 'Rules.bl', '\tas\tapi'),
+        ('import "/lib/', 'Rules.bl', '  as  api'),
+        ('import "/lib/', 'Rules.bl', '\tas'),
+        ('import "/lib/', 'Play as pilot.bl', ' \tas\tapi // keep'),
         ('import "/lib/', 'Unsaved.bl', '" as api'),
         ('import "/lib/Rules.bl" as api\nprint(api.', 'score', '(7))'),
         ('import "/lib/Factories.bl" as lib\nitem := lib.model.', 'create', '(1, 2)\nfree(item)'),
@@ -1260,6 +1265,9 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import input\ninput.key_down("', 'Left GUI', '")'),
         ('import input\ninput.key_down("', 'Escape', ''),
         ('import input\ninput.key_down("', 'Left GUI', ''),
+        ('import input\nprint(input.key_down("', 'Left GUI', '), "message")'),
+        ('import input\nprint(input.key_down("', 'Keypad )', '), "message")'),
+        ('import input\nprint(input.key_down("', ',', '"), "message")'),
     ):
         code = before + token + after
         replace(code, revision)
@@ -1485,6 +1493,7 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     (nested / "Icon ζ.wav").touch()
     (nested / "atlas {day}.webp").touch()
     (nested / "Indexed.bin").touch()
+    (nested / "Pier (3), east.png").touch()
     (root / "Source.bl").write_text('print("scene")\n', encoding="utf-8")
 
     uri = (root / "main.bl").as_uri()
@@ -1549,6 +1558,7 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     for before, token, after, expected in (
         ('face.create("sheet.png", chars = ', '"DIGITS"', ')', 'face.charset.DIGITS'),
         ('face.create("sheet.png", chars = ', '"DIGITS', '', 'face.charset.DIGITS'),
+        ('print(face.create("sheet.png", chars = ', '"DIGITS', '), "message")', 'face.charset.DIGITS'),
         ('face.create("sheet.png", chars = ', 'face.charset.DIGITS', ')', 'face.charset.DIGITS'),
         ('print(face.charset.', 'DIGITS', ')', 'DIGITS'),
         ('img.load("Asset Files/Sprites 🐟/', 'Icon ζ.PNG', '")', 'Icon ζ.PNG'),
@@ -1556,6 +1566,13 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
         ('resource.preload(sounds = ["a.wav", "Asset Files/Sprites 🐟/', 'Icon ζ.wav', '"])', 'Icon ζ.wav'),
         ('scene.add("/', 'Source.bl', '")', 'Source.bl'),
         ('scene.add("/', 'Source.bl', ', layer = 2)', 'Source.bl'),
+        ('scene.add("/', 'Source.bl', '  , layer = 2)', 'Source.bl'),
+        ('img.load("Asset Files/Sprites 🐟/', 'Icon ζ.PNG', '\t)', 'Icon ζ.PNG'),
+        ('img.load("Asset Files/Sprites 🐟/', 'Pier (3), east.png', ' ) // keep', 'Pier (3), east.png'),
+        ('img.load("Asset Files/Sprites 🐟/', 'Pier (3), east.png', '")', 'Pier (3), east.png'),
+        ('face.create("Asset Files/Sprites 🐟/', 'Icon ζ.PNG', ' , chars = "AB")', 'Icon ζ.PNG'),
+        ('resource.preload(images = ["Asset Files/Sprites 🐟/', 'Icon ζ.PNG', ', "next.png"])', 'Icon ζ.PNG'),
+        ('resource.preload(images = ["Asset Files/Sprites 🐟/', 'Icon ζ.PNG', ' \t])', 'Icon ζ.PNG'),
         ('resource.preload(images = ["Asset Files/Sprites 🐟/', 'Icon ζ.PNG', '])', 'Icon ζ.PNG'),
     ):
         line = before + token + after
@@ -1605,7 +1622,7 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
         assert child["label"] == "Sprites 🐟" and child["command"]["command"] == suggest_command, child
     for path in ("Asset Files/Sprites 🐟/", r"Asset Files\\Sprites 🐟\\"):
         choices = {item["label"]: item for item in complete_line(f'img.load(path = "{path}', path)}
-        assert set(choices) == {"Icon ζ.PNG", "atlas {day}.webp"}, choices
+        assert set(choices) == {"Icon ζ.PNG", "Pier (3), east.png", "atlas {day}.webp"}, choices
         assert choices["atlas {day}.webp"]["textEdit"]["newText"] == r"atlas \{day\}.webp", choices
         assert all("command" not in item for item in choices.values()), choices
     assert complete_line('img.load("Asset Files/Sprites 🐟/icon', "/icon") == []
