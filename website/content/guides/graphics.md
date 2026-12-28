@@ -676,6 +676,25 @@ grade a single sprite. The controls run in a fixed order. Brightness,
 contrast, saturation and hue share one clamp before the RGBA mask, so
 bright areas can retain detail that separate passes would lose.
 
+### Cast a shadow from a fence
+
+A pair of points blocks light from either side. This fence leaves gaps
+above and below it. A small box casts a separate shadow beside the gap.
+Once the light has been drawn, you can free the points.
+
+```blit
+import blit
+import draw
+import window
+
+window.create(160, 90, "Gate")
+gate := [vec2(72, 32), vec2(72, 58)]
+draw.clear(#102030)
+blit.light(vec2(40, 45), 112, #ffc364, blockers = [gate, rect(58, 18, 8, 6)])
+free(gate)
+window.present()
+```
+
 ### Sweep a searchlight across a pier
 
 Draw the pier once. Each frame, fill a second canvas with the ambient
@@ -692,7 +711,7 @@ import window
 window.create(320, 180, "Night watch")
 world := canvas.create(320, 180, canvas.resolution.FIXED)
 lights := canvas.create(320, 180, canvas.resolution.FIXED)
-shadow := [vec2(152, 80), vec2(320, 65), vec2(320, 115), vec2(152, 100)]
+posts := [rect(144, 80, 8, 20)]
 seconds := 0.0
 
 draw.target(world)
@@ -700,8 +719,7 @@ draw.clear(#4a9fc2)
 for i in 32 then
     draw.rect(rect(i * 10, 44, 9, 92), #eac595)
 end
-draw.rect(rect(144, 80, 8, 20), #644639)
-draw.circle(vec2(40, 90), 6, #ffffff)
+draw.rect(posts[0], #644639)
 draw.circle(vec2(224, 102), 4, #fff4ce)
 draw.target(nil)
 
@@ -714,11 +732,10 @@ fn draw()
     draw.clear(#253159)
     blit.blend(blit.blend_mode.SCREEN)
     blit.light(vec2(224, 102), 68, #ff983f, intensity = 1.5)
-    angle := 24 * math.sin(seconds)
-    blit.push_polygon(shadow, feather = 2, subtract = true)
-    blit.light(vec2(40, 90), 272, #cbfaff, falloff = 1,
-               direction = angle, spread = 42, softness = 0.35)
-    blit.pop_clip()
+    lamp := vec2(40, 90 + 24 * math.sin(seconds))
+    blit.light(lamp, 272, #cbfaff, falloff = 1, spread = 60,
+               softness = 0.35, blockers = posts)
+    draw.circle(lamp, 6, #ffffff)
     blit.blend(blit.blend_mode.ALPHA)
     draw.target(nil)
     draw.camera(nil)
@@ -727,18 +744,28 @@ fn draw()
 end
 
 fn exit()
-    free(shadow)
+    free(posts)
     free(lights)
     free(world)
 end
 ```
 
-The shadow here is a hand-placed polygon. A light follows the active
-camera, but a clip uses coordinates on the current target. For a moving
-camera, select the light canvas first and convert each world vertex with
-`camera.world_to_screen(view, point)` before pushing the clip. Draw the
-world and lights through the same view. Reset the camera for the final
-composite and draw the HUD afterward to keep it bright.
+As the searchlight moves, its shadow swings behind the post. Only the
+searchlight receives `posts`, so the warm lamp still lights the pier there.
+The shadow has a hard edge. The `softness` setting softens the outer edge
+of the beam.
+
+Pass blockers in the same world coordinates as the light. Draw the world
+and lights through the same camera, then reset it for the composite and
+draw the HUD afterward. A screen clip still uses target coordinates.
+Keep offscreen blockers if they stand between the lamp and the camera's
+view. A lamp inside or on a blocker goes dark.
+
+Each light borrows the array for the call. You can move a post by changing
+its rectangle before the next draw. For a thin fence, use an entry with
+two distinct points, such as `[vec2(144, 80), vec2(144, 100)]`. For an
+irregular building, use 3 to 128 points along its outline. Blit joins the
+last point to the first. Avoid crossing edges or repeating a vertex.
 
 Reuse both canvases. For a level with baked lighting, draw its lightmap
 over the ambient color before adding moving lights. Group lights that

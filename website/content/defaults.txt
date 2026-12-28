@@ -19,6 +19,7 @@ core.get.fallback Without a fallback, a missing ordinary dictionary key returns 
 draw.blit.region Omit to draw the entire source.
 blit.normal.region Omit to draw the entire source.
 blit.light.normals Omit for unshaded radial or cone falloff.
+blit.light.blockers Omit or pass an empty array for an unobstructed light.
 blit.light.height Defaults to half the radius with a normal canvas.
 blit.sun.normals Omit for a flat surface.
 draw.text.visible Omit to display the entire caption.

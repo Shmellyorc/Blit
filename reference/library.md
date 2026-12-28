@@ -555,7 +555,7 @@ reclaims space in small batches.
 | `blit.displace(source, map, bounds, strength, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
 | `blit.normal(source, position, region, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0))` | Draws a normal map with the same placement as `draw.blit`. Mirrors and rotates its surface directions into world space. Omit `region` for the full source. |
 | `blit.sun(direction, elevation = 45, color = #ffffff, intensity = 1, normals)` | Covers the current target with directional light. Omit the normal canvas for a flat surface. Direction points toward the sun, clockwise in degrees from the right. |
-| `blit.light(center, radius, color = #ffffff, intensity = 1, falloff = 2, direction = 0, spread = 360, softness = 0, normals, height)` | Draws a point light or cone with the current camera, clip and blend. Use `SCREEN` to accumulate colored lights over ambient light. |
+| `blit.light(center, radius, color = #ffffff, intensity = 1, falloff = 2, direction = 0, spread = 360, softness = 0, normals, height, blockers)` | Draws a point light or cone with the current camera, clip and blend. Use `SCREEN` to accumulate colored lights over ambient light. |
 | `blit.lightmap(source, map, bounds, strength = 1, map_linear = true)` | Lights the source without changing its alpha. Both inputs cover the same rectangle. The map uses bilinear filtering by default. Set `map_linear` to false for crisp edges. |
 | `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
 | `blit.quad(source, corners, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
@@ -574,6 +574,31 @@ is the full beam angle from 0 through 360 degrees. Softness from 0 through
 1 feathers the outer fraction of each half of the beam. A 360-degree light
 ignores direction and softness. Pixels outside the disc or beam stay
 untouched, even in `REPLACE` mode. Drawing a light creates no owned object.
+
+Use `blockers` to cast hard shadows from solid shapes. Supply an array
+in the same coordinates as the lamp. Each entry is a rectangle with
+positive dimensions or an array of `vec2` points. Two distinct points
+form a two-sided wall. Three through 128 points form a simple polygon
+in either winding, including concave outlines. The last edge closes
+automatically. Repeated vertices and self-intersections are errors.
+All corners must lie within the drawing range of ±1,000,000,000.
+
+For example, `blockers = [gate, rect(58, 18, 8, 6)]` combines a wall
+called `gate` with a solid rectangle.
+
+Each call borrows its geometry until it returns. You can edit or free
+the array before presenting. Omit it or pass an empty array to leave
+the light unobstructed. A lamp on a wall or inside a solid, including
+its boundary, emits no light. An edge seen exactly end-on projects no
+area. Pixels exactly on shadow edges follow the renderer's triangle
+coverage rules. Shadowed pixels keep the previous drawing, including
+light from other lamps. The cone's `softness` still controls the beam
+edge. Blockers extend through any normal-map lighting height.
+
+For large levels, pass nearby blockers, including offscreen shapes
+between the lamp and the view. Merge adjacent solid tiles into longer
+walls where possible. A single light can use up to 10,922 triangles
+after clipping. Exceeding this raises a geometry error before drawing.
 
 Both lights accept an optional `normals` canvas. It covers the entire
 target using the target's filter. Use the same camera for drawing the

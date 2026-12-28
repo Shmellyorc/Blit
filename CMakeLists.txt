@@ -373,7 +373,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/grid.c src/random_state.c
     src/noise.c src/easing.c src/file_system.c src/binary.c src/json.c src/save.c src/compression.c src/archive.c src/vfs.c src/date.c
     src/paths.c src/program_storage.c src/program_link.c src/runtime_clock.c src/game_clock.c src/platform.c src/viewport.c
-    src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/asset_cache.c src/image.c src/image_codec.c
+    src/graphics.c src/light_visibility.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/asset_cache.c src/image.c src/image_codec.c
     src/camera.c src/maxrects.c src/atlas.c src/font.c src/texture_font_asset.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
     src/native_dialog.c src/physics.c src/audio.c src/audio_bus.c src/audio_effects.c
     src/input.c src/input_config.c src/input_trace.c src/animation.c src/tween.c src/tilemap.c

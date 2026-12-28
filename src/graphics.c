@@ -69,6 +69,7 @@ struct Canvas {
 
 struct Graphics {
     GraphicsMetrics *metrics;
+    LightVisibility visibility;
     SDL_Window *window;
     SDL_DisplayID display;
     bool defer_close;
@@ -501,6 +502,7 @@ void graphics_destroy(Graphics *graphics)
         if (graphics->device) {
             SDL_DestroyGPUDevice(graphics->device);
         }
+        visibility_destroy(&graphics->visibility);
         free(graphics->vertices);
         graphics_stop_video();
         free(graphics);
@@ -1585,13 +1587,13 @@ Vec2 graphics_source_size(TextureSource source)
     return (Vec2){view.width, view.height};
 }
 
-static const char *reserve_light(Graphics *graphics, RenderSurface *surface, Canvas *normals, uint32_t *slot)
+static const char *reserve_light(Graphics *graphics, RenderSurface *surface, Canvas *normals, size_t count, uint32_t *slot)
 {
     const char *failure = ensure_surface(graphics, surface);
     TextureInput input = {0};
     if (!failure && normals) failure = texture_input(graphics, (TextureSource){.canvas = normals}, &input);
     if (failure) return failure;
-    return reserve_batch(graphics, 6, input.texture, normals && graphics_target_linear(graphics), slot);
+    return reserve_batch(graphics, count, input.texture, normals && graphics_target_linear(graphics), slot);
 }
 
 static const char *submit_light(Graphics *graphics, RenderSurface *surface, const GpuVertex vertices[4])
@@ -1613,7 +1615,7 @@ const char *graphics_draw_sun(Graphics *graphics, double direction, double eleva
     const char *failure = texture_source_error(graphics, (TextureSource){.canvas = normals});
     if (failure || !intensity || !(color & 255)) return failure;
     uint32_t slot;
-    failure = reserve_light(graphics, surface, normals, &slot);
+    failure = reserve_light(graphics, surface, normals, 6, &slot);
     if (failure) return failure;
     // Sunlight covers the target. Its direction and stored normals are in
     // world space, independent of the view used to position the sprites.
@@ -1629,6 +1631,83 @@ const char *graphics_draw_sun(Graphics *graphics, double direction, double eleva
         memcpy(vertices[i].bounds, profile, sizeof profile);
     }
     return submit_light(graphics, surface, vertices);
+}
+
+LightVisibility *graphics_visibility(Graphics *graphics)
+{
+    return &graphics->visibility;
+}
+
+static size_t light_vertices(const LightVisibility *view)
+{
+    size_t triangles = 0;
+    double last = view->sides[3].data[view->sides[3].count - 1].right;
+    for (unsigned side = 0; side < 4; ++side) {
+        LightSide lines = view->sides[side];
+        for (size_t i = 0; i < lines.count; ++i) {
+            triangles += last == lines.data[i].left ? 1 : 2;
+            last = lines.data[i].right;
+        }
+    }
+    return triangles * 3;
+}
+
+typedef struct {
+    GpuVertex center;
+    Vec2 origin, x, y;
+    double cosine, sine;
+} LightFan;
+
+static GpuVertex light_endpoint(const LightFan *fan, unsigned side, double slope, double inverse)
+{
+    double x = 1 / inverse, y = x * slope;
+    if (side & 1) {
+        double swap = x;
+        x = -y;
+        y = swap;
+    }
+    if (side & 2) {
+        x = -x;
+        y = -y;
+    }
+    GpuVertex point = fan->center;
+    point.x = (float)(fan->origin.x + x * fan->x.x + y * fan->y.x);
+    point.y = (float)(fan->origin.y + x * fan->x.y + y * fan->y.y);
+    point.u = (float)(x * fan->cosine + y * fan->sine);
+    point.v = (float)(y * fan->cosine - x * fan->sine);
+    return point;
+}
+
+static void light_fan(GpuVertex *out, const LightFan *fan, const LightVisibility *view)
+{
+    LightSide previous = view->sides[3];
+    double last = previous.data[previous.count - 1].right;
+    for (unsigned side = 0; side < 4; ++side) {
+        LightSide lines = view->sides[side];
+        for (size_t i = 0; i < lines.count; ++i) {
+            LightSpan line = lines.data[i];
+            double next = i + 1 < lines.count ? lines.data[i + 1].left : view->sides[(side + 1) % 4].data[0].left;
+            // Split both radial edges at nearer neighbors. Adjacent triangles
+            // share identical endpoints even at the tip of a long shadow.
+            GpuVertex a = light_endpoint(fan, side, line.lo, fmax(last, line.left));
+            GpuVertex b = light_endpoint(fan, side, line.hi, fmax(next, line.right));
+            *out++ = fan->center;
+            *out++ = a;
+            *out++ = b;
+            if (last > line.left) {
+                *out++ = a;
+                a = light_endpoint(fan, side, line.lo, line.left);
+                *out++ = a;
+                *out++ = b;
+            }
+            if (next > line.right) {
+                *out++ = a;
+                *out++ = light_endpoint(fan, side, line.hi, line.right);
+                *out++ = b;
+            }
+            last = line.right;
+        }
+    }
 }
 
 const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
@@ -1653,21 +1732,25 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
     if (!light->radius || !light->intensity || !light->spread || !(light->color & 255)) return NULL;
 
     // Use the sprite transform so the beam rotates and scales with its camera.
+    if (light->visibility && light->visibility->blocked) return NULL;
+    bool clipped = light->visibility && light->visibility->clipped;
     bool cone = light->spread < 360;
     SpriteDraw placement = {
         .position = light->center, .origin = {1, 1}, .scale = {light->radius, light->radius},
-        .rotation = cone ? light->direction : 0,
+        .rotation = cone && !clipped ? light->direction : 0,
     };
     Vec2 corners[4];
     bool visible;
     const char *failure = sprite_points(graphics, surface, (Vec2){2, 2}, &placement, (Vec2){0}, corners, &visible);
     if (failure || !visible) return failure;
     uint32_t slot;
-    failure = reserve_light(graphics, surface, light->normals, &slot);
+    size_t count = clipped ? light_vertices(light->visibility) : 6;
+    if (count > VERTEX_BATCH_LIMIT) return "blockers exceed the light geometry limit";
+    failure = reserve_light(graphics, surface, light->normals, count, &slot);
     if (failure) return failure;
 
     // Keep one profile per quad without breaking a batch between lights.
-    float angle = drawing_angle(placement.rotation);
+    float angle = drawing_angle(cone ? light->direction : 0);
     float height = (float)fmax(1e-8, fmin(light->height / light->radius, 1e8));
     double half_angle = light->spread * (3.14159265358979323846 / 360);
     float outer = cone ? (float)cos(half_angle) : -2;
@@ -1687,7 +1770,23 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
         vertex.bounds[3] = inner;
         vertices[i] = vertex;
     }
-    return submit_light(graphics, surface, vertices);
+    if (!clipped) return submit_light(graphics, surface, vertices);
+
+    // Keep the visibility square in world axes. Rotate only the beam coordinates.
+    LightFan fan = {
+        .center = vertices[0],
+        .origin = {(corners[0].x + corners[2].x) / surface->width - 1,
+                   1 - (corners[0].y + corners[2].y) / surface->height},
+        .x = {(corners[1].x - corners[0].x) / surface->width, (corners[0].y - corners[1].y) / surface->height},
+        .y = {(corners[3].x - corners[0].x) / surface->width, (corners[0].y - corners[3].y) / surface->height},
+        .cosine = cos(angle), .sine = sin(angle),
+    };
+    fan.center.x = (float)fan.origin.x;
+    fan.center.y = (float)fan.origin.y;
+    fan.center.u = fan.center.v = 0;
+    light_fan(graphics->vertices + graphics->vertex_count, &fan, light->visibility);
+    graphics->vertex_count += count;
+    return finish_draw(graphics, surface);
 }
 
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, BlurOptions options)

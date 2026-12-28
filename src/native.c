@@ -718,7 +718,7 @@ static const ParameterInfo light_parameters[] = {
     GAME_PARAMETER("center", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT), GAME_PARAMETER("color", TYPE_COLOR),
     GAME_PARAMETER("intensity", TYPE_FLOAT), GAME_PARAMETER("falloff", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FLOAT),
     GAME_PARAMETER("spread", TYPE_FLOAT), GAME_PARAMETER("softness", TYPE_FLOAT),
-    GAME_PARAMETER("normals", TYPE_CANVAS), GAME_PARAMETER("height", TYPE_FLOAT),
+    GAME_PARAMETER("normals", TYPE_CANVAS), GAME_PARAMETER("height", TYPE_FLOAT), GAME_PARAMETER("blockers", TYPE_ARRAY),
 };
 static const ParameterInfo sun_parameters[] = {
     GAME_PARAMETER("direction", TYPE_FLOAT), GAME_PARAMETER("elevation", TYPE_FLOAT),
@@ -1998,7 +1998,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_NINEPATCH] = {TEXT("ninepatch"), ninepatch_parameters, 6, 6, TYPE_VOID},
     [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 2, 5, TYPE_VOID},
     [NATIVE_BLIT_DISTORT] = {TEXT("distort"), distort_parameters, 3, 3, TYPE_VOID},
-    [NATIVE_BLIT_LIGHT] = {TEXT("light"), light_parameters, 2, 10, TYPE_VOID},
+    [NATIVE_BLIT_LIGHT] = {TEXT("light"), light_parameters, 2, 11, TYPE_VOID},
     [NATIVE_BLIT_NORMAL] = {TEXT("normal"), draw_blit_parameters, 2, 6, TYPE_VOID},
     [NATIVE_BLIT_SUN] = {TEXT("sun"), sun_parameters, 1, 5, TYPE_VOID},
     [NATIVE_BLIT_LIGHTMAP] = {TEXT("lightmap"), lightmap_parameters, 3, 5, TYPE_VOID},

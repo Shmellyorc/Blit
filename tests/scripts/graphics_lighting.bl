@@ -315,4 +315,69 @@ end
 free(errors)
 draw.target(nil)
 free(output)
+fn interrupted_beam() -> number
+    throw "interrupted"
+    return 0
+end
+
+fn check_shadows()
+    target := canvas.create(80, 40, canvas.resolution.FIXED)
+    draw.target(target)
+    draw.clear(#000000)
+    blit.blend(blit.blend_mode.SCREEN)
+    wall := [vec2(40, 10), vec2(40, 30)]
+    lamp := vec2(10, 20)
+    blit.light(lamp, 100, #ff0000, falloff = 0, blockers = [wall, rect(60, 15, 4, 8)])
+    // A second lamp illuminates the first one's shadow. Reuse and move
+    // the same wall immediately after submission, before any readback.
+    blit.light(vec2(70, 20), 100, #0000ff, falloff = 0, direction = 180, spread = 90, blockers = [wall])
+    wall[0] = vec2(20, 0)
+    wall[1] = vec2(20, 40)
+    blit.light(lamp, 100, #00ff00, falloff = 0, blockers = [wall])
+    blit.blend(blit.blend_mode.ALPHA)
+    frame := canvas.to_image(target)
+    assert(image.get_pixel(frame, 16, 20) == #ffff00)
+    assert(image.get_pixel(frame, 39, 20) == #ff0000)
+    assert(image.get_pixel(frame, 40, 20) == #0000ff)
+    assert(image.get_pixel(frame, 61, 20) == #0000ff)
+    assert(image.get_pixel(frame, 44, 1) == #ff00ff)
+    free(frame)
+
+    draw.clear(#123456)
+    // These decimal positions lie on the geometry, up to rounding.
+    blit.light(vec2(32.7, 30), 80, blockers = [rect(26.4, 25, 6.3, 40)])
+    blit.light(vec2(22.3, 20.7), 80, blockers = [[vec2(20, 20), vec2(43, 27)]])
+    blit.light(vec2(22.3, 20.7), 80, blockers = [[vec2(20, 20), vec2(43, 27), vec2(10, 80)]])
+    blit.light(vec2(15, 15), 80, blockers = [[vec2.ZERO, vec2(20, 0), vec2(20, 20), vec2(0, 20)]])
+    frame = canvas.to_image(target)
+    for y in 40 then
+        for x in 80 then assert(image.get_pixel(frame, x, y) == #123456) end
+    end
+    free(frame)
+    draw.clear(#000000)
+    blit.light(vec2(19.9999999, 20), 80, falloff = 0, blockers = [wall])
+    frame = canvas.to_image(target)
+    assert(image.get_pixel(frame, 19, 20) == #ffffff)
+    assert(image.get_pixel(frame, 20, 20) == #000000)
+    free(frame)
+
+    emit := blit.light
+    try
+        emit(lamp, 10, blockers = [wall], intensity = interrupted_beam())
+        assert(false)
+    catch message
+        assert(message == "interrupted")
+    end
+    try
+        blit.light(lamp, 10, blockers = [wall, [vec2.ZERO, vec2.ZERO]])
+        assert(false)
+    catch message
+        assert(message == "blit.light: blocker walls require two distinct points in the drawing range")
+    end
+    assert(count(wall) == 2)
+    free(wall)
+    draw.target(nil)
+    free(target)
+end
+check_shadows()
 print("graphics_lighting verified")

@@ -1311,11 +1311,11 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     assert hint["activeParameter"] == 7 and "spread" in hint["signatures"][0]["label"], hint
 
     surface = ('import blit\nfn shade(norm : canvas)\n'
-               '    blit.light(vec2.ZERO, 16, height = 4, normals = norm)\n'
+               '    blit.light(vec2.ZERO, 16, height = 4, normals = norm, blockers = [rect(1, 2, 3, 4)])\n'
                '    blit.sun(15, normals = norm)\nend')
     assert replace(surface, revision) == []
     revision += 1
-    for row, param, index in ((2, "height = ", 9), (2, "normals = ", 8), (3, "normals = ", 4)):
+    for row, param, index in ((2, "height = ", 9), (2, "normals = ", 8), (2, "blockers = ", 10), (3, "normals = ", 4)):
         hint = client.query("textDocument/signatureHelp", choose(source_uri, surface, row, param, True))
         assert hint["activeParameter"] == index and "normals" in hint["signatures"][0]["label"], hint
 

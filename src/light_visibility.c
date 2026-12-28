@@ -1,0 +1,206 @@
+#include "light_visibility.h"
+#include "polygon.h"
+#include "source.h"
+
+#include <float.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char no_space[] = "out of memory computing light visibility";
+
+void visibility_destroy(LightVisibility *view)
+{
+    for (unsigned i = 0; i < 4; ++i) free(view->sides[i].data);
+    free(view->scratch.data);
+}
+
+static bool room(LightSide *side, size_t count)
+{
+    return reserve(&side->data, &side->capacity, count, sizeof *side->data);
+}
+
+const char *visibility_begin(LightVisibility *view, Vec2 center, double radius)
+{
+    if (!(fabs(center.x) <= 1e9 && fabs(center.y) <= 1e9)) return "center exceeds the supported drawing range";
+    if (!(radius >= 0 && radius <= 1e6)) return "radius must be between 0 and 1000000";
+    view->center = center;
+    view->radius = radius;
+    view->blocked = !radius;
+    view->clipped = false;
+    for (unsigned i = 0; i < 4; ++i) {
+        LightSide *side = &view->sides[i];
+        if (!room(side, 1)) return no_space;
+        side->data[0] = (LightSpan){-1, 1, 1, 1};
+        side->count = 1;
+    }
+    return NULL;
+}
+
+static double depth(LightSpan line, double slope)
+{
+    // Reciprocal depth varies linearly in slope, even for oblique walls.
+    // Interpolate from the closer endpoint to retain the far end of grazing rays.
+    double a = slope - line.lo, b = line.hi - slope;
+    return a < b ? line.left + a / (a + b) * (line.right - line.left) :
+                   line.right + b / (a + b) * (line.left - line.right);
+}
+
+static void append(LightSide *out, LightSpan line, double lo, double hi)
+{
+    if (lo < hi) out->data[out->count++] = (LightSpan){lo, hi, depth(line, lo), depth(line, hi)};
+}
+
+// Replace only the intervals where this edge is closer. Two lines can
+// exchange order at most once within their common slope interval.
+static bool overlay(LightVisibility *view, LightSide *side, LightSpan edge)
+{
+    size_t first = 0, end = side->count;
+    while (first < end) {
+        size_t mid = first + (end - first) / 2;
+        if (side->data[mid].hi <= edge.lo) first = mid + 1;
+        else end = mid;
+    }
+    LightSide *out = &view->scratch;
+    out->count = 0;
+    double start = edge.lo;
+    bool changed = false;
+    for (end = first; end < side->count && side->data[end].lo < edge.hi; ++end) {
+        LightSpan old = side->data[end];
+        double lo = fmax(old.lo, edge.lo), hi = fmin(old.hi, edge.hi);
+        double a = depth(edge, lo) - depth(old, lo), b = depth(edge, hi) - depth(old, hi);
+        if (!room(out, out->count + 3)) return false;
+        if (a <= 0 && b <= 0) {
+            append(out, edge, start, lo);
+            out->data[out->count++] = old;
+            start = hi;
+            continue;
+        }
+        changed = true;
+        double left = lo, right = hi;
+        if (a < 0 || b < 0) {
+            double cross = fmin(hi, lo + (hi - lo) * (a / (a - b)));
+            if (a < 0) left = cross;
+            else right = cross;
+        }
+        if (old.lo < left) {
+            append(out, edge, start, lo);
+            append(out, old, old.lo, left);
+            start = left;
+        }
+        if (right < old.hi) {
+            append(out, edge, start, right);
+            append(out, old, right, old.hi);
+            start = hi;
+        }
+    }
+    if (!changed) return true;
+    if (!room(out, out->count + 1)) return false;
+    append(out, edge, start, edge.hi);
+    size_t count = side->count - (end - first) + out->count;
+    if (!room(side, count)) return false;
+    memmove(side->data + first + out->count, side->data + end, (side->count - end) * sizeof *side->data);
+    memcpy(side->data + first, out->data, out->count * sizeof *side->data);
+    side->count = count;
+    view->clipped = true;
+    return true;
+}
+
+static bool segment(LightVisibility *view, Vec2 a, Vec2 b)
+{
+    double det = a.x * b.y - a.y * b.x;
+    // Decimal coordinates can put an emitter a few rounding units off
+    // its own wall. Bound cancellation in the cross product, including
+    // the translation from world space, only between the two endpoints.
+    if (a.x * b.x + a.y * b.y <= 0) {
+        double scale = fabs(a.x * b.y) + fabs(a.y * b.x) +
+                       fabs(view->center.x) * (fabs(a.y) + fabs(b.y)) +
+                       fabs(view->center.y) * (fabs(a.x) + fabs(b.x));
+        if (fabs(det) <= 4 * DBL_EPSILON * scale) {
+            view->blocked = true;
+            return true;
+        }
+    }
+    if (det == 0) return true;
+    if (det < 0) {
+        Vec2 swap = a;
+        a = b;
+        b = swap;
+        det = -det;
+    }
+    // Clip rays, not projected endpoints. The wedge between a and b obeys
+    // a.x * slope >= a.y and b.x * slope <= b.y in each rotated frame.
+    for (unsigned i = 0; i < 4; ++i) {
+        if (a.y < fabs(a.x) && b.y > -fabs(b.x) && (a.x > 0 || b.x > 0)) {
+            double lo = -1, hi = 1;
+            if (a.x > 0) lo = fmax(lo, a.y / a.x);
+            else if (a.x < 0) hi = fmin(hi, a.y / a.x);
+            if (b.x > 0) hi = fmin(hi, b.y / b.x);
+            else if (b.x < 0) lo = fmax(lo, b.y / b.x);
+            if (lo < hi) {
+                double r = view->radius, dx = b.x - a.x, dy = b.y - a.y;
+                double left = lo > -1 ? r / a.x : r * (dy + dx) / det;
+                double right = hi < 1 ? r / b.x : r * (dy - dx) / det;
+                if (left > 1 || right > 1) {
+                    LightSpan edge = {lo, hi, fmin(1e100, left), fmin(1e100, right)};
+                    if (!overlay(view, &view->sides[i], edge)) return false;
+                }
+            }
+        }
+        a = (Vec2){a.y, -a.x};
+        b = (Vec2){b.y, -b.x};
+    }
+    return true;
+}
+
+const char *visibility_rect(LightVisibility *view, Rect box)
+{
+    if (!(box.width > 0 && box.height > 0 && fabs(box.x) <= 1e9 && fabs(box.y) <= 1e9 &&
+          fabs(box.x + box.width) <= 1e9 && fabs(box.y + box.height) <= 1e9)) {
+        return "blockers require positive rectangles with corners in the drawing range";
+    }
+    double x = box.x - view->center.x, y = box.y - view->center.y;
+    double u = box.x + box.width - view->center.x, v = box.y + box.height - view->center.y;
+    double r = view->radius;
+    if (view->blocked || x >= r || u <= -r || y >= r || v <= -r) return NULL;
+    double ex = 2 * DBL_EPSILON * (fabs(box.x) + box.width);
+    double ey = 2 * DBL_EPSILON * (fabs(box.y) + box.height);
+    if (x <= 0 && u >= -ex && y <= 0 && v >= -ey) {
+        view->blocked = true;
+        return NULL;
+    }
+    if (x > 0 || u < 0) {
+        double face = x > 0 ? x : u;
+        if (!segment(view, (Vec2){face, y}, (Vec2){face, v})) return no_space;
+    }
+    if (y > 0 || v < 0) {
+        double face = y > 0 ? y : v;
+        if (!segment(view, (Vec2){x, face}, (Vec2){u, face})) return no_space;
+    }
+    return NULL;
+}
+
+const char *visibility_wall(LightVisibility *view, const Vec2 *points, size_t count)
+{
+    if (count == 2) {
+        Vec2 a = points[0], b = points[1];
+        if (!(fabs(a.x) <= 1e9 && fabs(a.y) <= 1e9 && fabs(b.x) <= 1e9 && fabs(b.y) <= 1e9) ||
+            (a.x == b.x && a.y == b.y)) return "blocker walls require two distinct points in the drawing range";
+    } else {
+        PolygonContour contour;
+        if (polygon_contour(points, count, 1e9, &contour) != POLYGON_OK)
+            return "blocker polygons require 3..128 points forming a simple polygon";
+    }
+    bool inside = false;
+    Vec2 p = view->center;
+    for (size_t i = 0; i < count && !view->blocked; ++i) {
+        Vec2 a = points[i], b = points[(i + 1) % count];
+        a.x -= p.x; a.y -= p.y;
+        b.x -= p.x; b.y -= p.y;
+        if ((a.y > 0) != (b.y > 0) && ((a.x * b.y > a.y * b.x) == (b.y > a.y))) inside = !inside;
+        if (!segment(view, a, b)) return no_space;
+        if (count == 2) return NULL;
+    }
+    if (inside) view->blocked = true;
+    return NULL;
+}

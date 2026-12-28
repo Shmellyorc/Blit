@@ -1274,11 +1274,13 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             value = compile_expected(c, arg->value, slot, arg == positional_coordinate ? TYPE_ANY : expected);
         }
         // A later option can throw after a temporary has adopted named
-        // children, before the group can restore their original ownership.
-        if (arg->next && !c->diag->code &&
-            (operation == NATIVE_TWEEN_SEQUENCE || operation == NATIVE_TWEEN_PARALLEL ||
-             target.callable == NO_INDEX) &&
-            (arg->name.length ? text_equal(arg->name, natives[NATIVE_TWEEN_SEQUENCE].parameters[0].name) : i == 0) &&
+        // children, before the native can restore their original ownership.
+        bool group = (operation == NATIVE_TWEEN_SEQUENCE || operation == NATIVE_TWEEN_PARALLEL ||
+                      target.callable == NO_INDEX) &&
+                     (arg->name.length ? text_equal(arg->name, natives[NATIVE_TWEEN_SEQUENCE].parameters[0].name) : i == 0);
+        bool blockers = (operation == NATIVE_BLIT_LIGHT || target.callable == NO_INDEX) &&
+                        (arg->name.length ? text_equal(arg->name, natives[NATIVE_BLIT_LIGHT].parameters[10].name) : i == 10);
+        if (arg->next && !c->diag->code && (group || blockers) &&
             (arg->value->kind == AST_ARRAY || arg->value->kind == AST_CALL || arg->value->kind == AST_AWAIT) &&
             (type_base(value.type) == TYPE_ARRAY || value.type == TYPE_ANY)) {
             instruction(c, arg->value->span, OP_GUARD_CHILDREN, slot, callee, 0);

@@ -3,6 +3,7 @@
 
 #include "viewport.h"
 #include "clipping.h"
+#include "light_visibility.h"
 
 typedef struct Graphics Graphics;
 typedef struct InputTrace InputTrace;
@@ -91,6 +92,7 @@ typedef struct {
     Vec2 center;
     double radius, intensity, falloff, direction, spread, softness, height;
     Canvas *normals;
+    const LightVisibility *visibility;
     uint32_t color;
 } LightDraw;
 
@@ -209,6 +211,7 @@ const char *graphics_draw_legacy_ninepatch(Graphics *graphics, TextureSource sou
 Vec2 graphics_source_size(TextureSource source);
 bool graphics_target_linear(const Graphics *graphics);
 Vec2 graphics_align_to_raster(Graphics *graphics, Vec2 position);
+LightVisibility *graphics_visibility(Graphics *graphics);
 const char *graphics_draw_light(Graphics *graphics, const LightDraw *light);
 const char *graphics_draw_sun(Graphics *graphics, double direction, double elevation,
                               uint32_t color, double intensity, Canvas *normals);

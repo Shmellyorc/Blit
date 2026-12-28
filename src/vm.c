@@ -4938,6 +4938,41 @@ static void texture_color(uint32_t color, float *endpoint, bool premultiply)
     }
 }
 
+static bool light_blockers(Vm *vm, const Frame *frame, LightDraw *light, Value array)
+{
+    Span span = active_span(frame);
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, array, &count))) return false;
+    if (!count) return true;
+    LightVisibility *view = graphics_visibility(vm->graphics);
+    const char *error = visibility_begin(view, light->center, light->radius);
+    for (size_t i = 0; i < count && !error; ++i) {
+        Value shape;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, array, i, &shape))) return false;
+        if (shape.kind == VALUE_RECT) {
+            error = visibility_rect(view, shape.as.rect);
+        } else if (shape.kind == VALUE_ARRAY) {
+            size_t length;
+            if (!check_heap(vm, frame, span, heap_count(&vm->heap, shape, &length))) return false;
+            if (length < 2 || length > POLYGON_POINT_LIMIT)
+                return texture_failure(vm, frame, NATIVE_BLIT_LIGHT, "blocker walls and polygons need 2..128 points");
+            Vec2 points[POLYGON_POINT_LIMIT];
+            for (size_t j = 0; j < length; ++j) {
+                Value point;
+                if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, shape, j, &point))) return false;
+                if (point.kind != VALUE_VEC2)
+                    return texture_failure(vm, frame, NATIVE_BLIT_LIGHT, "blocker points must be vec2");
+                points[j] = point.as.vec2;
+            }
+            error = visibility_wall(view, points, length);
+        } else {
+            error = "blockers must contain rectangles or arrays of vec2 points";
+        }
+    }
+    light->visibility = view;
+    return !error || texture_failure(vm, frame, NATIVE_BLIT_LIGHT, error);
+}
+
 static bool native_light(Vm *vm, const Frame *frame, NativeId id, const Slot *args)
 {
     if (!apply_draw_camera(vm, frame)) return false;
@@ -4964,6 +4999,7 @@ static bool native_light(Vm *vm, const Frame *frame, NativeId id, const Slot *ar
         .normals = normals,
         .height = args[9].bound ? args[9].value.as.decimal : fmax(1e-12, args[1].value.as.decimal * 0.5),
     };
+    if (vm->graphics && args[10].bound && !light_blockers(vm, frame, &light, args[10].value)) return false;
     return texture_failure(vm, frame, id, graphics_draw_light(vm->graphics, &light));
 }
 
@@ -11722,7 +11758,7 @@ static unsigned native_temporary_collections(NativeId operation)
 // These calls borrow named entries even when the enclosing array is a temporary.
 static Value borrowed_arguments(Vm *vm, const Frame *frame, NativeId operation, CallSite site, const Value *captured)
 {
-    uint32_t parameter = operation == NATIVE_TILEMAP_REGISTER_ENTITY ? 3 : 0;
+    uint32_t parameter = operation == NATIVE_TILEMAP_REGISTER_ENTITY ? 3 : operation == NATIVE_BLIT_LIGHT ? 10 : 0;
     Text name = natives[operation].parameters[parameter].name;
     uint32_t positional = 0;
     for (uint32_t i = 0; i < site.count; ++i) {
@@ -11784,7 +11820,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         bool instantiate = native_id == NATIVE_TILEMAP_INSTANTIATE;
         ArgumentAccess access = native_id == NATIVE_FREE ? ARGUMENT_RELEASE :
             native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ? ARGUMENT_INSPECT : ARGUMENT_SHARE;
-        bool borrows_entries = native_id == NATIVE_TILEMAP_REGISTER_ENTITY ||
+        bool borrows_entries = native_id == NATIVE_TILEMAP_REGISTER_ENTITY || native_id == NATIVE_BLIT_LIGHT ||
                                native_id == NATIVE_TWEEN_SEQUENCE || native_id == NATIVE_TWEEN_PARALLEL;
         Value extra = borrows_entries ? borrowed_arguments(vm, caller, (NativeId)native_id, site, captured) :
                                         (Value){.kind = VALUE_NIL};
@@ -13034,7 +13070,8 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             Value callee = read_value(vm, frame, ins.b);
             Slot *slot = get_register(vm, frame, ins.a);
             if (callee.kind == VALUE_NATIVE && (callee.as.function == NATIVE_TWEEN_SEQUENCE ||
-                                                 callee.as.function == NATIVE_TWEEN_PARALLEL) &&
+                                                 callee.as.function == NATIVE_TWEEN_PARALLEL ||
+                                                 callee.as.function == NATIVE_BLIT_LIGHT) &&
                 !slot->bound && !slot->cell && slot->value.kind == VALUE_ARRAY) {
                 slot->scope = active_scope(vm)->id;
                 slot->pending_children = true;
