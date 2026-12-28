@@ -1,5 +1,56 @@
 [
   {
+    "tag_name": "v0.3.1",
+    "published_at": "2026-12-28T03:14:56Z",
+    "prerelease": false,
+    "html_url": "https://github.com/Shmellyorc/Blit/releases/tag/v0.3.1",
+    "body": "Blit 0.3.1 fixes reverse collection iteration.\n\n## Fixes\n\n- Reverse dictionary loops now visit entries in reverse insertion order with either a value binding or a key and value binding.\n- Reverse iteration now works with dictionary `.keys()` and `.values()`, including empty and single-entry dictionaries.\n- Reverse array loops now handle indices, values and ownership correctly.\n- Reverse numeric ranges retain their existing behavior.\n- All five native SDKs and both WebAssembly targets include matching players. Rebuild packages that use reverse collection iteration with the 0.3.1 SDK.\n\n## Installation\n\n- Choose the SDK archive for your operating system and architecture.\n- Verify the archive with [SHA256SUMS](https://github.com/Shmellyorc/Blit/releases/download/v0.3.1/SHA256SUMS) and follow [INSTALL.md](https://github.com/Shmellyorc/Blit/releases/download/v0.3.1/INSTALL.md).\n",
+    "assets": [
+      {
+        "name": "blit-linux-arm64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.1/blit-linux-arm64-sdk.tar.gz",
+        "size": 241723704,
+        "digest": "sha256:fc9ef0380da70c1aa90421327cbde354ece1eb3c5233148c28f803aca22377b6"
+      },
+      {
+        "name": "blit-linux-x64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.1/blit-linux-x64-sdk.tar.gz",
+        "size": 232800782,
+        "digest": "sha256:415c38f3eefeb5c6749b5730a0f16bebebe5ff597b661066d63fa299748ea753"
+      },
+      {
+        "name": "blit-macos-universal-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.1/blit-macos-universal-sdk.tar.gz",
+        "size": 396770197,
+        "digest": "sha256:05195e8e3578d48a3deb184d36337cec6cde5ebfe7a3e32597ee2a3821fbd76f"
+      },
+      {
+        "name": "blit-windows-arm64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.1/blit-windows-arm64-sdk.tar.gz",
+        "size": 244780285,
+        "digest": "sha256:c5014ed4272e1c3c4bd00cb9d31d11d6012b4eca7c6e2c3004cd8a8358a47aab"
+      },
+      {
+        "name": "blit-windows-x64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.1/blit-windows-x64-sdk.tar.gz",
+        "size": 246170301,
+        "digest": "sha256:379578f234bce6c93b3923f08eecd984104af242f189e8cde08f6a86412bf2f3"
+      },
+      {
+        "name": "INSTALL.md",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.1/INSTALL.md",
+        "size": 2975,
+        "digest": "sha256:6577fa6fb8ebc89b693e5dedf7095ccccf0b85c4da54f240245b1c1cb57e5f83"
+      },
+      {
+        "name": "SHA256SUMS",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.3.1/SHA256SUMS",
+        "size": 551,
+        "digest": "sha256:b9ecf197433f2db4c5f974990f7f583632a461a4fde2971e5ce9d28ffc213c19"
+      }
+    ]
+  },
+  {
     "tag_name": "v0.3.0",
     "published_at": "2026-12-27T04:32:38Z",
     "prerelease": false,
