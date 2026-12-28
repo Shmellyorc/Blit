@@ -900,6 +900,12 @@ static const ParameterInfo physics_overlap_capsule_parameters[] = {
     GAME_PARAMETER("first", TYPE_VEC2), GAME_PARAMETER("second", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT),
     PHYSICS_QUERY_PARAMETERS,
 };
+static const ParameterInfo physics_overlap_point_parameters[] = {
+    GAME_PARAMETER("point", TYPE_VEC2), PHYSICS_QUERY_PARAMETERS,
+};
+static const ParameterInfo physics_nearest_parameters[] = {
+    GAME_PARAMETER("point", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT), PHYSICS_QUERY_PARAMETERS,
+};
 #undef PHYSICS_QUERY_PARAMETERS
 static const ParameterInfo physics_debug_parameters[] = {
     GAME_PARAMETER("world", TYPE_ANY), GAME_PARAMETER("color", TYPE_ANY),
@@ -2077,6 +2083,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PHYSICS_OVERLAP_RECT] = {TEXT("overlap_rect"), physics_overlap_rect_parameters, 1, 5, TYPE_ARRAY},
     [NATIVE_PHYSICS_OVERLAP_CIRCLE] = {TEXT("overlap_circle"), physics_overlap_circle_parameters, 2, 6, TYPE_ARRAY},
     [NATIVE_PHYSICS_OVERLAP_CAPSULE] = {TEXT("overlap_capsule"), physics_overlap_capsule_parameters, 3, 7, TYPE_ARRAY},
+    [NATIVE_PHYSICS_OVERLAP_POINT] = {TEXT("overlap_point"), physics_overlap_point_parameters, 1, 5, TYPE_ARRAY},
+    [NATIVE_PHYSICS_NEAREST] = {TEXT("nearest"), physics_nearest_parameters, 2, 6, TYPE_ANY},
     [NATIVE_PHYSICS_DEBUG_DRAW] = {TEXT("debug_draw"), physics_debug_parameters, 0, 4, TYPE_VOID},
     [NATIVE_PHYSICS_JOINT] = {TEXT("joint"), physics_joint_parameters, 3, 13, TYPE_PHYSICS_JOINT},
     [NATIVE_PHYSICS_JOINT_FORCE] = {TEXT("joint_force"), physics_joint_object_parameters, 1, 1, TYPE_VEC2},
@@ -2619,6 +2627,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_DROPPED_FILES, NATIVE_INPUT_DROPPED_FILES},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_CONSUME_PRESS, NATIVE_INPUT_CLEAR_PRESS},
+        {NATIVE_PHYSICS_WORLD, NATIVE_PHYSICS_OVERLAP_POINT, NATIVE_PHYSICS_NEAREST},
         {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_SET_NORMALS, NATIVE_TILEMAP_FROM_GID},

@@ -64,4 +64,101 @@ free(many)
 free(far)
 free(sensor)
 free(world)
+
+fn check_picking()
+    w := physics.world(automatic = false)
+    defer free(w)
+    hook := physics.create(physics.body.STATIC, vec2(100, 0), w)
+    defer free(hook)
+    physics.add_circle(hook, 6, offset = vec2(-70, 0), layer = 2)
+    physics.add_rect(hook, vec2(10, 10), offset = vec2(-70, 0), layer = 2)
+    physics.add_circle(hook, 8, offset = vec2(-80, 0), layer = 4, sensor = true)
+    crate := physics.create(physics.body.KINEMATIC, vec2(36, 0), w)
+    defer free(crate)
+    physics.add_circle(crate, 6, layer = 8)
+
+    cursor := vec2(30, 0)
+    picked := physics.overlap_point(world = w, point = cursor)
+    defer free(picked)
+    assert(count(picked) == 2 and picked[0] != picked[1])
+    assert(picked[0] == hook or picked[1] == hook)
+    inside := physics.nearest(cursor, 1, w)
+    assert(inside.body == picked[0] and inside.point == cursor and inside.distance == 0)
+    free(inside)
+    edge := physics.nearest(radius = 4, point = vec2(20, 0), world = w)
+    assert(edge.body == hook and edge.distance > 3.999 and edge.distance <= 4)
+    assert(edge.point.x > 23.999 and edge.point.x < 24.001)
+    free(edge)
+    assert(physics.nearest(vec2(20, 0), 3.99, w) == nil)
+    assert(physics.nearest(cursor, 10, w, mask = 2, ignore = hook) == nil)
+    sensor_hit := physics.nearest(vec2(20, 0), 1, w, mask = 4, sensors = true)
+    assert(sensor_hit.body == hook and sensor_hit.distance == 0)
+    free(sensor_hit)
+    selected := physics.overlap_point(vec2(20, 0), w, 4, true)
+    assert(count(selected) == 1 and selected[0] == hook)
+    free(selected)
+    try
+        rejected := physics.nearest(cursor, 0, w)
+        assert(false)
+    catch message
+        assert(message == "physics.nearest: radius must be positive and at most 1000000000")
+    end
+
+    physics.set_position(crate, vec2(1920, 0))
+    centers := [1920.0, physics.position(crate).x]
+    defer free(centers)
+    for x in centers then
+        touching := physics.overlap_point(vec2(x - 6, 0), w, 8)
+        assert(count(touching) == 1 and touching[0] == crate)
+        free(touching)
+    end
+    physics.set_position(crate, vec2(0, 5000000))
+    above := vec2(7, 5000000)
+    missed := physics.overlap_point(above, w)
+    assert(count(missed) == 0 and physics.nearest(above, 0.1, w) == nil)
+    free(missed)
+    assert(picked[0] == crate or picked[1] == crate)
+end
+
+fn check_query_ties()
+    w := physics.world(pixels_per_meter = 64, automatic = false)
+    defer free(w)
+    wire := physics.create(physics.body.STATIC, vec2.ZERO, w)
+    ball := physics.create(physics.body.STATIC, vec2.ZERO, w)
+    physics.add_line(wire, vec2(-20, 0), vec2(20, 0))
+    physics.add_circle(ball, 12)
+    // Handles can be reused. Compare against the existing overlap order.
+    order := physics.overlap_circle(vec2.ZERO, 2, w)
+    defer free(order)
+    assert(count(order) == 2)
+    for i in 2 then
+        picked := physics.overlap_point(vec2.ZERO, w)
+        assert(count(picked) == 1 and picked[0] == ball)
+        free(picked)
+        contact := physics.nearest(vec2.ZERO, 1, w)
+        assert(contact.body == order[0] and contact.point == vec2.ZERO and contact.distance == 0)
+        free(contact)
+        physics.set_position(wire, vec2(0, 35))
+        physics.set_position(wire, vec2.ZERO)
+    end
+    retained := physics.nearest(vec2.ZERO, 2, w, ignore = wire)
+    try
+        free(retained.body)
+        assert(false)
+    catch message
+        assert(message == "cannot free a borrowed collection reference")
+    end
+    free(ball)
+    try
+        physics.position(retained.body)
+        assert(false)
+    catch message
+        assert(message == "collection reference refers to a freed allocation")
+    end
+    free(retained)
+    free(wire)
+end
+
+check_picking()
+check_query_ties()
 print("physics queries verified")

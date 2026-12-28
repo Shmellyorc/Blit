@@ -1289,6 +1289,8 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import "/lib/Rules.bl" as api\nprint(api.', 'score', '(7))'),
         ('import "/lib/Factories.bl" as lib\nitem := lib.model.', 'create', '(1, 2)\nfree(item)'),
         ('import math as calc\nprint(calc.', 'clamp', '(2, 0, 4))'),
+        ('import physics as sim\nprint(sim.', 'overlap_point', '(vec2.ZERO, mask = 2))'),
+        ('import physics\nprint(physics.', 'nearest', '(radius = 24, point = vec2.ZERO))'),
         ('import pathfinding as nav\nfn walk(g : path_grid) print(nav.', 'next_step', '(g, vec2.ZERO, end = vec2(1, 1))) end'),
         ('import blit\nblit.', 'light', '(vec2(0, 0), 4, spread = 90)'),
         ('import blit\nblit.', 'sun', '(45, elevation = 30)'),

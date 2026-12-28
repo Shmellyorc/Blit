@@ -796,6 +796,7 @@ typedef struct {
     PhysicsWorld *world;
     const PhysicsQuery *query;
     PhysicsHit *hit;
+    b2Pos origin;
     bool failed;
 } QueryState;
 
@@ -818,9 +819,97 @@ static float cast_query_hit(b2ShapeId shape, b2Pos point, b2Vec2 normal, float f
     PhysicsHit *hit = state->hit;
     if (!hit->body.generation || fraction < hit->fraction ||
         (fraction == hit->fraction && body->handle.index < hit->body.index)) {
-        *hit = (PhysicsHit){body->handle, logical_point(state->world, point), {normal.x, normal.y}, fraction};
+        *hit = (PhysicsHit){.body = body->handle, .point = logical_point(state->world, point),
+                            .normal = {normal.x, normal.y}, .fraction = fraction};
     }
     return (float)hit->fraction;
+}
+
+// Measure in a frame centered on the query. Subtract before converting to
+// float so moving far along one axis cannot widen the pick on the other.
+static bool point_distance(const QueryState *state, const PhysicsBody *body, b2ShapeId shape, PhysicsHit *hit)
+{
+    b2DistanceInput input = {.useRadii = true};
+    b2Vec2 zero = {0};
+    input.proxyA = b2MakeProxy(&zero, 1, 0);
+    b2ShapeType type = b2Shape_GetType(shape);
+    switch (type) {
+    case b2_circleShape: {
+        b2Circle circle = b2Shape_GetCircle(shape);
+        input.proxyB = b2MakeProxy(&circle.center, 1, circle.radius);
+        break;
+    }
+    case b2_capsuleShape: {
+        b2Capsule capsule = b2Shape_GetCapsule(shape);
+        b2Vec2 ends[] = {capsule.center1, capsule.center2};
+        input.proxyB = b2MakeProxy(ends, 2, capsule.radius);
+        break;
+    }
+    case b2_polygonShape: {
+        b2Polygon polygon = b2Shape_GetPolygon(shape);
+        input.proxyB = b2MakeProxy(polygon.vertices, polygon.count, polygon.radius);
+        break;
+    }
+    case b2_segmentShape: case b2_chainSegmentShape: {
+        // Edges can be approached but have no filled interior to pick.
+        if (state->query->kind == PHYSICS_QUERY_POINT) return false;
+        b2Segment line = type == b2_segmentShape ? b2Shape_GetSegment(shape) : b2Shape_GetChainSegment(shape).segment;
+        b2Vec2 ends[] = {line.point1, line.point2};
+        input.proxyB = b2MakeProxy(ends, 2, 0);
+        break;
+    }
+    default: return false;
+    }
+
+    Vec2 point = state->query->position;
+    double scale = state->world->pixels_per_meter;
+    b2WorldTransform transform = b2Body_GetTransform(body->id);
+    b2Vec2 relative = {
+        transform.p.x == state->origin.x ? 0 : (float)(transform.p.x - point.x / scale),
+        transform.p.y == state->origin.y ? 0 : (float)(transform.p.y - point.y / scale),
+    };
+    input.transform = (b2Transform){relative, transform.q};
+    b2SimplexCache cache = {0};
+    b2DistanceOutput result = b2ComputeShapeDistance(&input, &cache, NULL, 0);
+    // Account for rounding at a boundary without using physics contact slop.
+    double magnitude = fabs(relative.x * result.normal.x) + fabs(relative.y * result.normal.y);
+    double epsilon = FLT_EPSILON * fmax(1, magnitude);
+#ifndef BOX2D_DOUBLE_PRECISION
+    // Project the uncertainty of the stored position onto the separation axis.
+    epsilon += 0.5 * FLT_EPSILON * (fabs(transform.p.x * result.normal.x) + fabs(transform.p.y * result.normal.y));
+#endif
+    double distance = result.distance <= epsilon ? 0 : result.distance;
+    if (distance > state->query->radius / scale + epsilon) return false;
+    if (!hit) return true;
+    if (distance > 0) {
+        point.x += result.pointB.x * scale;
+        point.y += result.pointB.y * scale;
+    }
+    *hit = (PhysicsHit){.body = body->handle, .point = point, .distance = distance * scale};
+    return true;
+}
+
+static bool nearest_query_hit(b2ShapeId shape, void *context)
+{
+    QueryState *state = context;
+    const PhysicsBody *body = query_body(shape, state->query);
+    PhysicsHit *hit = state->hit;
+    if (!body || (hit->body.generation && hit->distance == 0 && body->handle.index >= hit->body.index)) return true;
+
+    PhysicsHit candidate;
+    if (!point_distance(state, body, shape, &candidate)) return true;
+    if (hit->body.generation) {
+        if (candidate.distance > hit->distance) return true;
+        if (candidate.distance == hit->distance) {
+            // Break ties in overlap order, then by point on the same compound body.
+            if (candidate.body.index > hit->body.index) return true;
+            Vec2 p = candidate.point;
+            if (candidate.body.index == hit->body.index &&
+                (p.x > hit->point.x || (p.x == hit->point.x && p.y >= hit->point.y))) return true;
+        }
+    }
+    *hit = candidate;
+    return true;
 }
 
 static bool overlap_query_hit(b2ShapeId shape, void *context)
@@ -828,9 +917,8 @@ static bool overlap_query_hit(b2ShapeId shape, void *context)
     QueryState *state = context;
     PhysicsWorld *world = state->world;
     PhysicsBody *body = query_body(shape, state->query);
-    if (!body || body->query_stamp == world->query_stamp) {
-        return true;
-    }
+    if (!body || body->query_stamp == world->query_stamp) return true;
+    if (state->query->kind == PHYSICS_QUERY_POINT && !point_distance(state, body, shape, NULL)) return true;
     if (!reserve(&world->query_results, &world->query_capacity, world->query_count + 1, sizeof *world->query_results)) {
         state->failed = true;
         return false;
@@ -852,6 +940,9 @@ const char *physics_query(PhysicsWorld *world, const PhysicsQuery *query, Physic
     if (B2_IS_NULL(world->id)) {
         return closed_world;
     }
+    if (query->kind == PHYSICS_QUERY_NEAREST && !(query->radius > 0 && query->radius <= 1e9)) {
+        return "radius must be positive and at most 1000000000";
+    }
     if (!bounded_vector(query->position) || !bounded_vector(query->size) || !bounded_vector(query->motion) ||
         !(query->radius >= 0 && query->radius <= 1e9) || (query->ignore && query->ignore->world != world)) {
         return "invalid query coordinates or ignored body from a different world";
@@ -862,6 +953,7 @@ const char *physics_query(PhysicsWorld *world, const PhysicsQuery *query, Physic
     QueryState state = {.world = world, .query = query, .hit = hit};
     *hit = (PhysicsHit){0};
     b2Pos origin = world_point(world, query->position);
+    state.origin = origin;
     b2Vec2 motion = scaled_vector(world, query->motion);
     if (query->kind == PHYSICS_QUERY_RAY) {
         b2World_CastRay(world->id, origin, motion, filter, cast_query_hit, &state);
@@ -869,16 +961,25 @@ const char *physics_query(PhysicsWorld *world, const PhysicsQuery *query, Physic
     }
     b2Vec2 size = scaled_vector(world, query->size);
     float radius = (float)(query->radius / world->pixels_per_meter);
-    if (query->kind == PHYSICS_QUERY_RECT ? (size.x <= 0 || size.y <= 0) : radius <= 0) {
-        return "query shape dimensions must be positive";
-    }
-    b2Vec2 points[] = {{0, 0}, {size.x, size.y}};
-    b2Vec2 corners[] = {{0, 0}, {size.x, 0}, size, {0, size.y}};
-    b2ShapeProxy proxy = query->kind == PHYSICS_QUERY_RECT ? b2MakeProxy(corners, 4, 0) :
-                         b2MakeProxy(points, query->kind == PHYSICS_QUERY_CIRCLE ? 1 : 2, radius);
-    if (!query->overlap) {
-        b2World_CastShape(world->id, origin, &proxy, motion, filter, cast_query_hit, &state);
+    if (query->kind == PHYSICS_QUERY_NEAREST) {
+        b2AABB bounds = {{-radius, -radius}, {radius, radius}};
+        b2World_OverlapAABB(world->id, origin, bounds, filter, nearest_query_hit, &state);
+        hit->distance = fmin(query->radius, hit->distance);
         return NULL;
+    }
+    b2ShapeProxy proxy;
+    if (query->kind != PHYSICS_QUERY_POINT) {
+        if (query->kind == PHYSICS_QUERY_RECT ? (size.x <= 0 || size.y <= 0) : radius <= 0) {
+            return "query shape dimensions must be positive";
+        }
+        b2Vec2 points[] = {{0, 0}, {size.x, size.y}};
+        b2Vec2 corners[] = {{0, 0}, {size.x, 0}, size, {0, size.y}};
+        proxy = query->kind == PHYSICS_QUERY_RECT ? b2MakeProxy(corners, 4, 0) :
+                b2MakeProxy(points, query->kind == PHYSICS_QUERY_CIRCLE ? 1 : 2, radius);
+        if (!query->overlap) {
+            b2World_CastShape(world->id, origin, &proxy, motion, filter, cast_query_hit, &state);
+            return NULL;
+        }
     }
     world->query_count = 0;
     if (++world->query_stamp == 0) {
@@ -887,7 +988,11 @@ const char *physics_query(PhysicsWorld *world, const PhysicsQuery *query, Physic
         }
         world->query_stamp = 1;
     }
-    b2World_OverlapShape(world->id, origin, &proxy, filter, overlap_query_hit, &state);
+    if (query->kind == PHYSICS_QUERY_POINT) {
+        b2World_OverlapAABB(world->id, origin, (b2AABB){0}, filter, overlap_query_hit, &state);
+    } else {
+        b2World_OverlapShape(world->id, origin, &proxy, filter, overlap_query_hit, &state);
+    }
     if (state.failed) {
         return "out of memory collecting physics overlaps";
     }

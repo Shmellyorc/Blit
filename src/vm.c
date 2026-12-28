@@ -5554,9 +5554,22 @@ static bool physics_overlap_values(Vm *vm, const Frame *frame, const ObjectHandl
 
 static bool native_physics_query(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    PhysicsQuery query = {.mask = UINT64_MAX, .overlap = operation >= NATIVE_PHYSICS_OVERLAP_RECT};
+    PhysicsQuery query = {.mask = UINT64_MAX};
+    query.overlap = operation == NATIVE_PHYSICS_OVERLAP_POINT ||
+                    (operation >= NATIVE_PHYSICS_OVERLAP_RECT && operation <= NATIVE_PHYSICS_OVERLAP_CAPSULE);
     size_t used = 0;
     switch (operation) {
+    case NATIVE_PHYSICS_OVERLAP_POINT:
+        query.kind = PHYSICS_QUERY_POINT;
+        query.position = args[0].value.as.vec2;
+        used = 1;
+        break;
+    case NATIVE_PHYSICS_NEAREST:
+        query.kind = PHYSICS_QUERY_NEAREST;
+        query.position = args[0].value.as.vec2;
+        query.radius = args[1].value.as.decimal;
+        used = 2;
+        break;
     case NATIVE_PHYSICS_RAYCAST: {
         query.kind = PHYSICS_QUERY_RAY;
         query.position = args[0].value.as.vec2;
@@ -5590,7 +5603,7 @@ static bool native_physics_query(Vm *vm, const Frame *frame, NativeId operation,
     }
     default: return runtime_error(vm, frame, "invalid physics query");
     }
-    if (!query.overlap && query.kind != PHYSICS_QUERY_RAY) {
+    if (operation >= NATIVE_PHYSICS_CAST_RECT && operation <= NATIVE_PHYSICS_CAST_CAPSULE) {
         query.motion = args[used++].value.as.vec2;
     }
     PhysicsWorld *world;
@@ -5618,6 +5631,12 @@ static bool native_physics_query(Vm *vm, const Frame *frame, NativeId operation,
     if (!hit.body.generation) {
         *result = (Value){.kind = VALUE_NIL};
         return true;
+    }
+    if (query.kind == PHYSICS_QUERY_NEAREST) {
+        static const char *const names[] = {"body", "point", "distance"};
+        Value fields[] = {physics_body_value(hit.body), value_vec2(hit.point.x, hit.point.y),
+                          {VALUE_FLOAT, {.decimal = hit.distance}}};
+        return named_values(vm, frame, names, fields, sizeof fields / sizeof fields[0], result);
     }
     static const char *const keys[] = {"body", "point", "normal", "fraction"};
     Value values[] = {physics_body_value(hit.body), value_vec2(hit.point.x, hit.point.y),
@@ -11362,7 +11381,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_PHYSICS_WORLD && id <= NATIVE_PHYSICS_ADD_CHAIN) {
         return native_physics(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_PHYSICS_RAYCAST && id <= NATIVE_PHYSICS_OVERLAP_CAPSULE) {
+    if ((id >= NATIVE_PHYSICS_RAYCAST && id <= NATIVE_PHYSICS_OVERLAP_CAPSULE) ||
+        id == NATIVE_PHYSICS_OVERLAP_POINT || id == NATIVE_PHYSICS_NEAREST) {
         return native_physics_query(vm, frame, id, args, result);
     }
     if (id == NATIVE_PHYSICS_DEBUG_DRAW) {

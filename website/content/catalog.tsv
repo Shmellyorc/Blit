@@ -519,6 +519,8 @@ physics	contact_enter	function	signal	body : physics_body
 physics	contact_exit	function	signal	body : physics_body
 physics	one_way	function	void	body : physics_body	?normal : vec2	?enabled : bool
 physics	move_and_slide	function	dict	body : physics_body	motion : vec2	?up : vec2	?floor_angle : float	?snap : float	?slides : int
+physics	overlap_point	function	array	point : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any
+physics	nearest	function	any	point : vec2	radius : float	?world : any	?mask : int	?sensors : bool	?ignore : any
 audio	start	function	void	?offline : bool
 audio	backend	function	any
 audio	load	function	sound	path : string

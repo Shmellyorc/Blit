@@ -77,6 +77,7 @@ typedef struct {
 
 typedef enum {
     PHYSICS_QUERY_RAY, PHYSICS_QUERY_RECT, PHYSICS_QUERY_CIRCLE, PHYSICS_QUERY_CAPSULE,
+    PHYSICS_QUERY_POINT, PHYSICS_QUERY_NEAREST,
 } PhysicsQueryKind;
 
 typedef struct {
@@ -96,6 +97,7 @@ typedef struct {
     Vec2 point;
     Vec2 normal;
     double fraction;
+    double distance;
 } PhysicsHit;
 
 typedef enum {
