@@ -16,8 +16,16 @@ class Client(FramedProcess):
     def __init__(self):
         super().__init__(BINARY, "--stdio")
         self.next_id = 0
+        self.sources = {}
 
     def send(self, method, params=None, request_id=None):
+        if method == "textDocument/didOpen":
+            doc = params["textDocument"]
+            self.sources[doc["uri"]] = doc["text"]
+        elif method == "textDocument/didChange":
+            self.sources[params["textDocument"]["uri"]] = params["contentChanges"][-1]["text"]
+        elif method == "textDocument/didClose":
+            self.sources.pop(params["textDocument"]["uri"], None)
         message = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             message["params"] = params
@@ -34,6 +42,9 @@ class Client(FramedProcess):
             assert response["error"]["code"] == error, response
             return response["error"]
         assert "result" in response, response
+        if method == "textDocument/completion" and response["result"]:
+            source = self.sources[params["textDocument"]["uri"]]
+            check_ranges(source, params["position"], response["result"])
         return response["result"]
 
     def diagnostics(self, uri, version=None):
@@ -46,6 +57,21 @@ def position(source, line, substring, after=False):
     text = source.splitlines()[line]
     start = text.index(substring) + (len(substring) if after else 0)
     return {"line": line, "character": len(text[:start].encode("utf-16-le")) // 2}
+
+
+def check_ranges(source, cursor, items):
+    # Every candidate must replace a single line around the request, even when
+    # the caller only checks the label of one suggestion.
+    line = source.split("\n")[cursor["line"]].rstrip("\r").encode("utf-16-le")
+    for item in items:
+        edit = item["textEdit"]
+        start, end = (edit["range"][key] for key in ("start", "end"))
+        assert start["line"] == end["line"] == cursor["line"], (cursor, item)
+        left, right = start["character"], end["character"]
+        assert 0 <= left <= cursor["character"] <= right <= len(line) // 2, (line, cursor, item)
+        # Decode each side separately to catch edits that split a surrogate pair.
+        line[:2 * left].decode("utf-16-le")
+        line[2 * right:].decode("utf-16-le")
 
 
 def check_edit(source, item, before, after, insertion):
