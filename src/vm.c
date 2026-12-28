@@ -2043,13 +2043,16 @@ static bool prepare_preload_sources(Vm *vm, const Frame *frame, PreloadSource *s
         if (!check_heap(vm, frame, active_span(frame), heap_array_get(&vm->heap, paths, i, &name))) {
             return false;
         }
+        const char *argument = kind == PRELOAD_IMAGE ? "images" : "sounds";
         if (value_type(name) != TYPE_STRING) {
-            return runtime_error(vm, frame, "preload entries must be asset paths");
+            return vm_error(vm, frame, active_span(frame), "BL5001",
+                            "resource.preload: %s[%zu] must be a string path", argument, i);
         }
         char *path;
         const char *error = path_project(vm->program->root, value_string_text(name), &path);
         if (error) {
-            return runtime_error(vm, frame, error);
+            return vm_error(vm, frame, active_span(frame), "BL5001", "resource.preload: %s[%zu]: %s",
+                            argument, i, error);
         }
         sources[i].kind = kind;
         sources[i].error = vfs_pin_file(&vm->vfs, path, &sources[i].file);

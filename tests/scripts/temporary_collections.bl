@@ -208,7 +208,14 @@ try
     free(bad_batch)
     assert(false)
 catch message
-    assert(message == "preload entries must be asset paths")
+    assert(message == "resource.preload: images[0] must be a string path")
+end
+try
+    bad_sounds := resource.preload(images = ["icon.png"], sounds = ["ping.wav", false])
+    free(bad_sounds)
+    assert(false)
+catch message
+    assert(message == "resource.preload: sounds[1] must be a string path")
 end
 assert(count([1, 2, 3]) == 3)
 assert(count(array[int](4)) == 4)
