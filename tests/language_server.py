@@ -1244,6 +1244,8 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import "/lib/Factories.bl" as lib\nitem := lib.model.', 'create', '(1, 2)\nfree(item)'),
         ('import math as calc\nprint(calc.', 'clamp', '(2, 0, 4))'),
         ('import blit\nblit.', 'light', '(vec2(0, 0), 4, spread = 90)'),
+        ('import blit\nblit.', 'sun', '(45, elevation = 30)'),
+        ('import blit\nfn face(img : image)\n    blit.', 'normal', '(img, vec2.ZERO, rotation = 90)\nend'),
         ('import blit\nfn lit(img : image)\n    blit.', 'lightmap', '(img, img, rect(0, 0, 1, 1))\nend'),
         ('import blit\nfn light(img : image)\n    blit.', 'glow', '(img, rect(0, 0, 1, 1), radius = 0)\nend'),
         ('import blit\nfn tint(img : image)\n    blit.', 'grade', '(img, rect(0, 0, 1, 1), hue = 120)\nend'),
@@ -1304,6 +1306,15 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     revision += 1
     hint = client.query("textDocument/signatureHelp", choose(source_uri, beam, 1, "softness = ", True))
     assert hint["activeParameter"] == 7 and "spread" in hint["signatures"][0]["label"], hint
+
+    surface = ('import blit\nfn shade(norm : canvas)\n'
+               '    blit.light(vec2.ZERO, 16, height = 4, normals = norm)\n'
+               '    blit.sun(15, normals = norm)\nend')
+    assert replace(surface, revision) == []
+    revision += 1
+    for row, param, index in ((2, "height = ", 9), (2, "normals = ", 8), (3, "normals = ", 4)):
+        hint = client.query("textDocument/signatureHelp", choose(source_uri, surface, row, param, True))
+        assert hint["activeParameter"] == index and "normals" in hint["signatures"][0]["label"], hint
 
     lit = ('import blit\nfn lit(img : image, lights : canvas)\n'
            '    blit.lightmap(img, lights, rect(0, 0, 1, 1), strength = 0.5)\nend')

@@ -89,7 +89,8 @@ typedef struct {
 
 typedef struct {
     Vec2 center;
-    double radius, intensity, falloff, direction, spread, softness;
+    double radius, intensity, falloff, direction, spread, softness, height;
+    Canvas *normals;
     uint32_t color;
 } LightDraw;
 
@@ -100,6 +101,7 @@ typedef struct {
     Rect region;
     double rotation;
     bool distance_field;
+    bool normal;
     uint32_t tint;
     bool linear;
     bool has_filter;
@@ -206,6 +208,8 @@ Vec2 graphics_source_size(TextureSource source);
 bool graphics_target_linear(const Graphics *graphics);
 Vec2 graphics_align_to_raster(Graphics *graphics, Vec2 position);
 const char *graphics_draw_light(Graphics *graphics, const LightDraw *light);
+const char *graphics_draw_sun(Graphics *graphics, double direction, double elevation,
+                              uint32_t color, double intensity, Canvas *normals);
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, BlurOptions options);
 const char *graphics_trail(Graphics *graphics, double retention);
 const char *texture_quad(const Vec2 corners[4], bool perspective, TexturePoint points[6]);

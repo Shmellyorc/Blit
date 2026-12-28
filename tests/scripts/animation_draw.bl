@@ -86,6 +86,7 @@ fn effects(source : any)
     blit.wave(source, rect(38, 2, 8, 8))
     blit.distort(source, rect(2, 14, 8, 8), vec2(0.25, 0.5))
     blit.lightmap(source, source, rect(14, 62, 8, 8), strength = 0.8)
+    blit.normal(source, rect(13, 62, 6, 6), rotation = 90, scale = vec2(1, -1))
     blit.displace(source, source, rect(14, 14, 8, 8), vec2(0.5, 0.75), map_linear = false)
     blit.mode7(source, rect(26, 14, 8, 8), vec2(0, 0), 2)
     corners := [vec2(38, 14), vec2(43, 14), vec2(44, 22), vec2(38, 22)]

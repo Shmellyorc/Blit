@@ -110,7 +110,8 @@ free(item)
 
     prior_count = 1010  # Earlier version 4 native table.
     # Historical tables before static geometry and subsequent drawing effects.
-    for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114), (1103, 114), (1104, 114), (1105, 114)):
+    for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114), (1103, 114), (1104, 114),
+                              (1105, 114), (1106, 114)):
         prior_image = bytearray(raw)
         struct.pack_into("<I", prior_image, 12, table_size)
         struct.pack_into("<I", prior_image, 20, types)
@@ -122,6 +123,8 @@ free(item)
         ("grade", 1101, "img, rect(0, 0, 1, 1)"),
         ("glow", 1103, "img, rect(0, 0, 1, 1)"),
         ("light", 1105, "vec2(0, 0), 1"),
+        ("normal", 1106, "img, vec2.ZERO"),
+        ("sun", 1106, "45"),
         ("lightmap", 1104, "img, img, rect(0, 0, 1, 1)"),
     ):
         effect = temporary / f"{operation}.bl"

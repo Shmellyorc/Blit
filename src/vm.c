@@ -3807,9 +3807,13 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
                               !args[3].bound || args[3].value.as.boolean,
                               args[4].bound ? args[4].value.as.decimal : 1, args[2].value.as.color);
         break;
-    case NATIVE_DRAW_BLIT: {
+    case NATIVE_DRAW_BLIT:
+    case NATIVE_BLIT_NORMAL: {
+        bool normal = operation == NATIVE_BLIT_NORMAL;
         TextureSource source = {0};
-        if (!draw_source(vm, frame, args[0].value, &source, "draw.blit expects an image, canvas or animation instance")) {
+        if (!draw_source(vm, frame, args[0].value, &source, normal ?
+                         "blit.normal expects an image, canvas or animation instance" :
+                         "draw.blit expects an image, canvas or animation instance")) {
             return false;
         }
         if (!source.image && !source.canvas) return true;
@@ -3819,13 +3823,15 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
             .scale = args[3].bound ? args[3].value.as.vec2 : (Vec2){1, 1},
             .rotation = args[4].bound ? args[4].value.as.decimal : 0,
             .origin = args[5].bound ? args[5].value.as.vec2 : (Vec2){0, 0},
-            .tint = args[6].bound ? args[6].value.as.color : UINT32_MAX,
+            .normal = normal,
+            .tint = !normal && args[6].bound ? args[6].value.as.color : UINT32_MAX,
         };
         if (args[1].value.kind == VALUE_RECT) {
             Rect destination = args[1].value.as.rect;
             if (!(destination.width >= 0 && destination.height >= 0 &&
                   isfinite(destination.width) && isfinite(destination.height))) {
-                return runtime_error(vm, frame, "draw.blit destination dimensions must be finite and nonnegative");
+                return runtime_error(vm, frame, normal ? "blit.normal destination dimensions must be finite and nonnegative" :
+                                     "draw.blit destination dimensions must be finite and nonnegative");
             }
             options.position = (Vec2){destination.x, destination.y};
             Vec2 size = options.has_region ? (Vec2){options.region.width, options.region.height} : graphics_source_size(source);
@@ -3868,6 +3874,9 @@ static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Sl
         return true;
     case NATIVE_LEGACY_DRAW_TEXT: case NATIVE_DRAW_TEXT: return native_text(vm, frame, operation, args, NULL);
     default: return runtime_error(vm, frame, "invalid drawing operation");
+    }
+    if (operation == NATIVE_BLIT_NORMAL) {
+        return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "blit.normal: %s", failure);
     }
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "draw.%s: %s",
                                 natives[operation].name.data, failure);
@@ -4923,8 +4932,21 @@ static void texture_color(uint32_t color, float *endpoint, bool premultiply)
     }
 }
 
-static bool native_light(Vm *vm, const Frame *frame, const Slot *args)
+static bool native_light(Vm *vm, const Frame *frame, NativeId id, const Slot *args)
 {
+    if (!apply_draw_camera(vm, frame)) return false;
+    const Slot *map = args + (id == NATIVE_BLIT_SUN ? 4 : 8);
+    Canvas *normals = NULL;
+    if (map->bound && !check_heap(vm, frame, active_span(frame),
+                                  heap_get_canvas(&vm->heap, map->value, &normals))) return false;
+    if (id == NATIVE_BLIT_SUN) {
+        double elevation = args[1].bound ? args[1].value.as.decimal : 45;
+        uint32_t color = args[2].bound ? args[2].value.as.color : UINT32_MAX;
+        double intensity = args[3].bound ? args[3].value.as.decimal : 1;
+        return texture_failure(vm, frame, id, graphics_draw_sun(vm->graphics, args[0].value.as.decimal,
+                                                               elevation, color, intensity, normals));
+    }
+    if (args[9].bound && !normals) return texture_failure(vm, frame, id, "height requires a normal canvas");
     LightDraw light = {
         .center = args[0].value.as.vec2, .radius = args[1].value.as.decimal,
         .color = args[2].bound ? args[2].value.as.color : UINT32_MAX,
@@ -4933,9 +4955,10 @@ static bool native_light(Vm *vm, const Frame *frame, const Slot *args)
         .direction = args[5].bound ? args[5].value.as.decimal : 0,
         .spread = args[6].bound ? args[6].value.as.decimal : 360,
         .softness = args[7].bound ? args[7].value.as.decimal : 0,
+        .normals = normals,
+        .height = args[9].bound ? args[9].value.as.decimal : fmax(1e-12, args[1].value.as.decimal * 0.5),
     };
-    if (!apply_draw_camera(vm, frame)) return false;
-    return texture_failure(vm, frame, NATIVE_BLIT_LIGHT, graphics_draw_light(vm->graphics, &light));
+    return texture_failure(vm, frame, id, graphics_draw_light(vm->graphics, &light));
 }
 
 static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
@@ -11146,7 +11169,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_monitor(vm, frame, id, args, result);
     }
     if ((id >= NATIVE_DRAW_CLEAR && id <= NATIVE_LEGACY_DRAW_TEXT) || id == NATIVE_DRAW_TEXT ||
-        id == NATIVE_DRAW_POLYGON || id == NATIVE_DRAW_ROUNDED_RECT) {
+        id == NATIVE_DRAW_POLYGON || id == NATIVE_DRAW_ROUNDED_RECT || id == NATIVE_BLIT_NORMAL) {
         return native_draw(vm, frame, id, args);
     }
     if ((id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) || id == NATIVE_IMAGE_ALPHA_BOUNDS) {
@@ -11174,8 +11197,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         const char *failure = graphics_set_blend(vm->graphics, (GpuBlend)args[0].value.as.enumeration.integer);
         return !failure || vm_error(vm, frame, span, "BL5001", "blit.blend: %s", failure);
     }
-    if (id == NATIVE_BLIT_LIGHT) {
-        return native_light(vm, frame, args);
+    if (id == NATIVE_BLIT_LIGHT || id == NATIVE_BLIT_SUN) {
+        return native_light(vm, frame, id, args);
     }
     if ((id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) || id == NATIVE_BLIT_LIGHTMAP) {
         return native_texture(vm, frame, id, args);
@@ -11624,6 +11647,7 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
                  (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
                  operation == NATIVE_BLIT_GRADE || operation == NATIVE_BLIT_GLOW ||
                  operation == NATIVE_BLIT_LIGHTMAP || operation == NATIVE_BLIT_LIGHT ||
+                 operation == NATIVE_BLIT_NORMAL || operation == NATIVE_BLIT_SUN ||
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
                  operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||
                  (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES) ||

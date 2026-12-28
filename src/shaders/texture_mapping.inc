@@ -22,10 +22,10 @@ float2 texture_coords(float2 uv, float4 bounds, float2 size)
 
 // Light vertices use local coordinates in [-1, 1] and a flat profile
 // containing falloff, intensity and the outer and inner beam cosines.
-float4 light_coverage(float2 local_uv, float4 profile)
+float light_amount(float2 local_uv, float4 profile)
 {
     float radius = length(local_uv);
-    if (radius >= 1.0f) return float4(0, 0, 0, 0);
+    if (radius >= 1.0f) return 0.0f;
     float t = 1.0f - radius;
     float amount = profile.x == 2.0f ? t * t : pow(t, profile.x);
     if (profile.z >= -1.0f && radius > 1e-6f) {
@@ -36,7 +36,50 @@ float4 light_coverage(float2 local_uv, float4 profile)
             amount = 0.0f;
         }
     }
-    amount = saturate(amount * profile.y);
+    return amount * profile.y;
+}
+
+float2 rotate_direction(float2 v, float2 axis)
+{
+    return float2(v.x * axis.x - v.y * axis.y, v.x * axis.y + v.y * axis.x);
+}
+
+float3 read_normal(float4 texel)
+{
+    // Stored RGB is premultiplied. Subtract the encoded zero before
+    // normalizing so transparent edges cannot bias the direction.
+    float3 v = texel.rgb * 255.0f - 128.0f * texel.a;
+    return dot(v, v) < 0.25f ? float3(0, 0, 1) : normalize(v);
+}
+
+float4 write_normal(float4 texel, uint tag, float2 axis)
+{
+    float3 n = read_normal(texel);
+    if ((tag & 4u) != 0u) n.x = -n.x;
+    if ((tag & 8u) != 0u) n.y = -n.y;
+    n.xy = rotate_direction(n.xy, axis);
+    return float4((n * 127.0f + 128.0f) * (texel.a / 255.0f), texel.a);
+}
+
+float4 light_color(uint tag, float4 texel, float2 uv, float4 profile, float2 axis, float height)
+{
+    float amount;
+    if (tag == 4u) {
+        amount = saturate(light_amount(uv, profile));
+    } else if (tag == 5u) {
+        amount = saturate(profile.z * profile.w);
+    } else {
+        float3 normal = read_normal(texel);
+        if (tag < 12u) {
+            // Cone UVs rotate with the light. Convert the vector toward
+            // the lamp back to the world axes used by the normal canvas.
+            float3 toward = normalize(float3(rotate_direction(-uv, axis), height));
+            amount = light_amount(uv, profile) * dot(normal, toward);
+        } else {
+            amount = dot(normal, profile.xyz) * profile.w;
+        }
+        amount = saturate(amount) * texel.a;
+    }
     return float4(amount, amount, amount, amount);
 }
 

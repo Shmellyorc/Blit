@@ -33,1210 +33,1359 @@ var<private> v : vec4<f32>;
 
 @group(2u) @binding(10u) var backdrop_texture_image : texture_2d<f32>;
 
-fn draw_fragment_inner(v_1 : vec4<f32>, v_2 : vec2<f32>, v_3 : vec4<f32>, v_4 : u32, v_5 : vec4<f32>, v_6 : f32) {
-  var v_7 : array<f32, 16u>;
-  var v_8 : vec4<f32>;
+fn draw_fragment_inner(v_1 : vec4<f32>, v_2 : vec2<f32>, v_3 : vec4<f32>, v_4 : u32, v_5 : vec4<f32>, v_6 : f32, v_7 : vec2<f32>) {
+  var v_8 : array<f32, 16u>;
+  var v_9 : vec4<f32>;
   switch(0u) {
     default: {
-      let v_9 = (v_4 == 4u);
-      var v_10 : vec4<f32>;
-      if (v_9) {
-        var v_11 : vec4<f32>;
-        switch(0u) {
-          default: {
-            let v_12 = length(v_2);
-            if ((v_12 >= 1.0f)) {
-              v_11 = vec4<f32>();
-              break;
-            }
-            let v_13 = (1.0f - v_12);
-            let v_14 = v_5.x;
-            var v_15 : f32;
-            if ((v_14 == 2.0f)) {
-              v_15 = (v_13 * v_13);
-            } else {
-              v_15 = pow(v_13, v_14);
-            }
-            let v_16 = v_15;
-            let v_17 = v_5.z;
-            var v_18 : bool;
-            if ((v_17 >= -1.0f)) {
-              v_18 = (v_12 > 0.00000099999999747524f);
-            } else {
-              v_18 = false;
-            }
-            var v_19 : f32;
-            if (v_18) {
-              let v_20 = (v_2.x / v_12);
-              let v_21 = v_5.w;
-              var v_22 : f32;
-              if ((v_21 > v_17)) {
-                v_22 = (v_16 * smoothstep(v_17, v_21, v_20));
-              } else {
-                v_22 = select(v_16, 0.0f, (v_20 < v_17));
-              }
-              v_19 = v_22;
-            } else {
-              v_19 = v_16;
-            }
-            let v_23 = clamp((v_19 * v_5.y), 0.0f, 1.0f);
-            v_11 = vec4<f32>(v_23, v_23, v_23, v_23);
-          }
-        }
-        v_10 = v_11;
+      let v_10 = (v_1.xy * ClipOptions.clip_options.xy);
+      var v_11 : bool;
+      if ((v_4 >= 4u)) {
+        v_11 = (v_4 < 16u);
       } else {
-        let v_24 = &(ClipOptions.effect[0i]);
-        let v_25 = ClipOptions.effect[0i].x;
-        var v_26 : vec4<f32>;
-        if ((v_25 > 0.0f)) {
-          var v_27 : vec4<f32>;
+        v_11 = false;
+      }
+      let v_12 = v_11;
+      var v_13 : vec4<f32>;
+      if (v_12) {
+        var v_14 : vec4<f32>;
+        if ((v_4 >= 8u)) {
+          var v_15 : vec4<f32>;
+          switch((v_4 & 3u)) {
+            default: {
+              v_15 = textureSampleLevel(texture3_image, texture3_sampler, v_10, 0.0f);
+            }
+            case 0u: {
+              v_15 = textureSampleLevel(texture0_image, texture0_sampler, v_10, 0.0f);
+            }
+            case 1u: {
+              v_15 = textureSampleLevel(texture1_image, texture1_sampler, v_10, 0.0f);
+            }
+            case 2u: {
+              v_15 = textureSampleLevel(texture2_image, texture2_sampler, v_10, 0.0f);
+            }
+          }
+          v_14 = v_15;
+        } else {
+          v_14 = vec4<f32>();
+        }
+        let v_16 = v_14;
+        var v_17 : f32;
+        if ((v_4 == 4u)) {
+          var v_18 : f32;
           switch(0u) {
             default: {
-              let v_28 = u32(v_25);
-              let v_29 = ClipOptions.effect[1i];
-              let v_30 = v_29.xy;
-              if ((v_28 == 16u)) {
-                let v_31 = (vec2<f32>(0.5f) / v_30);
-                let v_32 = mix(v_5.xy, v_5.zw, clamp(v_2, v_31, (vec2<f32>(1.0f) - v_31)));
-                var v_33 : vec4<f32>;
+              let v_19 = length(v_2);
+              if ((v_19 >= 1.0f)) {
+                v_18 = 0.0f;
+                break;
+              }
+              let v_20 = (1.0f - v_19);
+              let v_21 = v_5.x;
+              var v_22 : f32;
+              if ((v_21 == 2.0f)) {
+                v_22 = (v_20 * v_20);
+              } else {
+                v_22 = pow(v_20, v_21);
+              }
+              let v_23 = v_22;
+              let v_24 = v_5.z;
+              var v_25 : bool;
+              if ((v_24 >= -1.0f)) {
+                v_25 = (v_19 > 0.00000099999999747524f);
+              } else {
+                v_25 = false;
+              }
+              var v_26 : f32;
+              if (v_25) {
+                let v_27 = (v_2.x / v_19);
+                let v_28 = v_5.w;
+                var v_29 : f32;
+                if ((v_28 > v_24)) {
+                  v_29 = (v_23 * smoothstep(v_24, v_28, v_27));
+                } else {
+                  v_29 = select(v_23, 0.0f, (v_27 < v_24));
+                }
+                v_26 = v_29;
+              } else {
+                v_26 = v_23;
+              }
+              v_18 = (v_26 * v_5.y);
+            }
+          }
+          v_17 = clamp(v_18, 0.0f, 1.0f);
+        } else {
+          var v_30 : f32;
+          if ((v_4 == 5u)) {
+            v_30 = clamp((v_5.z * v_5.w), 0.0f, 1.0f);
+          } else {
+            let v_31 = v_16.w;
+            let v_32 = (128.0f * v_31);
+            let v_33 = ((v_16.xyz * 255.0f) - vec3<f32>(v_32, v_32, v_32));
+            var v_34 : vec3<f32>;
+            if ((dot(v_33, v_33) < 0.25f)) {
+              v_34 = vec3<f32>(0.0f, 0.0f, 1.0f);
+            } else {
+              v_34 = normalize(v_33);
+            }
+            let v_35 = v_34;
+            var v_36 : f32;
+            if ((v_4 < 12u)) {
+              let v_37 = -(v_2);
+              let v_38 = v_37.x;
+              let v_39 = v_7.x;
+              let v_40 = v_37.y;
+              let v_41 = v_7.y;
+              let v_42 = normalize(vec3<f32>(((v_38 * v_39) - (v_40 * v_41)), ((v_38 * v_41) + (v_40 * v_39)), v_6));
+              var v_43 : f32;
+              switch(0u) {
+                default: {
+                  let v_44 = length(v_2);
+                  if ((v_44 >= 1.0f)) {
+                    v_43 = 0.0f;
+                    break;
+                  }
+                  let v_45 = (1.0f - v_44);
+                  let v_46 = v_5.x;
+                  var v_47 : f32;
+                  if ((v_46 == 2.0f)) {
+                    v_47 = (v_45 * v_45);
+                  } else {
+                    v_47 = pow(v_45, v_46);
+                  }
+                  let v_48 = v_47;
+                  let v_49 = v_5.z;
+                  var v_50 : bool;
+                  if ((v_49 >= -1.0f)) {
+                    v_50 = (v_44 > 0.00000099999999747524f);
+                  } else {
+                    v_50 = false;
+                  }
+                  var v_51 : f32;
+                  if (v_50) {
+                    let v_52 = (v_2.x / v_44);
+                    let v_53 = v_5.w;
+                    var v_54 : f32;
+                    if ((v_53 > v_49)) {
+                      v_54 = (v_48 * smoothstep(v_49, v_53, v_52));
+                    } else {
+                      v_54 = select(v_48, 0.0f, (v_52 < v_49));
+                    }
+                    v_51 = v_54;
+                  } else {
+                    v_51 = v_48;
+                  }
+                  v_43 = (v_51 * v_5.y);
+                }
+              }
+              v_36 = (v_43 * dot(v_35, v_42));
+            } else {
+              v_36 = (dot(v_35, v_5.xyz) * v_5.w);
+            }
+            v_30 = (clamp(v_36, 0.0f, 1.0f) * v_31);
+          }
+          v_17 = v_30;
+        }
+        let v_55 = v_17;
+        v_13 = vec4<f32>(v_55, v_55, v_55, v_55);
+      } else {
+        let v_56 = &(ClipOptions.effect[0i]);
+        let v_57 = ClipOptions.effect[0i].x;
+        var v_58 : vec4<f32>;
+        if ((v_57 > 0.0f)) {
+          var v_59 : vec4<f32>;
+          switch(0u) {
+            default: {
+              let v_60 = u32(v_57);
+              let v_61 = ClipOptions.effect[1i];
+              let v_62 = v_61.xy;
+              if ((v_60 == 16u)) {
+                let v_63 = (vec2<f32>(0.5f) / v_62);
+                let v_64 = mix(v_5.xy, v_5.zw, clamp(v_2, v_63, (vec2<f32>(1.0f) - v_63)));
+                var v_65 : vec4<f32>;
                 switch(v_4) {
                   default: {
-                    v_33 = textureSampleLevel(texture3_image, texture3_sampler, v_32, 0.0f);
+                    v_65 = textureSampleLevel(texture3_image, texture3_sampler, v_64, 0.0f);
                   }
                   case 0u: {
-                    v_33 = textureSampleLevel(texture0_image, texture0_sampler, v_32, 0.0f);
+                    v_65 = textureSampleLevel(texture0_image, texture0_sampler, v_64, 0.0f);
                   }
                   case 1u: {
-                    v_33 = textureSampleLevel(texture1_image, texture1_sampler, v_32, 0.0f);
+                    v_65 = textureSampleLevel(texture1_image, texture1_sampler, v_64, 0.0f);
                   }
                   case 2u: {
-                    v_33 = textureSampleLevel(texture2_image, texture2_sampler, v_32, 0.0f);
+                    v_65 = textureSampleLevel(texture2_image, texture2_sampler, v_64, 0.0f);
                   }
                 }
-                let v_34 = v_33;
-                let v_35 = u32(ClipOptions.effect[6i].x);
-                let v_36 = ClipOptions.effect[5i];
-                let v_37 = (vec2<f32>(0.5f) / v_29.zw);
-                let v_38 = mix(v_36.xy, v_36.zw, clamp(v_2, v_37, (vec2<f32>(1.0f) - v_37)));
-                var v_39 : vec4<f32>;
-                switch(v_35) {
+                let v_66 = v_65;
+                let v_67 = u32(ClipOptions.effect[6i].x);
+                let v_68 = ClipOptions.effect[5i];
+                let v_69 = (vec2<f32>(0.5f) / v_61.zw);
+                let v_70 = mix(v_68.xy, v_68.zw, clamp(v_2, v_69, (vec2<f32>(1.0f) - v_69)));
+                var v_71 : vec4<f32>;
+                switch(v_67) {
                   default: {
-                    v_39 = textureSampleLevel(texture3_image, texture3_sampler, v_38, 0.0f);
+                    v_71 = textureSampleLevel(texture3_image, texture3_sampler, v_70, 0.0f);
                   }
                   case 0u: {
-                    v_39 = textureSampleLevel(texture0_image, texture0_sampler, v_38, 0.0f);
+                    v_71 = textureSampleLevel(texture0_image, texture0_sampler, v_70, 0.0f);
                   }
                   case 1u: {
-                    v_39 = textureSampleLevel(texture1_image, texture1_sampler, v_38, 0.0f);
+                    v_71 = textureSampleLevel(texture1_image, texture1_sampler, v_70, 0.0f);
                   }
                   case 2u: {
-                    v_39 = textureSampleLevel(texture2_image, texture2_sampler, v_38, 0.0f);
+                    v_71 = textureSampleLevel(texture2_image, texture2_sampler, v_70, 0.0f);
                   }
                 }
-                let v_40 = v_39;
-                let v_41 = ClipOptions.effect[2i].x;
-                let v_42 = (v_34.xyz * mix(vec3<f32>(1.0f), v_40.xyz, vec3<f32>(v_41, v_41, v_41)));
-                v_27 = vec4<f32>(v_42.x, v_42.y, v_42.z, v_34.w);
+                let v_72 = v_71;
+                let v_73 = ClipOptions.effect[2i].x;
+                let v_74 = (v_66.xyz * mix(vec3<f32>(1.0f), v_72.xyz, vec3<f32>(v_73, v_73, v_73)));
+                v_59 = vec4<f32>(v_74.x, v_74.y, v_74.z, v_66.w);
                 break;
               }
-              if ((v_28 == 15u)) {
-                let v_43 = (*(v_24)).zw;
-                let v_44 = ClipOptions.effect[2i];
-                let v_45 = ClipOptions.effect[3i];
-                let v_46 = ClipOptions.effect[4i];
-                var v_47 : vec4<f32>;
+              if ((v_60 == 15u)) {
+                let v_75 = (*(v_56)).zw;
+                let v_76 = ClipOptions.effect[2i];
+                let v_77 = ClipOptions.effect[3i];
+                let v_78 = ClipOptions.effect[4i];
+                var v_79 : vec4<f32>;
                 switch(0u) {
                   default: {
-                    let v_48 = v_44.x;
-                    if ((v_48 <= 0.0f)) {
-                      var v_49 : vec4<f32>;
+                    let v_80 = v_76.x;
+                    if ((v_80 <= 0.0f)) {
+                      var v_81 : vec4<f32>;
                       switch(0u) {
                         default: {
-                          var v_50 : bool;
+                          var v_82 : bool;
                           if (!(any((v_2 < vec2<f32>())))) {
-                            v_50 = any((v_2 > vec2<f32>(1.0f)));
+                            v_82 = any((v_2 > vec2<f32>(1.0f)));
                           } else {
-                            v_50 = true;
+                            v_82 = true;
                           }
-                          if (v_50) {
-                            v_49 = vec4<f32>();
+                          if (v_82) {
+                            v_81 = vec4<f32>();
                             break;
                           }
-                          let v_51 = (vec2<f32>(0.5f) / v_30);
-                          let v_52 = mix(v_5.xy, v_5.zw, clamp(v_2, v_51, (vec2<f32>(1.0f) - v_51)));
-                          var v_53 : vec4<f32>;
+                          let v_83 = (vec2<f32>(0.5f) / v_62);
+                          let v_84 = mix(v_5.xy, v_5.zw, clamp(v_2, v_83, (vec2<f32>(1.0f) - v_83)));
+                          var v_85 : vec4<f32>;
                           switch(v_4) {
                             default: {
-                              v_53 = textureSampleLevel(texture3_image, texture3_sampler, v_52, 0.0f);
+                              v_85 = textureSampleLevel(texture3_image, texture3_sampler, v_84, 0.0f);
                             }
                             case 0u: {
-                              v_53 = textureSampleLevel(texture0_image, texture0_sampler, v_52, 0.0f);
+                              v_85 = textureSampleLevel(texture0_image, texture0_sampler, v_84, 0.0f);
                             }
                             case 1u: {
-                              v_53 = textureSampleLevel(texture1_image, texture1_sampler, v_52, 0.0f);
+                              v_85 = textureSampleLevel(texture1_image, texture1_sampler, v_84, 0.0f);
                             }
                             case 2u: {
-                              v_53 = textureSampleLevel(texture2_image, texture2_sampler, v_52, 0.0f);
+                              v_85 = textureSampleLevel(texture2_image, texture2_sampler, v_84, 0.0f);
                             }
                           }
-                          v_49 = v_53;
+                          v_81 = v_85;
                         }
                       }
-                      v_47 = v_49;
+                      v_79 = v_81;
                       break;
                     }
-                    if ((v_48 >= 1.0f)) {
-                      let v_54 = u32(ClipOptions.effect[6i].x);
-                      let v_55 = ClipOptions.effect[5i];
-                      let v_56 = (vec2<f32>(0.5f) / v_29.zw);
-                      let v_57 = mix(v_55.xy, v_55.zw, clamp(v_2, v_56, (vec2<f32>(1.0f) - v_56)));
-                      var v_58 : vec4<f32>;
-                      switch(v_54) {
+                    if ((v_80 >= 1.0f)) {
+                      let v_86 = u32(ClipOptions.effect[6i].x);
+                      let v_87 = ClipOptions.effect[5i];
+                      let v_88 = (vec2<f32>(0.5f) / v_61.zw);
+                      let v_89 = mix(v_87.xy, v_87.zw, clamp(v_2, v_88, (vec2<f32>(1.0f) - v_88)));
+                      var v_90 : vec4<f32>;
+                      switch(v_86) {
                         default: {
-                          v_58 = textureSampleLevel(texture3_image, texture3_sampler, v_57, 0.0f);
+                          v_90 = textureSampleLevel(texture3_image, texture3_sampler, v_89, 0.0f);
                         }
                         case 0u: {
-                          v_58 = textureSampleLevel(texture0_image, texture0_sampler, v_57, 0.0f);
+                          v_90 = textureSampleLevel(texture0_image, texture0_sampler, v_89, 0.0f);
                         }
                         case 1u: {
-                          v_58 = textureSampleLevel(texture1_image, texture1_sampler, v_57, 0.0f);
+                          v_90 = textureSampleLevel(texture1_image, texture1_sampler, v_89, 0.0f);
                         }
                         case 2u: {
-                          v_58 = textureSampleLevel(texture2_image, texture2_sampler, v_57, 0.0f);
+                          v_90 = textureSampleLevel(texture2_image, texture2_sampler, v_89, 0.0f);
                         }
                       }
-                      v_47 = v_58;
+                      v_79 = v_90;
                       break;
                     }
-                    let v_59 = u32(v_44.y);
-                    let v_60 = v_44.zw;
-                    if ((v_59 == 4u)) {
-                      let v_61 = (v_2 + (v_60 * v_48));
-                      let v_62 = !(any((v_61 < vec2<f32>())));
-                      var v_63 : bool;
-                      if (v_62) {
-                        v_63 = any((v_61 >= vec2<f32>(1.0f)));
+                    let v_91 = u32(v_76.y);
+                    let v_92 = v_76.zw;
+                    if ((v_91 == 4u)) {
+                      let v_93 = (v_2 + (v_92 * v_80));
+                      let v_94 = !(any((v_93 < vec2<f32>())));
+                      var v_95 : bool;
+                      if (v_94) {
+                        v_95 = any((v_93 >= vec2<f32>(1.0f)));
                       } else {
-                        v_63 = true;
+                        v_95 = true;
                       }
-                      if (v_63) {
-                        let v_64 = u32(ClipOptions.effect[6i].x);
-                        let v_65 = ClipOptions.effect[5i];
-                        let v_66 = (vec2<f32>(0.5f) / v_29.zw);
-                        let v_67 = mix(v_65.xy, v_65.zw, clamp((v_2 - (v_60 * (1.0f - v_48))), v_66, (vec2<f32>(1.0f) - v_66)));
-                        var v_68 : vec4<f32>;
-                        switch(v_64) {
+                      if (v_95) {
+                        let v_96 = u32(ClipOptions.effect[6i].x);
+                        let v_97 = ClipOptions.effect[5i];
+                        let v_98 = (vec2<f32>(0.5f) / v_61.zw);
+                        let v_99 = mix(v_97.xy, v_97.zw, clamp((v_2 - (v_92 * (1.0f - v_80))), v_98, (vec2<f32>(1.0f) - v_98)));
+                        var v_100 : vec4<f32>;
+                        switch(v_96) {
                           default: {
-                            v_68 = textureSampleLevel(texture3_image, texture3_sampler, v_67, 0.0f);
+                            v_100 = textureSampleLevel(texture3_image, texture3_sampler, v_99, 0.0f);
                           }
                           case 0u: {
-                            v_68 = textureSampleLevel(texture0_image, texture0_sampler, v_67, 0.0f);
+                            v_100 = textureSampleLevel(texture0_image, texture0_sampler, v_99, 0.0f);
                           }
                           case 1u: {
-                            v_68 = textureSampleLevel(texture1_image, texture1_sampler, v_67, 0.0f);
+                            v_100 = textureSampleLevel(texture1_image, texture1_sampler, v_99, 0.0f);
                           }
                           case 2u: {
-                            v_68 = textureSampleLevel(texture2_image, texture2_sampler, v_67, 0.0f);
+                            v_100 = textureSampleLevel(texture2_image, texture2_sampler, v_99, 0.0f);
                           }
                         }
-                        v_47 = v_68;
+                        v_79 = v_100;
                         break;
                       }
-                      var v_69 : vec4<f32>;
+                      var v_101 : vec4<f32>;
                       switch(0u) {
                         default: {
-                          var v_70 : bool;
-                          if (v_62) {
-                            v_70 = any((v_61 > vec2<f32>(1.0f)));
+                          var v_102 : bool;
+                          if (v_94) {
+                            v_102 = any((v_93 > vec2<f32>(1.0f)));
                           } else {
-                            v_70 = true;
+                            v_102 = true;
                           }
-                          if (v_70) {
-                            v_69 = vec4<f32>();
+                          if (v_102) {
+                            v_101 = vec4<f32>();
                             break;
                           }
-                          let v_71 = (vec2<f32>(0.5f) / v_30);
-                          let v_72 = mix(v_5.xy, v_5.zw, clamp(v_61, v_71, (vec2<f32>(1.0f) - v_71)));
-                          var v_73 : vec4<f32>;
+                          let v_103 = (vec2<f32>(0.5f) / v_62);
+                          let v_104 = mix(v_5.xy, v_5.zw, clamp(v_93, v_103, (vec2<f32>(1.0f) - v_103)));
+                          var v_105 : vec4<f32>;
                           switch(v_4) {
                             default: {
-                              v_73 = textureSampleLevel(texture3_image, texture3_sampler, v_72, 0.0f);
+                              v_105 = textureSampleLevel(texture3_image, texture3_sampler, v_104, 0.0f);
                             }
                             case 0u: {
-                              v_73 = textureSampleLevel(texture0_image, texture0_sampler, v_72, 0.0f);
+                              v_105 = textureSampleLevel(texture0_image, texture0_sampler, v_104, 0.0f);
                             }
                             case 1u: {
-                              v_73 = textureSampleLevel(texture1_image, texture1_sampler, v_72, 0.0f);
+                              v_105 = textureSampleLevel(texture1_image, texture1_sampler, v_104, 0.0f);
                             }
                             case 2u: {
-                              v_73 = textureSampleLevel(texture2_image, texture2_sampler, v_72, 0.0f);
+                              v_105 = textureSampleLevel(texture2_image, texture2_sampler, v_104, 0.0f);
                             }
                           }
-                          v_69 = v_73;
+                          v_101 = v_105;
                         }
                       }
-                      v_47 = v_69;
+                      v_79 = v_101;
                       break;
                     }
-                    var v_74 : vec2<f32>;
-                    if ((v_59 == 5u)) {
-                      let v_75 = max(1.0f, (v_45.x * (1.0f - abs(((2.0f * v_48) - 1.0f)))));
-                      let v_76 = vec2<f32>(v_75, v_75);
-                      let v_77 = (floor(((v_2 * v_43) / v_76)) * v_75);
-                      v_74 = ((v_77 + (min(v_76, (v_43 - v_77)) * 0.5f)) / v_43);
+                    var v_106 : vec2<f32>;
+                    if ((v_91 == 5u)) {
+                      let v_107 = max(1.0f, (v_77.x * (1.0f - abs(((2.0f * v_80) - 1.0f)))));
+                      let v_108 = vec2<f32>(v_107, v_107);
+                      let v_109 = (floor(((v_2 * v_75) / v_108)) * v_107);
+                      v_106 = ((v_109 + (min(v_108, (v_75 - v_109)) * 0.5f)) / v_75);
                     } else {
-                      v_74 = v_2;
+                      v_106 = v_2;
                     }
-                    let v_78 = v_74;
-                    var v_79 : vec4<f32>;
+                    let v_110 = v_106;
+                    var v_111 : vec4<f32>;
                     switch(0u) {
                       default: {
-                        var v_80 : bool;
-                        if (!(any((v_78 < vec2<f32>())))) {
-                          v_80 = any((v_78 > vec2<f32>(1.0f)));
+                        var v_112 : bool;
+                        if (!(any((v_110 < vec2<f32>())))) {
+                          v_112 = any((v_110 > vec2<f32>(1.0f)));
                         } else {
-                          v_80 = true;
+                          v_112 = true;
                         }
-                        if (v_80) {
-                          v_79 = vec4<f32>();
+                        if (v_112) {
+                          v_111 = vec4<f32>();
                           break;
                         }
-                        let v_81 = (vec2<f32>(0.5f) / v_30);
-                        let v_82 = mix(v_5.xy, v_5.zw, clamp(v_78, v_81, (vec2<f32>(1.0f) - v_81)));
-                        var v_83 : vec4<f32>;
+                        let v_113 = (vec2<f32>(0.5f) / v_62);
+                        let v_114 = mix(v_5.xy, v_5.zw, clamp(v_110, v_113, (vec2<f32>(1.0f) - v_113)));
+                        var v_115 : vec4<f32>;
                         switch(v_4) {
                           default: {
-                            v_83 = textureSampleLevel(texture3_image, texture3_sampler, v_82, 0.0f);
+                            v_115 = textureSampleLevel(texture3_image, texture3_sampler, v_114, 0.0f);
                           }
                           case 0u: {
-                            v_83 = textureSampleLevel(texture0_image, texture0_sampler, v_82, 0.0f);
+                            v_115 = textureSampleLevel(texture0_image, texture0_sampler, v_114, 0.0f);
                           }
                           case 1u: {
-                            v_83 = textureSampleLevel(texture1_image, texture1_sampler, v_82, 0.0f);
+                            v_115 = textureSampleLevel(texture1_image, texture1_sampler, v_114, 0.0f);
                           }
                           case 2u: {
-                            v_83 = textureSampleLevel(texture2_image, texture2_sampler, v_82, 0.0f);
+                            v_115 = textureSampleLevel(texture2_image, texture2_sampler, v_114, 0.0f);
                           }
                         }
-                        v_79 = v_83;
+                        v_111 = v_115;
                       }
                     }
-                    let v_84 = v_79;
-                    let v_85 = u32(ClipOptions.effect[6i].x);
-                    let v_86 = ClipOptions.effect[5i];
-                    let v_87 = (vec2<f32>(0.5f) / v_29.zw);
-                    let v_88 = mix(v_86.xy, v_86.zw, clamp(v_78, v_87, (vec2<f32>(1.0f) - v_87)));
-                    var v_89 : vec4<f32>;
-                    switch(v_85) {
+                    let v_116 = v_111;
+                    let v_117 = u32(ClipOptions.effect[6i].x);
+                    let v_118 = ClipOptions.effect[5i];
+                    let v_119 = (vec2<f32>(0.5f) / v_61.zw);
+                    let v_120 = mix(v_118.xy, v_118.zw, clamp(v_110, v_119, (vec2<f32>(1.0f) - v_119)));
+                    var v_121 : vec4<f32>;
+                    switch(v_117) {
                       default: {
-                        v_89 = textureSampleLevel(texture3_image, texture3_sampler, v_88, 0.0f);
+                        v_121 = textureSampleLevel(texture3_image, texture3_sampler, v_120, 0.0f);
                       }
                       case 0u: {
-                        v_89 = textureSampleLevel(texture0_image, texture0_sampler, v_88, 0.0f);
+                        v_121 = textureSampleLevel(texture0_image, texture0_sampler, v_120, 0.0f);
                       }
                       case 1u: {
-                        v_89 = textureSampleLevel(texture1_image, texture1_sampler, v_88, 0.0f);
+                        v_121 = textureSampleLevel(texture1_image, texture1_sampler, v_120, 0.0f);
                       }
                       case 2u: {
-                        v_89 = textureSampleLevel(texture2_image, texture2_sampler, v_88, 0.0f);
+                        v_121 = textureSampleLevel(texture2_image, texture2_sampler, v_120, 0.0f);
                       }
                     }
-                    let v_90 = v_89;
-                    if ((v_59 == 1u)) {
-                      var v_91 : vec4<f32>;
-                      if ((v_48 < 0.5f)) {
-                        let v_92 = (v_48 * 2.0f);
-                        v_91 = mix(v_84, v_46, vec4<f32>(v_92, v_92, v_92, v_92));
+                    let v_122 = v_121;
+                    if ((v_91 == 1u)) {
+                      var v_123 : vec4<f32>;
+                      if ((v_80 < 0.5f)) {
+                        let v_124 = (v_80 * 2.0f);
+                        v_123 = mix(v_116, v_78, vec4<f32>(v_124, v_124, v_124, v_124));
                       } else {
-                        let v_93 = ((v_48 * 2.0f) - 1.0f);
-                        v_91 = mix(v_46, v_90, vec4<f32>(v_93, v_93, v_93, v_93));
+                        let v_125 = ((v_80 * 2.0f) - 1.0f);
+                        v_123 = mix(v_78, v_122, vec4<f32>(v_125, v_125, v_125, v_125));
                       }
-                      v_47 = v_91;
+                      v_79 = v_123;
                       break;
                     }
-                    var v_94 : f32;
-                    if ((v_59 == 2u)) {
-                      let v_95 = (v_48 * length((v_43 * 0.5f)));
-                      v_94 = (1.0f - smoothstep((v_95 - 0.5f), (v_95 + 0.5f), length(((v_78 - vec2<f32>(0.5f)) * v_43))));
+                    var v_126 : f32;
+                    if ((v_91 == 2u)) {
+                      let v_127 = (v_80 * length((v_75 * 0.5f)));
+                      v_126 = (1.0f - smoothstep((v_127 - 0.5f), (v_127 + 0.5f), length(((v_110 - vec2<f32>(0.5f)) * v_75))));
                     } else {
-                      var v_96 : f32;
-                      if ((v_59 == 3u)) {
-                        v_96 = (1.0f - smoothstep(-0.5f, 0.5f, (((0.5f + dot((v_78 - vec2<f32>(0.5f)), v_60)) - v_48) * dot(v_43, abs(v_60)))));
+                      var v_128 : f32;
+                      if ((v_91 == 3u)) {
+                        v_128 = (1.0f - smoothstep(-0.5f, 0.5f, (((0.5f + dot((v_110 - vec2<f32>(0.5f)), v_92)) - v_80) * dot(v_75, abs(v_92)))));
                       } else {
-                        var v_97 : f32;
-                        if ((v_59 == 6u)) {
-                          let v_98 = floor((v_78 * v_43));
-                          let v_99 = (((u32(v_98.x) * 2376512323u) ^ (u32(v_98.y) * 3625334849u)) ^ ((u32(v_45.z) << 16u) | u32(v_45.y)));
-                          let v_100 = ((v_99 ^ (v_99 >> 16u)) * 2146121005u);
-                          let v_101 = ((v_100 ^ (v_100 >> 15u)) * 2221713035u);
-                          v_97 = select(0.0f, 1.0f, (v_48 > (f32(((v_101 ^ (v_101 >> 16u)) >> 8u)) * 0.00000005960464477539f)));
+                        var v_129 : f32;
+                        if ((v_91 == 6u)) {
+                          let v_130 = floor((v_110 * v_75));
+                          let v_131 = (((u32(v_130.x) * 2376512323u) ^ (u32(v_130.y) * 3625334849u)) ^ ((u32(v_77.z) << 16u) | u32(v_77.y)));
+                          let v_132 = ((v_131 ^ (v_131 >> 16u)) * 2146121005u);
+                          let v_133 = ((v_132 ^ (v_132 >> 15u)) * 2221713035u);
+                          v_129 = select(0.0f, 1.0f, (v_80 > (f32(((v_133 ^ (v_133 >> 16u)) >> 8u)) * 0.00000005960464477539f)));
                         } else {
-                          v_97 = v_48;
+                          v_129 = v_80;
                         }
-                        v_96 = v_97;
+                        v_128 = v_129;
                       }
-                      v_94 = v_96;
+                      v_126 = v_128;
                     }
-                    let v_102 = v_94;
-                    v_47 = mix(v_84, v_90, vec4<f32>(v_102, v_102, v_102, v_102));
+                    let v_134 = v_126;
+                    v_79 = mix(v_116, v_122, vec4<f32>(v_134, v_134, v_134, v_134));
                   }
                 }
-                v_27 = v_47;
+                v_59 = v_79;
                 break;
               }
-              if ((v_28 >= 9u)) {
-                let v_103 = ClipOptions.effect[2i];
-                let v_104 = ClipOptions.effect[3i];
-                let v_105 = ClipOptions.effect[4i];
-                var v_106 : vec4<f32>;
+              if ((v_60 >= 9u)) {
+                let v_135 = ClipOptions.effect[2i];
+                let v_136 = ClipOptions.effect[3i];
+                let v_137 = ClipOptions.effect[4i];
+                var v_138 : vec4<f32>;
                 switch(0u) {
                   default: {
-                    if ((v_28 == 9u)) {
-                      let v_107 = v_103.xy;
-                      let v_108 = (floor(((v_2 * v_30) / v_107)) * v_107);
-                      let v_109 = ((v_108 + (min(v_107, (v_30 - v_108)) * 0.5f)) / v_30);
-                      var v_110 : vec4<f32>;
+                    if ((v_60 == 9u)) {
+                      let v_139 = v_135.xy;
+                      let v_140 = (floor(((v_2 * v_62) / v_139)) * v_139);
+                      let v_141 = ((v_140 + (min(v_139, (v_62 - v_140)) * 0.5f)) / v_62);
+                      var v_142 : vec4<f32>;
                       switch(0u) {
                         default: {
-                          var v_111 : bool;
-                          if (!(any((v_109 < vec2<f32>())))) {
-                            v_111 = any((v_109 > vec2<f32>(1.0f)));
+                          var v_143 : bool;
+                          if (!(any((v_141 < vec2<f32>())))) {
+                            v_143 = any((v_141 > vec2<f32>(1.0f)));
                           } else {
-                            v_111 = true;
+                            v_143 = true;
                           }
-                          if (v_111) {
-                            v_110 = vec4<f32>();
+                          if (v_143) {
+                            v_142 = vec4<f32>();
                             break;
                           }
-                          let v_112 = (vec2<f32>(0.5f) / v_30);
-                          let v_113 = mix(v_5.xy, v_5.zw, clamp(v_109, v_112, (vec2<f32>(1.0f) - v_112)));
-                          var v_114 : vec4<f32>;
+                          let v_144 = (vec2<f32>(0.5f) / v_62);
+                          let v_145 = mix(v_5.xy, v_5.zw, clamp(v_141, v_144, (vec2<f32>(1.0f) - v_144)));
+                          var v_146 : vec4<f32>;
                           switch(v_4) {
                             default: {
-                              v_114 = textureSampleLevel(texture3_image, texture3_sampler, v_113, 0.0f);
+                              v_146 = textureSampleLevel(texture3_image, texture3_sampler, v_145, 0.0f);
                             }
                             case 0u: {
-                              v_114 = textureSampleLevel(texture0_image, texture0_sampler, v_113, 0.0f);
+                              v_146 = textureSampleLevel(texture0_image, texture0_sampler, v_145, 0.0f);
                             }
                             case 1u: {
-                              v_114 = textureSampleLevel(texture1_image, texture1_sampler, v_113, 0.0f);
+                              v_146 = textureSampleLevel(texture1_image, texture1_sampler, v_145, 0.0f);
                             }
                             case 2u: {
-                              v_114 = textureSampleLevel(texture2_image, texture2_sampler, v_113, 0.0f);
+                              v_146 = textureSampleLevel(texture2_image, texture2_sampler, v_145, 0.0f);
                             }
                           }
-                          v_110 = v_114;
+                          v_142 = v_146;
                         }
                       }
-                      v_106 = v_110;
+                      v_138 = v_142;
                       break;
                     }
-                    if ((v_28 == 13u)) {
-                      let v_115 = v_103.z;
-                      let v_116 = (2.0f * v_115);
-                      let v_117 = (((v_2 * (v_30 + vec2<f32>(v_116, v_116))) - vec2<f32>(v_115, v_115)) / v_30);
-                      let v_118 = i32(v_103.x);
-                      var v_119 : vec4<f32>;
+                    if ((v_60 == 13u)) {
+                      let v_147 = v_135.z;
+                      let v_148 = (2.0f * v_147);
+                      let v_149 = (((v_2 * (v_62 + vec2<f32>(v_148, v_148))) - vec2<f32>(v_147, v_147)) / v_62);
+                      let v_150 = i32(v_135.x);
+                      var v_151 : vec4<f32>;
                       switch(0u) {
                         default: {
-                          var v_120 : bool;
-                          if (!(any((v_117 < vec2<f32>())))) {
-                            v_120 = any((v_117 > vec2<f32>(1.0f)));
+                          var v_152 : bool;
+                          if (!(any((v_149 < vec2<f32>())))) {
+                            v_152 = any((v_149 > vec2<f32>(1.0f)));
                           } else {
-                            v_120 = true;
+                            v_152 = true;
                           }
-                          if (v_120) {
-                            v_119 = vec4<f32>();
+                          if (v_152) {
+                            v_151 = vec4<f32>();
                             break;
                           }
-                          let v_121 = (vec2<f32>(0.5f) / v_30);
-                          let v_122 = mix(v_5.xy, v_5.zw, clamp(v_117, v_121, (vec2<f32>(1.0f) - v_121)));
-                          var v_123 : vec4<f32>;
+                          let v_153 = (vec2<f32>(0.5f) / v_62);
+                          let v_154 = mix(v_5.xy, v_5.zw, clamp(v_149, v_153, (vec2<f32>(1.0f) - v_153)));
+                          var v_155 : vec4<f32>;
                           switch(v_4) {
                             default: {
-                              v_123 = textureSampleLevel(texture3_image, texture3_sampler, v_122, 0.0f);
+                              v_155 = textureSampleLevel(texture3_image, texture3_sampler, v_154, 0.0f);
                             }
                             case 0u: {
-                              v_123 = textureSampleLevel(texture0_image, texture0_sampler, v_122, 0.0f);
+                              v_155 = textureSampleLevel(texture0_image, texture0_sampler, v_154, 0.0f);
                             }
                             case 1u: {
-                              v_123 = textureSampleLevel(texture1_image, texture1_sampler, v_122, 0.0f);
+                              v_155 = textureSampleLevel(texture1_image, texture1_sampler, v_154, 0.0f);
                             }
                             case 2u: {
-                              v_123 = textureSampleLevel(texture2_image, texture2_sampler, v_122, 0.0f);
+                              v_155 = textureSampleLevel(texture2_image, texture2_sampler, v_154, 0.0f);
                             }
                           }
-                          v_119 = v_123;
+                          v_151 = v_155;
                         }
                       }
-                      let v_124 = v_119.w;
-                      let v_125 = (v_103.y > 0.0f);
-                      let v_126 = -(v_118);
-                      var v_127 : f32;
+                      let v_156 = v_151.w;
+                      let v_157 = (v_135.y > 0.0f);
+                      let v_158 = -(v_150);
+                      var v_159 : f32;
                       {
-                        var v_128 : f32;
-                        v_128 = v_124;
-                        var v_129 : i32;
-                        v_129 = v_126;
+                        var v_160 : f32;
+                        v_160 = v_156;
+                        var v_161 : i32;
+                        v_161 = v_158;
                         loop {
-                          var v_130 : f32;
-                          let v_131 = v_129;
-                          let v_132 = v_128;
-                          var v_133 : bool;
-                          if ((v_131 <= v_118)) {
-                            v_133 = (v_132 != select(1.0f, 0.0f, v_125));
+                          var v_162 : f32;
+                          let v_163 = v_161;
+                          let v_164 = v_160;
+                          var v_165 : bool;
+                          if ((v_163 <= v_150)) {
+                            v_165 = (v_164 != select(1.0f, 0.0f, v_157));
                           } else {
-                            v_133 = false;
+                            v_165 = false;
                           }
-                          if (v_133) {
-                            var v_134 : f32;
+                          if (v_165) {
+                            var v_166 : f32;
                             {
-                              var v_135 : f32;
-                              v_135 = v_132;
-                              var v_136 : i32;
-                              v_136 = v_126;
+                              var v_167 : f32;
+                              v_167 = v_164;
+                              var v_168 : i32;
+                              v_168 = v_158;
                               loop {
-                                var v_137 : f32;
-                                let v_138 = v_136;
-                                let v_139 = v_135;
-                                if ((v_138 <= v_118)) {
-                                  var v_140 : f32;
-                                  if ((((v_138 * v_138) + (v_131 * v_131)) <= (v_118 * v_118))) {
-                                    let v_141 = (v_117 + (vec2<f32>(f32(v_138), f32(v_131)) / v_30));
-                                    var v_142 : vec4<f32>;
+                                var v_169 : f32;
+                                let v_170 = v_168;
+                                let v_171 = v_167;
+                                if ((v_170 <= v_150)) {
+                                  var v_172 : f32;
+                                  if ((((v_170 * v_170) + (v_163 * v_163)) <= (v_150 * v_150))) {
+                                    let v_173 = (v_149 + (vec2<f32>(f32(v_170), f32(v_163)) / v_62));
+                                    var v_174 : vec4<f32>;
                                     switch(0u) {
                                       default: {
-                                        var v_143 : bool;
-                                        if (!(any((v_141 < vec2<f32>())))) {
-                                          v_143 = any((v_141 > vec2<f32>(1.0f)));
+                                        var v_175 : bool;
+                                        if (!(any((v_173 < vec2<f32>())))) {
+                                          v_175 = any((v_173 > vec2<f32>(1.0f)));
                                         } else {
-                                          v_143 = true;
+                                          v_175 = true;
                                         }
-                                        if (v_143) {
-                                          v_142 = vec4<f32>();
+                                        if (v_175) {
+                                          v_174 = vec4<f32>();
                                           break;
                                         }
-                                        let v_144 = (vec2<f32>(0.5f) / v_30);
-                                        let v_145 = mix(v_5.xy, v_5.zw, clamp(v_141, v_144, (vec2<f32>(1.0f) - v_144)));
-                                        var v_146 : vec4<f32>;
+                                        let v_176 = (vec2<f32>(0.5f) / v_62);
+                                        let v_177 = mix(v_5.xy, v_5.zw, clamp(v_173, v_176, (vec2<f32>(1.0f) - v_176)));
+                                        var v_178 : vec4<f32>;
                                         switch(v_4) {
                                           default: {
-                                            v_146 = textureSampleLevel(texture3_image, texture3_sampler, v_145, 0.0f);
+                                            v_178 = textureSampleLevel(texture3_image, texture3_sampler, v_177, 0.0f);
                                           }
                                           case 0u: {
-                                            v_146 = textureSampleLevel(texture0_image, texture0_sampler, v_145, 0.0f);
+                                            v_178 = textureSampleLevel(texture0_image, texture0_sampler, v_177, 0.0f);
                                           }
                                           case 1u: {
-                                            v_146 = textureSampleLevel(texture1_image, texture1_sampler, v_145, 0.0f);
+                                            v_178 = textureSampleLevel(texture1_image, texture1_sampler, v_177, 0.0f);
                                           }
                                           case 2u: {
-                                            v_146 = textureSampleLevel(texture2_image, texture2_sampler, v_145, 0.0f);
+                                            v_178 = textureSampleLevel(texture2_image, texture2_sampler, v_177, 0.0f);
                                           }
                                         }
-                                        v_142 = v_146;
+                                        v_174 = v_178;
                                       }
                                     }
-                                    let v_147 = v_142.w;
-                                    var v_148 : f32;
-                                    if (v_125) {
-                                      v_148 = min(v_139, v_147);
+                                    let v_179 = v_174.w;
+                                    var v_180 : f32;
+                                    if (v_157) {
+                                      v_180 = min(v_171, v_179);
                                     } else {
-                                      v_148 = max(v_139, v_147);
+                                      v_180 = max(v_171, v_179);
                                     }
-                                    v_140 = v_148;
+                                    v_172 = v_180;
                                   } else {
-                                    v_140 = v_139;
+                                    v_172 = v_171;
                                   }
-                                  v_137 = v_140;
+                                  v_169 = v_172;
                                   continue;
                                 } else {
-                                  v_134 = v_139;
+                                  v_166 = v_171;
                                   break;
                                 }
 
                                 continuing {
-                                  v_135 = v_137;
-                                  v_136 = (v_138 + 1i);
+                                  v_167 = v_169;
+                                  v_168 = (v_170 + 1i);
                                 }
                               }
                             }
-                            v_130 = v_134;
+                            v_162 = v_166;
                             continue;
                           } else {
-                            v_127 = v_132;
+                            v_159 = v_164;
                             break;
                           }
 
                           continuing {
-                            v_128 = v_130;
-                            v_129 = (v_131 + 1i);
+                            v_160 = v_162;
+                            v_161 = (v_163 + 1i);
                           }
                         }
                       }
-                      let v_149 = abs((v_127 - v_124));
-                      v_106 = vec4<f32>(v_149, v_149, v_149, v_149);
+                      let v_181 = abs((v_159 - v_156));
+                      v_138 = vec4<f32>(v_181, v_181, v_181, v_181);
                       break;
                     }
-                    if ((v_28 == 14u)) {
-                      let v_150 = v_103.w;
-                      let v_151 = (2.0f * v_150);
-                      let v_152 = (((v_2 * (v_30 + vec2<f32>(v_151, v_151))) - vec2<f32>(v_150, v_150)) / v_30);
-                      let v_153 = v_103.x;
-                      let v_154 = i32(v_153);
-                      let v_155 = max((v_153 * 0.5f), 0.5f);
-                      let v_156 = v_104.y;
-                      var v_157 : bool;
-                      if ((v_156 == 0.0f)) {
-                        v_157 = (v_104.z == 0.0f);
+                    if ((v_60 == 14u)) {
+                      let v_182 = v_135.w;
+                      let v_183 = (2.0f * v_182);
+                      let v_184 = (((v_2 * (v_62 + vec2<f32>(v_183, v_183))) - vec2<f32>(v_182, v_182)) / v_62);
+                      let v_185 = v_135.x;
+                      let v_186 = i32(v_185);
+                      let v_187 = max((v_185 * 0.5f), 0.5f);
+                      let v_188 = v_136.y;
+                      var v_189 : bool;
+                      if ((v_188 == 0.0f)) {
+                        v_189 = (v_136.z == 0.0f);
                       } else {
-                        v_157 = false;
+                        v_189 = false;
                       }
-                      var v_158 : f32;
-                      var v_159 : vec4<f32>;
-                      if (v_157) {
-                        var v_160 : f32;
-                        var v_161 : vec4<f32>;
+                      var v_190 : f32;
+                      var v_191 : vec4<f32>;
+                      if (v_189) {
+                        var v_192 : f32;
+                        var v_193 : vec4<f32>;
                         {
-                          var v_162 : f32;
-                          v_162 = 0.0f;
-                          var v_163 : vec4<f32>;
-                          v_163 = vec4<f32>();
-                          var v_164 : i32;
-                          v_164 = -(v_154);
+                          var v_194 : f32;
+                          v_194 = 0.0f;
+                          var v_195 : vec4<f32>;
+                          v_195 = vec4<f32>();
+                          var v_196 : i32;
+                          v_196 = -(v_186);
                           loop {
-                            var v_165 : f32;
-                            var v_166 : vec4<f32>;
-                            let v_167 = v_164;
-                            let v_168 = v_163;
-                            let v_169 = v_162;
-                            if ((v_167 <= v_154)) {
-                              let v_170 = exp((-(f32((v_167 * v_167))) / ((2.0f * v_155) * v_155)));
-                              let v_171 = (v_152 + ((v_103.yz * f32(v_167)) / v_30));
-                              var v_172 : vec4<f32>;
+                            var v_197 : f32;
+                            var v_198 : vec4<f32>;
+                            let v_199 = v_196;
+                            let v_200 = v_195;
+                            let v_201 = v_194;
+                            if ((v_199 <= v_186)) {
+                              let v_202 = exp((-(f32((v_199 * v_199))) / ((2.0f * v_187) * v_187)));
+                              let v_203 = (v_184 + ((v_135.yz * f32(v_199)) / v_62));
+                              var v_204 : vec4<f32>;
                               switch(0u) {
                                 default: {
-                                  var v_173 : bool;
-                                  if (!(any((v_171 < vec2<f32>())))) {
-                                    v_173 = any((v_171 > vec2<f32>(1.0f)));
+                                  var v_205 : bool;
+                                  if (!(any((v_203 < vec2<f32>())))) {
+                                    v_205 = any((v_203 > vec2<f32>(1.0f)));
                                   } else {
-                                    v_173 = true;
+                                    v_205 = true;
                                   }
-                                  if (v_173) {
-                                    v_172 = vec4<f32>();
+                                  if (v_205) {
+                                    v_204 = vec4<f32>();
                                     break;
                                   }
-                                  let v_174 = (vec2<f32>(0.5f) / v_30);
-                                  let v_175 = mix(v_5.xy, v_5.zw, clamp(v_171, v_174, (vec2<f32>(1.0f) - v_174)));
-                                  var v_176 : vec4<f32>;
+                                  let v_206 = (vec2<f32>(0.5f) / v_62);
+                                  let v_207 = mix(v_5.xy, v_5.zw, clamp(v_203, v_206, (vec2<f32>(1.0f) - v_206)));
+                                  var v_208 : vec4<f32>;
                                   switch(v_4) {
                                     default: {
-                                      v_176 = textureSampleLevel(texture3_image, texture3_sampler, v_175, 0.0f);
+                                      v_208 = textureSampleLevel(texture3_image, texture3_sampler, v_207, 0.0f);
                                     }
                                     case 0u: {
-                                      v_176 = textureSampleLevel(texture0_image, texture0_sampler, v_175, 0.0f);
+                                      v_208 = textureSampleLevel(texture0_image, texture0_sampler, v_207, 0.0f);
                                     }
                                     case 1u: {
-                                      v_176 = textureSampleLevel(texture1_image, texture1_sampler, v_175, 0.0f);
+                                      v_208 = textureSampleLevel(texture1_image, texture1_sampler, v_207, 0.0f);
                                     }
                                     case 2u: {
-                                      v_176 = textureSampleLevel(texture2_image, texture2_sampler, v_175, 0.0f);
+                                      v_208 = textureSampleLevel(texture2_image, texture2_sampler, v_207, 0.0f);
                                     }
                                   }
-                                  v_172 = v_176;
+                                  v_204 = v_208;
                                 }
                               }
-                              let v_177 = (v_168 + (v_172 * v_170));
-                              v_165 = (v_169 + v_170);
-                              v_166 = v_177;
+                              let v_209 = (v_200 + (v_204 * v_202));
+                              v_197 = (v_201 + v_202);
+                              v_198 = v_209;
                               continue;
                             } else {
-                              v_160 = v_169;
-                              v_161 = v_168;
+                              v_192 = v_201;
+                              v_193 = v_200;
                               break;
                             }
 
                             continuing {
-                              let v_178 = v_166;
-                              v_162 = v_165;
-                              v_163 = v_178;
-                              v_164 = (v_167 + 1i);
+                              let v_210 = v_198;
+                              v_194 = v_197;
+                              v_195 = v_210;
+                              v_196 = (v_199 + 1i);
                             }
                           }
                         }
-                        let v_179 = v_161;
-                        v_158 = v_160;
-                        v_159 = v_179;
+                        let v_211 = v_193;
+                        v_190 = v_192;
+                        v_191 = v_211;
                       } else {
-                        var v_180 : f32;
-                        var v_181 : vec4<f32>;
+                        var v_212 : f32;
+                        var v_213 : vec4<f32>;
                         {
-                          var v_182 : f32;
-                          v_182 = 0.0f;
-                          var v_183 : vec4<f32>;
-                          v_183 = vec4<f32>();
-                          var v_184 : i32;
-                          v_184 = -(v_154);
+                          var v_214 : f32;
+                          v_214 = 0.0f;
+                          var v_215 : vec4<f32>;
+                          v_215 = vec4<f32>();
+                          var v_216 : i32;
+                          v_216 = -(v_186);
                           loop {
-                            var v_185 : f32;
-                            var v_186 : vec4<f32>;
-                            let v_187 = v_184;
-                            let v_188 = v_183;
-                            let v_189 = v_182;
-                            if ((v_187 <= v_154)) {
-                              let v_190 = exp((-(f32((v_187 * v_187))) / ((2.0f * v_155) * v_155)));
-                              let v_191 = (v_152 + ((v_103.yz * f32(v_187)) / v_30));
-                              var v_192 : vec4<f32>;
+                            var v_217 : f32;
+                            var v_218 : vec4<f32>;
+                            let v_219 = v_216;
+                            let v_220 = v_215;
+                            let v_221 = v_214;
+                            if ((v_219 <= v_186)) {
+                              let v_222 = exp((-(f32((v_219 * v_219))) / ((2.0f * v_187) * v_187)));
+                              let v_223 = (v_184 + ((v_135.yz * f32(v_219)) / v_62));
+                              var v_224 : vec4<f32>;
                               switch(0u) {
                                 default: {
-                                  var v_193 : bool;
-                                  if (!(any((v_191 < vec2<f32>())))) {
-                                    v_193 = any((v_191 > vec2<f32>(1.0f)));
+                                  var v_225 : bool;
+                                  if (!(any((v_223 < vec2<f32>())))) {
+                                    v_225 = any((v_223 > vec2<f32>(1.0f)));
                                   } else {
-                                    v_193 = true;
+                                    v_225 = true;
                                   }
-                                  if (v_193) {
-                                    v_192 = vec4<f32>();
+                                  if (v_225) {
+                                    v_224 = vec4<f32>();
                                     break;
                                   }
-                                  let v_194 = (vec2<f32>(0.5f) / v_30);
-                                  let v_195 = mix(v_5.xy, v_5.zw, clamp(v_191, v_194, (vec2<f32>(1.0f) - v_194)));
-                                  var v_196 : vec4<f32>;
+                                  let v_226 = (vec2<f32>(0.5f) / v_62);
+                                  let v_227 = mix(v_5.xy, v_5.zw, clamp(v_223, v_226, (vec2<f32>(1.0f) - v_226)));
+                                  var v_228 : vec4<f32>;
                                   switch(v_4) {
                                     default: {
-                                      v_196 = textureSampleLevel(texture3_image, texture3_sampler, v_195, 0.0f);
+                                      v_228 = textureSampleLevel(texture3_image, texture3_sampler, v_227, 0.0f);
                                     }
                                     case 0u: {
-                                      v_196 = textureSampleLevel(texture0_image, texture0_sampler, v_195, 0.0f);
+                                      v_228 = textureSampleLevel(texture0_image, texture0_sampler, v_227, 0.0f);
                                     }
                                     case 1u: {
-                                      v_196 = textureSampleLevel(texture1_image, texture1_sampler, v_195, 0.0f);
+                                      v_228 = textureSampleLevel(texture1_image, texture1_sampler, v_227, 0.0f);
                                     }
                                     case 2u: {
-                                      v_196 = textureSampleLevel(texture2_image, texture2_sampler, v_195, 0.0f);
+                                      v_228 = textureSampleLevel(texture2_image, texture2_sampler, v_227, 0.0f);
                                     }
                                   }
-                                  v_192 = v_196;
+                                  v_224 = v_228;
                                 }
                               }
-                              let v_197 = v_192;
-                              let v_198 = v_197.w;
-                              let v_199 = (v_198 * v_156);
-                              let v_200 = dot((v_197.xyz - vec3<f32>(v_199, v_199, v_199)), vec3<f32>(0.21259999275207519531f, 0.71520000696182250977f, 0.07220000028610229492f));
-                              let v_201 = v_104.z;
-                              var v_202 : f32;
-                              if ((v_201 > 0.0f)) {
-                                v_202 = clamp((v_200 / max((v_198 * v_201), 1e-30f)), 0.0f, 1.0f);
+                              let v_229 = v_224;
+                              let v_230 = v_229.w;
+                              let v_231 = (v_230 * v_188);
+                              let v_232 = dot((v_229.xyz - vec3<f32>(v_231, v_231, v_231)), vec3<f32>(0.21259999275207519531f, 0.71520000696182250977f, 0.07220000028610229492f));
+                              let v_233 = v_136.z;
+                              var v_234 : f32;
+                              if ((v_233 > 0.0f)) {
+                                v_234 = clamp((v_232 / max((v_230 * v_233), 1e-30f)), 0.0f, 1.0f);
                               } else {
-                                v_202 = step(0.0f, v_200);
+                                v_234 = step(0.0f, v_232);
                               }
-                              let v_203 = (v_188 + ((v_197 * v_202) * v_190));
-                              v_185 = (v_189 + v_190);
-                              v_186 = v_203;
+                              let v_235 = (v_220 + ((v_229 * v_234) * v_222));
+                              v_217 = (v_221 + v_222);
+                              v_218 = v_235;
                               continue;
                             } else {
-                              v_180 = v_189;
-                              v_181 = v_188;
+                              v_212 = v_221;
+                              v_213 = v_220;
                               break;
                             }
 
                             continuing {
-                              let v_204 = v_186;
-                              v_182 = v_185;
-                              v_183 = v_204;
-                              v_184 = (v_187 + 1i);
+                              let v_236 = v_218;
+                              v_214 = v_217;
+                              v_215 = v_236;
+                              v_216 = (v_219 + 1i);
                             }
                           }
                         }
-                        let v_205 = v_181;
-                        v_158 = v_180;
-                        v_159 = v_205;
+                        let v_237 = v_213;
+                        v_190 = v_212;
+                        v_191 = v_237;
                       }
-                      let v_206 = v_159;
-                      let v_207 = v_158;
-                      let v_208 = clamp(((v_206 / vec4<f32>(v_207, v_207, v_207, v_207)) * v_104.w), vec4<f32>(), vec4<f32>(1.0f));
-                      var v_209 : vec4<f32>;
-                      if ((v_104.x > 0.0f)) {
-                        v_209 = v_208.wwww;
+                      let v_238 = v_191;
+                      let v_239 = v_190;
+                      let v_240 = clamp(((v_238 / vec4<f32>(v_239, v_239, v_239, v_239)) * v_136.w), vec4<f32>(), vec4<f32>(1.0f));
+                      var v_241 : vec4<f32>;
+                      if ((v_136.x > 0.0f)) {
+                        v_241 = v_240.wwww;
                       } else {
-                        v_209 = v_208;
+                        v_241 = v_240;
                       }
-                      v_106 = v_209;
+                      v_138 = v_241;
                       break;
                     }
-                    var v_210 : vec4<f32>;
+                    var v_242 : vec4<f32>;
                     switch(0u) {
                       default: {
-                        var v_211 : bool;
+                        var v_243 : bool;
                         if (!(any((v_2 < vec2<f32>())))) {
-                          v_211 = any((v_2 > vec2<f32>(1.0f)));
+                          v_243 = any((v_2 > vec2<f32>(1.0f)));
                         } else {
-                          v_211 = true;
+                          v_243 = true;
                         }
-                        if (v_211) {
-                          v_210 = vec4<f32>();
+                        if (v_243) {
+                          v_242 = vec4<f32>();
                           break;
                         }
-                        let v_212 = (vec2<f32>(0.5f) / v_30);
-                        let v_213 = mix(v_5.xy, v_5.zw, clamp(v_2, v_212, (vec2<f32>(1.0f) - v_212)));
-                        var v_214 : vec4<f32>;
+                        let v_244 = (vec2<f32>(0.5f) / v_62);
+                        let v_245 = mix(v_5.xy, v_5.zw, clamp(v_2, v_244, (vec2<f32>(1.0f) - v_244)));
+                        var v_246 : vec4<f32>;
                         switch(v_4) {
                           default: {
-                            v_214 = textureSampleLevel(texture3_image, texture3_sampler, v_213, 0.0f);
+                            v_246 = textureSampleLevel(texture3_image, texture3_sampler, v_245, 0.0f);
                           }
                           case 0u: {
-                            v_214 = textureSampleLevel(texture0_image, texture0_sampler, v_213, 0.0f);
+                            v_246 = textureSampleLevel(texture0_image, texture0_sampler, v_245, 0.0f);
                           }
                           case 1u: {
-                            v_214 = textureSampleLevel(texture1_image, texture1_sampler, v_213, 0.0f);
+                            v_246 = textureSampleLevel(texture1_image, texture1_sampler, v_245, 0.0f);
                           }
                           case 2u: {
-                            v_214 = textureSampleLevel(texture2_image, texture2_sampler, v_213, 0.0f);
+                            v_246 = textureSampleLevel(texture2_image, texture2_sampler, v_245, 0.0f);
                           }
                         }
-                        v_210 = v_214;
+                        v_242 = v_246;
                       }
                     }
-                    let v_215 = v_210;
-                    let v_216 = min(floor((v_2 * v_30)), (v_30 - vec2<f32>(1.0f)));
-                    if ((v_28 == 10u)) {
-                      let v_217 = (((u32(v_216.x) * 2376512323u) ^ (u32(v_216.y) * 3625334849u)) ^ ((u32(v_103.w) << 16u) | u32(v_103.z)));
-                      let v_218 = ((v_217 ^ (v_217 >> 16u)) * 2146121005u);
-                      let v_219 = ((v_218 ^ (v_218 >> 15u)) * 2221713035u);
-                      let v_220 = (f32(((v_219 ^ (v_219 >> 16u)) >> 8u)) * 0.00000005960464477539f);
-                      let v_221 = v_103.x;
-                      if ((v_220 < v_221)) {
-                        v_106 = vec4<f32>();
+                    let v_247 = v_242;
+                    let v_248 = min(floor((v_2 * v_62)), (v_62 - vec2<f32>(1.0f)));
+                    if ((v_60 == 10u)) {
+                      let v_249 = (((u32(v_248.x) * 2376512323u) ^ (u32(v_248.y) * 3625334849u)) ^ ((u32(v_135.w) << 16u) | u32(v_135.z)));
+                      let v_250 = ((v_249 ^ (v_249 >> 16u)) * 2146121005u);
+                      let v_251 = ((v_250 ^ (v_250 >> 15u)) * 2221713035u);
+                      let v_252 = (f32(((v_251 ^ (v_251 >> 16u)) >> 8u)) * 0.00000005960464477539f);
+                      let v_253 = v_135.x;
+                      if ((v_252 < v_253)) {
+                        v_138 = vec4<f32>();
                         break;
                       }
-                      let v_222 = v_103.y;
-                      var v_223 : bool;
-                      if ((v_222 > 0.0f)) {
-                        v_223 = (v_221 > 0.0f);
+                      let v_254 = v_135.y;
+                      var v_255 : bool;
+                      if ((v_254 > 0.0f)) {
+                        v_255 = (v_253 > 0.0f);
                       } else {
-                        v_223 = false;
+                        v_255 = false;
                       }
-                      var v_224 : f32;
-                      if (v_223) {
-                        v_224 = clamp((1.0f - ((v_220 - v_221) / v_222)), 0.0f, 1.0f);
+                      var v_256 : f32;
+                      if (v_255) {
+                        v_256 = clamp((1.0f - ((v_252 - v_253) / v_254)), 0.0f, 1.0f);
                       } else {
-                        v_224 = 0.0f;
+                        v_256 = 0.0f;
                       }
-                      let v_225 = v_215.w;
-                      let v_226 = (v_224 * v_104.w);
-                      let v_227 = mix(v_215.xyz, (v_104.xyz * v_225), vec3<f32>(v_226, v_226, v_226));
-                      v_106 = vec4<f32>(v_227.x, v_227.y, v_227.z, v_225);
+                      let v_257 = v_247.w;
+                      let v_258 = (v_256 * v_136.w);
+                      let v_259 = mix(v_247.xyz, (v_136.xyz * v_257), vec3<f32>(v_258, v_258, v_258));
+                      v_138 = vec4<f32>(v_259.x, v_259.y, v_259.z, v_257);
                       break;
                     }
-                    if ((v_28 == 11u)) {
-                      v_7 = array<f32, 16u>(0.0f, 8.0f, 2.0f, 10.0f, 12.0f, 4.0f, 14.0f, 6.0f, 3.0f, 11.0f, 1.0f, 9.0f, 15.0f, 7.0f, 13.0f, 5.0f);
-                      let v_228 = (((v_7[((u32(v_216.x) & 3u) + (4u * (u32(v_216.y) & 3u)))] + 0.5f) * 0.0625f) - 0.5f);
-                      let v_229 = v_215.w;
-                      let v_230 = max(v_229, 0.00000099999999747524f);
-                      let v_231 = v_103.x;
-                      let v_232 = ((v_228 * v_103.y) / v_231);
-                      let v_233 = (floor(((clamp(((v_215.xyz / vec3<f32>(v_230, v_230, v_230)) + vec3<f32>(v_232, v_232, v_232)), vec3<f32>(), vec3<f32>(1.0f)) * v_231) + vec3<f32>(0.5f))) * (v_229 / v_231));
-                      v_106 = vec4<f32>(v_233.x, v_233.y, v_233.z, v_229);
+                    if ((v_60 == 11u)) {
+                      v_8 = array<f32, 16u>(0.0f, 8.0f, 2.0f, 10.0f, 12.0f, 4.0f, 14.0f, 6.0f, 3.0f, 11.0f, 1.0f, 9.0f, 15.0f, 7.0f, 13.0f, 5.0f);
+                      let v_260 = (((v_8[((u32(v_248.x) & 3u) + (4u * (u32(v_248.y) & 3u)))] + 0.5f) * 0.0625f) - 0.5f);
+                      let v_261 = v_247.w;
+                      let v_262 = max(v_261, 0.00000099999999747524f);
+                      let v_263 = v_135.x;
+                      let v_264 = ((v_260 * v_135.y) / v_263);
+                      let v_265 = (floor(((clamp(((v_247.xyz / vec3<f32>(v_262, v_262, v_262)) + vec3<f32>(v_264, v_264, v_264)), vec3<f32>(), vec3<f32>(1.0f)) * v_263) + vec3<f32>(0.5f))) * (v_261 / v_263));
+                      v_138 = vec4<f32>(v_265.x, v_265.y, v_265.z, v_261);
                       break;
                     }
-                    let v_234 = v_215.w;
-                    let v_235 = max(v_234, 0.00000099999999747524f);
-                    let v_236 = (((((v_215.xyz / vec3<f32>(v_235, v_235, v_235)) * v_103.x) - vec3<f32>(0.5f)) * v_103.y) + vec3<f32>(0.5f));
-                    let v_237 = dot(v_236, vec3<f32>(0.21259999275207519531f, 0.71520000696182250977f, 0.07220000028610229492f));
-                    let v_238 = v_103.z;
-                    let v_239 = mix(vec3<f32>(v_237, v_237, v_237), v_236, vec3<f32>(v_238, v_238, v_238));
-                    let v_240 = v_103.w;
-                    let v_241 = ((1.0f - v_240) * (((v_239.x + v_239.y) + v_239.z) * 0.3333333432674407959f));
-                    let v_242 = (v_234 * v_104.w);
-                    let v_243 = ((clamp((((v_239 * v_240) + ((v_239.zxy - v_239.yzx) * (v_105.x * 0.57735025882720947266f))) + vec3<f32>(v_241, v_241, v_241)), vec3<f32>(), vec3<f32>(1.0f)) * v_104.xyz) * v_242);
-                    v_106 = vec4<f32>(v_243.x, v_243.y, v_243.z, v_242);
+                    let v_266 = v_247.w;
+                    let v_267 = max(v_266, 0.00000099999999747524f);
+                    let v_268 = (((((v_247.xyz / vec3<f32>(v_267, v_267, v_267)) * v_135.x) - vec3<f32>(0.5f)) * v_135.y) + vec3<f32>(0.5f));
+                    let v_269 = dot(v_268, vec3<f32>(0.21259999275207519531f, 0.71520000696182250977f, 0.07220000028610229492f));
+                    let v_270 = v_135.z;
+                    let v_271 = mix(vec3<f32>(v_269, v_269, v_269), v_268, vec3<f32>(v_270, v_270, v_270));
+                    let v_272 = v_135.w;
+                    let v_273 = ((1.0f - v_272) * (((v_271.x + v_271.y) + v_271.z) * 0.3333333432674407959f));
+                    let v_274 = (v_266 * v_136.w);
+                    let v_275 = ((clamp((((v_271 * v_272) + ((v_271.zxy - v_271.yzx) * (v_137.x * 0.57735025882720947266f))) + vec3<f32>(v_273, v_273, v_273)), vec3<f32>(), vec3<f32>(1.0f)) * v_136.xyz) * v_274);
+                    v_138 = vec4<f32>(v_275.x, v_275.y, v_275.z, v_274);
                   }
                 }
-                v_27 = v_106;
+                v_59 = v_138;
                 break;
               }
-              if ((v_28 == 8u)) {
-                let v_244 = ClipOptions.effect[2i];
-                let v_245 = ClipOptions.effect[3i];
-                let v_246 = ClipOptions.effect[4i];
-                let v_247 = v_244.zw;
-                let v_248 = clamp((dot((v_2 - v_244.xy), v_247) / dot(v_247, v_247)), 0.0f, 1.0f);
-                v_27 = mix(v_245, v_246, vec4<f32>(v_248, v_248, v_248, v_248));
+              if ((v_60 == 8u)) {
+                let v_276 = ClipOptions.effect[2i];
+                let v_277 = ClipOptions.effect[3i];
+                let v_278 = ClipOptions.effect[4i];
+                let v_279 = v_276.zw;
+                let v_280 = clamp((dot((v_2 - v_276.xy), v_279) / dot(v_279, v_279)), 0.0f, 1.0f);
+                v_59 = mix(v_277, v_278, vec4<f32>(v_280, v_280, v_280, v_280));
                 break;
               }
-              let v_249 = (v_28 == 7u);
-              var v_250 : bool;
-              if (v_249) {
-                v_250 = (v_2.y <= ClipOptions.effect[2i].w);
+              let v_281 = (v_60 == 7u);
+              var v_282 : bool;
+              if (v_281) {
+                v_282 = (v_2.y <= ClipOptions.effect[2i].w);
               } else {
-                v_250 = false;
+                v_282 = false;
               }
-              if (v_250) {
-                v_27 = vec4<f32>();
+              if (v_282) {
+                v_59 = vec4<f32>();
                 break;
               }
-              var v_251 : vec2<f32>;
-              if ((v_28 == 6u)) {
-                let v_252 = u32(ClipOptions.effect[6i].x);
-                let v_253 = ClipOptions.effect[5i];
-                let v_254 = (vec2<f32>(0.5f) / v_29.zw);
-                let v_255 = mix(v_253.xy, v_253.zw, clamp(v_2, v_254, (vec2<f32>(1.0f) - v_254)));
-                var v_256 : vec4<f32>;
-                switch(v_252) {
+              var v_283 : vec2<f32>;
+              if ((v_60 == 6u)) {
+                let v_284 = u32(ClipOptions.effect[6i].x);
+                let v_285 = ClipOptions.effect[5i];
+                let v_286 = (vec2<f32>(0.5f) / v_61.zw);
+                let v_287 = mix(v_285.xy, v_285.zw, clamp(v_2, v_286, (vec2<f32>(1.0f) - v_286)));
+                var v_288 : vec4<f32>;
+                switch(v_284) {
                   default: {
-                    v_256 = textureSampleLevel(texture3_image, texture3_sampler, v_255, 0.0f);
+                    v_288 = textureSampleLevel(texture3_image, texture3_sampler, v_287, 0.0f);
                   }
                   case 0u: {
-                    v_256 = textureSampleLevel(texture0_image, texture0_sampler, v_255, 0.0f);
+                    v_288 = textureSampleLevel(texture0_image, texture0_sampler, v_287, 0.0f);
                   }
                   case 1u: {
-                    v_256 = textureSampleLevel(texture1_image, texture1_sampler, v_255, 0.0f);
+                    v_288 = textureSampleLevel(texture1_image, texture1_sampler, v_287, 0.0f);
                   }
                   case 2u: {
-                    v_256 = textureSampleLevel(texture2_image, texture2_sampler, v_255, 0.0f);
+                    v_288 = textureSampleLevel(texture2_image, texture2_sampler, v_287, 0.0f);
                   }
                 }
-                let v_257 = v_256;
-                let v_258 = v_257.w;
-                var v_259 : vec2<f32>;
-                if ((v_258 > 0.0f)) {
-                  v_259 = ((((v_257.xy * 2.0f) / vec2<f32>(v_258, v_258)) - vec2<f32>(1.0f)) * v_258);
+                let v_289 = v_288;
+                let v_290 = v_289.w;
+                var v_291 : vec2<f32>;
+                if ((v_290 > 0.0f)) {
+                  v_291 = ((((v_289.xy * 2.0f) / vec2<f32>(v_290, v_290)) - vec2<f32>(1.0f)) * v_290);
                 } else {
-                  v_259 = vec2<f32>();
+                  v_291 = vec2<f32>();
                 }
-                v_251 = (v_2 + ((v_259 * ClipOptions.effect[2i].xy) / v_30));
+                v_283 = (v_2 + ((v_291 * ClipOptions.effect[2i].xy) / v_62));
               } else {
-                let v_260 = *(v_24);
-                let v_261 = ClipOptions.effect[2i];
-                let v_262 = ClipOptions.effect[3i];
-                var v_263 : vec2<f32>;
-                switch(v_28) {
+                let v_292 = *(v_56);
+                let v_293 = ClipOptions.effect[2i];
+                let v_294 = ClipOptions.effect[3i];
+                var v_295 : vec2<f32>;
+                switch(v_60) {
                   default: {
-                    v_263 = v_2;
+                    v_295 = v_2;
                   }
                   case 2u: {
-                    v_263 = (((v_2 * v_260.zw) / (v_30 * v_261.xy)) + (v_261.zw / v_30));
+                    v_295 = (((v_2 * v_292.zw) / (v_62 * v_293.xy)) + (v_293.zw / v_62));
                   }
                   case 3u: {
-                    let v_264 = v_260.z;
-                    let v_265 = v_29.x;
-                    let v_266 = v_261.x;
-                    let v_267 = v_261.z;
-                    var v_268 : f32;
+                    let v_296 = v_292.z;
+                    let v_297 = v_61.x;
+                    let v_298 = v_293.x;
+                    let v_299 = v_293.z;
+                    var v_300 : f32;
                     switch(0u) {
                       default: {
-                        let v_269 = (v_266 + v_267);
-                        var v_270 : f32;
-                        if ((v_269 > v_264)) {
-                          v_270 = (v_264 / v_269);
+                        let v_301 = (v_298 + v_299);
+                        var v_302 : f32;
+                        if ((v_301 > v_296)) {
+                          v_302 = (v_296 / v_301);
                         } else {
-                          v_270 = 1.0f;
+                          v_302 = 1.0f;
                         }
-                        let v_271 = v_270;
-                        let v_272 = (v_266 * v_271);
-                        let v_273 = (v_267 * v_271);
-                        let v_274 = (v_2.x * v_264);
-                        if ((v_274 < v_272)) {
-                          v_268 = ((v_274 / v_271) / v_265);
+                        let v_303 = v_302;
+                        let v_304 = (v_298 * v_303);
+                        let v_305 = (v_299 * v_303);
+                        let v_306 = (v_2.x * v_296);
+                        if ((v_306 < v_304)) {
+                          v_300 = ((v_306 / v_303) / v_297);
                           break;
                         }
-                        if ((v_274 >= (v_264 - v_273))) {
-                          v_268 = ((v_265 - ((v_264 - v_274) / v_271)) / v_265);
+                        if ((v_306 >= (v_296 - v_305))) {
+                          v_300 = ((v_297 - ((v_296 - v_306) / v_303)) / v_297);
                           break;
                         }
-                        v_268 = ((v_266 + (((v_274 - v_272) * (v_265 - v_269)) / max(((v_264 - v_272) - v_273), 0.00000099999999747524f))) / v_265);
+                        v_300 = ((v_298 + (((v_306 - v_304) * (v_297 - v_301)) / max(((v_296 - v_304) - v_305), 0.00000099999999747524f))) / v_297);
                       }
                     }
-                    let v_275 = v_268;
-                    let v_276 = v_260.w;
-                    let v_277 = v_29.y;
-                    let v_278 = v_261.y;
-                    let v_279 = v_261.w;
-                    var v_280 : f32;
+                    let v_307 = v_300;
+                    let v_308 = v_292.w;
+                    let v_309 = v_61.y;
+                    let v_310 = v_293.y;
+                    let v_311 = v_293.w;
+                    var v_312 : f32;
                     switch(0u) {
                       default: {
-                        let v_281 = (v_278 + v_279);
-                        var v_282 : f32;
-                        if ((v_281 > v_276)) {
-                          v_282 = (v_276 / v_281);
+                        let v_313 = (v_310 + v_311);
+                        var v_314 : f32;
+                        if ((v_313 > v_308)) {
+                          v_314 = (v_308 / v_313);
                         } else {
-                          v_282 = 1.0f;
+                          v_314 = 1.0f;
                         }
-                        let v_283 = v_282;
-                        let v_284 = (v_278 * v_283);
-                        let v_285 = (v_279 * v_283);
-                        let v_286 = (v_2.y * v_276);
-                        if ((v_286 < v_284)) {
-                          v_280 = ((v_286 / v_283) / v_277);
+                        let v_315 = v_314;
+                        let v_316 = (v_310 * v_315);
+                        let v_317 = (v_311 * v_315);
+                        let v_318 = (v_2.y * v_308);
+                        if ((v_318 < v_316)) {
+                          v_312 = ((v_318 / v_315) / v_309);
                           break;
                         }
-                        if ((v_286 >= (v_276 - v_285))) {
-                          v_280 = ((v_277 - ((v_276 - v_286) / v_283)) / v_277);
+                        if ((v_318 >= (v_308 - v_317))) {
+                          v_312 = ((v_309 - ((v_308 - v_318) / v_315)) / v_309);
                           break;
                         }
-                        v_280 = ((v_278 + (((v_286 - v_284) * (v_277 - v_281)) / max(((v_276 - v_284) - v_285), 0.00000099999999747524f))) / v_277);
+                        v_312 = ((v_310 + (((v_318 - v_316) * (v_309 - v_313)) / max(((v_308 - v_316) - v_317), 0.00000099999999747524f))) / v_309);
                       }
                     }
-                    v_263 = vec2<f32>(v_275, v_280);
+                    v_295 = vec2<f32>(v_307, v_312);
                   }
                   case 4u: {
-                    let v_287 = v_261.z;
-                    let v_288 = v_261.w;
-                    v_263 = (v_2 - ((v_261.xy / v_30) * sin(((((v_2.yx * v_260.wz) / vec2<f32>(v_287, v_287)) + vec2<f32>(v_288, v_288)) * 6.28318548202514648438f))));
+                    let v_319 = v_293.z;
+                    let v_320 = v_293.w;
+                    v_295 = (v_2 - ((v_293.xy / v_62) * sin(((((v_2.yx * v_292.wz) / vec2<f32>(v_319, v_319)) + vec2<f32>(v_320, v_320)) * 6.28318548202514648438f))));
                   }
                   case 5u: {
-                    let v_289 = ((v_2 - vec2<f32>(0.5f)) * 2.0f);
-                    v_263 = (v_2 + (((v_289 * 0.5f) * dot(v_289, v_289)) * v_261.xy));
+                    let v_321 = ((v_2 - vec2<f32>(0.5f)) * 2.0f);
+                    v_295 = (v_2 + (((v_321 * 0.5f) * dot(v_321, v_321)) * v_293.xy));
                   }
                   case 7u: {
-                    let v_290 = v_262.x;
-                    let v_291 = (((v_2.x - 0.5f) * v_260.z) / v_290);
-                    let v_292 = v_262.y;
-                    let v_293 = v_262.z;
-                    v_263 = ((v_261.xy + (vec2<f32>(((v_291 * v_292) - v_293), ((v_291 * v_293) + v_292)) * ((v_261.z * v_290) / max(((v_2.y - v_261.w) * v_260.w), 0.00000099999999747524f)))) / v_30);
+                    let v_322 = v_294.x;
+                    let v_323 = (((v_2.x - 0.5f) * v_292.z) / v_322);
+                    let v_324 = v_294.y;
+                    let v_325 = v_294.z;
+                    v_295 = ((v_293.xy + (vec2<f32>(((v_323 * v_324) - v_325), ((v_323 * v_325) + v_324)) * ((v_293.z * v_322) / max(((v_2.y - v_293.w) * v_292.w), 0.00000099999999747524f)))) / v_62);
                   }
                 }
-                v_251 = v_263;
+                v_283 = v_295;
               }
-              let v_294 = v_251;
-              if (select(true, v_249, !((v_28 == 2u)))) {
-                var v_295 : vec4<f32>;
+              let v_326 = v_283;
+              if (select(true, v_281, !((v_60 == 2u)))) {
+                var v_327 : vec4<f32>;
                 switch(0u) {
                   default: {
-                    let v_296 = (fract(v_294) * v_30);
+                    let v_328 = (fract(v_326) * v_62);
                     if ((ClipOptions.effect[0i].y == 0.0f)) {
-                      let v_297 = mix(v_5.xy, v_5.zw, fract(((floor(v_296) + vec2<f32>(0.5f)) / v_30)));
-                      var v_298 : vec4<f32>;
+                      let v_329 = mix(v_5.xy, v_5.zw, fract(((floor(v_328) + vec2<f32>(0.5f)) / v_62)));
+                      var v_330 : vec4<f32>;
                       switch(v_4) {
                         default: {
-                          v_298 = textureSampleLevel(texture3_image, texture3_sampler, v_297, 0.0f);
+                          v_330 = textureSampleLevel(texture3_image, texture3_sampler, v_329, 0.0f);
                         }
                         case 0u: {
-                          v_298 = textureSampleLevel(texture0_image, texture0_sampler, v_297, 0.0f);
+                          v_330 = textureSampleLevel(texture0_image, texture0_sampler, v_329, 0.0f);
                         }
                         case 1u: {
-                          v_298 = textureSampleLevel(texture1_image, texture1_sampler, v_297, 0.0f);
+                          v_330 = textureSampleLevel(texture1_image, texture1_sampler, v_329, 0.0f);
                         }
                         case 2u: {
-                          v_298 = textureSampleLevel(texture2_image, texture2_sampler, v_297, 0.0f);
+                          v_330 = textureSampleLevel(texture2_image, texture2_sampler, v_329, 0.0f);
                         }
                       }
-                      v_295 = v_298;
+                      v_327 = v_330;
                       break;
                     }
-                    let v_299 = (v_296 - vec2<f32>(0.5f));
-                    let v_300 = floor(v_299);
-                    let v_301 = fract(v_299);
-                    let v_302 = v_5.xy;
-                    let v_303 = v_5.zw;
-                    let v_304 = mix(v_302, v_303, fract(((v_300 + vec2<f32>(0.5f)) / v_30)));
-                    var v_305 : vec4<f32>;
+                    let v_331 = (v_328 - vec2<f32>(0.5f));
+                    let v_332 = floor(v_331);
+                    let v_333 = fract(v_331);
+                    let v_334 = v_5.xy;
+                    let v_335 = v_5.zw;
+                    let v_336 = mix(v_334, v_335, fract(((v_332 + vec2<f32>(0.5f)) / v_62)));
+                    var v_337 : vec4<f32>;
                     switch(v_4) {
                       default: {
-                        v_305 = textureSampleLevel(texture3_image, texture3_sampler, v_304, 0.0f);
+                        v_337 = textureSampleLevel(texture3_image, texture3_sampler, v_336, 0.0f);
                       }
                       case 0u: {
-                        v_305 = textureSampleLevel(texture0_image, texture0_sampler, v_304, 0.0f);
+                        v_337 = textureSampleLevel(texture0_image, texture0_sampler, v_336, 0.0f);
                       }
                       case 1u: {
-                        v_305 = textureSampleLevel(texture1_image, texture1_sampler, v_304, 0.0f);
+                        v_337 = textureSampleLevel(texture1_image, texture1_sampler, v_336, 0.0f);
                       }
                       case 2u: {
-                        v_305 = textureSampleLevel(texture2_image, texture2_sampler, v_304, 0.0f);
+                        v_337 = textureSampleLevel(texture2_image, texture2_sampler, v_336, 0.0f);
                       }
                     }
-                    let v_306 = v_305;
-                    let v_307 = mix(v_302, v_303, fract(((v_300 + vec2<f32>(1.5f, 0.5f)) / v_30)));
-                    var v_308 : vec4<f32>;
+                    let v_338 = v_337;
+                    let v_339 = mix(v_334, v_335, fract(((v_332 + vec2<f32>(1.5f, 0.5f)) / v_62)));
+                    var v_340 : vec4<f32>;
                     switch(v_4) {
                       default: {
-                        v_308 = textureSampleLevel(texture3_image, texture3_sampler, v_307, 0.0f);
+                        v_340 = textureSampleLevel(texture3_image, texture3_sampler, v_339, 0.0f);
                       }
                       case 0u: {
-                        v_308 = textureSampleLevel(texture0_image, texture0_sampler, v_307, 0.0f);
+                        v_340 = textureSampleLevel(texture0_image, texture0_sampler, v_339, 0.0f);
                       }
                       case 1u: {
-                        v_308 = textureSampleLevel(texture1_image, texture1_sampler, v_307, 0.0f);
+                        v_340 = textureSampleLevel(texture1_image, texture1_sampler, v_339, 0.0f);
                       }
                       case 2u: {
-                        v_308 = textureSampleLevel(texture2_image, texture2_sampler, v_307, 0.0f);
+                        v_340 = textureSampleLevel(texture2_image, texture2_sampler, v_339, 0.0f);
                       }
                     }
-                    let v_309 = v_308;
-                    let v_310 = mix(v_302, v_303, fract(((v_300 + vec2<f32>(0.5f, 1.5f)) / v_30)));
-                    var v_311 : vec4<f32>;
+                    let v_341 = v_340;
+                    let v_342 = mix(v_334, v_335, fract(((v_332 + vec2<f32>(0.5f, 1.5f)) / v_62)));
+                    var v_343 : vec4<f32>;
                     switch(v_4) {
                       default: {
-                        v_311 = textureSampleLevel(texture3_image, texture3_sampler, v_310, 0.0f);
+                        v_343 = textureSampleLevel(texture3_image, texture3_sampler, v_342, 0.0f);
                       }
                       case 0u: {
-                        v_311 = textureSampleLevel(texture0_image, texture0_sampler, v_310, 0.0f);
+                        v_343 = textureSampleLevel(texture0_image, texture0_sampler, v_342, 0.0f);
                       }
                       case 1u: {
-                        v_311 = textureSampleLevel(texture1_image, texture1_sampler, v_310, 0.0f);
+                        v_343 = textureSampleLevel(texture1_image, texture1_sampler, v_342, 0.0f);
                       }
                       case 2u: {
-                        v_311 = textureSampleLevel(texture2_image, texture2_sampler, v_310, 0.0f);
+                        v_343 = textureSampleLevel(texture2_image, texture2_sampler, v_342, 0.0f);
                       }
                     }
-                    let v_312 = v_311;
-                    let v_313 = mix(v_302, v_303, fract(((v_300 + vec2<f32>(1.5f)) / v_30)));
-                    var v_314 : vec4<f32>;
+                    let v_344 = v_343;
+                    let v_345 = mix(v_334, v_335, fract(((v_332 + vec2<f32>(1.5f)) / v_62)));
+                    var v_346 : vec4<f32>;
                     switch(v_4) {
                       default: {
-                        v_314 = textureSampleLevel(texture3_image, texture3_sampler, v_313, 0.0f);
+                        v_346 = textureSampleLevel(texture3_image, texture3_sampler, v_345, 0.0f);
                       }
                       case 0u: {
-                        v_314 = textureSampleLevel(texture0_image, texture0_sampler, v_313, 0.0f);
+                        v_346 = textureSampleLevel(texture0_image, texture0_sampler, v_345, 0.0f);
                       }
                       case 1u: {
-                        v_314 = textureSampleLevel(texture1_image, texture1_sampler, v_313, 0.0f);
+                        v_346 = textureSampleLevel(texture1_image, texture1_sampler, v_345, 0.0f);
                       }
                       case 2u: {
-                        v_314 = textureSampleLevel(texture2_image, texture2_sampler, v_313, 0.0f);
+                        v_346 = textureSampleLevel(texture2_image, texture2_sampler, v_345, 0.0f);
                       }
                     }
-                    let v_315 = v_314;
-                    let v_316 = v_301.x;
-                    let v_317 = vec4<f32>(v_316, v_316, v_316, v_316);
-                    let v_318 = v_301.y;
-                    v_295 = mix(mix(v_306, v_309, v_317), mix(v_312, v_315, v_317), vec4<f32>(v_318, v_318, v_318, v_318));
+                    let v_347 = v_346;
+                    let v_348 = v_333.x;
+                    let v_349 = vec4<f32>(v_348, v_348, v_348, v_348);
+                    let v_350 = v_333.y;
+                    v_327 = mix(mix(v_338, v_341, v_349), mix(v_344, v_347, v_349), vec4<f32>(v_350, v_350, v_350, v_350));
                   }
                 }
-                v_27 = v_295;
+                v_59 = v_327;
                 break;
               }
-              var v_319 : bool;
-              if (!(any((v_294 < vec2<f32>())))) {
-                v_319 = any((v_294 > vec2<f32>(1.0f)));
+              var v_351 : bool;
+              if (!(any((v_326 < vec2<f32>())))) {
+                v_351 = any((v_326 > vec2<f32>(1.0f)));
               } else {
-                v_319 = true;
+                v_351 = true;
               }
-              if (v_319) {
-                v_27 = vec4<f32>();
+              if (v_351) {
+                v_59 = vec4<f32>();
                 break;
               }
-              let v_320 = (vec2<f32>(0.5f) / v_30);
-              let v_321 = mix(v_5.xy, v_5.zw, clamp(v_294, v_320, (vec2<f32>(1.0f) - v_320)));
-              var v_322 : vec4<f32>;
+              let v_352 = (vec2<f32>(0.5f) / v_62);
+              let v_353 = mix(v_5.xy, v_5.zw, clamp(v_326, v_352, (vec2<f32>(1.0f) - v_352)));
+              var v_354 : vec4<f32>;
               switch(v_4) {
                 default: {
-                  v_322 = textureSampleLevel(texture3_image, texture3_sampler, v_321, 0.0f);
+                  v_354 = textureSampleLevel(texture3_image, texture3_sampler, v_353, 0.0f);
                 }
                 case 0u: {
-                  v_322 = textureSampleLevel(texture0_image, texture0_sampler, v_321, 0.0f);
+                  v_354 = textureSampleLevel(texture0_image, texture0_sampler, v_353, 0.0f);
                 }
                 case 1u: {
-                  v_322 = textureSampleLevel(texture1_image, texture1_sampler, v_321, 0.0f);
+                  v_354 = textureSampleLevel(texture1_image, texture1_sampler, v_353, 0.0f);
                 }
                 case 2u: {
-                  v_322 = textureSampleLevel(texture2_image, texture2_sampler, v_321, 0.0f);
+                  v_354 = textureSampleLevel(texture2_image, texture2_sampler, v_353, 0.0f);
                 }
               }
-              v_27 = v_322;
+              v_59 = v_354;
             }
           }
-          v_26 = v_27;
+          v_58 = v_59;
         } else {
-          let v_323 = clamp(v_2, v_5.xy, v_5.zw);
-          var v_324 : vec4<f32>;
-          switch(v_4) {
+          let v_355 = clamp(v_2, v_5.xy, v_5.zw);
+          var v_356 : vec4<f32>;
+          switch((v_4 & 3u)) {
             default: {
-              v_324 = textureSampleLevel(texture3_image, texture3_sampler, v_323, 0.0f);
+              v_356 = textureSampleLevel(texture3_image, texture3_sampler, v_355, 0.0f);
             }
             case 0u: {
-              v_324 = textureSampleLevel(texture0_image, texture0_sampler, v_323, 0.0f);
+              v_356 = textureSampleLevel(texture0_image, texture0_sampler, v_355, 0.0f);
             }
             case 1u: {
-              v_324 = textureSampleLevel(texture1_image, texture1_sampler, v_323, 0.0f);
+              v_356 = textureSampleLevel(texture1_image, texture1_sampler, v_355, 0.0f);
             }
             case 2u: {
-              v_324 = textureSampleLevel(texture2_image, texture2_sampler, v_323, 0.0f);
+              v_356 = textureSampleLevel(texture2_image, texture2_sampler, v_355, 0.0f);
             }
           }
-          v_26 = v_324;
+          v_58 = v_356;
         }
-        v_10 = v_26;
+        let v_357 = v_58;
+        var v_358 : vec4<f32>;
+        if ((v_4 >= 16u)) {
+          let v_359 = v_357.w;
+          let v_360 = (128.0f * v_359);
+          let v_361 = ((v_357.xyz * 255.0f) - vec3<f32>(v_360, v_360, v_360));
+          var v_362 : vec3<f32>;
+          if ((dot(v_361, v_361) < 0.25f)) {
+            v_362 = vec3<f32>(0.0f, 0.0f, 1.0f);
+          } else {
+            v_362 = normalize(v_361);
+          }
+          let v_363 = v_362;
+          var v_364 : vec3<f32>;
+          if (((v_4 & 4u) != 0u)) {
+            var v_365 : vec3<f32> = v_363;
+            v_365.x = -(v_363.x);
+            v_364 = v_365;
+          } else {
+            v_364 = v_363;
+          }
+          let v_366 = v_364;
+          var v_367 : vec3<f32>;
+          if (((v_4 & 8u) != 0u)) {
+            var v_368 : vec3<f32> = v_366;
+            v_368.y = -(v_366.y);
+            v_367 = v_368;
+          } else {
+            v_367 = v_366;
+          }
+          let v_369 = v_367;
+          let v_370 = v_369.x;
+          let v_371 = v_7.x;
+          let v_372 = v_369.y;
+          let v_373 = v_7.y;
+          let v_374 = (((vec3<f32>(vec2<f32>(((v_370 * v_371) - (v_372 * v_373)), ((v_370 * v_373) + (v_372 * v_371))).xy, v_369.z) * 127.0f) + vec3<f32>(128.0f)) * (v_359 * 0.0039215688593685627f));
+          v_358 = vec4<f32>(v_374.x, v_374.y, v_374.z, v_359);
+        } else {
+          v_358 = v_357;
+        }
+        v_13 = v_358;
       }
-      let v_325 = v_10;
-      var v_326 : vec4<f32>;
-      if ((v_6 > 0.0f)) {
-        let v_327 = smoothstep((0.50196081399917602539f - v_6), (0.50196081399917602539f + v_6), v_325.w);
-        v_326 = vec4<f32>(v_327, v_327, v_327, v_327);
+      let v_375 = v_13;
+      var v_376 : bool;
+      if (!(v_12)) {
+        v_376 = (v_6 > 0.0f);
       } else {
-        v_326 = v_325;
+        v_376 = false;
       }
-      let v_328 = v_326;
-      let v_329 = (v_1.xy * ClipOptions.clip_options.xy);
-      var v_330 : f32;
+      var v_377 : vec4<f32>;
+      if (v_376) {
+        let v_378 = smoothstep((0.50196081399917602539f - v_6), (0.50196081399917602539f + v_6), v_375.w);
+        v_377 = vec4<f32>(v_378, v_378, v_378, v_378);
+      } else {
+        v_377 = v_375;
+      }
+      let v_379 = v_377;
+      var v_380 : f32;
       if ((ClipOptions.clip_options.z > 0.0f)) {
-        v_330 = textureSampleLevel(clip_texture_image, clip_texture_sampler, v_329, 0.0f).w;
+        v_380 = textureSampleLevel(clip_texture_image, clip_texture_sampler, v_10, 0.0f).w;
       } else {
-        v_330 = 1.0f;
+        v_380 = 1.0f;
       }
-      let v_331 = v_330;
-      let v_332 = ((v_328 * v_3) * v_331);
-      let v_333 = u32(ClipOptions.clip_options.w);
-      if ((v_333 < 3u)) {
-        v_8 = v_332;
+      let v_381 = v_380;
+      let v_382 = ((v_379 * v_3) * v_381);
+      let v_383 = u32(ClipOptions.clip_options.w);
+      if ((v_383 < 3u)) {
+        v_9 = v_382;
         break;
       }
-      let v_334 = textureSampleLevel(backdrop_texture_image, backdrop_texture_sampler, v_329, 0.0f);
-      if ((v_333 == 3u)) {
-        var v_335 : bool;
-        if (v_9) {
-          v_335 = (v_328.w == 0.0f);
+      let v_384 = textureSampleLevel(backdrop_texture_image, backdrop_texture_sampler, v_10, 0.0f);
+      if ((v_383 == 3u)) {
+        var v_385 : bool;
+        if (v_12) {
+          v_385 = (v_379.w == 0.0f);
         } else {
-          v_335 = false;
+          v_385 = false;
         }
-        if (v_335) {
-          v_8 = v_334;
+        if (v_385) {
+          v_9 = v_384;
           break;
         }
-        v_8 = (v_332 + (v_334 * (1.0f - v_331)));
+        v_9 = (v_382 + (v_384 * (1.0f - v_381)));
         break;
       }
-      let v_336 = v_334.xyz;
-      let v_337 = v_334.w;
-      let v_338 = max(v_337, 0.00000099999999747524f);
-      let v_339 = (v_336 / vec3<f32>(v_338, v_338, v_338));
-      let v_340 = v_332.xyz;
-      let v_341 = v_332.w;
-      let v_342 = max(v_341, 0.00000099999999747524f);
-      let v_343 = (v_340 / vec3<f32>(v_342, v_342, v_342));
-      var v_344 : vec3<f32>;
-      switch(v_333) {
+      let v_386 = v_384.xyz;
+      let v_387 = v_384.w;
+      let v_388 = max(v_387, 0.00000099999999747524f);
+      let v_389 = (v_386 / vec3<f32>(v_388, v_388, v_388));
+      let v_390 = v_382.xyz;
+      let v_391 = v_382.w;
+      let v_392 = max(v_391, 0.00000099999999747524f);
+      let v_393 = (v_390 / vec3<f32>(v_392, v_392, v_392));
+      var v_394 : vec3<f32>;
+      switch(v_383) {
         default: {
-          v_344 = mix(((v_339 * 2.0f) * v_343), (vec3<f32>(1.0f) - (((vec3<f32>(1.0f) - v_339) * 2.0f) * (vec3<f32>(1.0f) - v_343))), step(vec3<f32>(0.5f), v_339));
+          v_394 = mix(((v_389 * 2.0f) * v_393), (vec3<f32>(1.0f) - (((vec3<f32>(1.0f) - v_389) * 2.0f) * (vec3<f32>(1.0f) - v_393))), step(vec3<f32>(0.5f), v_389));
         }
         case 4u: {
-          v_344 = (v_339 * v_343);
+          v_394 = (v_389 * v_393);
         }
         case 5u: {
-          v_344 = clamp((v_339 + v_343), vec3<f32>(), vec3<f32>(1.0f));
+          v_394 = clamp((v_389 + v_393), vec3<f32>(), vec3<f32>(1.0f));
         }
         case 6u: {
-          v_344 = clamp((v_339 - v_343), vec3<f32>(), vec3<f32>(1.0f));
+          v_394 = clamp((v_389 - v_393), vec3<f32>(), vec3<f32>(1.0f));
         }
         case 7u: {
-          v_344 = min(v_339, v_343);
+          v_394 = min(v_389, v_393);
         }
         case 8u: {
-          v_344 = max(v_339, v_343);
+          v_394 = max(v_389, v_393);
         }
         case 9u: {
-          v_344 = abs((v_339 - v_343));
+          v_394 = abs((v_389 - v_393));
         }
       }
-      let v_345 = (1.0f - v_341);
-      let v_346 = (((v_340 * (1.0f - v_337)) + (v_336 * v_345)) + ((v_344 * v_341) * v_337));
-      v_8 = vec4<f32>(v_346.x, v_346.y, v_346.z, (v_341 + (v_337 * v_345)));
+      let v_395 = (1.0f - v_391);
+      let v_396 = (((v_390 * (1.0f - v_387)) + (v_386 * v_395)) + ((v_394 * v_391) * v_387));
+      v_9 = vec4<f32>(v_396.x, v_396.y, v_396.z, (v_391 + (v_387 * v_395)));
     }
   }
-  v = v_8;
+  v = v_9;
 }
 
 @fragment
-fn draw_fragment(@builtin(position) v_347 : vec4<f32>, @location(0u) v_348 : vec2<f32>, @location(1u) v_349 : vec4<f32>, @location(2u) @interpolate(flat) v_350 : u32, @location(3u) @interpolate(flat) v_351 : vec4<f32>, @location(4u) @interpolate(flat) v_352 : f32) -> @location(0u) vec4<f32> {
-  draw_fragment_inner(v_347, v_348, v_349, v_350, v_351, v_352);
+fn draw_fragment(@builtin(position) v_397 : vec4<f32>, @location(0u) v_398 : vec2<f32>, @location(1u) v_399 : vec4<f32>, @location(2u) @interpolate(flat) v_400 : u32, @location(3u) @interpolate(flat) v_401 : vec4<f32>, @location(4u) @interpolate(flat) v_402 : f32, @location(5u) @interpolate(flat) v_403 : vec2<f32>) -> @location(0u) vec4<f32> {
+  draw_fragment_inner(v_397, v_398, v_399, v_400, v_401, v_402, v_403);
   return v;
 }

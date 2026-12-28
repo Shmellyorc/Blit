@@ -987,6 +987,18 @@ static const char *sprite_points(const Graphics *graphics, const RenderSurface *
     return NULL;
 }
 
+// Drawing shader tags. Sampled lighting primitives keep the sampler slot
+// in their low two bits. The sprite geometry always has unit perspective
+// weight, so these tags can carry a rotation there without a larger vertex.
+enum { DRAW_LIGHT = 4, DRAW_SUN = 5, DRAW_LIT_POINT = 8, DRAW_LIT_SUN = 12,
+       DRAW_NORMAL = 16, NORMAL_FLIP_X = 4, NORMAL_FLIP_Y = 8 };
+_Static_assert(GPU_DRAW_SOURCES == 4, "lighting tags must match the drawing shaders");
+
+static float drawing_angle(double degrees)
+{
+    return (float)(fmod(degrees, 360) * (3.14159265358979323846 / 180));
+}
+
 static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface, GpuTexture *texture,
                                int texture_width, int texture_height, Rect source, bool rotated,
                                const SpriteDraw *options, Vec2 crop, const Vec2 points[4])
@@ -1033,7 +1045,14 @@ static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface,
     if (failure) {
         return failure;
     }
+    if (options->normal) {
+        slot |= DRAW_NORMAL;
+        if (options->scale.x < 0) slot |= NORMAL_FLIP_X;
+        if (options->scale.y < 0) slot |= NORMAL_FLIP_Y;
+    }
+    float angle = options->normal ? drawing_angle(options->rotation) : 1;
     for (size_t i = 0; i < 4; ++i) {
+        vertices[i].weight = angle;
         vertices[i].source = slot;
         memcpy(vertices[i].bounds, bounds, sizeof bounds);
     }
@@ -1544,6 +1563,52 @@ Vec2 graphics_source_size(TextureSource source)
     return (Vec2){view.width, view.height};
 }
 
+static const char *reserve_light(Graphics *graphics, RenderSurface *surface, Canvas *normals, uint32_t *slot)
+{
+    const char *failure = ensure_surface(graphics, surface);
+    TextureInput input = {0};
+    if (!failure && normals) failure = texture_input(graphics, (TextureSource){.canvas = normals}, &input);
+    if (failure) return failure;
+    return reserve_batch(graphics, 6, input.texture, normals && graphics_target_linear(graphics), slot);
+}
+
+static const char *submit_light(Graphics *graphics, RenderSurface *surface, const GpuVertex vertices[4])
+{
+    GpuVertex quad[] = {vertices[0], vertices[1], vertices[2], vertices[0], vertices[2], vertices[3]};
+    memcpy(graphics->vertices + graphics->vertex_count, quad, sizeof quad);
+    graphics->vertex_count += 6;
+    return finish_draw(graphics, surface);
+}
+
+const char *graphics_draw_sun(Graphics *graphics, double direction, double elevation,
+                              uint32_t color, double intensity, Canvas *normals)
+{
+    if (!isfinite(direction)) return "direction must be finite";
+    if (!(elevation >= 0 && elevation <= 90)) return "elevation must be between 0 and 90";
+    if (!(intensity >= 0 && intensity <= 64)) return "intensity must be between 0 and 64";
+    RenderSurface *surface = drawing_surface(graphics);
+    if (!surface) return no_window;
+    const char *failure = texture_source_error(graphics, (TextureSource){.canvas = normals});
+    if (failure || !intensity || !(color & 255)) return failure;
+    uint32_t slot;
+    failure = reserve_light(graphics, surface, normals, &slot);
+    if (failure) return failure;
+    // Sunlight covers the target. Its direction and stored normals are in
+    // world space, independent of the view used to position the sprites.
+    double azimuth = fmod(direction, 360) * (3.14159265358979323846 / 180);
+    double pitch = elevation * (3.14159265358979323846 / 180);
+    float profile[] = {(float)(cos(azimuth) * cos(pitch)), (float)(sin(azimuth) * cos(pitch)),
+                       (float)sin(pitch), (float)intensity};
+    GpuVertex vertices[4];
+    for (size_t i = 0; i < 4; ++i) {
+        Vec2 corner = {i == 1 || i == 2, i >= 2};
+        vertices[i] = gpu_vertex(corner, 0, 0, 1, 1, color);
+        vertices[i].source = normals ? DRAW_LIT_SUN | slot : DRAW_SUN;
+        memcpy(vertices[i].bounds, profile, sizeof profile);
+    }
+    return submit_light(graphics, surface, vertices);
+}
+
 const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
 {
     if (!(fabs(light->center.x) <= 1e9 && fabs(light->center.y) <= 1e9)) {
@@ -1558,6 +1623,11 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
 
     RenderSurface *surface = drawing_surface(graphics);
     if (!surface) return no_window;
+    if (light->normals) {
+        if (!(light->height > 0 && light->height <= 1e6)) return "height must be positive and at most 1000000";
+        const char *error = texture_source_error(graphics, (TextureSource){.canvas = light->normals});
+        if (error) return error;
+    }
     if (!light->radius || !light->intensity || !light->spread || !(light->color & 255)) return NULL;
 
     // Use the sprite transform so the beam rotates and scales with its camera.
@@ -1570,14 +1640,13 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
     bool visible;
     const char *failure = sprite_points(graphics, surface, (Vec2){2, 2}, &placement, (Vec2){0}, corners, &visible);
     if (failure || !visible) return failure;
-    failure = ensure_surface(graphics, surface);
     uint32_t slot;
-    if (!failure) failure = reserve_batch(graphics, 6, NULL, false, &slot);
+    failure = reserve_light(graphics, surface, light->normals, &slot);
     if (failure) return failure;
 
-    // Tag 4 is outside the four sampler slots. Keep one profile per quad in
-    // the flat bounds attribute, without breaking a batch between lights.
-    _Static_assert(GPU_DRAW_SOURCES == 4, "light tag must match the drawing shaders");
+    // Keep one profile per quad without breaking a batch between lights.
+    float angle = drawing_angle(placement.rotation);
+    float height = (float)fmax(1e-8, fmin(light->height / light->radius, 1e8));
     double half_angle = light->spread * (3.14159265358979323846 / 360);
     float outer = cone ? (float)cos(half_angle) : -2;
     float inner = cone ? (float)cos(half_angle * (1 - light->softness)) : -2;
@@ -1585,17 +1654,18 @@ const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
     for (size_t i = 0; i < 4; ++i) {
         float x = i == 1 || i == 2 ? 1 : -1, y = i >= 2 ? 1 : -1;
         GpuVertex vertex = gpu_vertex(corners[i], x, y, surface->width, surface->height, light->color);
-        vertex.source = GPU_DRAW_SOURCES;
+        vertex.source = light->normals ? DRAW_LIT_POINT | slot : DRAW_LIGHT;
+        if (light->normals) {
+            vertex.weight = angle;
+            vertex.distance_smoothing = height;
+        }
         vertex.bounds[0] = (float)light->falloff;
         vertex.bounds[1] = (float)light->intensity;
         vertex.bounds[2] = outer;
         vertex.bounds[3] = inner;
         vertices[i] = vertex;
     }
-    GpuVertex quad[] = {vertices[0], vertices[1], vertices[2], vertices[0], vertices[2], vertices[3]};
-    memcpy(graphics->vertices + graphics->vertex_count, quad, sizeof quad);
-    graphics->vertex_count += 6;
-    return finish_draw(graphics, surface);
+    return submit_light(graphics, surface, vertices);
 }
 
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, BlurOptions options)

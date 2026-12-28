@@ -17,6 +17,10 @@ core.remove.index Supply an index or a named value to remove.
 core.find.value Supply a value or a named predicate callback.
 core.get.fallback Without a fallback, a missing ordinary dictionary key returns nil. An unknown named-dictionary field or out-of-range array or string index is an error.
 draw.blit.region Omit to draw the entire source.
+blit.normal.region Omit to draw the entire source.
+blit.light.normals Omit for unshaded radial or cone falloff.
+blit.light.height Defaults to half the radius with a normal canvas.
+blit.sun.normals Omit for a flat surface.
 draw.text.visible Omit to display the entire caption.
 grid.output Omit to allocate a new owned array.
 input.context Defaults to "gameplay".

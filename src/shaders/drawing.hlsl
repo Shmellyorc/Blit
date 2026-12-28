@@ -17,6 +17,7 @@ struct VertexOutput
     nointerpolation uint source : TEXCOORD2;
     nointerpolation float4 bounds : TEXCOORD3;
     nointerpolation float distance_smoothing : TEXCOORD4;
+    nointerpolation float2 axis : TEXCOORD5;
 };
 
 #ifdef BLIT_WEBGL
@@ -29,7 +30,9 @@ cbuffer WebViewport : register(b0, space1)
 VertexOutput draw_vertex(VertexInput input)
 {
     VertexOutput result;
-    result.position = float4(input.position * input.weight, 0.0, input.weight);
+    float weight = input.source >= 8u ? 1.0f : input.weight;
+    result.position = float4(input.position * weight, 0.0, weight);
+    result.axis = input.source >= 8u ? float2(cos(input.weight), sin(input.weight)) : float2(1, 0);
 #ifdef BLIT_WEBGL
     result.position.y *= viewport_transform.x;
 #endif
@@ -164,19 +167,23 @@ float3 blend_colors(uint mode, float3 backdrop, float3 source)
 
 float4 draw_fragment(VertexOutput input) : SV_Target0
 {
+    float2 target_uv = input.position.xy * clip_options.xy;
     float4 sample_color;
-    if (input.source == 4) {
-        sample_color = light_coverage(input.uv, input.bounds);
+    bool lighting = input.source >= 4u && input.source < 16u;
+    if (lighting) {
+        float4 normals = float4(0, 0, 0, 0);
+        if (input.source >= 8u) normals = sample_page(input.source & 3u, target_uv);
+        sample_color = light_color(input.source, normals, input.uv, input.bounds, input.axis, input.distance_smoothing);
     } else {
         sample_color = effect[0].x > 0 ? mapped_color(input) :
-                       sample_page(input.source, clamp(input.uv, input.bounds.xy, input.bounds.zw));
+                       sample_page(input.source & 3u, clamp(input.uv, input.bounds.xy, input.bounds.zw));
+        if (input.source >= 16u) sample_color = write_normal(sample_color, input.source, input.axis);
     }
-    if (input.distance_smoothing > 0.0) {
+    if (!lighting && input.distance_smoothing > 0.0) {
         const float edge = 128.0 / 255.0;
         float coverage = smoothstep(edge - input.distance_smoothing, edge + input.distance_smoothing, sample_color.a);
         sample_color = coverage.xxxx;
     }
-    float2 target_uv = input.position.xy * clip_options.xy;
     float mask = clip_options.z > 0.0 ? clip_texture.SampleLevel(clip_sampler, target_uv, 0.0).a : 1.0;
     float4 source = sample_color * input.color * mask;
     uint mode = (uint)clip_options.w;
@@ -185,7 +192,7 @@ float4 draw_fragment(VertexOutput input) : SV_Target0
     }
     float4 backdrop = backdrop_texture.SampleLevel(backdrop_sampler, target_uv, 0.0);
     if (mode == 3) {
-        if (input.source == 4 && sample_color.a == 0.0f) return backdrop;
+        if (lighting && sample_color.a == 0.0f) return backdrop;
         return source + backdrop * (1.0 - mask);
     }
     float3 blended = blend_colors(mode, backdrop.rgb / max(backdrop.a, 1e-6), source.rgb / max(source.a, 1e-6));

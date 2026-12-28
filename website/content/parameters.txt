@@ -325,6 +325,19 @@ blit.light.falloff Radial exponent from 0 through 64. Use 0 for an even disc or 
 blit.light.direction Clockwise angle in degrees from the right. Defaults to 0.
 blit.light.spread Full cone angle in degrees from 0 through 360. Defaults to a circular light.
 blit.light.softness Fraction of each half of the beam to soften, from 0 through 1. Defaults to 0.
+blit.light.normals Optional canvas of world-space surface normals aligned with the drawing target.
+blit.light.height Height above the surface in logical units, positive and at most 1000000. Requires normals.
+blit.sun.direction Clockwise angle in degrees from right toward the sun.
+blit.sun.elevation Degrees above the horizon, from 0 to 90. Defaults to 45.
+blit.sun.color Sunlight tint and opacity. Defaults to opaque white.
+blit.sun.intensity Brightness multiplier from 0 through 64. Defaults to 1.
+blit.sun.normals Optional canvas of world-space surface normals.
+blit.normal.source Normal map from an image, canvas or animation instance.
+blit.normal.position Place the pivot at a position, or supply a rectangle to size the selected region.
+blit.normal.region Optional rectangle inside the source.
+blit.normal.scale Horizontal and vertical scale. A negative component also reflects the matching normal axis.
+blit.normal.rotation Clockwise rotation of the sprite and its normals in degrees.
+blit.normal.origin Pivot relative to the selected region.
 blit.lightmap.map Lighting image, canvas or animation. White keeps the original color. Transparent areas provide no light.
 blit.lightmap.map_linear Blend neighboring lightmap samples. Defaults to true.
 blit.lightmap.strength Mix between original colors at 0 and the full lighting effect at 1. Defaults to 1.

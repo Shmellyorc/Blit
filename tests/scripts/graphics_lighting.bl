@@ -176,4 +176,104 @@ for i in count(messages) then
 end
 free(messages)
 free(field)
+
+// Pack a nonzero region with adjacent guard colors. Store world-space
+// normals, then mix lights and an ordinary sprite without a clip or mask.
+strip := image.create(3, 1, #ff00ff)
+image.set_pixel(strip, 1, 0, #ff8080)
+face := rect(1, 0, 1, 1)
+normals := canvas.create(8, 1, canvas.resolution.FIXED, window.filter.NEAREST)
+draw.target(normals)
+draw.clear(#8080ff)
+blit.normal(strip, vec2.ZERO, region = face)
+blit.normal(strip, vec2(2, 0), face, rotation = 90)
+blit.normal(strip, vec2(3, 0), face, scale = vec2(-1, 1))
+blit.normal(strip, rect(3, 1, 1, 1), face, rotation = 270)
+draw.pixel(vec2(6, 0), #808080)
+blit.blend(blit.blend_mode.REPLACE)
+draw.pixel(vec2(7, 0), #00000000)
+blit.blend(blit.blend_mode.ALPHA)
+pixels = canvas.to_image(normals)
+assert(image.get_pixel(pixels, 0, 0) == #ff8080)
+assert(image.get_pixel(pixels, 1, 0) == #80ff80)
+assert(image.get_pixel(pixels, 2, 0) == #018080)
+assert(image.get_pixel(pixels, 3, 0) == #800180)
+free(pixels)
+output := canvas.create(8, 1, canvas.resolution.FIXED, window.filter.NEAREST)
+draw.target(output)
+draw.clear(#000000)
+blit.blend(blit.blend_mode.SCREEN)
+draw.blit(strip, vec2(7, 0), region = face)
+blit.sun(0, 0, #ff0000, normals = normals)
+blit.light(vec2(4.5, 0.5), 4, #00ff00, falloff = 0, normals = normals, height = 1)
+blit.sun(450, 0, #0000ff, normals = normals)
+blit.blend(blit.blend_mode.ALPHA)
+free(strip)
+pixels = canvas.to_image(output)
+assert(image.get_pixel(pixels, 0, 0) == #ff0000)
+assert(image.get_pixel(pixels, 1, 0) == #0000ff)
+assert(image.get_pixel(pixels, 2, 0) == #000000)
+assert(image.get_pixel(pixels, 3, 0) == #000000)
+assert(image.get_pixel(pixels, 4, 0) == #00ff00)
+assert(image.get_pixel(pixels, 5, 0) == #00b400)
+assert(image.get_pixel(pixels, 6, 0) == #007200)
+assert(image.get_pixel(pixels, 7, 0) == #ff8080)
+free(pixels)
+
+// A leftward beam points back toward a lamp on the right. Its cone
+// coordinates must not rotate the stored world-space direction.
+draw.clear(#000000)
+blit.light(vec2(3.5, 0.5), 6, falloff = 0, direction = 180, spread = 60, normals = normals)
+pixels = canvas.to_image(output)
+assert(image.get_pixel(pixels, 0, 0) == #b4b4b4)
+assert(image.get_pixel(pixels, 1, 0) == #000000)
+assert(image.get_pixel(pixels, 2, 0) == #000000)
+assert(image.get_pixel(pixels, 4, 0) == #000000)
+free(pixels)
+
+draw.clear(#000000)
+blit.sun(0, 90, #302010)
+blit.push_rect(rect(1, 0, 3, 1))
+blit.sun(90, 0, normals = normals)
+blit.pop_clip()
+pixels = canvas.to_image(output)
+assert(image.get_pixel(pixels, 0, 0) == #302010)
+assert(image.get_pixel(pixels, 1, 0) == #ffffff)
+assert(image.get_pixel(pixels, 2, 0) == #302010)
+free(pixels)
+
+draw.target(normals)
+draw.clear(#8080ff80)
+draw.target(output)
+draw.clear(#00000000)
+blit.sun(0, 30, intensity = 4, normals = normals)
+free(normals)
+pixels = canvas.to_image(output)
+assert(image.get_pixel(pixels, 1, 0) == #ffffff80)
+free(pixels)
+
+errors := ["sun: elevation must be between 0 and 90",
+           "sun: intensity must be between 0 and 64",
+           "light: height requires a normal canvas",
+           "light: height must be positive and at most 1000000",
+           "light: cannot sample the active drawing target",
+           "sun: cannot sample the active drawing target",
+           "normal: cannot sample the active drawing target"]
+for i in count(errors) then
+    try
+        if i == 0 then blit.sun(0, 91) end
+        if i == 1 then blit.sun(0, intensity = -1) end
+        if i == 2 then blit.light(vec2.ZERO, 1, height = 1) end
+        if i == 3 then blit.light(vec2.ZERO, 1, height = 0, normals = output) end
+        if i == 4 then blit.light(vec2.ZERO, 0, normals = output) end
+        if i == 5 then blit.sun(0, intensity = 0, normals = output) end
+        if i == 6 then blit.normal(output, vec2.ZERO) end
+        assert(false)
+    catch message
+        assert(message == "blit.{errors[i]}")
+    end
+end
+free(errors)
+draw.target(nil)
+free(output)
 print("graphics_lighting verified")

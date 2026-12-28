@@ -718,6 +718,11 @@ static const ParameterInfo light_parameters[] = {
     GAME_PARAMETER("center", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT), GAME_PARAMETER("color", TYPE_COLOR),
     GAME_PARAMETER("intensity", TYPE_FLOAT), GAME_PARAMETER("falloff", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FLOAT),
     GAME_PARAMETER("spread", TYPE_FLOAT), GAME_PARAMETER("softness", TYPE_FLOAT),
+    GAME_PARAMETER("normals", TYPE_CANVAS), GAME_PARAMETER("height", TYPE_FLOAT),
+};
+static const ParameterInfo sun_parameters[] = {
+    GAME_PARAMETER("direction", TYPE_FLOAT), GAME_PARAMETER("elevation", TYPE_FLOAT),
+    GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("intensity", TYPE_FLOAT), GAME_PARAMETER("normals", TYPE_CANVAS),
 };
 static const ParameterInfo lightmap_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("map", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT),
@@ -1987,7 +1992,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_NINEPATCH] = {TEXT("ninepatch"), ninepatch_parameters, 6, 6, TYPE_VOID},
     [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 2, 5, TYPE_VOID},
     [NATIVE_BLIT_DISTORT] = {TEXT("distort"), distort_parameters, 3, 3, TYPE_VOID},
-    [NATIVE_BLIT_LIGHT] = {TEXT("light"), light_parameters, 2, 8, TYPE_VOID},
+    [NATIVE_BLIT_LIGHT] = {TEXT("light"), light_parameters, 2, 10, TYPE_VOID},
+    [NATIVE_BLIT_NORMAL] = {TEXT("normal"), draw_blit_parameters, 2, 6, TYPE_VOID},
+    [NATIVE_BLIT_SUN] = {TEXT("sun"), sun_parameters, 1, 5, TYPE_VOID},
     [NATIVE_BLIT_LIGHTMAP] = {TEXT("lightmap"), lightmap_parameters, 3, 5, TYPE_VOID},
     [NATIVE_BLIT_DISPLACE] = {TEXT("displace"), displace_parameters, 4, 5, TYPE_VOID},
     [NATIVE_BLIT_MODE7] = {TEXT("mode7"), mode7_parameters, 4, 7, TYPE_VOID},
@@ -2480,7 +2487,8 @@ NativeId native_builtin_at(size_t index)
 bool native_draw_source_argument(NativeId id, uint32_t parameter)
 {
     if (parameter == 0) {
-        return id == NATIVE_DRAW_BLIT || id == NATIVE_BLIT_PUSH_MASK || id == NATIVE_BLIT_PATCH ||
+        return id == NATIVE_DRAW_BLIT || id == NATIVE_BLIT_NORMAL ||
+               id == NATIVE_BLIT_PUSH_MASK || id == NATIVE_BLIT_PATCH ||
                id == NATIVE_BLIT_GRADE || id == NATIVE_BLIT_GLOW || id == NATIVE_BLIT_LIGHTMAP ||
                (id >= NATIVE_BLIT_REPEAT && id <= NATIVE_BLIT_SHADOW);
     }
@@ -2565,7 +2573,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
         {NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_VALUE, NATIVE_TWEEN_VALUE},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GRADE, NATIVE_BLIT_GRADE},
-        {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GLOW, NATIVE_BLIT_LIGHT},
+        {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GLOW, NATIVE_BLIT_SUN},
         {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},
         {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
         {NATIVE_CAMERA_CREATE, NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS},

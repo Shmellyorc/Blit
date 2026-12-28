@@ -20,12 +20,15 @@ struct VertexOutput
     uint source [[flat]];
     float4 bounds [[flat]];
     float distance_smoothing [[flat]];
+    float2 axis [[flat]];
 };
 
 vertex VertexOutput draw_vertex(VertexInput input [[stage_in]])
 {
-    return {float4(input.position * input.weight, 0.0, input.weight), input.uv, input.color, input.source,
-            input.bounds, input.distance_smoothing};
+    float weight = input.source >= 8u ? 1.0f : input.weight;
+    float2 axis = input.source >= 8u ? float2(cos(input.weight), sin(input.weight)) : float2(1, 0);
+    return {float4(input.position * weight, 0.0, weight), input.uv, input.color, input.source,
+            input.bounds, input.distance_smoothing, axis};
 }
 
 #define MIX mix
@@ -141,26 +144,32 @@ fragment float4 draw_fragment(VertexOutput input [[stage_in]],
 {
     float4 sample_color;
     constant float4* effect = uniforms + 1;
-    if (input.source == 4) {
-        sample_color = light_coverage(input.uv, input.bounds);
+    float4 clip_options = uniforms[0];
+    float2 target_uv = input.position.xy * clip_options.xy;
+    bool lighting = input.source >= 4u && input.source < 16u;
+    if (input.source == 4u || input.source == 5u) {
+        sample_color = light_color(input.source, float4(0), input.uv, input.bounds, input.axis, input.distance_smoothing);
     } else if (effect[0].x > 0) {
         sample_color = mapped_color(input, texture0, sampler0, texture1, sampler1, effect);
     } else {
-        float2 uv = clamp(input.uv, input.bounds.xy, input.bounds.zw);
-        switch (input.source) {
+        float2 uv = lighting ? target_uv : clamp(input.uv, input.bounds.xy, input.bounds.zw);
+        switch (input.source & 3u) {
         case 0: sample_color = texture0.sample(sampler0, uv, level(0)); break;
         case 1: sample_color = texture1.sample(sampler1, uv, level(0)); break;
         case 2: sample_color = texture2.sample(sampler2, uv, level(0)); break;
         default: sample_color = texture3.sample(sampler3, uv, level(0)); break;
         }
+        if (lighting) {
+            sample_color = light_color(input.source, sample_color, input.uv, input.bounds, input.axis, input.distance_smoothing);
+        } else if (input.source >= 16u) {
+            sample_color = write_normal(sample_color, input.source, input.axis);
+        }
     }
-    if (input.distance_smoothing > 0.0) {
+    if (!lighting && input.distance_smoothing > 0.0) {
         const float edge = 128.0 / 255.0;
         sample_color = float4(smoothstep(edge - input.distance_smoothing, edge + input.distance_smoothing,
                                          sample_color.a));
     }
-    float4 clip_options = uniforms[0];
-    float2 target_uv = input.position.xy * clip_options.xy;
     float mask = clip_options.z > 0.0 ? clip_texture.sample(clip_sampler, target_uv, level(0)).a : 1.0;
     float4 source = sample_color * input.color * mask;
     uint mode = uint(clip_options.w);
@@ -169,7 +178,7 @@ fragment float4 draw_fragment(VertexOutput input [[stage_in]],
     }
     float4 backdrop = backdrop_texture.sample(backdrop_sampler, target_uv, level(0));
     if (mode == 3) {
-        if (input.source == 4 && sample_color.a == 0.0f) return backdrop;
+        if (lighting && sample_color.a == 0.0f) return backdrop;
         return source + backdrop * (1.0 - mask);
     }
     float3 blended = blend_colors(mode, backdrop.rgb / max(backdrop.a, 1e-6f), source.rgb / max(source.a, 1e-6f));

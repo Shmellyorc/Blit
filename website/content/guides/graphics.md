@@ -744,6 +744,92 @@ Reuse both canvases. For a level with baked lighting, draw its lightmap
 over the ambient color before adding moving lights. Group lights that
 share a clip under `SCREEN` so they can draw in one batch.
 
+### Light a rotating sprite
+
+This example builds a small metal plate from a color image and a matching
+normal map. The four bevels face different directions. As the plate turns,
+a low sun catches its edges and a blue lamp sweeps past it.
+
+```blit
+import blit
+import canvas
+import draw
+import image
+import math
+import window
+
+window.create(320, 180, "Turning metal")
+world := canvas.create(320, 180, canvas.resolution.FIXED)
+normals := canvas.create(320, 180, canvas.resolution.FIXED)
+lights := canvas.create(320, 180, canvas.resolution.FIXED)
+plate := image.create(72, 44, #cfdeec)
+relief := image.create(72, 44, #8080ff)
+for y in 44 then
+    for x in 72 then
+        if x < 5 then
+            image.set_pixel(relief, x, y, #2680da)
+        else if x >= 67 then
+            image.set_pixel(relief, x, y, #da80da)
+        else if y < 5 then
+            image.set_pixel(relief, x, y, #8026da)
+        else if y >= 39 then
+            image.set_pixel(relief, x, y, #80dada)
+        end
+    end
+end
+
+seconds := 0.0
+center := vec2(160, 90)
+pivot := vec2(36, 22)
+
+fn update(dt : number)
+    seconds += dt
+end
+
+fn draw()
+    angle := seconds * 36
+    lamp := center + vec2(75 * math.cos(seconds), 55 * math.sin(seconds))
+    draw.target(world)
+    draw.clear(#41516c)
+    draw.blit(plate, center, rotation = angle, origin = pivot)
+    draw.target(normals)
+    draw.clear(#8080ff)
+    blit.normal(relief, center, rotation = angle, origin = pivot)
+    draw.target(lights)
+    draw.clear(#242949)
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.sun(225, elevation = 18, color = #ffbf75, normals = normals)
+    blit.light(lamp, 124, #61dcff, intensity = 2, normals = normals, height = 32)
+    blit.blend(blit.blend_mode.ALPHA)
+    draw.target(nil)
+    blit.lightmap(world, lights, rect(0, 0, 320, 180))
+    draw.circle(lamp, 3, #ceffff)
+end
+
+fn exit()
+    free(relief)
+    free(plate)
+    free(lights)
+    free(normals)
+    free(world)
+end
+```
+
+For your own artwork, load a matching normal image and use the same
+region, scale, origin and rotation for both draws. A negative scale
+reflects the normal along with the artwork. Red points right, green down
+and blue toward you. Flip the green channel when exporting artwork that
+uses upward green. A sun at 0 degrees sits to the right. The direction
+of a cone instead describes where its beam shines.
+
+Start the normal canvas with opaque flat `#8080ff` for a solid world.
+Transparent normal pixels mask out light. Painting the same translucent
+edge over transparent black in both canvases can dim it twice. For glass
+or fog over a textured wall, light the wall first and composite the
+translucent layer separately. An opaque normal canvas can be baked once
+for static scenery. Keep it aligned with the light target as the camera
+moves and draw the final composite with the camera reset.
+
 ### Light a transparent layer
 
 A lightmap describes how much red, green and blue light reaches each part

@@ -553,7 +553,9 @@ reclaims space in small batches.
 | `blit.wave(source, bounds, amplitude = vec2(0, 2), wavelength = 32, phase = 0)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
 | `blit.distort(source, bounds, strength)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
 | `blit.displace(source, map, bounds, strength, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
-| `blit.light(center, radius, color = #ffffff, intensity = 1, falloff = 2, direction = 0, spread = 360, softness = 0)` | Draws a point light or cone with the current camera, clip and blend. Use `SCREEN` to accumulate colored lights over ambient light. |
+| `blit.normal(source, position, region, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0))` | Draws a normal map with the same placement as `draw.blit`. Mirrors and rotates its surface directions into world space. Omit `region` for the full source. |
+| `blit.sun(direction, elevation = 45, color = #ffffff, intensity = 1, normals)` | Covers the current target with directional light. Omit the normal canvas for a flat surface. Direction points toward the sun, clockwise in degrees from the right. |
+| `blit.light(center, radius, color = #ffffff, intensity = 1, falloff = 2, direction = 0, spread = 360, softness = 0, normals, height)` | Draws a point light or cone with the current camera, clip and blend. Use `SCREEN` to accumulate colored lights over ambient light. |
 | `blit.lightmap(source, map, bounds, strength = 1, map_linear = true)` | Lights the source without changing its alpha. Both inputs cover the same rectangle. The map uses bilinear filtering by default. Set `map_linear` to false for crisp edges. |
 | `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
 | `blit.quad(source, corners, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
@@ -572,6 +574,31 @@ is the full beam angle from 0 through 360 degrees. Softness from 0 through
 1 feathers the outer fraction of each half of the beam. A 360-degree light
 ignores direction and softness. Pixels outside the disc or beam stay
 untouched, even in `REPLACE` mode. Drawing a light creates no owned object.
+
+Both lights accept an optional `normals` canvas. It covers the entire
+target using the target's filter. Use the same camera for drawing the
+normals and the lights. The sun's elevation ranges from 0 degrees on the
+horizon to 90 directly overhead. Its intensity range is 0 through 64.
+For point lights and cones, `height` requires a normal canvas and sets
+the distance above the surface in logical units. It defaults to half the
+radius and must be positive and at most 1,000,000. The footprint on
+the layer still uses the specified radius.
+
+The normal canvas stores surface directions in world space. Each RGB
+channel encodes one component, with 128 neutral. Red points right,
+green down and blue toward the viewer. Use `#8080ff` for a flat surface.
+A neutral vector falls back to flat. `blit.normal` borrows an image,
+canvas or animation instance. It normalizes each vector, reflects the
+axes with negative scale and rotates by the sprite angle. Stretching
+changes the footprint without tilting the normals. Camera rotation
+moves pixels without changing the stored world directions.
+
+Each light multiplies its brightness by the positive part of the dot
+product between the surface normal and the direction toward the light.
+The result is clamped before applying the normal canvas's opacity and
+the light color's alpha. An entirely transparent normal texel receives
+no light. The active target cannot also be an input. Free the borrowed
+sources when you finish using them.
 
 A lightmap multiplies the source RGB by the map's premultiplied RGB. White
 preserves the source colors. Black or transparent pixels provide no light.

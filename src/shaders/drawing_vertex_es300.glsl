@@ -18,16 +18,29 @@ out vec4 blit_varying_1;
 flat out uint blit_varying_2;
 flat out vec4 blit_varying_3;
 flat out float blit_varying_4;
+flat out vec2 out_var_TEXCOORD5;
 
 void main()
 {
-    vec2 _44 = in_var_TEXCOORD0 * in_var_TEXCOORD6;
-    vec4 _47 = vec4(_44, 0.0, in_var_TEXCOORD6);
-    _47.y = _44.y * WebViewport.viewport_transform.x;
-    gl_Position = _47;
+    bool _50 = in_var_TEXCOORD3 >= 8u;
+    float _51 = _50 ? 1.0 : in_var_TEXCOORD6;
+    vec2 _52 = in_var_TEXCOORD0 * _51;
+    vec4 _55 = vec4(_52, 0.0, _51);
+    vec2 _62;
+    if (_50)
+    {
+        _62 = vec2(cos(in_var_TEXCOORD6), sin(in_var_TEXCOORD6));
+    }
+    else
+    {
+        _62 = vec2(1.0, 0.0);
+    }
+    _55.y = _52.y * WebViewport.viewport_transform.x;
+    gl_Position = _55;
     blit_varying_0 = in_var_TEXCOORD1;
     blit_varying_1 = in_var_TEXCOORD2;
     blit_varying_2 = in_var_TEXCOORD3;
     blit_varying_3 = in_var_TEXCOORD4;
     blit_varying_4 = in_var_TEXCOORD5;
+    out_var_TEXCOORD5 = _62;
 }

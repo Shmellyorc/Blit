@@ -323,7 +323,8 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, GpuTarget
     float fragment_uniforms[1 + GPU_EFFECT_VECTORS][4] = {0};
     GpuTexture *clip = composition ? composition->clip : NULL;
     GpuTexture *backdrop = composition ? composition->backdrop : NULL;
-    if (clip || backdrop) {
+    // Target-aligned normal canvases need coordinates even without a mask.
+    if (composition) {
         fragment_uniforms[0][0] = 1.0f / (float)composition->width;
         fragment_uniforms[0][1] = 1.0f / (float)composition->height;
         fragment_uniforms[0][2] = clip ? 1.0f : 0.0f;

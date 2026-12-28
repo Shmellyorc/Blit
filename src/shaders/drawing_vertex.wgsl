@@ -12,14 +12,26 @@ var<private> v_4 : vec4<f32>;
 
 var<private> v_5 : f32;
 
-fn draw_vertex_inner(v_6 : vec2<f32>, v_7 : vec2<f32>, v_8 : vec4<f32>, v_9 : u32, v_10 : vec4<f32>, v_11 : f32, v_12 : f32) {
-  let v_13 = (v_6 * v_12);
-  v = vec4<f32>(v_13.x, v_13.y, 0.0f, v_12);
-  v_1 = v_7;
-  v_2 = v_8;
-  v_3 = v_9;
-  v_4 = v_10;
-  v_5 = v_11;
+var<private> v_6 : vec2<f32>;
+
+fn draw_vertex_inner(v_7 : vec2<f32>, v_8 : vec2<f32>, v_9 : vec4<f32>, v_10 : u32, v_11 : vec4<f32>, v_12 : f32, v_13 : f32) {
+  let v_14 = (v_10 >= 8u);
+  let v_15 = select(v_13, 1.0f, v_14);
+  let v_16 = (v_7 * v_15);
+  var v_17 : vec2<f32>;
+  if (v_14) {
+    v_17 = vec2<f32>(cos(v_13), sin(v_13));
+  } else {
+    v_17 = vec2<f32>(1.0f, 0.0f);
+  }
+  let v_18 = v_17;
+  v = vec4<f32>(v_16.x, v_16.y, 0.0f, v_15);
+  v_1 = v_8;
+  v_2 = v_9;
+  v_3 = v_10;
+  v_4 = v_11;
+  v_5 = v_12;
+  v_6 = v_18;
 }
 
 struct tint_symbol_1 {
@@ -35,10 +47,12 @@ struct tint_symbol_1 {
   m_3 : vec4<f32>,
   @location(4u) @interpolate(flat)
   m_4 : f32,
+  @location(5u) @interpolate(flat)
+  m_5 : vec2<f32>,
 }
 
 @vertex
-fn draw_vertex(@location(0u) v_14 : vec2<f32>, @location(1u) v_15 : vec2<f32>, @location(2u) v_16 : vec4<f32>, @location(3u) v_17 : u32, @location(4u) v_18 : vec4<f32>, @location(5u) v_19 : f32, @location(6u) v_20 : f32) -> tint_symbol_1 {
-  draw_vertex_inner(v_14, v_15, v_16, v_17, v_18, v_19, v_20);
-  return tint_symbol_1(v, v_1, v_2, v_3, v_4, v_5);
+fn draw_vertex(@location(0u) v_19 : vec2<f32>, @location(1u) v_20 : vec2<f32>, @location(2u) v_21 : vec4<f32>, @location(3u) v_22 : u32, @location(4u) v_23 : vec4<f32>, @location(5u) v_24 : f32, @location(6u) v_25 : f32) -> tint_symbol_1 {
+  draw_vertex_inner(v_19, v_20, v_21, v_22, v_23, v_24, v_25);
+  return tint_symbol_1(v, v_1, v_2, v_3, v_4, v_5, v_6);
 }
