@@ -1302,14 +1302,22 @@ static size_t input_edit_end(const Source *source, size_t quote, size_t end, siz
 {
     // An unfinished name may contain spaces. Keep trailing call syntax unless
     // the delimiter completes a control name such as "Keypad )" or ",".
-    while (end < limit && !strchr(",)]}", source->data[end])) ++end;
-    if (end == limit || (end + 1 < limit && !strchr(",)]}", source->data[end + 1]))) return end;
-    Text name = slice(source, (Span){quote, end + 1});
-    for (size_t i = 0;; ++i) {
-        Text option = native_input_option(callable, parameter, i);
-        if (!option.data) return end;
-        if (option.length == name.length && starts_with_folded(option, name)) return end + 1;
+    size_t delimiter = end;
+    while (delimiter < limit && !strchr(",)]}", source->data[delimiter])) ++delimiter;
+    if (delimiter == limit) return delimiter;
+    size_t next = delimiter + 1;
+    while (next < limit && isblank((unsigned char)source->data[next])) ++next;
+    if (next == limit || strchr(",)]}", source->data[next])) {
+        Text name = slice(source, (Span){quote, delimiter + 1});
+        for (size_t i = 0;; ++i) {
+            Text option = native_input_option(callable, parameter, i);
+            if (!option.data) break;
+            if (option.length == name.length && starts_with_folded(option, name)) return delimiter + 1;
+        }
     }
+    // Leave whitespace before the next argument intact without crossing the cursor.
+    while (delimiter > end && isblank((unsigned char)source->data[delimiter - 1])) --delimiter;
+    return delimiter;
 }
 
 static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,

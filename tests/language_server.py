@@ -1276,6 +1276,8 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         (']', ''), (',', ''), ('Keypad ,', ''), ('Keypad )', ''),
         ('Keypad = (AS400)', ''), ('Keypad )', '))'), ('Keypad ,', ', shortcut = true))'),
         ('Escape', '))'), ('Left GUI', ', shortcut = true))'), ('', ', shortcut = true))'),
+        ('Keypad )', ' ))'), (',', '\t))'), ('Keypad ,', ' , shortcut = true))'),
+        ('Left GUI', ' ))'), ('Escape', '\t))'), ('', ' , shortcut = true))'),
     ):
         code = before + token + after
         replace(code, revision)
