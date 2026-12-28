@@ -142,4 +142,42 @@ assert(image.get_pixel(raster, 22, 8) == #00000000)
 assert(image.get_pixel(raster, 22, 9) == #80ffff)
 free(raster)
 free(surface)
+
+// Only one pixel of each 2 by 2 group survives the clip. Cover every
+// position within a group, both for full draws and single-pixel quads.
+fn clipped_grades()
+    page := image.create(1, 1, #ffffff)
+    target := canvas.create(6, 6, canvas.resolution.FIXED)
+    draw.target(target)
+    for small in 2 then
+        draw.clear(#00000000)
+        for y in 0..6 step 3 then
+            for x in 0..6 step 3 then
+                pixel := rect(x, y, 1, 1)
+                blit.push_rect(pixel)
+                if small == 0 then
+                    blit.grade(page, rect(0, 0, 6, 6))
+                else
+                    blit.grade(page, pixel)
+                end
+                blit.pop_clip()
+            end
+        end
+        frame := canvas.to_image(target)
+        for y in 6 then
+            for x in 6 then
+                if x % 3 == 0 and y % 3 == 0 then
+                    assert(image.get_pixel(frame, x, y) == #ffffff)
+                else
+                    assert(image.get_pixel(frame, x, y) == #00000000)
+                end
+            end
+        end
+        free(frame)
+    end
+    free(target)
+    free(page)
+end
+clipped_grades()
+
 print("graphics_filters verified")
