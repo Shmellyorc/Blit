@@ -407,7 +407,7 @@ camera	set_position	function	void	camera : camera	position : vec2
 camera	set_offset	function	void	camera : camera	offset : vec2
 camera	set_zoom	function	void	camera : camera	zoom : float
 camera	set_rotation	function	void	camera : camera	degrees : float
-camera	set_bounds	function	void	camera : camera	?bounds : any
+camera	set_bounds	function	void	camera : camera	?bounds : any	?size : vec2
 camera	set_smoothing	function	void	camera : camera	rate : float
 camera	set_pixel_snap	function	void	camera : camera	enabled : bool
 camera	follow	function	void	camera : camera	position : vec2

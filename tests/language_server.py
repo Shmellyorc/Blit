@@ -1958,6 +1958,7 @@ map := tilemap.create(3, 3, 8, 8)
 cell := vec2(1, 1)
 tilemap.set(map, cell, 0, layer = "Ground")
 tilemap.set_layer(map, "Ground", tint = color.GRAY)
+camera.set_bounds(camera.create(), size = vec2(96, 80), bounds = rect(0, 0, 480, 320))
 """
     client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 21},
                                            "contentChanges": [{"text": graphics}]})
@@ -1978,10 +1979,13 @@ tilemap.set_layer(map, "Ground", tint = color.GRAY)
     assets = client.query("textDocument/completion", choose(uri, graphics, 5, '"bad', True))
     assert any(item["label"] == "badge.svg" for item in assets), assets
 
+    hint = client.query("textDocument/signatureHelp", choose(uri, graphics, 12, "size = ", True))
+    assert hint["activeParameter"] == 2, hint
+    assert [p["label"] for p in hint["signatures"][0]["parameters"]] == ["camera", "bounds", "size"], hint
     unfinished = graphics + "camera."
     client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 22},
                                            "contentChanges": [{"text": unfinished}]})
-    items = client.query("textDocument/completion", choose(uri, unfinished, 12, "camera.", True))
+    items = client.query("textDocument/completion", choose(uri, unfinished, 13, "camera.", True))
     assert {"bounds", "visible_bounds"} <= {item["label"] for item in items}, items
 
     client.query("shutdown")

@@ -589,7 +589,7 @@ static const ParameterInfo camera_rotation_parameters[] = {
     GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("degrees", TYPE_FLOAT),
 };
 static const ParameterInfo camera_bounds_parameters[] = {
-    GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("bounds", TYPE_ANY),
+    GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("bounds", TYPE_ANY), GAME_PARAMETER("size", TYPE_VEC2),
 };
 static const ParameterInfo camera_smoothing_parameters[] = {
     GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("rate", TYPE_FLOAT),
@@ -1985,7 +1985,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_CAMERA_SET_OFFSET] = {TEXT("set_offset"), camera_offset_parameters, 2, 2, TYPE_VOID},
     [NATIVE_CAMERA_SET_ZOOM] = {TEXT("set_zoom"), camera_zoom_parameters, 2, 2, TYPE_VOID},
     [NATIVE_CAMERA_SET_ROTATION] = {TEXT("set_rotation"), camera_rotation_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_CAMERA_SET_BOUNDS] = {TEXT("set_bounds"), camera_bounds_parameters, 1, 2, TYPE_VOID},
+    [NATIVE_CAMERA_SET_BOUNDS] = {TEXT("set_bounds"), camera_bounds_parameters, 1, 3, TYPE_VOID},
     [NATIVE_CAMERA_SET_SMOOTHING] = {TEXT("set_smoothing"), camera_smoothing_parameters, 2, 2, TYPE_VOID},
     [NATIVE_CAMERA_SET_PIXEL_SNAP] = {TEXT("set_pixel_snap"), camera_snap_parameters, 2, 2, TYPE_VOID},
     [NATIVE_CAMERA_FOLLOW] = {TEXT("follow"), camera_position_parameters, 2, 2, TYPE_VOID},

@@ -4295,16 +4295,19 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
     case NATIVE_CAMERA_SET_ROTATION: ok = camera_set_rotation(camera, args[1].value.as.decimal); break;
     case NATIVE_CAMERA_SET_SMOOTHING: ok = camera_set_smoothing(camera, args[1].value.as.decimal); break;
     case NATIVE_CAMERA_SET_PIXEL_SNAP: camera->pixel_snap = args[1].value.as.boolean; return true;
-    case NATIVE_CAMERA_SET_BOUNDS:
-        if (!args[1].bound || args[1].value.kind == VALUE_NIL) {
-            ok = camera_set_bounds(camera, NULL);
-            break;
+    case NATIVE_CAMERA_SET_BOUNDS: {
+        const Rect *bounds = NULL;
+        if (args[1].bound && args[1].value.kind != VALUE_NIL) {
+            if (args[1].value.kind != VALUE_RECT) {
+                return runtime_error(vm, frame, "camera bounds require a rectangle or nil");
+            }
+            bounds = &args[1].value.as.rect;
         }
-        if (args[1].value.kind != VALUE_RECT) {
-            return runtime_error(vm, frame, "camera bounds require a rectangle or nil");
-        }
-        ok = camera_set_bounds(camera, &args[1].value.as.rect);
+        const char *failure = camera_set_bounds(camera, bounds, args[2].bound ? &args[2].value.as.vec2 : NULL);
+        if (failure) return runtime_error(vm, frame, failure);
+        ok = true;
         break;
+    }
     case NATIVE_CAMERA_FOLLOW: ok = camera_follow(camera, args[1].value.as.vec2); break;
     case NATIVE_CAMERA_SHAKE:
         ok = camera_shake(camera, args[1].value.as.decimal, args[2].value.as.decimal,
@@ -4312,7 +4315,7 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
         break;
     case NATIVE_CAMERA_UPDATE: {
         Vec2 size = {0};
-        if (camera->bounded) graphics_target_size(vm->graphics, &size);
+        if (camera->bounded && camera->bounds_size.x == 0) graphics_target_size(vm->graphics, &size);
         ok = camera_update(camera, args[1].value.as.decimal, size);
         break;
     }
@@ -4323,8 +4326,8 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
     if (ok && ((operation >= NATIVE_CAMERA_SET_POSITION && operation <= NATIVE_CAMERA_SET_SMOOTHING &&
                 operation != NATIVE_CAMERA_SET_OFFSET) || operation == NATIVE_CAMERA_FOLLOW)) {
         Vec2 size = {0};
-        if (camera->bounded) graphics_target_size(vm->graphics, &size);
-        camera_constrain(camera, size);
+        if (camera->bounded && camera->bounds_size.x == 0) graphics_target_size(vm->graphics, &size);
+        camera_update(camera, 0, size);
     }
     return ok || vm_error(vm, frame, span, "BL5001", "camera.%s received a value outside the supported range",
                           natives[operation].name.data);

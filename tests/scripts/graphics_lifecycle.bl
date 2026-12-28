@@ -11,6 +11,7 @@ timer_fired := false
 cancelled := false
 timer := time.timer(0.005)
 lens := camera.create(smoothing = 4)
+pane := camera.create(vec2(50, 25), smoothing = 4000)
 
 fn next_frame()
     await time.frame()
@@ -33,6 +34,8 @@ fn enter()
     timer.finished.connect(mark_timer)
     time.start(timer)
     camera.follow(lens, vec2(20, 0))
+    camera.set_bounds(pane, rect(0, 0, 100, 50), size = vec2(20, 30))
+    camera.follow(pane, vec2(100, 25))
     long_task()
 end
 
@@ -44,6 +47,7 @@ end
 fn update(dt : number)
     updates += 1
     assert(timer_fired)
+    assert(camera.position(pane) == vec2(90, 25))
     if updates == 1 then
         assert(dt > 0.016 and dt < 0.017 and fixed == 1)
         assert(camera.position(lens).x > 1 and camera.position(lens).x < 2)
@@ -66,5 +70,6 @@ fn exit()
     assert(cancelled and updates == 2 and draws == 1 and not window.is_open())
     free(timer)
     free(lens)
+    free(pane)
     print("graphics_lifecycle verified")
 end

@@ -74,17 +74,24 @@ bool camera_set_smoothing(Camera *camera, double rate)
     return true;
 }
 
-bool camera_set_bounds(Camera *camera, const Rect *bounds)
+const char *camera_set_bounds(Camera *camera, const Rect *bounds, const Vec2 *size)
 {
     if (bounds && (!valid_point((Vec2){bounds->x, bounds->y}) || bounds->width < 0 || bounds->height < 0 ||
                    !valid_point((Vec2){bounds->x + bounds->width, bounds->y + bounds->height}))) {
-        return false;
+        return "camera.set_bounds received a value outside the supported range";
     }
+    if (size && !bounds) {
+        return "camera.set_bounds requires a bounds rectangle when size is supplied";
+    }
+    if (size && (!(size->x > 0 && size->y > 0) || !valid_point(*size))) {
+        return "camera.set_bounds size must have positive dimensions at most 1000000000";
+    }
+    camera->bounds_size = size ? *size : (Vec2){0};
     camera->bounded = bounds != NULL;
     if (bounds) {
         camera->bounds = *bounds;
     }
-    return true;
+    return NULL;
 }
 
 bool camera_follow(Camera *camera, Vec2 target)
@@ -132,18 +139,19 @@ static Vec2 bounded_focus(const Camera *camera, Vec2 size, Vec2 focus)
                   bound_axis(focus.y, camera->bounds.y, camera->bounds.height, half_height)};
 }
 
-void camera_constrain(Camera *camera, Vec2 size)
-{
-    Vec2 focus = camera->smoothing > 0 ? camera->position : camera->target;
-    camera->position = bounded_focus(camera, size, focus);
-}
-
 bool camera_update(Camera *camera, double seconds, Vec2 size)
 {
     if (!(seconds >= 0 && isfinite(seconds))) {
         return false;
     }
-    camera_constrain(camera, size);
+    // Automatic updates share a target. A split view may follow in a smaller pane.
+    // Rendering still uses the size of each actual destination.
+    if (camera->bounds_size.x > 0) {
+        size = camera->bounds_size;
+    }
+    Vec2 focus = camera->smoothing > 0 ? camera->position : camera->target;
+    camera->position = bounded_focus(camera, size, focus);
+    if (seconds == 0) return true;
     if (camera->smoothing > 0) {
         Vec2 target = bounded_focus(camera, size, camera->target);
         double amount = -expm1(-camera->smoothing * seconds);
