@@ -287,7 +287,7 @@ next draw call.
 | `camera.position(camera) -> vec2`, `camera.offset(camera) -> vec2`, `camera.zoom(camera) -> float`, `camera.rotation(camera) -> float` | Query the smoothed world focus, screen offset, zoom and rotation in degrees. |
 | `camera.set_position(camera, position : vec2) -> void`, `camera.set_offset(camera, offset : vec2) -> void` | Set the camera focus immediately or move its center by logical screen pixels. |
 | `camera.set_zoom(camera, zoom : float) -> void`, `camera.set_rotation(camera, degrees : float) -> void` | Set world scale or camera rotation. Positive rotation rotates the view counterclockwise. |
-| `camera.set_bounds(camera, bounds) -> void` | Constrains the centered, rotated view to a world rectangle before applying screen offset and shake. A view larger than the bounds is centered on that axis. Pass nil to remove the constraint. |
+| `camera.set_bounds(camera, bounds, size : vec2) -> void` | Constrains the centered, rotated view to a world rectangle before applying screen offset and shake. A view larger than the bounds is centered on that axis. Pass nil or omit the bounds to clear them. The optional size sets the logical view dimensions used for follow. |
 | `camera.bounds(camera)` | Returns the configured world rectangle or nil when the camera has no bounds. |
 | `camera.visible_bounds(camera, size : vec2) -> rect` | Returns the axis-aligned rectangle enclosing the four visible world corners. Omit `size` to use the current drawing target. Includes zoom, rotation, offset, shake and pixel snapping. |
 | `camera.set_pixel_snap(camera, enabled : bool) -> void` | Rounds the final screen translation to the nearest logical pixel. |
@@ -296,6 +296,18 @@ next draw call.
 | `camera.update(camera, seconds : float) -> void` | Advances follow and shake in a manual loop. The automatic loop advances all live cameras by scaled frame time before update. |
 | `camera.world_to_screen(camera, position : vec2, size : vec2) -> vec2`, `camera.screen_to_world(camera, position : vec2, size : vec2) -> vec2` | Convert between world and logical screen coordinates. Omit the size to use the current drawing target. |
 | `camera.mouse(camera) -> vec2` | Converts the native mouse position through the logical window viewport and the given camera to world coordinates. |
+
+For split screens, pass `size = canvas.size(pane)` with the world rectangle.
+The camera copies the dimensions and uses them to constrain its position
+during setters, automatic updates and manual updates. Both components must
+be positive and at most 1,000,000,000. Supplying a size requires a rectangle.
+Call `set_bounds` again after a resize. Omit the size to resume using the
+active target when updating.
+
+Drawing still uses the destination's own size. Coordinate conversions and
+`visible_bounds` use their explicit size or the active target. With smoothing
+off, each destination can constrain the original target independently.
+Pass the pane size to conversions made while a different target is active.
 
 Positive zoom ranges from 0.000001 to 1,000,000. Smoothing and shake strength or
 duration allow zero through 1,000,000. Shake frequency is positive and at most

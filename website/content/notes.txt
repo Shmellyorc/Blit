@@ -209,6 +209,7 @@ draw.clear Fill the current window or canvas with one color. Call it before draw
 draw.rect Draw a filled rectangle. Pass `filled = false` for an outline inside its edges.
 draw.circle Draw a filled circle. Pass `filled = false` for an outline inside its edge. A radius of zero draws nothing.
 draw.blit Draw an image, canvas or current animation frame. A destination rectangle sizes the source region before explicit scaling, rotation and tint.
+camera.set_bounds Keep the camera inside a world rectangle. For split screens, pass the logical pane size for follow. Omit size to restore automatic sizing.
 camera.bounds Read the configured map boundaries, or nil if none are set.
 camera.visible_bounds Read the world rectangle enclosing the viewport's corners, including rotation, zoom and the screen-space effects. Defaults to the current target's logical size.
 image.load Load PNG, JPEG, BMP, WebP or SVG through the project filesystem. SVGs are rasterized to regular images at their intrinsic size.

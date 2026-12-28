@@ -285,6 +285,46 @@ free(view)
 free(surface)
 ```
 
+### Reach the edge in split screen
+
+A 320-pixel window can show two 160-pixel views side by side. If the
+camera follows using the full window width, it can stop 80 pixels too
+early. Give each camera its pane's logical size when setting the map bounds.
+
+```blit
+import camera
+import canvas
+import draw
+
+pane := canvas.create(160, 180, canvas.resolution.FIXED)
+view := camera.create(vec2(320, 90), smoothing = 12)
+road := rect(0, 0, 640, 180)
+camera.set_bounds(view, road, size = canvas.size(pane))
+camera.follow(view, vec2(632, 90))
+
+// Advance one second in this manual example.
+camera.update(view, 1)
+draw.target(pane)
+draw.camera(view)
+draw.clear(#17243a)
+draw.rect(rect(624, 82, 16, 16), #f4b45e)
+print(camera.visible_bounds(view))
+draw.camera(nil)
+draw.target(nil)
+free(view)
+free(pane)
+```
+
+The right edge of this view approaches world X = 640. In the automatic
+loop, call `camera.follow` as the player moves and let Blit advance the
+camera. Each camera stores a copy of the size. After resizing a pane, call
+`camera.set_bounds(view, road, size = canvas.size(pane))` again. Use
+`camera.set_bounds(view, road)` to restore automatic sizing.
+
+When drawing to a different target, pass the pane size to
+`camera.world_to_screen` or `camera.screen_to_world` for that pane.
+For a click in the right pane, subtract its screen origin first.
+
 ### Keep the HUD still
 
 Reset the camera before drawing the label. Change the camera position to move the dot independently.
