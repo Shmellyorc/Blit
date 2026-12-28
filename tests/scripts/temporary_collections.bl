@@ -3,6 +3,7 @@ import image
 import input
 import json
 import particles
+import pathfinding
 import resource
 import runtime
 import text
@@ -29,6 +30,31 @@ fn frame_event(name : string, frame : int)
 end
 
 initial := live_allocations()
+board := pathfinding.grid(4, 3)
+cells := [vec2(2, 0), vec2(2, 1)]
+prices := [2, 3]
+baseline := live_allocations()
+pathfinding.block_many(board, [vec2(1, 0), vec2(1, 1)])
+pathfinding.set_weights(board, [vec2(1, 0), vec2(1, 1)], [4, 5])
+assert(live_allocations() == baseline)
+assert(pathfinding.blocked(board, vec2(1, 0)) and pathfinding.weight(board, vec2(1, 1)) == 5)
+assign_costs := pathfinding.set_weights
+assign_costs(board, weights = prices, cells = cells)
+pathfinding.block_many(board, cells)
+assert(pathfinding.weight(board, cells[1]) == prices[1])
+try
+    assign_costs(board, [vec2.ZERO, vec2(3, 2)], [1])
+    assert(false)
+catch message
+    assert(message == "pathfinding.set_weights: expected one terrain weight for each cell")
+end
+assert(live_allocations() == baseline)
+free(board)
+assert(cells[0] == vec2(2, 0) and prices[0] == 2)
+free(cells)
+free(prices)
+assert(live_allocations() == initial)
+
 // A group copies the tracks. Inline arrays surrender only their anonymous children.
 delay := tween.wait(0.25)
 done := tween.finished(delay)

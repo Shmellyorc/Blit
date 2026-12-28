@@ -11789,8 +11789,10 @@ static unsigned native_temporary_collections(NativeId operation)
     case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
     case NATIVE_DRAW_POLYGON:
         return 1;
-    case NATIVE_INPUT_BIND:
+    case NATIVE_INPUT_BIND: case NATIVE_PATHFINDING_BLOCK_MANY:
         return 1u << 1;
+    case NATIVE_PATHFINDING_SET_WEIGHTS:
+        return (1u << 1) | (1u << 2); // cells and weights
     case NATIVE_RESOURCE_PRELOAD:
         return 3; // image and sound paths
     case NATIVE_SCENE_ADD:

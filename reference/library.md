@@ -1809,7 +1809,9 @@ a path grid are unsupported.
 Use positive integral rectangle extents for bulk edits. A rectangle must
 fit inside the grid, and every coordinate and weight in a list is checked
 before applying the edit. When a cell occurs several times in a weighted
-batch, its last weight wins.
+batch, its last weight wins. Both `block_many` and `set_weights` accept
+temporary cell arrays. A parallel array of weights may also be temporary.
+The grid copies the values and you keep ownership of any named arrays.
 
 Use `smooth = true` to get waypoints for continuous movement. Cardinal
 and weighted routes combine consecutive steps in the same direction.
