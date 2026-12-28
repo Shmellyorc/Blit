@@ -1238,6 +1238,7 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import "/lib/Rules.bl" as api\nprint(api.', 'score', '(7))'),
         ('import "/lib/Factories.bl" as lib\nitem := lib.model.', 'create', '(1, 2)\nfree(item)'),
         ('import math as calc\nprint(calc.', 'clamp', '(2, 0, 4))'),
+        ('import blit\nblit.', 'light', '(vec2(0, 0), 4, spread = 90)'),
         ('import blit\nfn lit(img : image)\n    blit.', 'lightmap', '(img, img, rect(0, 0, 1, 1))\nend'),
         ('import blit\nfn light(img : image)\n    blit.', 'glow', '(img, rect(0, 0, 1, 1), radius = 0)\nend'),
         ('import blit\nfn tint(img : image)\n    blit.', 'grade', '(img, rect(0, 0, 1, 1), hue = 120)\nend'),
@@ -1289,6 +1290,12 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             assert items and (not token or token in {item["label"] for item in items}), (token, cursor)
             for item in items:
                 check_edit(code, item, before, after, item["label"])
+
+    beam = 'import blit\nblit.light(vec2(0, 0), 12, softness = 0.4, direction = 90)'
+    assert replace(beam, revision) == []
+    revision += 1
+    hint = client.query("textDocument/signatureHelp", choose(source_uri, beam, 1, "softness = ", True))
+    assert hint["activeParameter"] == 7 and "spread" in hint["signatures"][0]["label"], hint
 
     lit = ('import blit\nfn lit(img : image, lights : canvas)\n'
            '    blit.lightmap(img, lights, rect(0, 0, 1, 1), strength = 0.5)\nend')

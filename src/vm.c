@@ -4923,6 +4923,21 @@ static void texture_color(uint32_t color, float *endpoint, bool premultiply)
     }
 }
 
+static bool native_light(Vm *vm, const Frame *frame, const Slot *args)
+{
+    LightDraw light = {
+        .center = args[0].value.as.vec2, .radius = args[1].value.as.decimal,
+        .color = args[2].bound ? args[2].value.as.color : UINT32_MAX,
+        .intensity = args[3].bound ? args[3].value.as.decimal : 1,
+        .falloff = args[4].bound ? args[4].value.as.decimal : 2,
+        .direction = args[5].bound ? args[5].value.as.decimal : 0,
+        .spread = args[6].bound ? args[6].value.as.decimal : 360,
+        .softness = args[7].bound ? args[7].value.as.decimal : 0,
+    };
+    if (!apply_draw_camera(vm, frame)) return false;
+    return texture_failure(vm, frame, NATIVE_BLIT_LIGHT, graphics_draw_light(vm->graphics, &light));
+}
+
 static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
 {
     if (!apply_draw_camera(vm, frame)) {
@@ -11159,6 +11174,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         const char *failure = graphics_set_blend(vm->graphics, (GpuBlend)args[0].value.as.enumeration.integer);
         return !failure || vm_error(vm, frame, span, "BL5001", "blit.blend: %s", failure);
     }
+    if (id == NATIVE_BLIT_LIGHT) {
+        return native_light(vm, frame, args);
+    }
     if ((id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) || id == NATIVE_BLIT_LIGHTMAP) {
         return native_texture(vm, frame, id, args);
     }
@@ -11604,7 +11622,8 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
                  operation == NATIVE_DRAW_POLYGON || operation == NATIVE_DRAW_ROUNDED_RECT ||
                  (operation >= NATIVE_BLIT_PUSH_RECT && operation <= NATIVE_BLIT_CLEAR_CLIPS) ||
                  (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
-                 operation == NATIVE_BLIT_GRADE || operation == NATIVE_BLIT_GLOW || operation == NATIVE_BLIT_LIGHTMAP ||
+                 operation == NATIVE_BLIT_GRADE || operation == NATIVE_BLIT_GLOW ||
+                 operation == NATIVE_BLIT_LIGHTMAP || operation == NATIVE_BLIT_LIGHT ||
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
                  operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||
                  (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES) ||

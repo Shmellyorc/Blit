@@ -553,11 +553,25 @@ reclaims space in small batches.
 | `blit.wave(source, bounds, amplitude = vec2(0, 2), wavelength = 32, phase = 0)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
 | `blit.distort(source, bounds, strength)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
 | `blit.displace(source, map, bounds, strength, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
+| `blit.light(center, radius, color = #ffffff, intensity = 1, falloff = 2, direction = 0, spread = 360, softness = 0)` | Draws a point light or cone with the current camera, clip and blend. Use `SCREEN` to accumulate colored lights over ambient light. |
 | `blit.lightmap(source, map, bounds, strength = 1, map_linear = true)` | Lights the source without changing its alpha. Both inputs cover the same rectangle. The map uses bilinear filtering by default. Set `map_linear` to false for crisp edges. |
 | `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
 | `blit.quad(source, corners, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
 | `blit.perspective(source, corners, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
 | `blit.mesh(source, positions, uv, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
+
+Inside the radius, light coverage is `intensity * (1 - distance / radius)^falloff`,
+clamped to 0 through 1 after applying any beam taper. The color's alpha
+scales that coverage. Falloff 0 gives a flat disc and 1 a linear fade.
+Intensity and falloff each accept 0 through 64. The radius is in logical
+units from 0 through 1,000,000. Each center coordinate must be within
+±1,000,000,000. A zero radius, intensity or spread draws nothing.
+
+Direction is any finite clockwise angle in degrees from the right. Spread
+is the full beam angle from 0 through 360 degrees. Softness from 0 through
+1 feathers the outer fraction of each half of the beam. A 360-degree light
+ignores direction and softness. Pixels outside the disc or beam stay
+untouched, even in `REPLACE` mode. Drawing a light creates no owned object.
 
 A lightmap multiplies the source RGB by the map's premultiplied RGB. White
 preserves the source colors. Black or transparent pixels provide no light.

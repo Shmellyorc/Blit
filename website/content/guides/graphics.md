@@ -676,6 +676,74 @@ grade a single sprite. The controls run in a fixed order. Brightness,
 contrast, saturation and hue share one clamp before the RGBA mask, so
 bright areas can retain detail that separate passes would lose.
 
+### Sweep a searchlight across a pier
+
+Draw the pier once. Each frame, fill a second canvas with the ambient
+color and draw two lights onto it. A post blocks the searchlight while
+the pool of light from the lamp behind it stays visible.
+
+```blit
+import blit
+import canvas
+import draw
+import math
+import window
+
+window.create(320, 180, "Night watch")
+world := canvas.create(320, 180, canvas.resolution.FIXED)
+lights := canvas.create(320, 180, canvas.resolution.FIXED)
+shadow := [vec2(152, 80), vec2(320, 65), vec2(320, 115), vec2(152, 100)]
+seconds := 0.0
+
+draw.target(world)
+draw.clear(#4a9fc2)
+for i in 32 then
+    draw.rect(rect(i * 10, 44, 9, 92), #eac595)
+end
+draw.rect(rect(144, 80, 8, 20), #644639)
+draw.circle(vec2(40, 90), 6, #ffffff)
+draw.circle(vec2(224, 102), 4, #fff4ce)
+draw.target(nil)
+
+fn update(dt : number)
+    seconds += dt
+end
+
+fn draw()
+    draw.target(lights)
+    draw.clear(#253159)
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.light(vec2(224, 102), 68, #ff983f, intensity = 1.5)
+    angle := 24 * math.sin(seconds)
+    blit.push_polygon(shadow, feather = 2, subtract = true)
+    blit.light(vec2(40, 90), 272, #cbfaff, falloff = 1,
+               direction = angle, spread = 42, softness = 0.35)
+    blit.pop_clip()
+    blit.blend(blit.blend_mode.ALPHA)
+    draw.target(nil)
+    draw.camera(nil)
+    blit.lightmap(world, lights, rect(0, 0, 320, 180))
+    draw.circle(vec2(12, 12), 4, #ff3322)
+end
+
+fn exit()
+    free(shadow)
+    free(lights)
+    free(world)
+end
+```
+
+The shadow here is a hand-placed polygon. A light follows the active
+camera, but a clip uses coordinates on the current target. For a moving
+camera, select the light canvas first and convert each world vertex with
+`camera.world_to_screen(view, point)` before pushing the clip. Draw the
+world and lights through the same view. Reset the camera for the final
+composite and draw the HUD afterward to keep it bright.
+
+Reuse both canvases. For a level with baked lighting, draw its lightmap
+over the ambient color before adding moving lights. Group lights that
+share a clip under `SCREEN` so they can draw in one batch.
+
 ### Light a transparent layer
 
 A lightmap describes how much red, green and blue light reaches each part

@@ -1544,6 +1544,60 @@ Vec2 graphics_source_size(TextureSource source)
     return (Vec2){view.width, view.height};
 }
 
+const char *graphics_draw_light(Graphics *graphics, const LightDraw *light)
+{
+    if (!(fabs(light->center.x) <= 1e9 && fabs(light->center.y) <= 1e9)) {
+        return "center exceeds the supported drawing range";
+    }
+    if (!(light->radius >= 0 && light->radius <= 1e6)) return "radius must be between 0 and 1000000";
+    if (!(light->intensity >= 0 && light->intensity <= 64)) return "intensity must be between 0 and 64";
+    if (!(light->falloff >= 0 && light->falloff <= 64)) return "falloff must be between 0 and 64";
+    if (!isfinite(light->direction)) return "direction must be finite";
+    if (!(light->spread >= 0 && light->spread <= 360)) return "spread must be between 0 and 360";
+    if (!(light->softness >= 0 && light->softness <= 1)) return "softness must be between 0 and 1";
+
+    RenderSurface *surface = drawing_surface(graphics);
+    if (!surface) return no_window;
+    if (!light->radius || !light->intensity || !light->spread || !(light->color & 255)) return NULL;
+
+    // Use the sprite transform so the beam rotates and scales with its camera.
+    bool cone = light->spread < 360;
+    SpriteDraw placement = {
+        .position = light->center, .origin = {1, 1}, .scale = {light->radius, light->radius},
+        .rotation = cone ? light->direction : 0,
+    };
+    Vec2 corners[4];
+    bool visible;
+    const char *failure = sprite_points(graphics, surface, (Vec2){2, 2}, &placement, (Vec2){0}, corners, &visible);
+    if (failure || !visible) return failure;
+    failure = ensure_surface(graphics, surface);
+    uint32_t slot;
+    if (!failure) failure = reserve_batch(graphics, 6, NULL, false, &slot);
+    if (failure) return failure;
+
+    // Tag 4 is outside the four sampler slots. Keep one profile per quad in
+    // the flat bounds attribute, without breaking a batch between lights.
+    _Static_assert(GPU_DRAW_SOURCES == 4, "light tag must match the drawing shaders");
+    double half_angle = light->spread * (3.14159265358979323846 / 360);
+    float outer = cone ? (float)cos(half_angle) : -2;
+    float inner = cone ? (float)cos(half_angle * (1 - light->softness)) : -2;
+    GpuVertex vertices[4];
+    for (size_t i = 0; i < 4; ++i) {
+        float x = i == 1 || i == 2 ? 1 : -1, y = i >= 2 ? 1 : -1;
+        GpuVertex vertex = gpu_vertex(corners[i], x, y, surface->width, surface->height, light->color);
+        vertex.source = GPU_DRAW_SOURCES;
+        vertex.bounds[0] = (float)light->falloff;
+        vertex.bounds[1] = (float)light->intensity;
+        vertex.bounds[2] = outer;
+        vertex.bounds[3] = inner;
+        vertices[i] = vertex;
+    }
+    GpuVertex quad[] = {vertices[0], vertices[1], vertices[2], vertices[0], vertices[2], vertices[3]};
+    memcpy(graphics->vertices + graphics->vertex_count, quad, sizeof quad);
+    graphics->vertex_count += 6;
+    return finish_draw(graphics, surface);
+}
+
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, BlurOptions options)
 {
     RenderSurface *surface = drawing_surface(graphics);

@@ -164,8 +164,13 @@ float3 blend_colors(uint mode, float3 backdrop, float3 source)
 
 float4 draw_fragment(VertexOutput input) : SV_Target0
 {
-    float4 sample_color = effect[0].x > 0 ? mapped_color(input) :
-                          sample_page(input.source, clamp(input.uv, input.bounds.xy, input.bounds.zw));
+    float4 sample_color;
+    if (input.source == 4) {
+        sample_color = light_coverage(input.uv, input.bounds);
+    } else {
+        sample_color = effect[0].x > 0 ? mapped_color(input) :
+                       sample_page(input.source, clamp(input.uv, input.bounds.xy, input.bounds.zw));
+    }
     if (input.distance_smoothing > 0.0) {
         const float edge = 128.0 / 255.0;
         float coverage = smoothstep(edge - input.distance_smoothing, edge + input.distance_smoothing, sample_color.a);
@@ -180,6 +185,7 @@ float4 draw_fragment(VertexOutput input) : SV_Target0
     }
     float4 backdrop = backdrop_texture.SampleLevel(backdrop_sampler, target_uv, 0.0);
     if (mode == 3) {
+        if (input.source == 4 && sample_color.a == 0.0f) return backdrop;
         return source + backdrop * (1.0 - mask);
     }
     float3 blended = blend_colors(mode, backdrop.rgb / max(backdrop.a, 1e-6), source.rgb / max(source.a, 1e-6));

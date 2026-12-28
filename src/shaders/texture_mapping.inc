@@ -20,6 +20,26 @@ float2 texture_coords(float2 uv, float4 bounds, float2 size)
     return MIX(bounds.xy, bounds.zw, clamp(uv, inset, 1.0f - inset));
 }
 
+// Light vertices use local coordinates in [-1, 1] and a flat profile
+// containing falloff, intensity and the outer and inner beam cosines.
+float4 light_coverage(float2 local_uv, float4 profile)
+{
+    float radius = length(local_uv);
+    if (radius >= 1.0f) return float4(0, 0, 0, 0);
+    float t = 1.0f - radius;
+    float amount = profile.x == 2.0f ? t * t : pow(t, profile.x);
+    if (profile.z >= -1.0f && radius > 1e-6f) {
+        float cosine = local_uv.x / radius;
+        if (profile.w > profile.z) {
+            amount *= smoothstep(profile.z, profile.w, cosine);
+        } else if (cosine < profile.z) {
+            amount = 0.0f;
+        }
+    }
+    amount = saturate(amount * profile.y);
+    return float4(amount, amount, amount, amount);
+}
+
 // Both samples are premultiplied. A transparent light contributes no energy.
 float4 lightmap_color(float4 base, float4 light, float strength)
 {

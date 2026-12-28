@@ -317,6 +317,14 @@ blit.inner Draw the outline inside the shape.
 blit.key Color to match in a color key mask.
 blit.left Width of the left border.
 blit.levels Number of shades to keep.
+blit.light.center Position of the light in the current camera's coordinates.
+blit.light.radius Radius in logical units from 0 through 1000000. Zero draws nothing.
+blit.light.color Light tint and opacity. Defaults to opaque white.
+blit.light.intensity Brightness multiplier from 0 through 64. Values above 1 widen the bright core. Defaults to 1.
+blit.light.falloff Radial exponent from 0 through 64. Use 0 for an even disc or 1 for a linear fade. Defaults to 2.
+blit.light.direction Clockwise angle in degrees from the right. Defaults to 0.
+blit.light.spread Full cone angle in degrees from 0 through 360. Defaults to a circular light.
+blit.light.softness Fraction of each half of the beam to soften, from 0 through 1. Defaults to 0.
 blit.lightmap.map Lighting image, canvas or animation. White keeps the original color. Transparent areas provide no light.
 blit.lightmap.map_linear Blend neighboring lightmap samples. Defaults to true.
 blit.lightmap.strength Mix between original colors at 0 and the full lighting effect at 1. Defaults to 1.

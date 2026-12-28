@@ -139,12 +139,14 @@ fragment float4 draw_fragment(VertexOutput input [[stage_in]],
                               sampler backdrop_sampler [[sampler(5)]],
                               constant float4* uniforms [[buffer(0)]])
 {
-    float2 uv = clamp(input.uv, input.bounds.xy, input.bounds.zw);
     float4 sample_color;
     constant float4* effect = uniforms + 1;
-    if (effect[0].x > 0) {
+    if (input.source == 4) {
+        sample_color = light_coverage(input.uv, input.bounds);
+    } else if (effect[0].x > 0) {
         sample_color = mapped_color(input, texture0, sampler0, texture1, sampler1, effect);
     } else {
+        float2 uv = clamp(input.uv, input.bounds.xy, input.bounds.zw);
         switch (input.source) {
         case 0: sample_color = texture0.sample(sampler0, uv, level(0)); break;
         case 1: sample_color = texture1.sample(sampler1, uv, level(0)); break;
@@ -167,6 +169,7 @@ fragment float4 draw_fragment(VertexOutput input [[stage_in]],
     }
     float4 backdrop = backdrop_texture.sample(backdrop_sampler, target_uv, level(0));
     if (mode == 3) {
+        if (input.source == 4 && sample_color.a == 0.0f) return backdrop;
         return source + backdrop * (1.0 - mask);
     }
     float3 blended = blend_colors(mode, backdrop.rgb / max(backdrop.a, 1e-6f), source.rgb / max(source.a, 1e-6f));

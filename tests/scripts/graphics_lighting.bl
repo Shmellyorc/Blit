@@ -1,6 +1,7 @@
 import blit
 import canvas
 import draw
+import camera
 import window
 import image
 
@@ -87,4 +88,92 @@ assert(image.get_pixel(pixels, 1, 8) == #80808080)
 assert(image.get_pixel(pixels, 0, 9) == #00ff00)
 free(pixels)
 free(result)
+
+// Draw several different profiles and an ordinary sprite in one batch.
+field := canvas.create(33, 33, canvas.resolution.FIXED)
+draw.target(field)
+draw.clear(#00000000)
+star := image.create(1, 1, #888888)
+draw.blit(star, vec2(0, 0))
+blit.light(vec2(4.5, 4.5), 4)
+blit.light(vec2(12.5, 4.5), 4, #ff0000, 0.5, 1)
+blit.light(vec2(20.5, 4.5), 4, #00ff0080, 2, 2)
+blit.light(vec2(28.5, 4.5), 4, #0000ff, spread = 60, direction = 450, falloff = 0)
+draw.blit(star, vec2(32, 32))
+free(star)
+blit.light(vec2(4.5, 14.5), 5, spread = 120, falloff = 0, softness = 0.5)
+blit.light(vec2(15.5, 14.5), 5, spread = 270, falloff = 0)
+blit.light(vec2(24.5, 14.5), 4, spread = 360, direction = 180, softness = 1, falloff = 0)
+blit.push_rect(rect(0, 20, 3, 6))
+blit.light(vec2(-1.5, 23.5), 6, #abcdef, falloff = 0)
+blit.pop_clip()
+blit.blend(blit.blend_mode.SCREEN)
+blit.light(vec2(9.5, 23.5), 4, #ff0000)
+blit.light(vec2(9.5, 23.5), 4, #0000ff)
+blit.blend(blit.blend_mode.ALPHA)
+draw.rect(rect(13, 19, 10, 10), #204080)
+blit.blend(blit.blend_mode.REPLACE)
+blit.light(vec2(18.5, 24.5), 4, #ff0000, spread = 90, falloff = 0)
+blit.light(vec2(18.5, 24.5), 4, intensity = 0)
+blit.light(vec2(18.5, 24.5), 0)
+blit.light(vec2(18.5, 24.5), 4, spread = 0)
+blit.blend(blit.blend_mode.ALPHA)
+pixels = canvas.to_image(field)
+assert(image.get_pixel(pixels, 0, 0) == #888888)
+assert(image.get_pixel(pixels, 32, 32) == #888888)
+assert(image.get_pixel(pixels, 4, 4) == #ffffff)
+assert(image.get_pixel(pixels, 6, 4) == #ffffff40)
+assert(image.get_pixel(pixels, 0, 4) == #00000000)
+assert(image.get_pixel(pixels, 14, 4) == #ff000040)
+assert(image.get_pixel(pixels, 20, 4) == #00ff0080)
+assert(image.get_pixel(pixels, 22, 4) == #00ff0040)
+assert(image.get_pixel(pixels, 28, 4) == #0000ff)
+assert(image.get_pixel(pixels, 28, 6) == #0000ff)
+assert(image.get_pixel(pixels, 28, 2) == #00000000)
+assert(image.get_pixel(pixels, 30, 4) == #00000000)
+assert(image.get_pixel(pixels, 7, 14) == #ffffff)
+edge := image.get_pixel(pixels, 6, 16).a
+assert(edge > 140 and edge < 165)
+assert(image.get_pixel(pixels, 4, 16).a == 0)
+assert(image.get_pixel(pixels, 15, 17) == #ffffff)
+assert(image.get_pixel(pixels, 12, 14).a == 0)
+assert(image.get_pixel(pixels, 21, 14) == #ffffff)
+assert(image.get_pixel(pixels, 27, 14) == #ffffff)
+assert(image.get_pixel(pixels, 2, 23) == #abcdef)
+assert(image.get_pixel(pixels, 3, 23).a == 0)
+assert(image.get_pixel(pixels, 9, 23) == #ff00ff)
+assert(image.get_pixel(pixels, 16, 24) == #204080)
+assert(image.get_pixel(pixels, 20, 24) == #ff0000)
+assert(image.get_pixel(pixels, 21, 21) == #204080)
+free(pixels)
+
+lens := camera.create(vec2(80, 40), zoom = 2, rotation = 90)
+draw.camera(lens)
+draw.clear(#00000000)
+blit.light(vec2(80, 40), 4, spread = 60, falloff = 0)
+draw.camera(nil)
+free(lens)
+pixels = canvas.to_image(field)
+assert(image.get_pixel(pixels, 16, 10) == #ffffff)
+assert(image.get_pixel(pixels, 16, 7).a == 0)
+assert(image.get_pixel(pixels, 16, 20).a == 0)
+free(pixels)
+
+messages := ["radius must be between 0 and 1000000", "intensity must be between 0 and 64",
+             "falloff must be between 0 and 64", "spread must be between 0 and 360",
+             "softness must be between 0 and 1"]
+for i in count(messages) then
+    try
+        if i == 0 then blit.light(vec2.ZERO, -1) end
+        if i == 1 then blit.light(vec2.ZERO, 0, intensity = 65) end
+        if i == 2 then blit.light(vec2.ZERO, 1, falloff = -0.1) end
+        if i == 3 then blit.light(vec2.ZERO, 1, spread = 361) end
+        if i == 4 then blit.light(vec2.ZERO, 1, softness = 2) end
+        assert(false)
+    catch message
+        assert(message == "blit.light: {messages[i]}")
+    end
+end
+free(messages)
+free(field)
 print("graphics_lighting verified")

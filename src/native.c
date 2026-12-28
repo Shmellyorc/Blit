@@ -714,6 +714,11 @@ static const ParameterInfo displace_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("map", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT),
     GAME_PARAMETER("strength", TYPE_VEC2), GAME_PARAMETER("map_linear", TYPE_BOOL),
 };
+static const ParameterInfo light_parameters[] = {
+    GAME_PARAMETER("center", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT), GAME_PARAMETER("color", TYPE_COLOR),
+    GAME_PARAMETER("intensity", TYPE_FLOAT), GAME_PARAMETER("falloff", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FLOAT),
+    GAME_PARAMETER("spread", TYPE_FLOAT), GAME_PARAMETER("softness", TYPE_FLOAT),
+};
 static const ParameterInfo lightmap_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("map", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT),
     GAME_PARAMETER("strength", TYPE_FLOAT), GAME_PARAMETER("map_linear", TYPE_BOOL),
@@ -1982,6 +1987,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_NINEPATCH] = {TEXT("ninepatch"), ninepatch_parameters, 6, 6, TYPE_VOID},
     [NATIVE_BLIT_WAVE] = {TEXT("wave"), wave_parameters, 2, 5, TYPE_VOID},
     [NATIVE_BLIT_DISTORT] = {TEXT("distort"), distort_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_BLIT_LIGHT] = {TEXT("light"), light_parameters, 2, 8, TYPE_VOID},
     [NATIVE_BLIT_LIGHTMAP] = {TEXT("lightmap"), lightmap_parameters, 3, 5, TYPE_VOID},
     [NATIVE_BLIT_DISPLACE] = {TEXT("displace"), displace_parameters, 4, 5, TYPE_VOID},
     [NATIVE_BLIT_MODE7] = {TEXT("mode7"), mode7_parameters, 4, 7, TYPE_VOID},
@@ -2559,7 +2565,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
         {NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_VALUE, NATIVE_TWEEN_VALUE},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GRADE, NATIVE_BLIT_GRADE},
-        {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GLOW, NATIVE_BLIT_LIGHTMAP},
+        {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GLOW, NATIVE_BLIT_LIGHT},
         {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},
         {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
         {NATIVE_CAMERA_CREATE, NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS},
