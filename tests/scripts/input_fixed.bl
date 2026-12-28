@@ -8,6 +8,7 @@ frames := 0
 fn enter()
     controls := ["key:F8"]
     input.bind("tap", controls)
+    input.bind("second", controls)
     free(controls)
     time.set_scale(0)
     window.create(64, 48, hidden = true)
@@ -15,6 +16,11 @@ end
 
 fn fixed_update(seconds : float)
     steps += 1
+    assert(not input.consume_press("tap", 1))
+    assert(not input.consume_press("second"))
+    if steps >= 2 then
+        assert(input.consume_press("second", 1) == (steps == 2))
+    end
     assert(not input.action_down("tap"))
     assert(input.action_pressed("tap") == (steps == 1) and input.action_released("tap") == (steps == 1))
     assert(input.key_pressed("F8") == (steps == 1) and input.key_released("F8") == (steps == 1))
@@ -24,6 +30,8 @@ fn update(seconds : float)
     frames += 1
     if frames == 1 then
         assert(steps == 0 and input.action_pressed("tap") and input.action_released("tap"))
+        assert(input.consume_press("tap"))
+        assert(input.action_pressed("tap"))
         time.set_scale(8)
     else
         assert(frames == 2 and steps >= 2 and steps <= 8)

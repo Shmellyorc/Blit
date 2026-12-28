@@ -1035,6 +1035,10 @@ static const ParameterInfo input_bind_parameters[] = {
 static const ParameterInfo input_action_parameters[] = {
     GAME_PARAMETER("action", TYPE_STRING), GAME_PARAMETER("context", TYPE_STRING), GAME_PARAMETER("player", TYPE_INT),
 };
+static const ParameterInfo input_press_parameters[] = {
+    GAME_PARAMETER("action", TYPE_STRING), GAME_PARAMETER("seconds", TYPE_FLOAT),
+    GAME_PARAMETER("context", TYPE_STRING), GAME_PARAMETER("player", TYPE_INT),
+};
 static const ParameterInfo input_vector_parameters[] = {
     GAME_PARAMETER("left", TYPE_STRING), GAME_PARAMETER("right", TYPE_STRING), GAME_PARAMETER("up", TYPE_STRING),
     GAME_PARAMETER("down", TYPE_STRING), GAME_PARAMETER("context", TYPE_STRING), GAME_PARAMETER("player", TYPE_INT),
@@ -2154,6 +2158,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_INPUT_BIND] = {TEXT("bind"), input_bind_parameters, 2, 6, TYPE_VOID},
     [NATIVE_INPUT_UNBIND] = {TEXT("unbind"), input_action_parameters, 1, 3, TYPE_VOID},
     [NATIVE_INPUT_BINDINGS] = {TEXT("bindings"), input_action_parameters, 1, 3, TYPE_ARRAY},
+    [NATIVE_INPUT_CONSUME_PRESS] = {TEXT("consume_press"), input_press_parameters, 1, 4, TYPE_BOOL},
+    [NATIVE_INPUT_CLEAR_PRESS] = {TEXT("clear_press"), input_action_parameters, 1, 3, TYPE_VOID},
     [NATIVE_INPUT_ACTION_DOWN] = {TEXT("action_down"), input_action_parameters, 1, 3, TYPE_BOOL},
     [NATIVE_INPUT_ACTION_PRESSED] = {TEXT("action_pressed"), input_action_parameters, 1, 3, TYPE_BOOL},
     [NATIVE_INPUT_ACTION_RELEASED] = {TEXT("action_released"), input_action_parameters, 1, 3, TYPE_BOOL},
@@ -2612,6 +2618,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_CAMERA_CREATE, NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_DROPPED_FILES, NATIVE_INPUT_DROPPED_FILES},
+        {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_CONSUME_PRESS, NATIVE_INPUT_CLEAR_PRESS},
         {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_SET_NORMALS, NATIVE_TILEMAP_FROM_GID},

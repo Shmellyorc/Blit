@@ -8,6 +8,21 @@ fn expect_dash(first : string, second : string, entries : int)
     free(names)
 end
 
+assert(not input.consume_press("missing"))
+input.clear_press("missing")
+try
+    input.consume_press("jump", -0.1)
+    assert(false)
+catch message
+    assert(message == "input.consume_press: seconds must be nonnegative and within the clock range")
+end
+try
+    input.clear_press("jump", player = 33)
+    assert(false)
+catch message
+    assert(message == "input.clear_press: action player must be in 0..32")
+end
+
 empty_file := "absent-input-profile.json"
 if fs.exists(empty_file) then fs.remove(empty_file) end
 assert(not input.load_bindings(empty_file))

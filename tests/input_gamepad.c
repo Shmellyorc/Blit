@@ -108,6 +108,8 @@ int main(int argc, char **argv)
     InputActionKey second_jump = {first_jump.action, gameplay, 2};
     InputActionKey steer = {text_from_cstr("steer"), gameplay, 1};
     Text jump_control = text_from_cstr("pad:south");
+    InputActionKey any_jump = {first_jump.action, gameplay, 0};
+    CHECK(!input_bind(input, any_jump, &jump_control, 1, 0.5, 0.2));
     Text steer_control = text_from_cstr("axis:leftx-");
     CHECK(!input_bind(input, first_jump, &jump_control, 1, 0.5, 0.2));
     CHECK(!input_bind(input, second_jump, &jump_control, 1, 0.5, 0.2));
@@ -166,7 +168,11 @@ int main(int argc, char **argv)
     double action;
     CHECK(!input_action(input, first_jump, INPUT_PRESSED, &action) && action == 1);
     CHECK(!input_action(input, second_jump, INPUT_DOWN, &action) && action == 0);
+    bool used;
+    CHECK(!input_consume_press(input, any_jump, 0, &used) && used);
     CHECK(!input_gamepad_assign(input, first, 2));
+    CHECK(!input_consume_press(input, first_jump, 0, &used) && !used);
+    CHECK(!input_consume_press(input, second_jump, 0, &used) && !used);
     CHECK(!input_action(input, first_jump, INPUT_RELEASED, &action) && action == 1);
     CHECK(!input_action(input, second_jump, INPUT_PRESSED, &action) && action == 1);
     CHECK(!input_gamepad_assign(input, first, 1));
@@ -199,14 +205,36 @@ int main(int argc, char **argv)
     CHECK(stick.x < -0.7 && stick.y > 0.7 && fabs(hypot(stick.x, stick.y) - 1) < 1e-6);
     CHECK(input_prompt_gamepad(input) == first);
     CHECK(!input_action(input, steer, INPUT_VALUE, &action) && action == 1);
+    CHECK(!input_consume_press(input, steer, 0, &used) && used);
+    CHECK(!input_consume_press(input, steer, 0, &used) && !used);
     CHECK(run_gamepad_script(argv[1], first));
 
+    SDL_Event tap = {.gbutton = {.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN, .which = first,
+                                  .button = SDL_GAMEPAD_BUTTON_SOUTH}};
+    CHECK(!input_handle_event(input, 0, &tap));
+    tap.type = SDL_EVENT_GAMEPAD_BUTTON_UP;
+    CHECK(!input_handle_event(input, 0, &tap));
+    tap.gbutton.which = second;
+    tap.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    CHECK(!input_handle_event(input, 0, &tap));
+    tap.type = SDL_EVENT_GAMEPAD_BUTTON_UP;
+    CHECK(!input_handle_event(input, 0, &tap));
+
+    CHECK(input_prompt_gamepad(input) == second);
+    // Restore the first prompt without another jump edge.
+    tap.gbutton.which = first;
+    tap.gbutton.button = SDL_GAMEPAD_BUTTON_EAST;
+    tap.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    CHECK(!input_handle_event(input, 0, &tap) && input_prompt_gamepad(input) == first);
     SDL_CloseJoystick(joystick);
     CHECK(SDL_DetachVirtualJoystick(first));
     CHECK(!graphics_poll(NULL, input, NULL, &open));
     CHECK(!pad_present(input, first) && pad_present(input, second) && has_change(input, first, false));
     CHECK(input_prompt_gamepad(input) == 0 && input_gamepad_button(input, first, south, INPUT_DOWN, &pressed));
     CHECK(!input_action(input, steer, INPUT_RELEASED, &action) && action == 1);
+    CHECK(!input_consume_press(input, first_jump, UINT64_MAX, &used) && !used);
+    CHECK(!input_consume_press(input, second_jump, UINT64_MAX, &used) && used);
+    CHECK(!input_consume_press(input, any_jump, UINT64_MAX, &used) && used);
     CHECK(SDL_DetachVirtualJoystick(second));
     CHECK(!graphics_poll(NULL, input, NULL, &open) && has_change(input, second, false));
     input_destroy(input);

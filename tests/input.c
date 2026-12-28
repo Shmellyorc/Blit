@@ -42,6 +42,67 @@ static bool read_action(Input *input, InputActionKey key, InputQuery query, doub
     return !input_action(input, key, query, &actual) && actual == expected;
 }
 
+static int buffered_actions(void)
+{
+    Input *input = NULL;
+    CHECK(input_create(&input));
+    InputActionKey jump = {text_from_cstr("jump"), text_from_cstr("gameplay"), 0};
+    InputActionKey menu = {jump.action, text_from_cstr("menu"), 0};
+    Text space = text_from_cstr("key:Space");
+    CHECK(!input_bind(input, jump, &space, 1, 0.5, 0.2));
+    CHECK(!input_bind(input, menu, &space, 1, 0.5, 0.2));
+    CHECK(!input_capture_defaults(input));
+    SDL_Event down = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = window_id, .scancode = SDL_SCANCODE_SPACE}};
+    SDL_Event up = down;
+    up.type = SDL_EVENT_KEY_UP;
+    bool used;
+    input_begin_frame(input);
+    CHECK(!input_handle_event(input, window_id, &down));
+    CHECK(!input_handle_event(input, window_id, &up));
+    input_set_poll_time(input, 4000000);
+    CHECK(!input_consume_press(input, menu, 0, &used) && used);
+    CHECK(!input_consume_press(input, menu, UINT64_MAX, &used) && !used);
+    CHECK(read_action(input, menu, INPUT_PRESSED, 1) && read_action(input, menu, INPUT_RELEASED, 1));
+    input_begin_frame(input);
+    input_set_poll_time(input, 4000000);
+    CHECK(!input_consume_press(input, jump, 0, &used) && !used);
+    input_begin_frame(input);
+    input_set_poll_time(input, 84000000);
+    CHECK(!input_consume_press(input, jump, 79999999, &used) && !used);
+    CHECK(!input_consume_press(input, jump, 80000000, &used) && used);
+
+    // Reconfiguration while held must not queue a press.
+    CHECK(!input_handle_event(input, window_id, &down));
+    CHECK(!input_context_enable(input, jump.context, false));
+    CHECK(!input_context_enable(input, jump.context, true));
+    CHECK(read_action(input, jump, INPUT_DOWN, 1));
+    CHECK(!input_consume_press(input, jump, UINT64_MAX, &used) && !used);
+    CHECK(input_rebind(input, menu, 0, text_from_cstr("invalid")));
+    CHECK(!input_consume_press(input, menu, 0, &used) && used);
+    CHECK(!input_handle_event(input, window_id, &up));
+    CHECK(!input_handle_event(input, window_id, &down));
+    CHECK(!input_rebind(input, jump, 0, space));
+    CHECK(!input_consume_press(input, jump, 0, &used) && !used);
+    CHECK(!input_restore_defaults(input));
+    CHECK(!input_consume_press(input, menu, 0, &used) && !used);
+    CHECK(!input_handle_event(input, window_id, &up));
+
+    input_external_action(input, jump, true);
+    input_external_action(input, jump, false);
+    CHECK(!input_consume_press(input, jump, 0, &used) && used);
+    input_external_action(input, jump, true);
+    input_clear_external_actions(input);
+    CHECK(!input_consume_press(input, jump, 0, &used) && !used);
+    CHECK(!input_handle_event(input, window_id, &down));
+    input_clear_external_actions(input);
+    CHECK(!input_consume_press(input, jump, 0, &used) && used);
+    CHECK(!input_window_closed(input));
+    CHECK(!input_consume_press(input, menu, UINT64_MAX, &used) && !used);
+    CHECK(!input_gamepads_started(input));
+    input_destroy(input);
+    return 0;
+}
+
 static int portable_modifier_keys(void)
 {
     static const struct {
@@ -352,6 +413,7 @@ int main(void)
     }
     CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
     input_destroy(input);
+    CHECK(!buffered_actions());
     CHECK(!portable_modifier_keys());
     CHECK(!trace_roundtrip());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);

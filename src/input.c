@@ -55,11 +55,16 @@ typedef struct {
     Text *labels;
     Control *controls;
     size_t count;
-    size_t context;
-    unsigned player;
     double threshold;
     double deadzone;
     double value;
+    uint64_t press_time;
+    SDL_JoystickID press_pad;
+    uint8_t context;  // Input profiles allow 64 contexts and players 0 through 32.
+    uint8_t player;
+    bool buffered;
+    bool fresh;
+    bool external_press;
     uint8_t button;
     bool external_down;
 } InputAction;
@@ -133,6 +138,9 @@ struct Input {
     size_t touch_capacity;
     int64_t last_touch;
     uint64_t epoch;
+    uint64_t poll_time;
+    bool pending_presses;
+    bool presses_changed;  // Recompute pending presses only after an edge or cancellation.
     TouchChanges frame_touches;
     TouchChanges pending_touches;
     TouchChanges fixed_touches;
@@ -158,7 +166,7 @@ const Text *input_dropped_files(const Input *input, size_t *count)
 enum { INPUT_CONTEXT_LIMIT = 64, INPUT_TEXT_LIMIT = 65536,
        INPUT_TOUCH_LIMIT = 256, INPUT_TOUCH_CHANGE_LIMIT = 4096 };
 
-static void refresh_actions(Input *input, const Control *changed);
+static void refresh_actions(Input *input, const Control *changed, SDL_JoystickID pad);
 static void capture_control(Input *input, Control control, unsigned player);
 static double axis_value(Sint16 value);
 
@@ -253,8 +261,24 @@ void input_begin_frame(Input *input)
         for (size_t i = 0; i < input->pad_count; ++i) {
             begin_buttons(input->pads[i].buttons, SDL_GAMEPAD_BUTTON_COUNT, false);
         }
-        for (size_t i = 0; i < input->bindings.action_count; ++i) {
-            begin_buttons(&input->bindings.actions[i].button, 1, false);
+        if (input->presses_changed) {
+            bool pending = false;
+            for (size_t i = 0; i < input->bindings.action_count; ++i) {
+                InputAction *action = input->bindings.actions + i;
+                begin_buttons(&action->button, 1, false);
+                // Stamp the previous poll after its replay duration is known.
+                if (action->fresh) {
+                    action->press_time = input->poll_time;
+                    action->fresh = false;
+                }
+                pending |= action->buffered;
+            }
+            input->pending_presses = pending;
+            input->presses_changed = false;
+        } else {
+            for (size_t i = 0; i < input->bindings.action_count; ++i) {
+                begin_buttons(&input->bindings.actions[i].button, 1, false);
+            }
         }
         input->frame = (PointerChanges){0};
         input->frame_pads.count = 0;
@@ -263,6 +287,18 @@ void input_begin_frame(Input *input)
         input->composing = input->editing.count > 0;
         input->composition_input = false;
         input->frame_touches.count = 0;
+    }
+}
+
+bool input_has_pending_presses(const Input *input)
+{
+    return input && input->pending_presses;
+}
+
+void input_set_poll_time(Input *input, uint64_t now)
+{
+    if (input) {
+        input->poll_time = now;
     }
 }
 
@@ -353,7 +389,11 @@ static void release_buttons(Input *input)
     for (size_t i = 0; i < MOUSE_BUTTON_COUNT; ++i) {
         set_button(input->mouse + i, false);
     }
-    refresh_actions(input, NULL);
+    refresh_actions(input, NULL, 0);
+    input->pending_presses = false;
+    for (size_t i = 0; i < input->bindings.action_count; ++i) {
+        input->bindings.actions[i].buffered = false;
+    }
 }
 
 static void accumulate(Vec2 *target, double x, double y)
@@ -421,7 +461,7 @@ static const char *add_gamepad(Input *input, SDL_JoystickID id)
     *pad = (InputPad){.handle = handle, .id = id};
     sample_gamepad(pad, false);
     if (input->pads_started) {
-        refresh_actions(input, NULL);
+        refresh_actions(input, NULL, 0);
     }
     return NULL;
 }
@@ -440,7 +480,7 @@ static const char *remove_gamepad(Input *input, SDL_JoystickID id)
     if (input->prompt_pad == id) {
         input->prompt_pad = 0;
     }
-    refresh_actions(input, NULL);
+    refresh_actions(input, NULL, id);
     return recorded ? NULL : "out of memory recording gamepad disconnect";
 }
 
@@ -456,7 +496,7 @@ static const char *handle_gamepad_event(Input *input, const SDL_Event *event)
         InputPad *pad = pad_by_id(input, event->gdevice.which);
         if (pad) {
             sample_gamepad(pad, true);
-            refresh_actions(input, NULL);
+            refresh_actions(input, NULL, pad->id);
         }
         break;
     }
@@ -468,7 +508,7 @@ static const char *handle_gamepad_event(Input *input, const SDL_Event *event)
             if (set_button(pad->buttons + event->gbutton.button, down)) {
                 capture_control(input, control, pad->player);
             }
-            refresh_actions(input, &control);
+            refresh_actions(input, &control, pad->id);
             if (down) {
                 input->prompt_pad = pad->id;
             }
@@ -487,7 +527,7 @@ static const char *handle_gamepad_event(Input *input, const SDL_Event *event)
                 axis_value(previous) * control.direction < input->capture.axis_threshold) {
                 capture_control(input, control, pad->player);
             }
-            refresh_actions(input, &control);
+            refresh_actions(input, &control, pad->id);
             if (abs(value) >= 8192 && abs(value - previous) >= 4096) {
                 input->prompt_pad = pad->id;
             }
@@ -694,7 +734,7 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
             if (set_button(input->keys + event->key.scancode, event->type == SDL_EVENT_KEY_DOWN)) {
                 capture_control(input, control, 0);
             }
-            refresh_actions(input, &control);
+            refresh_actions(input, &control, 0);
             if (event->type == SDL_EVENT_KEY_DOWN) {
                 input->key_modifiers[event->key.scancode] = event->key.mod;
                 input->prompt_pad = 0;
@@ -709,7 +749,7 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
             if (set_button(input->mouse + event->button.button, event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
                 capture_control(input, control, 0);
             }
-            refresh_actions(input, &control);
+            refresh_actions(input, &control, 0);
             if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                 input->prompt_pad = 0;
             }
@@ -995,10 +1035,10 @@ const char *input_start_gamepads(Input *input)
         input->frame_pads.count = frame_count;
         input->pending_pads.count = pending_count;
         SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
-        refresh_actions(input, NULL);
+        refresh_actions(input, NULL, 0);
     } else {
         input->pads_started = true;
-        refresh_actions(input, NULL);
+        refresh_actions(input, NULL, 0);
     }
     return failure;
 }
@@ -1180,8 +1220,10 @@ const char *input_gamepad_assign(Input *input, int64_t id, int64_t player)
     if (player < 0 || player > 32) {
         return "gamepad player must be in 0..32";
     }
-    pad->player = (unsigned)player;
-    refresh_actions(input, NULL);
+    if (pad->player != (unsigned)player) {
+        pad->player = (unsigned)player;
+        refresh_actions(input, NULL, pad->id);
+    }
     return NULL;
 }
 
@@ -1385,7 +1427,7 @@ static double binding_value(const Input *input, Control control, unsigned player
     return value;
 }
 
-static void refresh_action(const Input *input, InputAction *action)
+static bool refresh_action(const Input *input, InputAction *action)
 {
     double value = 0;
     if (input->bindings.contexts[action->context].enabled) {
@@ -1395,7 +1437,26 @@ static void refresh_action(const Input *input, InputAction *action)
         }
     }
     action->value = value;
-    set_button(&action->button, value >= action->threshold);
+    return set_button(&action->button, value >= action->threshold);
+}
+
+static void discard_press(Input *input, InputAction *action)
+{
+    if (action->buffered) {
+        input->presses_changed = true;
+        action->buffered = false;
+        action->fresh = false;
+    }
+}
+
+static void buffer_press(Input *input, InputAction *action, SDL_JoystickID pad, bool external)
+{
+    input->presses_changed = true;
+    input->pending_presses = true;
+    action->buffered = true;
+    action->fresh = true;
+    action->press_pad = pad;
+    action->external_press = external;
 }
 
 void input_external_action(Input *input, InputActionKey key, bool down)
@@ -1404,7 +1465,9 @@ void input_external_action(Input *input, InputActionKey key, bool down)
     size_t index = action_index(profile, key, context_index(profile, key.context));
     if (index < profile->action_count && profile->actions[index].external_down != down) {
         profile->actions[index].external_down = down;
-        refresh_action(input, profile->actions + index);
+        if (refresh_action(input, profile->actions + index)) {
+            buffer_press(input, profile->actions + index, 0, true);
+        }
     }
 }
 
@@ -1414,6 +1477,9 @@ void input_clear_external_actions(Input *input)
         InputProfile *profile = &input->bindings;
         for (size_t i = 0; i < profile->action_count; ++i) {
             InputAction *action = profile->actions + i;
+            if (action->external_press) {
+                discard_press(input, action);
+            }
             if (action->external_down) {
                 action->external_down = false;
                 refresh_action(input, action);
@@ -1436,12 +1502,19 @@ static bool action_uses_control(const InputAction *action, const Control *change
     return false;
 }
 
-static void refresh_actions(Input *input, const Control *changed)
+static void refresh_actions(Input *input, const Control *changed, SDL_JoystickID pad)
 {
     for (size_t i = 0; i < input->bindings.action_count; ++i) {
         InputAction *action = input->bindings.actions + i;
+        // Device changes resample held controls without creating a new request.
+        if (!changed && pad && action->press_pad == pad) {
+            discard_press(input, action);
+        }
         if (action_uses_control(action, changed)) {
-            refresh_action(input, action);
+            bool pressed = refresh_action(input, action);
+            if (pressed && changed) {
+                buffer_press(input, action, pad, false);
+            }
         }
     }
 }
@@ -1479,7 +1552,7 @@ static const char *store_binding(InputProfile *profile, InputBinding binding, In
         !reserve(&profile->actions, &profile->action_capacity, profile->action_count + 1, sizeof *profile->actions))) {
         return "input action capacity exceeded";
     }
-    InputAction action = {.player = (unsigned)key.player, .threshold = binding.threshold, .deadzone = binding.deadzone};
+    InputAction action = {.player = (uint8_t)key.player, .threshold = binding.threshold, .deadzone = binding.deadzone};
     action.labels = calloc(count, sizeof *action.labels);
     action.controls = malloc(count * sizeof *action.controls);
     if (!action.labels || !action.controls || !copy_text(key.action, &action.name)) {
@@ -1503,8 +1576,9 @@ static const char *store_binding(InputProfile *profile, InputBinding binding, In
         destroy_action(&action);
         return failure;
     }
-    action.context = context;
+    action.context = (uint8_t)context;
     if (replacing) {
+        discard_press(live, profile->actions + index);
         action.button = profile->actions[index].button;
         action.external_down = profile->actions[index].external_down;
         destroy_action(profile->actions + index);
@@ -1606,8 +1680,9 @@ const char *input_profile_apply(Input *input, InputProfile *profile)
     }
     clear_profile(&input->bindings);
     input->bindings = *profile;
+    input->pending_presses = false;
     *profile = (InputProfile){0};
-    refresh_actions(input, NULL);
+    refresh_actions(input, NULL, 0);
     return NULL;
 }
 
@@ -1661,6 +1736,7 @@ const char *input_unbind(Input *input, InputActionKey key)
     InputProfile *profile = &input->bindings;
     size_t index = action_index(profile, key, context_index(profile, key.context));
     if (index < profile->action_count) {
+        discard_press(input, profile->actions + index);
         destroy_action(profile->actions + index);
         --profile->action_count;
         memmove(profile->actions + index, profile->actions + index + 1, (profile->action_count - index) * sizeof *profile->actions);
@@ -1687,6 +1763,25 @@ const char *input_action(const Input *input, InputActionKey key, InputQuery quer
         *value = !action ? 0 : query == INPUT_VALUE ? action->value : read_button(input, action->button, query);
     }
     return failure;
+}
+
+const char *input_consume_press(Input *input, InputActionKey key, uint64_t window, bool *consumed)
+{
+    const char *failure = check_action_key(key);
+    if (failure) {
+        return failure;
+    }
+    InputProfile *profile = &input->bindings;
+    size_t index = action_index(profile, key, context_index(profile, key.context));
+    *consumed = false;
+    if (index < profile->action_count) {
+        InputAction *action = profile->actions + index;
+        if (action->buffered && (action->fresh || (window && input->poll_time - action->press_time <= window))) {
+            discard_press(input, action);
+            *consumed = true;
+        }
+    }
+    return NULL;
 }
 
 const char *input_context_enabled(const Input *input, Text name, bool *enabled)
@@ -1716,6 +1811,9 @@ const char *input_context_enable(Input *input, Text name, bool enabled)
     profile->contexts[index].enabled = enabled;
     for (size_t i = 0; i < profile->action_count; ++i) {
         if (profile->actions[i].context == index) {
+            if (!enabled) {
+                discard_press(input, profile->actions + i);
+            }
             refresh_action(input, profile->actions + i);
         }
     }

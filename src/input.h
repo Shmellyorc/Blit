@@ -59,6 +59,8 @@ enum { INPUT_BINDING_LIMIT = 32, INPUT_ACTION_LIMIT = 512, INPUT_GAMEPAD_TYPE_CO
 bool input_create(Input **input);
 void input_destroy(Input *input);
 void input_begin_frame(Input *input);
+bool input_has_pending_presses(const Input *input);
+void input_set_poll_time(Input *input, uint64_t now);
 void input_replay_pointer(Input *input, Vec2 movement, Vec2 wheel);
 uint64_t input_epoch(const Input *input);
 void input_begin_fixed(Input *input);
@@ -110,6 +112,7 @@ const char *input_capture_control(Input *input, int64_t player, double axis_thre
 void input_cancel_capture(Input *input);
 Text input_captured_control(const Input *input);
 const char *input_action(const Input *input, InputActionKey key, InputQuery query, double *value);
+const char *input_consume_press(Input *input, InputActionKey key, uint64_t window, bool *consumed);
 void input_external_action(Input *input, InputActionKey key, bool down);
 void input_clear_external_actions(Input *input);
 const char *input_context_enable(Input *input, Text name, bool enabled);

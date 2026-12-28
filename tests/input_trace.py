@@ -20,8 +20,14 @@ frame = struct.Struct("<QHBBdddddd")
 checks = """
 controls := ["key:Space", "mouse:left"]
 input.bind("jump", controls)
+input.bind("jump", controls, context = "menu", player = 1)
+input.bind("clear", controls)
 free(controls)
 input.poll()
+assert(input.consume_press("jump", player = 1, context = "menu"))
+assert(not input.consume_press("jump", 1, "menu", 1))
+input.clear_press("clear")
+assert(not input.consume_press("clear", 1))
 assert(input.key_pressed("Space") and input.mouse_pressed("left"))
 assert(input.action_pressed("jump") and input.action_down("jump"))
 assert(input.mouse_position() == vec2(27.5, 15))
@@ -29,6 +35,10 @@ assert(input.mouse_delta() == vec2(3, -2) and input.mouse_wheel() == vec2(0.25, 
 assert(input.text() == "café")
 input.poll()
 assert(input.action_down("jump") and not input.action_pressed("jump"))
+assert(not input.consume_press("jump"))
+assert(not input.consume_press("jump", seconds = 0.016666666))
+assert(input.consume_press("jump", seconds = 0.016666667))
+assert(not input.consume_press("jump", 1))
 assert(not input.key_pressed("Space") and input.mouse_delta() == vec2(0, 0))
 assert(input.text() == "")
 input.poll()
@@ -38,6 +48,7 @@ input.poll()
 assert(input.key_down("Space"))
 input.poll()
 assert(not input.key_down("Space") and input.key_released("Space"))
+assert(not input.consume_press("jump", 1))
 """
 
 def run(*args, expected=0):
@@ -176,3 +187,25 @@ print("Composition replay verified")
         bad.write_bytes(data)
         failed = run(blit, "--replay-input", bad, entry, expected=1)
         assert "input trace" in failed.stderr
+
+    (project / "overlay.bl").write_text("""import input
+fn update(dt : float)
+    assert(not input.consume_press("jump", 1))
+    input.clear_press("jump")
+end
+""", encoding="utf-8")
+    entry.write_text("""import input
+import scene
+input.bind("jump", ["key:Space"])
+input.poll()
+overlay := scene.add("overlay.bl", input_enabled = false)
+scene.flush()
+scene.update(0.01)
+assert(input.consume_press("jump"))
+assert(input.action_pressed("jump"))
+scene.remove(overlay)
+scene.flush()
+print("Scene input isolation verified")
+""", encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", trace, entry)
+    assert result.stdout == "Scene input isolation verified\n" and not result.stderr, result

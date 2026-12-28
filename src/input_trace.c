@@ -278,7 +278,12 @@ const char *input_trace_replay(InputTrace *trace, Input *input)
         return NULL;
     }
     trace->started = true;
-    return read_frame(trace, input);
+    const char *failure = read_frame(trace, input);
+    if (!failure) {
+        // The sum of all poll durations was validated when opening the trace.
+        trace->last_time += trace->duration;
+    }
+    return failure;
 }
 
 const char *input_trace_open(InputTrace *trace, const char *record, const char *replay)

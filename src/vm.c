@@ -3169,14 +3169,25 @@ static const char *poll_platform(Vm *vm, bool *open)
         vm->video_events.window.count = 0;
     }
     VideoEvents *events = video ? &vm->video_events : NULL;
-    if (vm->input_trace.mode == INPUT_TRACE_OFF) {
-        return graphics_poll(vm->graphics, vm->input, events, open);
-    }
+    InputTrace *trace = &vm->input_trace;
     uint64_t now = 0;
-    if (vm->input_trace.mode == INPUT_TRACE_RECORD && !scheduler_now(vm, &now)) {
+    if (trace->mode == INPUT_TRACE_RECORD && !scheduler_now(vm, &now)) {
         return "cannot read input recording clock";
     }
-    return graphics_poll_traced(vm->graphics, vm->input, events, open, &vm->input_trace, now);
+    const char *failure = graphics_poll_traced(vm->graphics, vm->input, events, open,
+                                                trace->mode == INPUT_TRACE_OFF ? NULL : trace, now);
+    if (!failure && !vm->automatic_frames && (vm->steam_input_active || input_has_pending_presses(vm->input))) {
+        if (trace->mode == INPUT_TRACE_REPLAY) {
+            now = trace->last_time;
+        } else if (trace->mode == INPUT_TRACE_OFF) {
+            now = vm->clock;
+            if (!vm->virtual_time && !runtime_clock_now(&now)) {
+                return "cannot read input clock";
+            }
+        }
+        input_set_poll_time(vm->input, now);
+    }
+    return failure;
 }
 
 static const char *vm_mouse(Vm *vm, Vec2 *point)
@@ -6351,6 +6362,21 @@ static bool native_input_action(Vm *vm, const Frame *frame, NativeId operation, 
 {
     switch (operation) {
     case NATIVE_INPUT_BIND: return native_input_bind(vm, frame, args);
+    case NATIVE_INPUT_CONSUME_PRESS: case NATIVE_INPUT_CLEAR_PRESS: {
+        bool clear = operation == NATIVE_INPUT_CLEAR_PRESS;
+        size_t context = clear ? 1 : 2;
+        InputActionKey key = input_action_key(args[0], args[context], args[context + 1]);
+        uint64_t window = clear ? UINT64_MAX : 0;
+        if (!clear && args[1].bound && !game_clock_duration(args[1].value.as.decimal, &window)) {
+            return input_failure(vm, frame, operation, "seconds must be nonnegative and within the clock range");
+        }
+        bool consumed;
+        const char *failure = input_consume_press(vm->input, key, window, &consumed);
+        if (!failure && !clear) {
+            *result = value_bool(consumed);
+        }
+        return input_failure(vm, frame, operation, failure);
+    }
     case NATIVE_INPUT_UNBIND:
         return input_failure(vm, frame, operation, input_unbind(vm->input, input_action_key(args[0], args[1], args[2])));
     case NATIVE_INPUT_BINDINGS:
@@ -6532,7 +6558,7 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
         case NATIVE_INPUT_MOUSE_CANCELED:
         case NATIVE_INPUT_ACTION_DOWN: case NATIVE_INPUT_ACTION_PRESSED: case NATIVE_INPUT_ACTION_RELEASED:
         case NATIVE_INPUT_GAMEPAD_DOWN: case NATIVE_INPUT_GAMEPAD_PRESSED: case NATIVE_INPUT_GAMEPAD_RELEASED:
-        case NATIVE_INPUT_TEXT_ACTIVE:
+        case NATIVE_INPUT_TEXT_ACTIVE: case NATIVE_INPUT_CONSUME_PRESS:
             *result = value_bool(false);
             return true;
         case NATIVE_INPUT_ACTION_VALUE: case NATIVE_INPUT_GAMEPAD_AXIS:
@@ -6556,7 +6582,7 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
             return check_heap(vm, frame, span, heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result));
         }
         case NATIVE_INPUT_TEXT_START: case NATIVE_INPUT_TEXT_STOP:
-        case NATIVE_INPUT_CAPTURE_CONTROL: case NATIVE_INPUT_CANCEL_CAPTURE:
+        case NATIVE_INPUT_CAPTURE_CONTROL: case NATIVE_INPUT_CANCEL_CAPTURE: case NATIVE_INPUT_CLEAR_PRESS:
             return true;
         case NATIVE_INPUT_NEXT_CONTROL:
             *result = (Value){.kind = VALUE_NIL};
@@ -6571,7 +6597,8 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
     if (operation >= NATIVE_INPUT_GAMEPADS && operation <= NATIVE_INPUT_GAMEPAD_RUMBLE) {
         return native_input_gamepad(vm, frame, operation, args, result);
     }
-    if (operation >= NATIVE_INPUT_BIND && operation <= NATIVE_INPUT_CONTEXT_ENABLED) {
+    if ((operation >= NATIVE_INPUT_BIND && operation <= NATIVE_INPUT_CONTEXT_ENABLED) ||
+        operation == NATIVE_INPUT_CONSUME_PRESS || operation == NATIVE_INPUT_CLEAR_PRESS) {
         return native_input_action(vm, frame, operation, args, result);
     }
     if (operation >= NATIVE_INPUT_SAVE_BINDINGS && operation <= NATIVE_INPUT_CANCEL_CAPTURE) {
@@ -11392,7 +11419,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_AUDIO_START && id <= NATIVE_AUDIO_RENDER) {
         return native_audio(vm, frame, id, args, result);
     }
-    if ((id >= NATIVE_INPUT_KEY_DOWN && id <= NATIVE_INPUT_CANCEL_CAPTURE) || id == NATIVE_INPUT_MOUSE_CANCELED) {
+    if ((id >= NATIVE_INPUT_KEY_DOWN && id <= NATIVE_INPUT_CANCEL_CAPTURE) || id == NATIVE_INPUT_MOUSE_CANCELED ||
+        id == NATIVE_INPUT_CONSUME_PRESS || id == NATIVE_INPUT_CLEAR_PRESS) {
         return native_input(vm, frame, id, args, result);
     }
     if (id >= NATIVE_ANIMATION_CREATE && id <= NATIVE_ANIMATION_SET_PROGRESS) {
@@ -14093,6 +14121,14 @@ static bool steam_input_bind(Vm *vm, const Frame *frame, const Slot *args)
     if (steam_execute(&vm->steam, &request, &reply) != BLIT_STEAM_OK) {
         return steam_error(vm, frame, NATIVE_STEAM_INPUT_BIND, reply.error);
     }
+    // An external binding can supply a held action before the next platform poll.
+    if (!vm->automatic_frames && vm->input_trace.mode != INPUT_TRACE_REPLAY && !input_has_pending_presses(vm->input)) {
+        uint64_t now;
+        if (!scheduler_now(vm, &now)) {
+            return steam_error(vm, frame, NATIVE_STEAM_INPUT_BIND, "cannot read input clock");
+        }
+        input_set_poll_time(vm->input, now);
+    }
     size_t index = 0;
     for (; index < vm->steam_action_count; ++index) {
         InputActionKey previous = steam_input_key(vm->steam_actions + index);
@@ -15415,6 +15451,7 @@ static bool run_frame(Vm *vm, long double *accumulator, bool *open)
     if (vm->input_trace.mode == INPUT_TRACE_RECORD) {
         input_trace_duration(&vm->input_trace, now - vm->game_clock.frame_now);
     }
+    input_set_poll_time(vm->input, vm->input_trace.mode == INPUT_TRACE_REPLAY ? vm->input_trace.last_time : now);
     game_clock_frame(&vm->game_clock);
     service_asset_watches(vm, now);
     uint64_t ignore_deadline = UINT64_MAX;

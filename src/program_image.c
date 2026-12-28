@@ -1115,6 +1115,7 @@ static bool image_body(ImageCodec *codec)
         {NATIVE_BLIT_RIPPLE, TYPE_BUILTIN_COUNT},
         {NATIVE_NOISE_TEXTURE, TYPE_BUILTIN_COUNT},
         {NATIVE_PATHFINDING_NEXT_STEP, TYPE_BUILTIN_COUNT},
+        {NATIVE_INPUT_CONSUME_PRESS, TYPE_BUILTIN_COUNT},
         {NATIVE_BLIT_GRADE, TYPE_BUILTIN_COUNT},
     };
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :

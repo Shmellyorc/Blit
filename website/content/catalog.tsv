@@ -620,6 +620,8 @@ input	next_control	function	any
 input	cancel_capture	function	void
 input	mouse_canceled	function	bool
 input	dropped_files	function	array
+input	consume_press	function	bool	action : string	?seconds : float	?context : string	?player : int
+input	clear_press	function	void	action : string	?context : string	?player : int
 animation	create	function	animation	sheet : image	?width : int	?height : int
 animation	add	function	void	definition : animation	clip : string	frames : array	?fps : float	?durations : array	?loop : bool	?events : array
 animation	instance	function	animator	definition : animation	?automatic : bool	?unscaled : bool
