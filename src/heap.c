@@ -185,6 +185,7 @@ const char *heap_status_message(HeapStatus status)
     case HEAP_MUTATION_GUARDED: return "cannot mutate a collection or its owned values during a collection callback";
     case HEAP_LIFECYCLE_FAILED: return "receiver lifecycle callback failed";
     case HEAP_LIFECYCLE_REENTRY: return "cannot reenter or destroy an instance during its lifecycle callback";
+    case HEAP_EXTERNAL_BORROW: return "cannot copy startup data containing a borrowed value outside the collection";
     case HEAP_UNCOPYABLE_RESOURCE: return "cannot deep copy a collection that owns this native resource";
     case HEAP_UNCOPYABLE_FILE: return "cannot deep copy a collection that owns an open file";
     case HEAP_UNCOPYABLE_TWEEN: return "cannot deep copy a collection that owns a tween";
@@ -3573,8 +3574,25 @@ static void populate_copy(Heap *heap, const CopyEntries *copies, CopyEntry item,
     destination->array.count = source->array.count;
 }
 
-HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,
-                     AllocationSite site, Value *result)
+static bool copy_has_external_borrows(Heap *heap, const CopyEntries *copies)
+{
+    for (size_t i = 0; i < copies->count; ++i) {
+        const ManagedObject *source = get_object(heap, copies->data[i].source);
+        if ((source->kind != VALUE_ARRAY && source->kind != VALUE_DICT) || source->packed_parent.generation ||
+            (source->kind == VALUE_ARRAY && is_packed(source->array.element))) {
+            continue;
+        }
+        const Entry *entries = source->array.data;
+        for (size_t j = 0; j < source->array.count; ++j) {
+            Value value = entries[j].value;
+            if (value_is_managed(value) && !find_copy(copies, value.as.object.handle)) return true;
+        }
+    }
+    return false;
+}
+
+static HeapStatus copy_collection(Heap *heap, Value collection, bool deep, bool isolated,
+                                  uint64_t frame, AllocationSite site, Value *result)
 {
     ManagedObject *root;
     HeapStatus status = resolve_collection(heap, collection, &root);
@@ -3600,10 +3618,13 @@ HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,
             }
         }
     }
+    if (status == HEAP_OK && copies.count > 1) {
+        qsort(copies.data, copies.count, sizeof *copies.data, compare_copy_entries);
+    }
+    if (status == HEAP_OK && isolated && copy_has_external_borrows(heap, &copies)) {
+        status = HEAP_EXTERNAL_BORROW;
+    }
     if (status == HEAP_OK) {
-        if (copies.count > 1) {
-            qsort(copies.data, copies.count, sizeof *copies.data, compare_copy_entries);
-        }
         for (size_t i = 0; i < copies.count; ++i) {
             populate_copy(heap, &copies, copies.data[i], deep);
         }
@@ -3626,6 +3647,17 @@ HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,
     }
     free(copies.data);
     return status;
+}
+
+HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,
+                     AllocationSite site, Value *result)
+{
+    return copy_collection(heap, collection, deep, false, frame, site, result);
+}
+
+HeapStatus heap_copy_isolated(Heap *heap, Value collection, uint64_t frame, AllocationSite site, Value *result)
+{
+    return copy_collection(heap, collection, true, true, frame, site, result);
 }
 
 static ArrayIterator *get_iterator(Heap *heap, uint32_t token)

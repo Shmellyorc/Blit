@@ -1,0 +1,108 @@
+import runtime
+import scene
+import "scenes/shared.bl"
+
+fn allocations() -> int
+    stats := runtime.stats()
+    used := stats.managed_allocations
+    free(stats)
+    return used
+end
+
+initial := allocations()
+try
+    scene.add("scenes/startup_array.bl", data = 4)
+    assert(false)
+catch message
+    assert(message == "scene.add: enter expects array[string] startup data: collection element type does not match")
+end
+assert(allocations() == initial)
+items := ["game", "hud"]
+first := scene.add("scenes/startup_array.bl", data = items)
+second := scene.add("scenes/startup_array.bl", 1, false, true, true, items)
+items[0] = "caller"
+third := scene.add("scenes/startup_array.bl", layer = 2, data = items)
+free(items)
+pending := scene.add("scenes/startup_array.bl", data = ["never", "entered"])
+assert(scene.remove(pending))
+assert(shared.history() == "")
+scene.flush()
+assert(shared.history() == "array-game array-game array-caller ")
+scene.update(0.25)
+assert(shared.history() == "array-game array-game array-caller update-game-scene-hud update-caller-scene-hud ")
+scene.configure(second, active = true)
+scene.update(0.25)
+assert(shared.history() == "array-game array-game array-caller update-game-scene-hud update-caller-scene-hud update-game-scene-hud update-game-scene-hud update-caller-scene-hud ")
+scene.clear()
+scene.flush()
+assert(not scene.alive(first) and not scene.alive(second) and not scene.alive(third))
+assert(allocations() == initial)
+shared.reset_history()
+
+good := { items := ["game"], fail := false }
+good.alias = good.items
+scene.add("scenes/startup_dict.bl", data = good)
+scene.flush()
+assert(good.items[0] == "game" and good.alias[0] == "game")
+scene.clear()
+scene.flush()
+good.fail = true
+bad := scene.add("scenes/startup_dict.bl", data = good)
+free(good)
+try
+    scene.flush()
+    assert(false)
+catch message
+    assert(message == "startup failed")
+end
+assert(not scene.alive(bad))
+scene.flush()
+assert(shared.history() == "dict-enter dict-exit dict-enter dict-exit ")
+assert(allocations() == initial)
+
+bad_init := scene.add("scenes/startup_init_failure.bl", data = ["discard"])
+try
+    scene.flush()
+    assert(false)
+catch message
+    assert(message == "scene initializer failed")
+end
+assert(not scene.alive(bad_init))
+scene.flush()
+assert(allocations() == initial)
+
+shared.reset_history()
+scene.add("scenes/startup_default.bl")
+scene.add("scenes/startup_default.bl", data = 12)
+scene.add("scenes/worker.bl")
+scene.flush()
+assert(shared.history() == "value-9 value-12 module E1 ")
+scene.clear()
+scene.flush()
+assert(allocations() == initial)
+
+try
+    scene.add("scenes/worker.bl", data = 1)
+    assert(false)
+catch message
+    assert(message == "scene.add: startup data requires a scene enter callback with one parameter")
+end
+try
+    scene.add("scenes/startup_array.bl")
+    assert(false)
+catch message
+    assert(message == "scene.add: the scene enter callback requires startup data")
+end
+outside := ["external"]
+payload := { borrowed := [] }
+add(payload.borrowed, outside, adopt = false)
+try
+    scene.add("scenes/startup_dict.bl", data = payload)
+    assert(false)
+catch message
+    assert(message == "cannot copy startup data containing a borrowed value outside the collection")
+end
+free(payload)
+free(outside)
+assert(allocations() == initial)
+print("scene startup data and cleanup verified")

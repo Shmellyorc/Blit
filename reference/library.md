@@ -1827,7 +1827,7 @@ import has a separate ordinary module state.
 
 | Function | Behavior |
 | --- | --- |
-| `scene.add(path, layer = 0, active = true, visible = true, input_enabled = true) -> scene_instance` | Queues an instance. Syntax, type and callback signature failures are reported from this call. |
+| `scene.add(path, layer = 0, active = true, visible = true, input_enabled = true, data) -> scene_instance` | Queues an instance with optional startup data. Syntax, type and callback signature failures are reported from this call. |
 | `scene.get(path : string) -> any` | Returns the unique instance for the path, or `nil` if none is found. Raises an ambiguity error if multiple instances match. |
 | `scene.replace(instance, path, layer, active, visible, input_enabled) -> scene_instance` | Queues a replacement for the specified instance. Omitted settings inherit from that instance. A compile failure leaves it in place. |
 | `scene.configure(instance, layer, active, visible, input_enabled)` | Changes supplied settings. Layer changes take effect at the next callback boundary. |
@@ -1842,7 +1842,7 @@ scenes and invisible scenes. Instances queued for removal are excluded
 immediately. The scene manager owns the returned handle, so it needs no
 `free()` call.
 
-Scene files can define `enter()`, `fixed_update(dt)`, `update(dt)`, `draw()`,
+Scene files can define `enter()` or `enter(data)`, `fixed_update(dt)`, `update(dt)`, `draw()`,
 `pause()`, `resume()`, and `exit()`. Callbacks return void and run
 synchronously. They may start ordinary coroutines. The runtime dispatches each
 phase by ascending layer with insertion order breaking ties. The active flag
@@ -1865,6 +1865,47 @@ release until the iterator closes. Scene callbacks and closures carry an
 instance identity, so an exported callback saved past removal raises a clear
 runtime error. Scene source is loaded from the project filesystem in a
 development run. Compilation caches previously loaded files for that run.
+
+### Startup data
+
+Pass `data` to a scene whose `enter` declares one parameter. The parameter
+can have a type and a default. Omit `data` for a scene with zero parameters
+or to use a declared default. Passing data to a scene without a parameter,
+omitting required data, or passing a value of the wrong type raises an
+error from `scene.add`.
+
+```blit startup-host.bl
+import scene
+
+paths := ["scenes/game.bl", "scenes/hud.bl"]
+scene.add("scenes/transition.bl", layer = 100, data = paths)
+free(paths)
+scene.flush()
+```
+
+In `scenes/transition.bl`, keep the owned array in a scene variable if later
+callbacks need it. Free the copy when finished with it.
+
+```blit transition.bl
+items : any = nil
+
+fn enter(paths : array[string])
+    items = paths
+end
+
+fn exit()
+    free(items)
+end
+```
+
+The caller keeps its original collection. At `scene.add`, the runtime makes
+a separate deep copy for that instance. Owned descendants are copied, and
+aliases within the copied tree refer to the copies. External managed borrows
+are rejected. Values such as strings and numbers are passed as values.
+The copy is ready at the normal entry boundary, including for a scene
+queued inactive. Removing a queued scene releases its copy. Startup files
+named only in data strings follow the ordinary rules for publishing
+dynamically selected scene paths.
 
 ### Canvas transitions
 

@@ -153,6 +153,19 @@ free(item)
     played = command(PLAYER, "--bytecode", room_image)
     assert played.stdout.replace(b"\r\n", b"\n") == b"tile_rooms verified\n" and not played.stderr, played
 
+    scene_source = temporary / "scene-source"
+    scene_source.mkdir()
+    scene_entry = scene_source / "main.bl"
+    shutil.copyfile(PROJECT / "tests/scripts/scene_startup.bl", scene_entry)
+    shutil.copytree(PROJECT / "tests/scripts/scenes", scene_source / "scenes")
+    scene_paths = tuple(f"scenes/{name}.bl" for name in (
+        "startup_array", "startup_dict", "startup_default", "startup_init_failure", "worker",
+    ))
+    command(EMITTER, scene_entry, alternate, *scene_paths)
+    shutil.rmtree(scene_source)
+    played = command(PLAYER, "--virtual-time", "--bytecode", alternate)
+    assert played.stdout.splitlines() == [b"scene startup data and cleanup verified"] and not played.stderr, played
+
     prior_render_source = temporary / "prior_canvas.bl"
     prior_render_source.write_text("import canvas\nsurface := canvas.create(8, 8)\nfree(surface)\n", encoding="utf-8")
     command(EMITTER, prior_render_source, alternate)
