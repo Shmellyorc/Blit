@@ -28,7 +28,7 @@ particles | Limit a burst | Expire particles manually | Draw a fountain
 patch | Draw a tiled panel
 ninepatch | Draw a tiled panel
 audio | Play a chime | Mix without speakers | Loop a streamed track | Position a sound in the world | Route a sound | Toggle an effect
-input | Read a key press | Detect controllers | Share an action | Pause gameplay controls | Record a short session | Repeat the input | Save a new key binding | Follow the pointer | Count active touches
+input | Read a key press | Detect controllers | Share an action | Buffer a jump until landing | Pause gameplay controls | Record a short session | Repeat the input | Save a new key binding | Follow the pointer | Count active touches
 tilemap | Convert a cell to pixels | Follow a shifted layer | Paint a cell | Inspect a level | List the levels | Read an LDtk enum field | Create a physics actor with map context | Keep room state until you leave
 tile_room | Keep room state until you leave | Transfer ownership between rooms
 grid | Trace a row | Include diagonals | Reuse a selection

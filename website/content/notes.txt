@@ -89,6 +89,8 @@ physics.one_way Configure a platform to block motion on the side facing its norm
 physics.move_and_slide Move a character, resolve contacts and return an owned dictionary describing the motion.
 input.action_down Check whether an action is currently active.
 input.action_pressed Test for the frame in which an action became active.
+input.consume_press Take the latest press once for this action, context and player. Omit seconds for this poll only or allow a window in unscaled seconds.
+input.clear_press Discard the pending press without changing held or released state.
 input.action_released Test for the frame in which an action became inactive.
 input.action_value Read the mapped strength of an action.
 tilemap.load Load a map from an LDtk or Tiled project. The caller owns the map.

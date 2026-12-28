@@ -1088,6 +1088,8 @@ leaves the action held if another binding still meets the threshold.
 | `input.unbind(action, context = "gameplay", player = 0)` | Remove the action's bindings. An unbound action reads as idle. |
 | `input.bindings(action, context = "gameplay", player = 0)` | Returns an owned array of the current binding strings, or an empty array. |
 | `input.action_down`, `input.action_pressed`, `input.action_released`, `input.action_value` | Read an action by name with optional `context` and `player`. |
+| `input.consume_press(action, seconds = 0, context = "gameplay", player = 0) -> bool` | Take the latest unconsumed press for this action, context and player if it is recent enough. An unbound action returns false. |
+| `input.clear_press(action, context = "gameplay", player = 0)` | Discard this pending press, for example when restarting a level. |
 | `input.action_vector(left, right, up, down, context = "gameplay", player = 0)` | Combines four action values into a movement vector of length at most one. |
 | `input.context_enable(context, enabled)`, `input.context_enabled(context)` | Set or read whether a named context receives input. New contexts start enabled. Disabling a context releases its held actions. |
 
@@ -1095,6 +1097,39 @@ Player zero accepts any gamepad and the keyboard and mouse. Player one accepts
 the keyboard and mouse plus gamepads assigned to player one. Other player
 numbers use their assigned gamepads. Bind menu actions in their own context
 and enable or disable `"gameplay"` as appropriate for a menu.
+
+Check whether a move is possible before consuming it. For example, let the
+player press jump up to 80 ms before landing.
+
+```blit
+import input
+
+fn wants_jump(on_ground : bool) -> bool
+    return on_ground and input.consume_press("jump", 0.08)
+end
+
+input.bind("jump", ["key:Space", "pad:south"])
+```
+
+Each action remembers one press. A later press replaces it. Releasing the
+button keeps the request, and holding it does not repeat it. A successful
+call consumes it across fixed steps, updates and scenes. A shorter window
+that misses leaves the request available for a longer window.
+Neither consuming nor clearing changes `action_pressed`, `action_down`,
+`action_released` or fixed-step edge delivery.
+
+The default window accepts only the current input poll, including every
+catch-up step in the same frame. A positive window includes its deadline.
+Age advances at each poll in unscaled seconds, even when game time is paused.
+Replays use recorded intervals. The window must be nonnegative and fit
+the nanosecond clock. A press while airborne can expire before the next
+fixed step, so check in a contact callback if the landing itself matters.
+
+Losing focus, closing the window, disabling a context, replacing a binding
+or restoring a profile clears the affected requests. Disconnecting,
+remapping or reassigning a controller clears requests from that controller.
+Changing scenes alone keeps shared actions. Disable the gameplay context
+while a menu is open or clear individual presses on entry.
 
 #### Saving and rebinding controls
 

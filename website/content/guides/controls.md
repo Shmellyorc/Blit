@@ -191,6 +191,55 @@ print(saved)
 free(saved)
 ```
 
+### Buffer a jump until landing
+
+Press Space just before touching down. The landing check runs first, so an
+airborne frame leaves the press available. Land within 80 milliseconds and the character
+jumps again. Holding Space gives one jump. Press R to reset and
+discard a queued jump.
+
+```blit
+import draw
+import input
+import window
+
+height := 90.0
+speed := 0.0
+
+fn enter()
+    window.create(320, 180, "Jump practice")
+    input.bind("jump", ["key:Space", "pad:south"])
+end
+
+fn fixed_update(dt : float)
+    if input.key_pressed("R") then
+        input.clear_press("jump")
+        height = 90.0
+        speed = 0.0
+        return
+    end
+    speed -= 720 * dt
+    height += speed * dt
+    if height <= 0 then
+        height = 0.0
+        speed = 0.0
+        if input.consume_press("jump", 0.08) then speed = 330 end
+    end
+end
+
+fn draw()
+    draw.clear(#16213d)
+    draw.rect(rect(0, 150, 320, 30), #529b88)
+    draw.rect(rect(150, 130 - height, 20, 20), #ffd579)
+end
+```
+
+Only the latest press for that action, context and player is kept. A
+successful call consumes it once across all updates and scenes. Omit the
+duration to accept only the current poll. The window uses unscaled time
+sampled at each poll. Focus loss cancels the request. Use
+`input.action_pressed` when several listeners should see the same edge.
+
 ### Pause gameplay controls
 
 Disable one context while leaving another active.
