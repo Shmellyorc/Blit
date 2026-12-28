@@ -120,9 +120,8 @@ void editor_write_uri(WireOutput *out, const char *path)
     write_uri(out, path, "file://");
 }
 
-static void editor_position(WireOutput *out, const Source *source, size_t offset)
+static void editor_position(WireOutput *out, SourcePosition position)
 {
-    SourcePosition position = source_position(source, offset);
     wire_raw(out, "{\"line\":");
     wire_int(out, (int64_t)(position.line - 1));
     wire_raw(out, ",\"character\":");
@@ -130,13 +129,19 @@ static void editor_position(WireOutput *out, const Source *source, size_t offset
     wire_raw(out, "}");
 }
 
-void editor_range(WireOutput *out, const Source *source, Span span)
+void editor_write_range(WireOutput *out, SourcePosition start, SourcePosition end)
 {
     wire_raw(out, "{\"start\":");
-    editor_position(out, source, span.start);
+    editor_position(out, start);
     wire_raw(out, ",\"end\":");
-    editor_position(out, source, span.end < span.start ? span.start : span.end);
+    editor_position(out, end);
     wire_raw(out, "}");
+}
+
+void editor_range(WireOutput *out, const Source *source, Span span)
+{
+    SourcePosition start = source_position(source, span.start);
+    editor_write_range(out, start, span.end <= span.start ? start : source_position(source, span.end));
 }
 
 void editor_location(WireOutput *out, const Source *source, Span span)

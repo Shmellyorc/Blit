@@ -1196,6 +1196,19 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
 
     # Replace the whole target at every cursor boundary, keeping the original UTF-16 coordinates.
     revision = version + 141
+    # The same list can be requested on different lines and with different
+    # suffixes. Verify every returned edit against each document version.
+    for lines, word in ((800, "clamp"), (1, "abs")):
+        before = "import math\r\n" + "// 🐟\r\n" * lines + 'print("🚀", math.'
+        after = "(12, 0, 100))" if word == "clamp" else "(-1))"
+        code = before + word + after
+        assert replace(code, revision) == []
+        revision += 1
+        items = client.query("textDocument/completion", choose(source_uri, code, lines + 1, "math.", True))
+        assert {"clamp", "abs"} <= {item["label"] for item in items}
+        for item in items:
+            check_edit(code, item, before, after, item["label"])
+
     for target in sorted(scalar_types):
         for before, after in (('print("🐟", convert("1", ', '))'),
                               ('print(convert(1, to = ', '))'),

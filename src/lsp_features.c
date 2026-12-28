@@ -426,6 +426,9 @@ typedef struct {
     Text asset_path_command;
     size_t edit_start;
     size_t edit_end;
+    Span last_edit;
+    SourcePosition start;
+    SourcePosition end;
     CompletionNames names;
     bool any;
     bool fold_prefix;
@@ -497,7 +500,15 @@ static void complete_item(Completion *list, Text name, Text label, Text insertio
     if (list->edit_end) {
         edit.end = list->edit_end;
     }
-    editor_range(list->out, list->source, edit);
+    // Most items replace the same text. Reuse positions only for that exact
+    // span in this response. Directory and qualified edits can differ.
+    if (!list->any || edit.start != list->last_edit.start || edit.end != list->last_edit.end) {
+        list->last_edit = edit;
+        size_t cursor = 0;
+        list->start = source_scan_to(list->source, &cursor, edit.start, (SourcePosition){1, 1, 1});
+        list->end = source_scan_to(list->source, &cursor, edit.end, list->start);
+    }
+    editor_write_range(list->out, list->start, list->end);
     wire_raw(list->out, ",\"newText\":");
     wire_string(list->out, insertion);
     wire_raw(list->out, "}}");
