@@ -151,6 +151,32 @@ static void exercise_grids(bool diagonals, PathCorners corners)
     path_grid_destroy(grid);
 }
 
+static void check_repeated_neighbors(void)
+{
+    PathGrid *grid;
+    CHECK(!path_grid_create(3, 3, false, PATH_CORNERS_STRICT, &grid));
+    Vec2 start = {0, 0}, goal = {2, 2};
+    for (unsigned i = 0; i < 3; ++i) {
+        // Equal-cost arrivals must not reopen settled cells or repeat them in a flood.
+        GridPath visit;
+        CHECK(!path_grid_reachable(grid, start, 4, &visit));
+        CHECK(visit.count == 9);
+        unsigned seen = 0;
+        for (size_t j = 0; j < visit.count; ++j) {
+            CHECK(visit.cells[j] < 9);
+            seen |= 1u << visit.cells[j];
+        }
+        CHECK(seen == 0x1ff);
+        uint32_t step;
+        CHECK(!path_grid_next_step(grid, start, goal, &step));
+        CHECK(step == 1 || step == 3);
+        GridPath path;
+        CHECK(!path_grid_find(grid, start, goal, true, &path));
+        CHECK(path.found && path.count == 5 && path.cost == 4);
+    }
+    path_grid_destroy(grid);
+}
+
 static void check_large_grid(void)
 {
     PathGrid *grid;
@@ -177,6 +203,7 @@ int main(void)
     exercise_grids(true, PATH_CORNERS_STRICT);
     exercise_grids(true, PATH_CORNERS_ONE_OPEN);
     exercise_grids(true, PATH_CORNERS_ALLOW);
+    check_repeated_neighbors();
     check_large_grid();
     printf("A* matched the all-pairs oracle for %u weighted route queries\n", 4u * (1u << CELLS) * CELLS * CELLS);
     return EXIT_SUCCESS;

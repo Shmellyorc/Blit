@@ -415,15 +415,13 @@ static uint32_t queue_pop(PathGrid *grid)
     return cell;
 }
 
+// The caller supplies a new cell or a strictly cheaper route to an open or settled cell.
 static bool open_node(PathGrid *grid, uint32_t cell, uint32_t parent, double cost, double remaining)
 {
     SearchNode *node = grid->nodes + cell;
     double rank = cost + remaining;
     bool same_rank = false;
     if (node->generation == grid->generation) {
-        if (cost >= node->cost) {
-            return true;
-        }
         same_rank = rank == node->rank && node->queue_index != UINT32_MAX;
     } else {
         node->generation = grid->generation;
@@ -475,6 +473,11 @@ static bool visit_neighbors(PathGrid *grid, uint32_t cell, SearchTarget target)
         double weight = target.reverse ? incoming : cell_weight(grid, neighbor);
         double cost = cost_here + weight * (diagonal ? diagonal_cost : 1);
         if (cost > target.max_cost) {
+            continue;
+        }
+        // Avoid evaluating the heuristic for routes that cannot improve this cell.
+        const SearchNode *known = grid->nodes + neighbor;
+        if (known->generation == grid->generation && known->cost <= cost) {
             continue;
         }
         double remaining = target.directed ? heuristic(grid, (uint32_t)next_x, (uint32_t)next_y, target.x, target.y) : 0;
