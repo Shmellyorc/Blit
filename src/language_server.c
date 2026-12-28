@@ -397,6 +397,7 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
                    "\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},"
                    "\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,"
                    "\"renameProvider\":{\"prepareProvider\":true},\"documentFormattingProvider\":true,"
+                   "\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]},"
                    "\"completionProvider\":{\"triggerCharacters\":[\".\",\"/\",\"\\\"\",\",\",\"=\"]},"
                    "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]}}}}");
     return wire_send(stdout, &out);
@@ -449,6 +450,11 @@ static bool dispatch(LanguageServer *server, Heap *heap, Value root, bool *exit)
         const EditorDocument *doc = lsp_document(server, uri);
         const char *error = NULL;
         bool handled = lsp_feature(server, doc, method, heap, params, &out, &error);
+        if (!handled && equals(method, "textDocument/codeAction")) {
+            handled = true;
+            if (doc) lsp_code_actions(server, doc, heap, params, &out);
+            else error = "text document must be open in the language server";
+        }
         if (!handled || error) {
             string_builder_destroy(&out.builder);
             return send_error(id, handled ? -32602 : -32601, error ? error : "method not found");

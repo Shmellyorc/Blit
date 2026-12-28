@@ -139,6 +139,7 @@ assert(api.update(1, 2) == 3)
     client.query("textDocument/hover", {}, error=-32002)
     init = client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
     assert init["capabilities"]["positionEncoding"] == "utf-16", init
+    assert "quickfix" in init["capabilities"]["codeActionProvider"]["codeActionKinds"]
     client.send("initialized")
     reverse_uri = (root / "reverse.bl").as_uri()
     reverse_loops = """scenes : dict[string, int] = { first := 1, last := 2 }
@@ -1248,6 +1249,58 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     revision += 1
     assert diagnostic["code"] == "BL2001" and "expected image, canvas or animator" in diagnostic["message"], diagnostic
     assert diagnostic["range"]["start"] == position(bad_grade, 2, "123"), diagnostic
+
+    def fixes(diagnostics, selection=None, **context):
+        return client.query("textDocument/codeAction", {
+            "textDocument": document(source_uri),
+            "range": selection or diagnostics[0]["range"],
+            "context": {"diagnostics": diagnostics, **context},
+        })
+
+    for header, body, line, module_name in (
+        ("", 'draw.text("Start", vec2.ZERO)', 0, "draw"),
+        ("", 'stats := dict { math : number }\nprint(math.abs(-1))', 0, "math"),
+        ("", 'skill := enum { math, fire }\nprint(skill.math, math.abs(-1))', 0, "math"),
+        ("", 'stats := dict { score : number }\n(self : stats) fn math() print(self.score) end\n'
+             'print(math.abs(-1))', 0, "math"),
+        ("", 'stats := dict { score : number }\nfn stats.math() -> stats return stats(score = 3) end\n'
+             'print(math.abs(-1))', 0, "math"),
+        ("// HUD\n", 'fn label()\n    draw.text("Start", vec2.ZERO)\nend', 1, "draw"),
+        ("// Pilot 🚀\r\nimport fs as files // local\r\nimport window\r\n",
+         'print("🌟", math.abs(-2))', 2, "math"),
+        ('import "/lib/Rules.bl" as api\n', 'print(text.upper("hello"))', 0, "text"),
+    ):
+        code = header + body
+        issues = replace(code, revision)
+        assert len(issues) == 1 and issues[0]["code"] == "BL2002", issues
+        assert not fixes(issues, only=["refactor"])
+        assert not fixes([dict(issues[0], source="other")])
+        assert not fixes(issues, selection={"start": issues[0]["range"]["end"],
+                                            "end": issues[0]["range"]["start"]})
+        [action] = fixes(issues, only=["quickfix"])
+        assert action["kind"] == "quickfix" and action["title"] == "Import " + module_name, action
+        [change] = action["edit"]["documentChanges"]
+        assert change["textDocument"] == {"uri": source_uri, "version": revision}
+        [edit] = change["edits"]
+        start = {"line": line, "character": 0}
+        assert edit["range"] == {"start": start, "end": start}, edit
+        assert edit["newText"] == "import " + module_name + ("\r\n" if "\r\n" in header else "\n")
+        lines = code.splitlines(keepends=True)
+        lines.insert(line, edit["newText"])
+        revision += 1
+        fixed = "".join(lines)
+        assert replace(fixed, revision) == []
+        assert not fixes(issues)
+        revision += 1
+
+    for code in ('import math as calc\nprint(math.abs(-1))', 'print(math.unknown(-1))',
+                 'print(math.abs("oops"))', 'print(abs(-1))', 'text.draw("start", vec2.ZERO)',
+                 'fn render(math : any) print(math.abs(-1)) end\nprint(math.abs(-2))',
+                 'import "/lib/Rules.bl" as math\nprint(math.abs(-1))',
+                 'print(math.abs(-1))\nprint(missing)'):
+        issues = replace(code, revision)
+        assert issues and not fixes(issues), (code, issues)
+        revision += 1
 
     escaped_dir = library / "Scenes {🐟}"
     escaped_dir.mkdir()

@@ -2110,3 +2110,130 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     program_destroy(&program);
     return true;
 }
+
+// A code action is optional and must match a current diagnostic in this overlay.
+static bool requested_import(Heap *heap, Value params, const Source *source, Span *span)
+{
+    Value context = wire_get(heap, params, "context");
+    Value only = wire_get(heap, context, "only");
+    bool quick = !wire_count(heap, only);
+    for (size_t i = 0; i < wire_count(heap, only); ++i) {
+        if (equals(wire_text(wire_at(heap, only, i)), "quickfix")) quick = true;
+    }
+    Value requested = wire_get(heap, params, "range");
+    size_t start, end;
+    if (!quick || !editor_offset(source, wire_get(heap, requested, "start"), heap, &start) ||
+        !editor_offset(source, wire_get(heap, requested, "end"), heap, &end) || start > end) return false;
+
+    Value diagnostics = wire_get(heap, context, "diagnostics");
+    for (size_t i = 0; i < wire_count(heap, diagnostics); ++i) {
+        Value item = wire_at(heap, diagnostics, i);
+        Value range = wire_get(heap, item, "range");
+        if (equals(wire_text(wire_get(heap, item, "code")), "BL2002") &&
+            equals(wire_text(wire_get(heap, item, "source")), "blit") &&
+            editor_offset(source, wire_get(heap, range, "start"), heap, &span->start) &&
+            editor_offset(source, wire_get(heap, range, "end"), heap, &span->end) &&
+            span->start < span->end && span->end >= start && span->start <= end) return true;
+    }
+    return false;
+}
+
+// Keep header comments, aliases, and project imports intact. Insert into the
+// leading native group without moving existing lines or their trailing comments.
+static size_t import_position(const Source *source, const Module *module, Text name)
+{
+    const Node *node = module->statements;
+    size_t at = node->span.start;
+    while (at && (source->data[at - 1] == ' ' || source->data[at - 1] == '\t')) --at;
+    for (; node && node->kind == AST_IMPORT && !node->as.import.quoted; node = node->next) {
+        Text other = node->as.import.path;
+        if (!native_library(other)) break;
+        int order = memcmp(name.data, other.data, name.length < other.length ? name.length : other.length);
+        if (order < 0 || (!order && name.length < other.length)) break;
+        const char *line = memchr(source->data + node->span.end, '\n', source->length - node->span.end);
+        if (!line || (node->next && node->next->span.start < (size_t)(line - source->data))) break;
+        at = (size_t)(line - source->data) + 1;
+    }
+    return at;
+}
+
+static void import_action(LanguageServer *server, const EditorDocument *doc, const Source *source,
+                          const Program *program, Span receiver, WireOutput *out)
+{
+    Text name = slice(source, receiver);
+    const NativeLibrary *library = native_library(name);
+    const Module *module = find_module(program, source->path);
+    if (!library || !module || !module->statements || module_symbol(module, name) || module_import(module, name)) return;
+    for (const Import *it = module->imports; it; it = it->next) {
+        if (it->library == library) return;
+    }
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = receiver.end};
+    if (lexer_next(&lexer).kind != TOK_DOT) return;
+    Token member = lexer_next(&lexer);
+    if (member.kind != TOK_NAME || lexer_next(&lexer).kind != TOK_LPAREN) return;
+    NativeId id = native_library_function(library, token_text(source, member));
+    if (id == NATIVE_COUNT) return;
+
+    size_t at = import_position(source, module, name);
+    const char *lf = memchr(source->data, '\n', source->length);
+    bool crlf = lf && lf > source->data && lf[-1] == '\r';
+    const char prefix[] = "import ";
+    size_t prefix_size = sizeof prefix - 1;
+    size_t added = prefix_size + name.length + (crlf ? 2 : 1);
+    if (at > receiver.start || source->length > SIZE_MAX - added) return;
+    char *copy = malloc(source->length + added);
+    if (!copy) return;
+    memcpy(copy, source->data, at);
+    memcpy(copy + at, prefix, prefix_size);
+    memcpy(copy + at + prefix_size, name.data, name.length);
+    if (crlf) copy[at + added - 2] = '\r';
+    copy[at + added - 1] = '\n';
+    memcpy(copy + at + added, source->data + at, source->length - at);
+    Source changed = {.path = source->path, .data = copy, .length = source->length + added};
+    Program check = {0};
+    if (lsp_compile_override(server, &changed, &check, &diag)) {
+        const SemanticReference *ref = symbol_at(&check, &changed, member.span.start + added);
+        bool valid = ref && ref->native && ref->kind == SEMANTIC_FUNCTION && ref->callable == id;
+        // Imports take precedence over ordinary bindings, including parameters
+        // in other functions. Never silently redirect an existing receiver.
+        for (size_t i = 0; valid && i < check.references.count; ++i) {
+            const SemanticReference *binding = &check.references.data[i];
+            if (binding->declaration && binding->visible_until &&
+                same_file(binding->source, source) && text_equal(binding->name, name)) valid = false;
+        }
+        if (valid) {
+            wire_raw(out, "{\"title\":\"Import ");
+            wire_append(out, name);
+            wire_raw(out, "\",\"kind\":\"quickfix\",\"edit\":{\"documentChanges\":[{\"textDocument\":{\"uri\":");
+            wire_string(out, wire_text(doc->uri));
+            wire_raw(out, ",\"version\":");
+            wire_int(out, doc->version);
+            wire_raw(out, "},\"edits\":[{\"range\":");
+            editor_range(out, source, (Span){at, at});
+            wire_raw(out, ",\"newText\":");
+            wire_string(out, (Text){copy + at, added});
+            wire_raw(out, "}]}]}}");
+        }
+    }
+    program_destroy(&check);
+    free(copy);
+}
+
+void lsp_code_actions(LanguageServer *server, const EditorDocument *doc, Heap *heap, Value params, WireOutput *out)
+{
+    Source source = lsp_source(doc);
+    wire_raw(out, "[");
+    Span receiver;
+    if (requested_import(heap, params, &source, &receiver)) {
+        Program current = {0};
+        Diagnostic issue = {0};
+        if (!lsp_compile(server, doc->path, true, &current, &issue) &&
+            issue.code && !strcmp(issue.code, "BL2002") && same_file(issue.source, &source) &&
+            same_span(issue.span, receiver)) {
+            import_action(server, doc, &source, &current, receiver, out);
+        }
+        program_destroy(&current);
+    }
+    wire_raw(out, "]");
+}

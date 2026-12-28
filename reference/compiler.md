@@ -116,7 +116,11 @@ ownership warnings and related locations for errors in imported modules.
 Open editor buffers take priority over disk files, including imported files that
 have yet to be saved. Use an existing directory as the project root. Completion
 suggests native libraries, quoted project paths, module exports, enum members and
-typed fields and methods. `textDocument/formatting` honors the client's indent
+typed fields and methods. A `textDocument/codeAction` request that includes
+a current Blit `BL2002` diagnostic on a missing standard library module
+can return a `quickfix` with one versioned import insertion. The server
+checks the proposed change in memory. See [Editor integration](editors.md).
+`textDocument/formatting` honors the client's indent
 width from 1 to 16 and its choice of spaces or tabs.
 
 Clients with a read-only Markdown provider can set `builtinDocuments: true`

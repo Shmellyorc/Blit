@@ -30,6 +30,7 @@ bool lsp_compile_override(LanguageServer *server, const Source *source, Program 
 char *lsp_asset_location(const Program *program, const SemanticReference *reference);
 bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
                  Heap *heap, Value params, WireOutput *output, const char **error);
+void lsp_code_actions(LanguageServer *server, const EditorDocument *doc, Heap *heap, Value params, WireOutput *out);
 bool lsp_builtin_reference(Text name, WireOutput *markdown);
 
 #endif

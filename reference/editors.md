@@ -41,6 +41,18 @@ Scene callback frames show the instance ID in **Call Stack**.
 profiler's JSON report to the selected destination. Set `blit.profiler.path`
 when using a profiler outside `PATH`.
 
+If you type `draw.text("Start", vec2.ZERO)` before importing `draw`, put the
+cursor on the underlined `draw`, open **Quick Fix** and choose **Import draw**.
+The editor inserts `import draw` near the top of the file. Review or undo
+the change like any other edit.
+
+The action is available for recognized standard library calls in editors
+that support versioned code actions. It checks that the edited file
+compiles and the call resolves to the intended function. Other errors or
+a conflicting name can prevent a suggestion. If you already imported the
+module under an alias, use that alias. Bare function names and project
+files do not trigger an import.
+
 After a dot, the language server completes fields and methods from the
 receiver's type. It follows declared return types, imported types, fields
 included with `using`, and indexes into typed collections. Completion for a
