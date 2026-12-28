@@ -2196,7 +2196,8 @@ Core functions are available without an import.
 | `copy(collection, deep : bool)` | Returns an owned copy. Defaults to a shallow copy. Deep copies clone owned descendants that support copying and reject owned handles such as sockets and network hosts that have no copy operation. Borrowed entries remain borrows. |
 | `type(value) -> string` | Returns the type name, including array element types, typed dictionary parameters and enum names. Numeric values report `number`. |
 | `create(kind : string, size : number)` | Creates an owned collection. The optional size defaults to zero. |
-| `convert(value, to : string)` | Converts a supported scalar to `"bool"`, `"string"`, `"number"`, `"byte"`, `"short"`, `"int"` or `"float"`. |
+| `convert(value, to : scalar type)` | Converts a value to `bool`, `string`, `number`, `byte`, `short`, `int` or `float`. |
+| `convert(value, to : string)` | Accepts the same target names as strings, including names chosen at runtime. |
 | `convert(value, to : enum type) -> enum` | Converts an exact member name or a declared numeric value and returns a value of the target enum type. |
 | `clear(collection) -> void` | Removes all entries, destroys owned children and retains capacity. |
 | `free(collection) -> void` | Destroys an owning collection reference and its owned descendants. |
@@ -2207,6 +2208,13 @@ assert(true, message = "expected the flag to be set")
 assert(get("Blit", 4, "?") == "?")
 print("score", 10)
 ```
+
+Use `convert("42", int)` or `convert(to = int, value = "42")` to read a
+whole number from text. Conversion leaves the input unchanged and returns
+a scalar that needs no `free`. A variable in scope named `int` takes
+precedence. Use `"int"` to request the built-in conversion in that scope.
+Unsupported built-in targets such as `vec2` produce a compile error. Invalid
+input, overflow and unsupported target strings raise runtime errors.
 
 Use a type such as `ore_type` or `ores.ore_type` as the enum conversion target.
 The value can be a case-sensitive declared name or an exact whole number

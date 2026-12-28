@@ -48,6 +48,23 @@ def position(source, line, substring, after=False):
     return {"line": line, "character": len(text[:start].encode("utf-16-le")) // 2}
 
 
+def check_edit(source, item, before, after, insertion):
+    edit = item["textEdit"]
+    raw = source.encode("utf-16-le")
+
+    def index(point):
+        lines = source.split("\n")
+        line = point["line"]
+        col = point["character"] * 2
+        assert 0 <= line < len(lines) and 0 <= col <= len(lines[line].encode("utf-16-le")), point
+        return sum(len(part.encode("utf-16-le")) + 2 for part in lines[:line]) + col
+
+    start, end = (index(edit["range"][key]) for key in ("start", "end"))
+    assert raw[:start].decode("utf-16-le") == before and raw[end:].decode("utf-16-le") == after, (source, item)
+    applied = raw[:start] + edit["newText"].encode("utf-16-le") + raw[end:]
+    assert applied.decode("utf-16-le") == before + insertion + after, (source, item)
+
+
 def document(uri):
     return {"uri": uri}
 
@@ -1009,7 +1026,7 @@ window.set_viewport(320, 180, window.scale.FIT, filter = window.filter.NEAREST)
     assert hover["contents"]["value"] == "current : state", hover
     hover = client.query("textDocument/hover", choose(source_uri, conversions, 3, "convert"))
     assert hover["contents"]["value"].splitlines() == [
-        "fn convert(value : any, to : string) -> any",
+        "fn convert(value : any, to : scalar type or string) -> any",
         "fn convert(value : string or number, to : enum type) -> enum",
     ], hover
     hints = client.query("textDocument/signatureHelp", choose(source_uri, conversions, 1, "api"))
@@ -1101,6 +1118,58 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         assert expected in signature["signatures"][0]["label"], signature
     [diagnostic] = replace(painting.replace("rect(0, 0, 96, 48)", "true"), version + 133)
     assert diagnostic["message"] == "expected vec2 or rect, got bool", diagnostic
+
+    scalar_types = {"byte", "short", "int", "float", "number", "bool", "string"}
+    scalar = 'health := convert("45", int)\nname := convert(to = string, value = health)\n'
+    assert replace(scalar, version + 134) == []
+    hover = client.query("textDocument/hover", choose(source_uri, scalar, 0, "int"))
+    assert hover["contents"]["value"] == "int : int", hover
+    hover = client.query("textDocument/hover", choose(source_uri, scalar, 1, "name"))
+    assert hover["contents"]["value"] == "name : string", hover
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, scalar, 1, "string"))
+    assert hints["activeParameter"] == 1 and "scalar type or string" in hints["signatures"][0]["label"], hints
+
+    def conversion_choices(source, after):
+        items = client.query("textDocument/completion", choose(source_uri, source, 0, after, True))
+        return {item["label"] for item in items if item.get("detail") == "scalar conversion target"}
+
+    assert conversion_choices(scalar, '", ') == scalar_types
+    assert conversion_choices(scalar, '", i') == {"int"}
+    items = client.query("textDocument/completion", choose(source_uri, scalar, 0, '", i', True))
+    edit = next(item["textEdit"] for item in items if item["label"] == "int")
+    assert edit["range"]["end"] == position(scalar, 0, "int", True), edit
+    assert not conversion_choices(scalar, "convert(")
+    for shift, (code, prefix, expected) in enumerate((
+        ('x := convert("45", ', '", ', scalar_types),
+        ('x := convert(to = st', 'to = st', {"string"}),
+        ('x := convert("45", "i")', '"i', set()),
+        ('x := convert("45", (int))', '(i', {"int"}),
+        ('x := convert("45", kind + st)', '+ st', set()),
+        ('fn pick(int : string) print(convert(1, int)) end', '1, ', scalar_types - {"int"}),
+    ), start=135):
+        replace(code, version + shift)
+        assert conversion_choices(code, prefix) == expected, code
+
+    # Replace the whole target at every cursor boundary, keeping the original UTF-16 coordinates.
+    revision = version + 141
+    for target in sorted(scalar_types):
+        for before, after in (('print("🐟", convert("1", ', '))'),
+                              ('print(convert(1, to = ', '))'),
+                              ('print(convert(to = ', ', value = 1))'),
+                              ('print(convert(value = 1,\r\n    to = (', ')))')):
+            code = before + target + after
+            assert replace(code, revision) == []
+            revision += 1
+            line = before.count("\n")
+            left = before.split("\n")[-1]
+            for cursor in range(len(target) + 1):
+                prefix = target[:cursor]
+                request = choose(source_uri, code, line, left + prefix, True)
+                items = client.query("textDocument/completion", request)
+                assert {x["label"] for x in items if x.get("detail") == "scalar conversion target"} == {
+                    name for name in scalar_types if name.startswith(prefix)}, (code, cursor)
+                for item in items:
+                    check_edit(code, item, before, after, item["label"])
 
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []

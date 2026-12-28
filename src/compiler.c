@@ -911,6 +911,30 @@ static const Argument *conversion_target_argument(const Argument *first, const P
         text_equal(second->name, parameters[1].name) ? second : NULL;
 }
 
+// Only an unbound name in convert's target slot can stand for a built-in type.
+static Type conversion_builtin(Compiler *c, const Node *node)
+{
+    if (node->kind != AST_NAME || module_symbol(c->fn->module, node->as.text)) return TYPE_INFER;
+    Binding binding;
+    if (lexical_binding(c, node->as.text, node->span, &binding) || c->diag->code) return TYPE_INFER;
+    for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
+        if (!types_known(NULL, type) || !text_equal(node->as.text, text_from_cstr(type_name(type)))) continue;
+        Span span = identifier_span(&c->fn->module->source, node);
+        if (!type_is_conversion_target(type)) {
+            error(c, span, "BL2001", "unsupported convert target '%s': expected bool, string, number, byte, short, int, float or an enum type",
+                  type_name(type));
+            return TYPE_INFER;
+        }
+        if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
+                .source = &c->fn->module->source, .span = span, .name = node->as.text, .type = type,
+                .kind = SEMANTIC_TYPE, .callable = NO_INDEX, .native = true})) {
+            return TYPE_INFER;
+        }
+        return type;
+    }
+    return TYPE_INFER;
+}
+
 static Type conversion_enum(Compiler *c, const Node *node)
 {
     const Symbol *symbol = nominal_receiver(c, node);
@@ -1200,7 +1224,15 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         uint32_t slot = reg(c, arg->value->span);
         uint32_t first = next_ip(c);
-        Expr value = compile_expected(c, arg->value, slot, arg == positional_coordinate ? TYPE_ANY : expected);
+        Type scalar = operation == NATIVE_CONVERT && parameter == 1 ? conversion_builtin(c, arg->value) : TYPE_INFER;
+        if (c->diag->code) return expression_type(TYPE_INFER);
+        Expr value;
+        if (scalar != TYPE_INFER) {
+            result = scalar;
+            value = emit_constant(c, arg->value->span, slot, value_string(text_from_cstr(type_name(scalar))));
+        } else {
+            value = compile_expected(c, arg->value, slot, arg == positional_coordinate ? TYPE_ANY : expected);
+        }
         if (arg == positional_coordinate && !c->diag->code) {
             Type coordinate = coordinate_form->parameters[coordinate_index].type;
             if (value.type == coordinate) {

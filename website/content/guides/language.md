@@ -129,6 +129,25 @@ print(coins / 2)  // 3.5
 print(coins % 2)  // 1
 ```
 
+### Read a level setting
+
+Use `convert` to turn a text setting into a number. A byte keeps the number
+of lives in the range 0 to 255. Handle invalid input before updating the game.
+
+```blit
+fn read_lives(setting : string) -> byte
+    try
+        return convert(setting, byte)
+    catch message
+        return 3
+    end
+end
+
+assert(read_lives("5") == 5)
+assert(read_lives("300") == 3)
+assert(read_lives("many") == 3)
+```
+
 ### Store a color channel
 
 A byte holds values from 0 through 255. Clamp a wider calculation before storing it.

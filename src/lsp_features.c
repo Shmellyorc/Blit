@@ -171,6 +171,7 @@ static void signature_label(WireOutput *label, const Program *program, Text name
             wire_raw(label, " : ");
             const char *type = types_name(&program->types, param->type);
             if (native_draw_source_argument(signature_native_id(sig), i)) type = "image or canvas or animator";
+            if (sig.native == &natives[NATIVE_CONVERT] && i == 1) type = "scalar type or string";
             if (sig.enum_conversion) {
                 type = i == 0 ? "string or number" : sig.enum_conversion == TYPE_ENUM ? "enum type" :
                     types_name(&program->types, sig.enum_conversion);
@@ -427,6 +428,7 @@ typedef struct {
     CompletionNames names;
     bool any;
     bool fold_prefix;
+    bool conversion_target;
 } Completion;
 
 static bool completion_prefix(const Completion *list, Text name)
@@ -961,6 +963,14 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                 }
             }
             complete_module(&list, program, module, false);
+            if (list.conversion_target) {
+                // Existing bindings take priority over contextual type names.
+                for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
+                    if (type_is_conversion_target(type)) {
+                        complete(&list, text_from_cstr(type_name(type)), 7, "scalar conversion target");
+                    }
+                }
+            }
             for (const Import *import = module ? module->imports : NULL; import; import = import->next) {
                 complete(&list, import->alias, 9, "module");
             }
@@ -1282,6 +1292,17 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
     if (quoted && (offset - quote >= 4096 ||
         memchr(source->data + quote, '\n', offset - quote))) return false;
 
+    if (callable == NATIVE_CONVERT && parameter == 1) {
+        while (start < list->prefix.start &&
+               (source->data[start] == '(' || isspace((unsigned char)source->data[start]))) ++start;
+        if (start == list->prefix.start) {
+            list->conversion_target = true;
+            size_t end = offset;
+            while (end < source->length && identifier_byte((unsigned char)source->data[end])) ++end;
+            list->edit_end = end;
+        }
+        return false;
+    }
     const NativeConstantGroup *constants = argument_constants(sig, parameter);
     if (constants) {
         const Import *import = charset_import(source, module, callee);

@@ -10,3 +10,26 @@ assert(convert(nil, "string") == "nil")
 text := "dynamic {1}"
 assert(convert(text, "string") == text)
 print(convert(1, "float"), convert(12.5, "string"))
+
+assert(convert(states.DEAD, int) == -10)
+assert(convert("DEAD", states) == states.DEAD)
+assert(convert("-9223372036854775808", int) == -9223372036854775808)
+assert(convert("+255", to = byte) == 255)
+assert(convert(to = short, value = "65535") == 65535)
+assert(convert(value = "1.25e1", to = number) == 12.5)
+assert(convert(1, bool) and not convert("false", bool))
+assert(convert(true, float) == 1.0)
+assert(convert(nil, string) == "nil")
+assert(convert(text, string) == text)
+assert(convert(convert("12", int), string) == "12")
+
+fn dynamic_target(int : string)
+    byte := "bool"
+    assert(convert(1, byte) == true)
+    assert(convert(42, int) == "42")
+    fn capture()
+        assert(convert(42, int) == "42")
+    end
+    capture()
+end
+dynamic_target("string")

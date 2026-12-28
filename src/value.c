@@ -418,6 +418,11 @@ static const char *parse_number_text(Text text, Value *result)
     return ok ? NULL : "decimal text is outside the finite binary64 range";
 }
 
+bool type_is_conversion_target(Type type)
+{
+    return type == TYPE_BOOL || type == TYPE_STRING || type_is_number(type);
+}
+
 const char *value_convert(Value value, Text target, Value *result)
 {
     if (text_equal(target, text_from_cstr("string"))) {

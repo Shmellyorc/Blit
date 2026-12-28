@@ -358,7 +358,7 @@ core.rect.position Coordinates of the rectangle's top-left corner.
 core.rect.size Width and height of the rectangle.
 core.size Initial collection size.
 core.source Rectangle to divide into nine regions.
-core.to Name of the type to convert to.
+core.to Scalar type such as int, a scalar type name as a string, or an enum type.
 date.format Pattern for reading or displaying the date.
 date.second Second of the minute.
 debug.blocked Color for blocked cells.

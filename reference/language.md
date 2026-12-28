@@ -316,6 +316,18 @@ Integer arithmetic checks overflow. `/` produces a binary64 quotient and rejects
 
 An integer destination requires an integral value within its range. A binary64 destination accepts an integer only when conversion preserves it exactly. Floating arithmetic also requires exact conversion of integer operands, then uses binary64 rounding for its result. Tiny decimal literals that would round to zero fail, and finite subnormal literals are accepted. Arithmetic that yields infinity or NaN fails. Mixed integer and float comparisons use the actual stored values and preserve distinctions above the binary64 exact integer range.
 
+The `to` argument of [`convert()`](library.md#core) accepts a built-in
+scalar type name, a string or an enum type. A type name in this position
+does not create a value you can store or pass to other functions.
+Existing variables and enum declarations keep their meaning.
+
+```blit
+health := convert("75", int)
+speed := convert("2.5", number)
+label := convert(health, to = string)
+assert(health == 75 and speed == 2.5 and label == "75")
+```
+
 ### Game values
 
 `vec2(x, y)` has writable `x` and `y` coordinates. `vec2(x)` sets both coordinates to `x`. Add or subtract two vectors, negate a vector, multiply it by a scalar on either side, or divide it by a scalar. Vector methods are `length()`, `normalized()`, `angle()`, `dot(other)`, and `rotated(angle)`. Angles use degrees. The zero vector normalizes to itself and has angle zero.

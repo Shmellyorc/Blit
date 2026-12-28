@@ -218,6 +218,28 @@ with tempfile.TemporaryDirectory() as folder:
         _, [event] = run(entry, "--check")
         assert event["code"] == code and message in event["message"], event
 
+    for target in ("vec2", "array", "dict", "canvas", "any", "void", "color"):
+        entry = fixture(root, "bad_target.bl", f"value := convert(1, {target})")
+        _, [event] = run(entry, "--check")
+        assert event["code"] == "BL2001" and event["location"]["start"]["column"] == 21, event
+        assert event["location"]["end"]["column"] == 21 + len(target), event
+        assert event["message"].startswith(f"unsupported convert target '{target}': expected bool"), event
+
+    for source, message in (
+        ("print(int)", "undeclared variable 'int'"),
+        ("print(convert(1, intr))", "undeclared variable 'intr'"),
+        ("int := 1\nprint(convert(1, int))", "expected string, got number"),
+        ("print(convert(to = int, other = 1))", "unknown argument 'other'"),
+    ):
+        entry = fixture(root, "convert_binding.bl", source)
+        _, [event] = run(entry, "--check")
+        assert message in event["message"], event
+
+    for source in ('int := "string"\nassert(convert(42, int) == "42")',
+                   'int := enum { READY = 1 }\nassert(convert("READY", int) == int.READY)'):
+        entry = fixture(root, "convert_shadow.bl", source)
+        assert run(entry, status=0, json_format=False) == ""
+
     for expression, message in (
         ('"start"', "unknown member name"),
         ('"7"', "unknown member name"),

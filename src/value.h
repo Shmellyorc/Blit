@@ -187,6 +187,7 @@ bool integer_magnitude(Text text, uint64_t limit, uint64_t *number);
 bool value_decimal(const char *text, Value *result);
 Type value_type(Value value);
 bool type_is_number(Type type);
+bool type_is_conversion_target(Type type);
 bool type_is_primitive_dictionary_key(Type type);
 bool value_is_managed(Value value);
 bool object_handle_equal(ObjectHandle left, ObjectHandle right);
