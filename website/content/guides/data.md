@@ -325,8 +325,10 @@ run := dict { version := 2, score := 0, lives := 3 }
 fn upgrade()
     if fs.exists("run-v2.bls") or not fs.exists("run-v1.bls") then return end
     try
-        saved := binary.load("run-v1.bls", plain_dicts = true)
-        defer free(saved)
+        // A slot may contain a scalar or an owned collection.
+        slot := [binary.load("run-v1.bls", plain_dicts = true)]
+        defer free(slot)
+        saved := slot[0]
         if type(saved) != "dict[string, any]" or get(saved, "version", 0) != 1 then
             print("Unrecognized save version")
             return
@@ -365,6 +367,9 @@ without running its initializers or lifecycle callbacks. An array of
 players becomes an array of these dictionaries. Saved field types still
 apply. Build a new value to change a field's type. Keep declarations for
 any saved enums, including those in empty typed collections.
+
+The one-element array owns any collection returned by the loader. Freeing
+the array also works if the file contained a number or nil instead.
 
 Plain dictionaries can use more memory than compact named dictionaries.
 Use this option during migration and free the loaded root when finished.
