@@ -304,6 +304,73 @@ print(saved.score)
 free(saved)
 ```
 
+### Upgrade a saved run
+
+Suppose a game update renames `points` to `score` and gives each player
+three lives. Ordinary loads expect the original named dictionary definition.
+Pass `plain_dicts = true` to read its saved fields even if that definition
+has changed or disappeared.
+
+Run this example in a scratch project. The last few lines create a sample
+old save if needed. The upgrade keeps the original file and skips an
+existing new slot. On the first run it prints `150 3`.
+
+```blit
+import binary
+import fs
+
+old_run := dict { version := 1, points := 0 }
+run := dict { version := 2, score := 0, lives := 3 }
+
+fn upgrade()
+    if fs.exists("run-v2.bls") or not fs.exists("run-v1.bls") then return end
+    try
+        saved := binary.load("run-v1.bls", plain_dicts = true)
+        defer free(saved)
+        if type(saved) != "dict[string, any]" or get(saved, "version", 0) != 1 then
+            print("Unrecognized save version")
+            return
+        end
+        points := get(saved, "points", nil)
+        if type(points) != "number" or points < 0 or points > 999999 then
+            print("Invalid score")
+            return
+        end
+        current := run(score = points)
+        defer free(current)
+        binary.save("run-v2.bls", current)
+        print(current.score, current.lives)
+    catch reason
+        print(reason)
+    end
+end
+
+// Create a sample save in a scratch project.
+if not fs.exists("run-v1.bls") then
+    first := old_run(points = 150)
+    binary.save("run-v1.bls", first)
+    free(first)
+end
+upgrade()
+```
+
+The game chooses its own version number independently of Blit's file
+format. In the updated game you can remove the sample writer and the
+`old_run` declaration. Load the new slot with `binary.load("run-v2.bls")`
+to get a `run` again.
+
+Use `binary.decode(bytes, plain_dicts = true)` for a save already in
+memory. Both calls turn every named dictionary into a `dict[string, any]`
+without running its initializers or lifecycle callbacks. An array of
+players becomes an array of these dictionaries. Saved field types still
+apply. Build a new value to change a field's type. Keep declarations for
+any saved enums, including those in empty typed collections.
+
+Plain dictionaries can use more memory than compact named dictionaries.
+Use this option during migration and free the loaded root when finished.
+Copy nested collections that must outlive it. If a file is damaged or from a newer game version, leave it
+intact and offer the player another slot.
+
 ## JSON
 
 ### Parse an array

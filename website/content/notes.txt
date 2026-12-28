@@ -44,9 +44,9 @@ fs.tell Return the current byte position in the stream.
 fs.flush Flush pending writes to the underlying file.
 binary.create Allocate an owned packed byte array with an optional initial size.
 binary.encode Serialize a supported value into an owned byte array for a native save.
-binary.decode Reconstruct a saved value from its binary representation. Free owned collections after use.
+binary.decode Decode a saved value from bytes. Pass plain_dicts to read old fields for migration. Free loaded collections.
 binary.save Write a native save file with optional compression.
-binary.load Read a native save and restore its value. The caller owns any resulting collection.
+binary.load Load a native save. Pass plain_dicts to read old fields for migration. The caller owns the loaded collection.
 binary.checked Create an owned buffer that records the types and positions of written fields.
 json.parse Decode JSON text. Objects and arrays become owned collections. Duplicate keys and malformed values raise errors.
 json.encode Encode a supported value as JSON text.

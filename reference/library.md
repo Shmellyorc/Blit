@@ -2940,9 +2940,10 @@ Call `free(buffer)` when finished. A bound method borrows its receiver.
 ### Native saves
 
 `binary.encode(value, compress = false)` returns an owned packed byte array.
-`binary.decode(bytes)` reads that representation. `binary.save(path, value,
+`binary.decode(bytes, plain_dicts = false)` reads that representation. `binary.save(path, value,
 compress = false)` writes it through a sibling temporary file and replaces the
-destination after a successful write. `binary.load(path)` reads it. Free a
+destination after a successful write. `binary.load(path, plain_dicts = false)`
+reads it. Free a
 loaded collection when its owner finishes with it. With `compress = true`, the
 writer retains Zstandard compression when the complete stored file is smaller.
 
@@ -2959,13 +2960,28 @@ Nominal identities use the defining module's project-relative
 path and declaration name. A named dictionary loads against its current field
 names, order and types, using the saved values in place of its defaults.
 
+For a game update that changes or removes a named dictionary, use
+`binary.load(path, plain_dicts = true)` or
+`binary.decode(bytes, plain_dicts = true)`. Every saved named dictionary
+becomes an ordinary `dict[string, any]`, including those inside typed
+collections. For example, `array[player]` becomes `array[dict[string, any]]`.
+No dictionary initializers or lifecycle callbacks run in this mode.
+Saved fields retain their value types. Enums still require matching
+declarations and valid values. Ownership and shared references are preserved.
+
+Check the game's own version and field values before constructing the
+current state. Copy any children you need to keep before freeing the
+loaded root. Write the upgraded state to a separate slot and use ordinary
+loading for that slot.
+
 The save contains the root and its owned descendants. Borrowed references to
 objects inside that tree preserve shared identity and cycles. A borrow outside
 that tree raises an error. Functions and active native resources cannot appear
 in a save. Loads check lengths, tags, collection and ownership references,
 schemas and the size limit. Saves are limited to 64 MiB decoded, 262,144
 collections, 1,048,576 collection entries, and 4,096 entries in any dictionary.
-Unknown format versions and schemas are errors.
+Unknown format versions are errors. Ordinary loads also reject missing or
+incompatible named dictionary definitions.
 
 ## JSON
 

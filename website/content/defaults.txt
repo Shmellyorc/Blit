@@ -3,6 +3,8 @@ animation.create.height Omit both cell dimensions to define frames with rectangl
 animation.add.durations Omit to use the clip's FPS for frame timing.
 animation.add.events Omit for no per-frame event tags.
 animation.play.loop Omit to use the clip's loop setting.
+binary.decode.plain_dicts Defaults to false. Named dictionaries must match their declarations.
+binary.load.plain_dicts Defaults to false. Named dictionaries must match their declarations.
 binary.endian Defaults to little-endian. Byte order has no effect on one-byte fields.
 checked_binary.endian Defaults to little-endian. Byte order has no effect on one-byte fields.
 checked_binary.matches_layout.length Omit to compare the remaining regions through their ends.

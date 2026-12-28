@@ -295,6 +295,7 @@ audio.room Apparent size of the room.
 audio.threshold_db Level at which compression begins, in decibels.
 audio.volume Gain from 0 to 16. Use 1 for the original volume.
 audio.width Stereo width of the reverb.
+binary.plain_dicts Read all named dictionaries as dict[string, any] for migration. Nested dictionaries are included. Saved enums must still resolve.
 binary.offset Zero-based byte position where the field starts.
 binary.size Number of bytes to allocate.
 blit.amplitude Maximum wave offset on each axis.
