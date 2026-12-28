@@ -19,7 +19,7 @@ DOWNLOAD_ICON = ElementTree.parse(BASE / "assets/icons.svg").find("{*}symbol[@id
 FAVICON_LINK = '<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">'
 SDK_VERSION = re.search(r"project\(Blit VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
 # This SDK has qualified for a stable manual ahead of public release.
-QUALIFIED_VERSION = "0.3.0"
+QUALIFIED_VERSION = "0.3.1"
 PUBLISHED_VERSION = next((row["tag_name"].removeprefix("v")
                           for row in json.loads((DATA / "releases.json").read_text())
                           if not row["prerelease"]), None)

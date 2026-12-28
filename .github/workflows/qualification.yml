@@ -16,6 +16,9 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: Planned SDK tag for qualification before tagging
+        type: string
       staged_sdl_runs:
         description: Optional JSON map of targets to completed SDL SDK build runs
         type: string
@@ -209,6 +212,7 @@ jobs:
           SDL_PROFILE: ${{ inputs.sdl_profile || 'Blit' }}
           SDL_RELEASE: ${{ inputs.sdl_release }}
           SDL_STAGED_RUNS: ${{ inputs.staged_sdl_runs }}
+          BLIT_RELEASE_TAG: ${{ inputs.release_tag }}
           GH_TOKEN: ${{ github.token }}
           VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/blit-vcpkg
           VCPKG_BINARY_SOURCES: clear;default,readwrite
@@ -256,13 +260,17 @@ jobs:
             options+=(-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=TRUE)
           fi
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            options+=(-DBLIT_RELEASE_BUILD=ON "-DBLIT_RELEASE_TAG=$GITHUB_REF_NAME")
+            [[ -z "$BLIT_RELEASE_TAG" || "$BLIT_RELEASE_TAG" == "$GITHUB_REF_NAME" ]]
+            BLIT_RELEASE_TAG="$GITHUB_REF_NAME"
+          fi
+          if [[ -n "$BLIT_RELEASE_TAG" ]]; then
+            options+=(-DBLIT_RELEASE_BUILD=ON "-DBLIT_RELEASE_TAG=$BLIT_RELEASE_TAG")
           fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DBLIT_SDL3_RELEASE_PROFILE=$SDL_PROFILE" \
             "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \
             "-DVCPKG_MANIFEST_DIR=$PWD/tools/ci" "-DVCPKG_TARGET_TRIPLET=$BLIT_TRIPLET" "${options[@]}"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ "$GITHUB_REF_NAME" == "v$(cat build/generated/sdk-version.txt)" ]]
+          if [[ -n "$BLIT_RELEASE_TAG" ]]; then
+            [[ "$BLIT_RELEASE_TAG" == "v$(cat build/generated/sdk-version.txt)" ]]
           fi
       - name: Save release dependency cache
         if: steps.dependency-cache.outputs.cache-hit != 'true'

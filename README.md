@@ -20,7 +20,7 @@ Inspired by the simplicity of fantasy consoles, without their artificial limitat
 - Write game logic in Blit with typed values, arrays, dictionaries, functions, signals and coroutines.
 - Build native standalone games and use the built-in tools for debugging, formatting and editor integration.
 
-This source tree and its references describe **Blit v0.3.0**. Visit [Downloads](https://blit-lang.com/downloads/) for published SDKs, and choose the documentation edition that matches your installed version. See the [language reference](reference/language.md), [standard library reference](reference/library.md) and [migration guide](reference/migration.md).
+This source tree and its references describe **Blit v0.3.1**. Visit [Downloads](https://blit-lang.com/downloads/) for published SDKs, and choose the documentation edition that matches your installed version. See the [language reference](reference/language.md), [standard library reference](reference/library.md) and [migration guide](reference/migration.md).
 
 ![A Blit graphics showcase](website/assets/blit_showcase.webp)
 
@@ -68,7 +68,7 @@ For a standalone game package, run `blit build`. The [first game guide](https://
 
 ## Platforms and tools
 
-Native SDK releases cover Windows and Linux (x64 and ARM64) and universal macOS (Intel and Apple Silicon). Blit v0.3.0 also provides browser publishing targets for WASM32 and WASM64 with WebGPU and WebGL 2 rendering. Check the [downloads](https://blit-lang.com/downloads/) and [publishing reference](reference/publishing.md) for the edition and targets you need.
+Native SDK releases cover Windows and Linux (x64 and ARM64) and universal macOS (Intel and Apple Silicon). The SDK also provides browser publishing targets for WASM32 and WASM64 with WebGPU and WebGL 2 rendering. Check the [downloads](https://blit-lang.com/downloads/) and [publishing reference](reference/publishing.md) for the edition and targets you need.
 
 Develop with VS Code, VSCodium, Vim or Neovim. Install the [Blit extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Shmellyorc.blit) from the Visual Studio Marketplace. See [editor integration](reference/editors.md) for language services and the debugger.
 

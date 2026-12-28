@@ -78,6 +78,8 @@ def build_examples(blit, root, output):
         publish(blit, work / "bot", "relay-protocol-test",
                 [(root / "tests/scripts/relay_client.bl", "main.bl"),
                  (rules, "examples/multiplayer/rules.bl")], output, console=True)
+        publish(blit, work / "reverse-iteration", "reverse-iteration",
+                [(root / "tests/scripts/reverse_iteration.bl", "main.bl")], output, console=True)
 
 
 def installed_example(output, name):
@@ -100,6 +102,9 @@ def verify_examples(output, *, headless=False, video_driver=None, graphics_timeo
     server = installed_example(output, "relay-server")
     client = installed_example(output, "relay-circuit")
     bot = installed_example(output, "relay-protocol-test")
+    reverse_iteration = installed_example(output, "reverse-iteration")
+    assert run([executable(reverse_iteration), "--blit-virtual-time"], output) == "reverse iteration verified\n"
+    print("Source-free reverse iteration verified", flush=True)
     if headless:
         print("Found the graphical packages. Their device tests require a graphics run.", flush=True)
     else:

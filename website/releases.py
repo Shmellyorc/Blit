@@ -126,7 +126,7 @@ def platforms(items):
     )
     url = latest["html_url"] if latest else GIT + "/releases"
     extras = {a["name"]: a["browser_download_url"] for a in latest["assets"]} if latest else {}
-    extension = MARKETPLACE if version == "0.3.0" else extras.get("blit-vscode.vsix")
+    extension = MARKETPLACE if version in ("0.3.0", "0.3.1") else extras.get("blit-vscode.vsix")
     panel = f"""<aside class="paper"><h2>{esc(tag)}</h2><p>{status}</p>
     {link(url, icon("github") + " GitHub")}{link(extras.get("INSTALL.md", "/docs/#installation"), icon("file-text") + " Installation")}
     {link(extras["SHA256SUMS"], icon("file-text") + " SHA-256") if "SHA256SUMS" in extras else ""}
