@@ -48,7 +48,7 @@ ws | Exchange a message
 steam | Keep local play available | Check overlay readiness | Check an achievement | Find multiplayer lobbies | Look up a leaderboard | Read an optional cloud save | Inspect installed workshop content
 path | Build an asset path | Split a filename | Resolve the project root
 fs | Write a log | Read a byte range | List a directory | Encode a level header
-resource | Create and release | Load one sprite independently in two places | Check the dimensions | Load a sound in advance | Watch a sprite
+resource | Create and release | Load one sprite independently in two places | Check the dimensions | Load sounds for two players | Watch a sprite
 archive | Pack a level | Read an entry | Read through the file API
 xpack | Inspect without mounting | List active packs
 binary | Encode a level header | Resume a run
