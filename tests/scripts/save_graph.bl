@@ -39,6 +39,17 @@ assert(decoded.aliases[0] == decoded.sprites[0] and decoded != world)
 decoded.aliases[0].position.x += 10
 assert(decoded.sprites[0].position.x == 12.5 and world.sprites[0].position.x == 2.5)
 free(decoded)
+
+plain := binary.decode(plain_dicts = true, bytes = code)
+assert(type(plain.sprites) == "array[dict[string, any]]")
+assert(type(plain.player) == "dict[string, any]" and plain.player.name == "森")
+assert(plain.player.inventory[0] == "sword" and plain.player.stats.coins == 42)
+assert(records.initializations() == 1 and phases.running(plain.sprites[0].status))
+assert(plain.aliases == plain.extra and plain.aliases[1] == plain)
+assert(plain.aliases[0] == plain.sprites[0] and plain != world)
+plain.aliases[0].lives = 3
+assert(plain.sprites[0].lives == 3)
+free(plain)
 free(code)
 
 binary.save("save.bls", world)

@@ -97,6 +97,7 @@ typedef struct {
     LoadedNode *nodes;
     uint32_t count;
     unsigned version;
+    bool plain_dicts;
     uint64_t frame;
     AllocationSite site;
 } SaveReader;
@@ -635,6 +636,20 @@ static Type load_nominal(SaveReader *reader, FieldTag kind)
     if (!load_text(reader, &module_name) || !load_text(reader, &symbol_name)) {
         return TYPE_INFER;
     }
+    // Map the declaration while reading types so nested containers agree
+    // with their elements even when the original module no longer exists.
+    if (kind == FIELD_RECORD && reader->plain_dicts) {
+        if (!module_name.length || !symbol_name.length || memchr(module_name.data, 0, module_name.length) ||
+            memchr(symbol_name.data, 0, symbol_name.length)) {
+            load_error(reader, "invalid named dictionary identity in native save");
+            return TYPE_INFER;
+        }
+        Type plain = types_dict(&reader->heap->types, TYPE_STRING, TYPE_ANY);
+        if (plain == TYPE_INFER) {
+            load_error(reader, "cannot register dictionary type from native save");
+        }
+        return plain;
+    }
     const Types *types = &reader->program->types;
     for (size_t i = 0; i < reader->program->order.count; ++i) {
         const Module *module = reader->program->order.data[i];
@@ -645,7 +660,9 @@ static Type load_nominal(SaveReader *reader, FieldTag kind)
             }
         }
     }
-    load_error(reader, "native save refers to an unknown project type");
+    load_error(reader, kind == FIELD_RECORD ?
+               "unknown named dictionary in native save, use plain_dicts = true to read its saved fields" :
+               "native save refers to an unknown project enum");
     return TYPE_INFER;
 }
 
@@ -905,6 +922,10 @@ static bool load_collection(SaveReader *reader, uint32_t id, size_t *remaining)
         }
         status = heap_make_array(reader->heap, element, 0, reader->frame, reader->site, &node.value);
     } else if (shape) {
+        if (shape->count != length) {
+            return load_error(reader, "named dictionary schema differs from native save (field count changed), "
+                                      "use plain_dicts = true to read saved fields");
+        }
         status = heap_make_record_empty(reader->heap, type, length, reader->frame, reader->site, &node.value);
     } else {
         bool typed = type != TYPE_DICT;
@@ -943,7 +964,8 @@ static bool restore_entry(SaveReader *reader, uint32_t id, size_t index, const R
             if (type != field || value_type(key) != TYPE_STRING ||
                 !text_equal(value_string_text(key), expected.name)) {
                 value_release(key);
-                return load_error(reader, "named dictionary schema differs from native save");
+                return load_error(reader, "named dictionary schema differs from native save (name, order or type changed), "
+                                          "use plain_dicts = true to read saved fields");
             }
         }
     }
@@ -1068,7 +1090,7 @@ static bool read_save_header(SaveReader *reader, FileBytes *decoded)
 }
 
 const char *save_decode(const Program *program, Heap *heap, const uint8_t *data, size_t count,
-                        uint64_t frame, AllocationSite site, Value *result, size_t *error_offset)
+                        bool plain_dicts, uint64_t frame, AllocationSite site, Value *result, size_t *error_offset)
 {
     *error_offset = 0;
     if (count > SAVE_SIZE_LIMIT) {
@@ -1078,7 +1100,7 @@ const char *save_decode(const Program *program, Heap *heap, const uint8_t *data,
         return "invalid native save signature";
     }
     SaveReader reader = {.program = program, .heap = heap, .source = data, .offset = sizeof magic,
-                         .limit = count, .frame = frame, .site = site};
+                         .limit = count, .plain_dicts = plain_dicts, .frame = frame, .site = site};
     FileBytes decoded = {0};
     uint64_t nodes = 0;
     if (read_save_header(&reader, &decoded) && load_size(&reader, &nodes)) {

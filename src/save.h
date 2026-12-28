@@ -8,6 +8,6 @@
 
 const char *save_encode(const Program *program, Heap *heap, Value root, bool compress, FileBytes *bytes);
 const char *save_decode(const Program *program, Heap *heap, const uint8_t *data, size_t count,
-                        uint64_t frame, AllocationSite site, Value *result, size_t *error_offset);
+                        bool plain_dicts, uint64_t frame, AllocationSite site, Value *result, size_t *error_offset);
 
 #endif

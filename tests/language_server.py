@@ -719,10 +719,16 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     assert replace(byte_order, version + 59) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, byte_order, 2, "endian ="))
     assert "endian : binary_endian" in hints["signatures"][0]["label"], hints
-    unfinished = byte_order + "binary.endian.\n"
+    unfinished = (byte_order + "binary.endian.\n"
+                  "saved := binary.load(plain_dicts = true, path = \"old.bls\")\n"
+                  "decoded := binary.decode(data, plain_dicts = false)\n")
     replace(unfinished, version + 60)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "binary.endian.", True))
     assert {item["label"] for item in choices} == {"LITTLE", "BIG"} | ENUM_TYPE_METHODS, choices
+    for line, first in ((4, "path"), (5, "bytes")):
+        hints = client.query("textDocument/signatureHelp", choose(source_uri, unfinished, line, "plain_dicts = ", True))
+        assert hints["activeParameter"] == 1, hints
+        assert [p["label"] for p in hints["signatures"][0]["parameters"]] == [first, "plain_dicts"], hints
 
     codecs = ('import archive\nimport compress\n'
               'builder := archive.create("data.pack", format = compress.format.GZIP)\n')

@@ -10,6 +10,37 @@ assert(legacy_result[0] and not legacy_result[1] and legacy_result[2])
 free(legacy_result)
 free(legacy)
 
+// Version 1, old.bl declared a named dictionary "run" with one byte field "hp".
+slot : array[byte] = [66, 76, 73, 84, 83, 65, 86, 69, 1, 0, 0, 0, 1, 0, 0, 0,
+                      32, 0, 0, 0, 17, 6, 0, 0, 0, 111, 108, 100, 46, 98, 108,
+                      3, 0, 0, 0, 114, 117, 110, 1, 0, 0, 0, 4, 2, 0, 0, 0, 104, 112, 6, 5, 42]
+try
+    unexpected := binary.decode(slot)
+    free(unexpected)
+    assert(false)
+catch reason
+    assert(text.ends_with(reason, "use plain_dicts = true to read its saved fields"))
+end
+old := binary.decode(slot, true)
+assert(type(old) == "dict[string, any]" and old.hp == 42)
+try
+    old.hp = 256
+    assert(false)
+catch reason
+    assert(text.ends_with(reason, "value does not satisfy the collection element or field type"))
+end
+assert(old.hp == 42)
+free(old)
+binary.write_u8(slot, 25, 0)
+try
+    unexpected := binary.decode(slot, plain_dicts = true)
+    free(unexpected)
+    assert(false)
+catch reason
+    assert(text.ends_with(reason, "invalid named dictionary identity in native save"))
+end
+free(slot)
+
 small : array[int] = []
 for i in 256 then
     add(small, i - 128)

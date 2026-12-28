@@ -258,9 +258,9 @@ binary	write_i64	function	void	bytes : array	offset : int	value : int	?endian : 
 binary	write_f32	function	void	bytes : array	offset : int	value : float	?endian : binary_endian
 binary	write_f64	function	void	bytes : array	offset : int	value : float	?endian : binary_endian
 binary	encode	function	array	value : any	?compress : bool
-binary	decode	function	any	bytes : array
+binary	decode	function	any	bytes : array	?plain_dicts : bool
 binary	save	function	void	path : string	value : any	?compress : bool
-binary	load	function	any	path : string
+binary	load	function	any	path : string	?plain_dicts : bool
 binary	checked	function	checked_binary	?size : int
 binary	load_checked	function	checked_binary	path : string
 json	parse	function	any	text : string

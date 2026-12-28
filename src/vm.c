@@ -2325,12 +2325,12 @@ static bool native_binary(Vm *vm, const Frame *frame, NativeId operation, const 
 }
 
 static bool decode_save(Vm *vm, const Frame *frame, NativeId operation, const uint8_t *data,
-                        size_t size, Value *result)
+                        size_t size, bool plain_dicts, Value *result)
 {
     Span span = active_span(frame);
     AllocationSite site = {&frame->fn->module->source, span};
     size_t offset;
-    const char *failure = save_decode(vm->program, &vm->heap, data, size, frame->id, site, result, &offset);
+    const char *failure = save_decode(vm->program, &vm->heap, data, size, plain_dicts, frame->id, site, result, &offset);
     return !failure || vm_error(vm, frame, span, "BL5001", "binary.%s at byte %zu: %s",
                                 natives[operation].name.data, offset, failure);
 }
@@ -2341,7 +2341,7 @@ static bool native_save(Vm *vm, const Frame *frame, NativeId operation, const Sl
         uint8_t *data;
         size_t size;
         return check_heap(vm, frame, active_span(frame), heap_bytes(&vm->heap, args[0].value, &data, &size)) &&
-               decode_save(vm, frame, operation, data, size, result);
+               decode_save(vm, frame, operation, data, size, args[1].bound && args[1].value.as.boolean, result);
     }
     if (operation == NATIVE_BINARY_ENCODE) {
         FileBytes bytes;
@@ -2380,7 +2380,8 @@ static bool native_save(Vm *vm, const Frame *frame, NativeId operation, const Sl
             }
         }
         if (!file_error) {
-            ok = decode_save(vm, frame, operation, bytes.data, bytes.count, result);
+            ok = decode_save(vm, frame, operation, bytes.data, bytes.count,
+                             args[1].bound && args[1].value.as.boolean, result);
         }
     }
     if (file_error) {
