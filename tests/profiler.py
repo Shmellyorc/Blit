@@ -133,12 +133,16 @@ assert(score(8) == 8 and score() == 7 and score() == 7)
     else:
         assert MODE == "gpu"
         entry.write_text("""import window
+import canvas
 import draw
 import image
 import physics
 import system
 
 window.create(120, 80, "Profile", hidden = true)
+// Creating a target must keep uploads and batches connected to the profiler.
+scratch := canvas.create(32, 32)
+free(scratch)
 sprite := image.create(3, 3, #ffd37fff)
 earth := physics.world(automatic = false)
 for frame in 6 then
@@ -164,6 +168,7 @@ print("profile graphics complete")
             "vulkan", "metal", "direct3d12"}, report
         assert report["graphics"]["sprites"] == 240 and report["graphics"]["drawCalls"] >= 6, report
         assert report["graphics"]["batches"] >= 6 and report["graphics"]["vertexUploads"] >= 6, report
+        assert report["graphics"]["textureUploads"] >= 1 and report["graphics"]["uploadBytes"] > 0, report
         assert report["graphics"]["gpuTimedSubmissions"] == report["graphics"]["gpuSubmissions"] >= 6, report
         assert report["graphics"]["gpuCompletionNs"] > 0, report
         assert [frame["frame"] for frame in report["frames"]] == [3, 4], report

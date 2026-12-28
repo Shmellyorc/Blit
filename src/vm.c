@@ -1851,6 +1851,12 @@ static void measure_present(RuntimeStats *stats)
     ++stats->frames;
 }
 
+static void connect_render_metrics(Vm *vm)
+{
+    Profiler *profile = vm->options->profile;
+    graphics_render_metrics(vm->graphics, profile ? &profile->render : vm->stats.enabled ? &vm->stats.render : NULL);
+}
+
 static void runtime_measure(Vm *vm, bool enabled)
 {
     RuntimeStats *stats = &vm->stats;
@@ -1869,7 +1875,7 @@ static void runtime_measure(Vm *vm, bool enabled)
             stats->render_start = profile->render;
         }
     }
-    graphics_render_metrics(vm->graphics, profile ? &profile->render : enabled ? &stats->render : NULL);
+    connect_render_metrics(vm);
 }
 
 static Value stat_count(uint64_t count)
@@ -3442,7 +3448,7 @@ static bool window_create(Vm *vm, const Frame *frame, const Slot *args, bool ver
     vm->stats.frame_ns = 0;
     vm->stats.current = vm->stats.last = (PhaseTimes){0};
     Profiler *profile = vm->options->profile;
-    graphics_render_metrics(vm->graphics, profile ? &profile->render : vm->stats.enabled ? &vm->stats.render : NULL);
+    connect_render_metrics(vm);
     if (profile) {
         graphics_metrics(vm->graphics, &profile->graphics);
         profiler_begin_window(profile, vm->graphics);
@@ -4138,7 +4144,7 @@ static bool native_canvas(Vm *vm, const Frame *frame, NativeId operation, const 
         if (!canvas_create(&vm->graphics, width, height, resolution, filter, &canvas, error, sizeof error)) {
             return vm_error(vm, frame, span, "BL5001", "canvas.create: %s", error);
         }
-        graphics_render_metrics(vm->graphics, vm->stats.enabled ? &vm->stats.render : NULL);
+        connect_render_metrics(vm);
         AllocationSite site = {&frame->fn->module->source, span};
         HeapStatus status = heap_make_canvas(&vm->heap, canvas, frame->id, site, result);
         if (status != HEAP_OK) {
