@@ -2623,6 +2623,11 @@ hot reload. When the loader is available again, Blit checks the latest
 edits for assets that are still watched. The limit of one running game
 batch is unchanged.
 
+On Windows, an open read can briefly prevent an editor from replacing
+the file. If a save fails because the file is in use, retry the save
+after the read finishes. An accepted game preload does not mean that
+the previous file has already closed.
+
 `resource.info(asset)` includes `reload_state`, `reloads` and
 `reload_error` for a watched asset. In 0.4 the error string identifies the
 watched file before the reason. A missing or invalid file leaves the

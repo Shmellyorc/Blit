@@ -116,7 +116,17 @@ fn load_level(watch_first : bool)
         input.poll()
     end
     level := resource.preload(["sheet.png", "absent.png"])
-    fs.copy("watched.png", "flag.bmp")
+    // On Windows an editor can encounter a sharing violation until the
+    // previous read closes. Only retry the edit, never the game request.
+    for attempt in 20 then
+        try
+            fs.copy("watched.png", "flag.bmp")
+            break
+        catch message
+            assert(watch_first and attempt < 19 and text.starts_with(message, "fs.copy "), message)
+            await time.wait(0.005, unscaled = true)
+        end
+    end
     input.poll()
     current := resource.info(flag)
     assert(current.reload_error == nil)
