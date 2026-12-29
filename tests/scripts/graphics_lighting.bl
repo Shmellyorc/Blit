@@ -504,4 +504,55 @@ fn check_soft()
     free(field)
 end
 check_soft()
+
+// Average three projections of a fence post. The blank area of each
+// sample must contribute too, or the first silhouette remains opaque.
+fn check_sun_mask()
+    post := image.create(4, 16, #ffffff)
+    white := image.create(1, 1, #ffffff)
+    sample := canvas.create(12, 16, canvas.resolution.FIXED, window.filter.NEAREST)
+    mask := canvas.create(12, 16, canvas.resolution.FIXED, window.filter.NEAREST)
+    draw.target(mask)
+    blit.blend(blit.blend_mode.REPLACE)
+    for i in 3 then
+        draw.target(sample)
+        draw.clear(#00000000)
+        x := i * 4
+        blit.quad(post, [vec2(x, 0), vec2(x + 4, 0), vec2(8, 16), vec2(4, 16)])
+        draw.target(mask)
+        blit.push_mask(white, vec2.ZERO, scale = vec2(12, 16), opacity = 1.0 / (i + 1))
+        draw.blit(sample, vec2.ZERO)
+        blit.pop_clip()
+    end
+    free(post)
+    free(white)
+    free(sample)
+
+    sun := canvas.create(16, 16, canvas.resolution.FIXED, window.filter.NEAREST)
+    draw.target(sun)
+    draw.clear(#00000000)
+    blit.sun(270, 45, intensity = 2)
+    blit.blend(blit.blend_mode.ERASE)
+    // The first post is just outside the left edge of the view.
+    for i in 2 then
+        x := i * 12 - 8
+        blit.quad(mask, [vec2(x, 16), vec2(x + 12, 16), vec2(x + 12, 0), vec2(x, 0)])
+    end
+    free(mask)
+    draw.target(nil)
+    result := canvas.to_image(sun)
+    for x in 16 then
+        edge := image.get_pixel(result, x, 15).a
+        assert(edge >= 169 and edge <= 171)
+        foot := image.get_pixel(result, x, 0).a
+        if x >= 8 and x < 12 then
+            assert(foot == 0)
+        else
+            assert(foot == 255)
+        end
+    end
+    free(result)
+    free(sun)
+end
+check_sun_mask()
 print("graphics_lighting verified")
