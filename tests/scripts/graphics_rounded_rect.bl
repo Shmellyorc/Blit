@@ -90,6 +90,27 @@ for index in 2 then
         free(expected)
     end
 
+    // A circle is a square with corners rounded to half its side.
+    // Keep its projected radius and outline fixed while changing the camera.
+    zooms := [0.5, 1, 1.75, 16, 1000000]
+    for zoom in zooms then
+        focus := vec2(-3, 2)
+        lens := camera.create(focus, zoom = zoom, rotation = 23, offset = vec2(0.125, -0.25))
+        disk := rect(5.125, 2.75, 26, 26)
+        for outlined in 2 then
+            paint.clear(color.TRANSPARENT)
+            paint.camera(lens)
+            paint.circle(focus, 13 / zoom, ink, filled = outlined == 0, thickness = 2 / zoom)
+            paint.camera(nil)
+            pixels := canvas.to_image(surface)
+            compare_coverage(pixels, disk, 13, outlined * 2, scale, ink.a)
+            free(pixels)
+        end
+        free(lens)
+    end
+
+    free(zooms)
+
     tiny := rect(6.125, 5.125, 3, 2)
     paint.clear(color.TRANSPARENT)
     paint.rounded_rect(tiny, ink, 1000000000000, filled = false, thickness = 2)

@@ -48,6 +48,34 @@ paint.rounded_rect(panel, color.WHITE.with_alpha(160), radius = 6, filled = fals
 window.close()
 ```
 
+### Keep an orbit round while zooming
+
+A radius of six world units becomes 96 pixels at 16× zoom on a fixed
+canvas. The outline scales too. Here its thickness becomes two pixels.
+
+```blit
+import camera
+import draw as paint
+import window
+
+window.create(256, 256, "Orbit")
+focus := vec2(0, 0)
+lens := camera.create(focus, zoom = 16)
+
+fn draw()
+    paint.clear(#061629)
+    paint.camera(lens)
+    paint.circle(focus, 1, #ffbf50)
+    paint.circle(focus, 6, #41ffdc, filled = false, thickness = 0.125)
+    paint.camera(nil)
+end
+```
+
+Zoom and canvas density both affect circle detail. Magnification can
+increase the vertex count for disks and rings. Zooming out preserves
+the original level of detail. At most 512 straight segments form the
+edge, so extreme enlargements can still reveal the corners.
+
 ### Draw a custom polygon
 
 The outline and fill use the same concave contour. The final edge runs

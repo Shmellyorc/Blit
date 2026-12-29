@@ -2502,8 +2502,15 @@ const char *graphics_trail(Graphics *graphics, double retention)
     return failure;
 }
 
-const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uint32_t color,
-                                  bool *visible, double *scale)
+double graphics_shape_scale(Graphics *graphics)
+{
+    const RenderSurface *surface = drawing_surface(graphics);
+    if (!surface) return 1.0;
+    double zoom = graphics->transform.zoom;
+    return (zoom != 0 ? fabs(zoom) : 1.0) * fmax(surface->scale.x, surface->scale.y);
+}
+
+const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uint32_t color, bool *visible)
 {
     RenderSurface *surface = drawing_surface(graphics);
     if (!surface) return no_window;
@@ -2520,7 +2527,6 @@ const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uin
         outside &= clip_edges(clip, raster_point(graphics, surface, point));
     }
     *visible = !outside && clip.w && clip.h;
-    *scale = (zoom != 0 ? fabs(zoom) : 1.0) * fmax(surface->scale.x, surface->scale.y);
     return NULL;
 }
 

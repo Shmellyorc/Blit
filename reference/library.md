@@ -88,6 +88,13 @@ the shorter side. A zero radius draws the same shape as `draw.rect`.
 An outline stays inside the bounds. It fills the rounded rectangle once
 its thickness reaches half the shorter side.
 
+For `draw.circle`, camera zoom and the pixel density of the current target
+together determine magnification. Filled circles and outlines use more
+vertices when magnified and keep their original detail when reduced.
+The limit is 512 straight segments, so very large circles can still show
+flat edges. The outline extends inward and fills the disk if its thickness
+reaches the radius.
+
 For `draw.blit`, a destination rectangle maps the selected source region
 to the rectangle's width and height before applying explicit `scale`.
 Without an origin or rotation, its `x` and `y` are the top-left position

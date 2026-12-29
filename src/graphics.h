@@ -193,8 +193,8 @@ const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events,
 const char *graphics_poll_traced(Graphics *graphics, Input *input, VideoEvents *events, bool *open,
                                  InputTrace *trace, uint64_t now);
 const char *graphics_clear(Graphics *graphics, uint32_t color);
-const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uint32_t color,
-                                  bool *visible, double *scale);
+double graphics_shape_scale(Graphics *graphics);
+const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uint32_t color, bool *visible);
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color);
 const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options);
 const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options);

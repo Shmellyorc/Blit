@@ -119,10 +119,10 @@ const char *draw_rounded_rect(Graphics *graphics, Rect bounds, double radius, bo
     Vec2 corners[4];
     rect_corners(bounds, corners);
     bool visible;
-    double scale;
-    const char *failure = graphics_shape_bounds(graphics, corners, color, &visible, &scale);
+    const char *failure = graphics_shape_bounds(graphics, corners, color, &visible);
     if (failure || !visible) return failure;
 
+    double scale = graphics_shape_scale(graphics);
     const double quarter_turn = 1.57079632679489661923;
     enum { MAX_ARC_SEGMENTS = 128 };
     unsigned segments = (unsigned)fmin(MAX_ARC_SEGMENTS, fmax(3, ceil(quarter_turn * sqrt(radius * scale / 2))));
@@ -320,7 +320,8 @@ const char *draw_circle(Graphics *graphics, Vec2 center, double radius, bool fil
     if (radius == 0) {
         return graphics_triangles(graphics, NULL, 0, color);
     }
-    unsigned segments = (unsigned)fmin(MAX_SEGMENTS, fmax(12, ceil(pi * sqrt(2 * radius))));
+    double detail_radius = radius * fmax(1.0, graphics_shape_scale(graphics));
+    unsigned segments = (unsigned)fmin(MAX_SEGMENTS, fmax(12, ceil(pi * sqrt(2 * detail_radius))));
     double angle = pi * 2 / segments;
     double cosine = cos(angle);
     double sine = sin(angle);
