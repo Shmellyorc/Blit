@@ -11970,15 +11970,17 @@ static unsigned native_temporary_collections(NativeId operation)
     case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
     case NATIVE_DRAW_POLYGON: case NATIVE_BLIT_PUSH_POLYGON:
         return 1;
+    case NATIVE_BLIT_QUAD: case NATIVE_BLIT_PERSPECTIVE:
+    case NATIVE_GEOMETRY_POINT_POLYGON: case NATIVE_PHYSICS_ADD_POLYGON: case NATIVE_PHYSICS_ADD_CHAIN:
     case NATIVE_INPUT_BIND: case NATIVE_PATHFINDING_BLOCK_MANY:
     case NATIVE_TILEMAP_SET_PROPERTIES: case NATIVE_TILEMAP_BUILD_NAVIGATION:
         return 1u << 1;
     case NATIVE_TILEMAP_SET_COLLISION: case NATIVE_TILEMAP_UPDATE_NAVIGATION:
         return 1u << 2;
-    case NATIVE_PATHFINDING_SET_WEIGHTS:
-        return (1u << 1) | (1u << 2); // cells and weights
-    case NATIVE_RESOURCE_PRELOAD:
-        return 3; // image and sound paths
+    case NATIVE_BLIT_MESH: case NATIVE_PATHFINDING_SET_WEIGHTS:
+        return (1u << 1) | (1u << 2);
+    case NATIVE_GEOMETRY_POLYGON_POLYGON: case NATIVE_RESOURCE_PRELOAD:
+        return 3;
     case NATIVE_SCENE_ADD:
         return 1u << 5; // startup collection is copied before the call returns
     case NATIVE_ANIMATION_SET_CLIP:

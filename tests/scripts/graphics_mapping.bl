@@ -1,3 +1,4 @@
+import runtime
 import blit
 import camera
 import canvas
@@ -258,4 +259,52 @@ fn verify_fog_draw()
     free(panel)
 end
 verify_fog_draw()
+
+fn live_objects() -> int
+    stats := runtime.stats()
+    live := stats.managed_allocations
+    free(stats)
+    return live
+end
+
+fn corners() -> array[vec2]
+    return [vec2(2, 2), vec2(6, 2), vec2(6, 6), vec2(2, 6)]
+end
+
+fn deferred_quad(tile : image)
+    defer blit.quad(tile, corners())
+end
+
+fn check_vertices()
+    tile := image.create(1, 1, #ff6600)
+    surface := canvas.create(12, 8)
+    draw.target(surface)
+    uv := [vec2(0, 0), vec2(1, 0), vec2(0, 1)]
+    before := live_objects()
+    for i in 8 then
+        deferred_quad(tile)
+        blit.perspective(corners = corners(), source = tile)
+        blit.mesh(tile, [vec2(8, 1), vec2(12, 1), vec2(8, 5)], uv)
+        blit.mesh(tile, [vec2(8, 1), vec2(12, 1), vec2(8, 5)],
+                  [vec2(0, 0), vec2(1, 0), vec2(0, 1)])
+        try
+            blit.mesh(tile, corners(), [vec2(0, 0)])
+            assert(false)
+        catch message
+            assert(message == "blit.mesh: mesh requires 3..32766 paired vertices in complete triangles")
+        end
+        assert(live_objects() == before)
+    end
+    assert(uv[2] == vec2(0, 1))
+    free(uv)
+    free(tile)
+    draw.target(nil)
+    pixels := canvas.to_image(surface)
+    assert(image.get_pixel(pixels, 3, 3) == #ff6600)
+    assert(image.get_pixel(pixels, 8, 2) == #ff6600)
+    free(pixels)
+    free(surface)
+end
+check_vertices()
+
 print("graphics_mapping verified")

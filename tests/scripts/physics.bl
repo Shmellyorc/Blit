@@ -1,3 +1,4 @@
+import runtime
 import physics
 
 fn abs(value : float) -> float
@@ -127,4 +128,34 @@ free(fixed)
 free(ball)
 free(floor)
 free(earth)
+
+fn live_objects() -> int
+    stats := runtime.stats()
+    live := stats.managed_allocations
+    free(stats)
+    return live
+end
+
+// Collision shapes must survive the release of temporary point arrays.
+test_world := physics.world(automatic = false)
+platform := physics.create(physics.body.STATIC, vec2(0, 0), test_world)
+prior := live_objects()
+physics.add_polygon(platform, [vec2(0, 0), vec2(40, 0), vec2(0, 40)])
+physics.add_chain(vertices = [vec2(60, 20), vec2(100, 20)], body = platform)
+try
+    physics.add_chain(platform, [vec2(0, 0)])
+    assert(false)
+catch message
+    assert(message == "shape requires 2..4096 vertices")
+end
+assert(live_objects() == prior)
+picked := physics.overlap_point(vec2(8, 8), test_world)
+assert(count(picked) == 1 and picked[0] == platform)
+free(picked)
+contact := physics.raycast(vec2(80, 0), vec2(80, 40), test_world)
+assert(contact.body == platform)
+free(contact)
+free(platform)
+free(test_world)
+
 print("rigid bodies verified")

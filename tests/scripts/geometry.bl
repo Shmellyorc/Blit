@@ -1,3 +1,4 @@
+import runtime
 import geometry
 
 bounds := rect(0, 0, 10, 10)
@@ -33,4 +34,33 @@ free(crossing)
 free(gap)
 free(inside)
 free(polygon)
+
+fn live_objects() -> int
+    stats := runtime.stats()
+    live := stats.managed_allocations
+    free(stats)
+    return live
+end
+
+fn hitbox() -> array[vec2]
+    return [vec2(0, 0), vec2(8, 0), vec2(0, 8)]
+end
+
+named := hitbox()
+prior := live_objects()
+for i in 8 then
+    assert(geometry.point_in_polygon(vec2(1, 1), hitbox()))
+    assert(geometry.polygons_intersect(b = hitbox(), a = named))
+    assert(geometry.polygons_intersect(hitbox(), hitbox()))
+    try
+        geometry.polygons_intersect(hitbox(), [vec2(0, 0)])
+        assert(false)
+    catch message
+        assert(message == "polygon requires at least three vertices")
+    end
+    assert(live_objects() == prior)
+end
+assert(count(named) == 3)
+free(named)
+
 print("geometry verified")
