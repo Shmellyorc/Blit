@@ -2657,6 +2657,29 @@ zero-length datagrams. A truncated UDP read consumes the full datagram and
 retains the first `limit` bytes. Polling code can initialize a variable as
 `any` when it may hold either nil or an owned receive result.
 
+### Retrying a partial TCP send
+
+Keep a named buffer when you need to retry a transfer. A TCP send can
+accept part of a packet or return zero. Remember the number of bytes
+accepted and retry only the remaining suffix on a later update. This
+helper sends once and leaves the caller's packet intact.
+
+```blit
+import tcp
+
+fn send_more(connection : socket_handle, packet : array[byte], sent : int) -> int
+    if sent == count(packet) then return sent end
+    if sent == 0 then return tcp.send(connection, packet) end
+    tail := packet.slice(sent, count(packet) - sent)
+    defer free(tail)
+    return sent + tcp.send(connection, tail)
+end
+```
+
+Start with `sent = 0` and keep the returned offset. Free the packet when
+all bytes have been accepted or you abandon the send. For a rejected UDP
+datagram or WebSocket message, retry the whole message if still needed.
+
 ## HTTP and WebSockets
 
 `import http` · `import ws`
@@ -3114,6 +3137,12 @@ Filesystem paths use `path.resolve` rules. Relative paths are rooted at the proj
 
 `read(file, size)` returns an owned packed byte array and can return fewer bytes at EOF. Omit size to read the rest of the stream. Individual reads are limited to 256 MiB. `write(file, bytes)` accepts a packed byte array and returns the number of bytes written. `seek(file, offset, origin = fs.origin.START)` moves by a signed byte offset from the start, current position or end. The other origins are `fs.origin.CURRENT` and `fs.origin.END`. `tell(file)` returns the current byte position. An `APPEND_READ` stream begins at offset zero. Writes in either append mode always go to EOF. `flush(file)` reports buffered write errors. `free(file)` closes the owner and invalidates borrows. A shallow collection copy can borrow its files. Deep copies reject owned open files.
 
+A failed direct write can leave a partial file. In particular,
+`fs.write_bytes` truncates the destination before writing. Keep named
+bytes if you need to recover and check the file position before resuming
+a stream. For game state, `binary.save` writes a temporary file before
+replacing the previous save.
+
 On Linux, `userdata` uses `XDG_DATA_HOME` or `~/.local/share`. On macOS it uses `~/Library/Application Support`. On Windows it uses `LOCALAPPDATA`. File operations report errors through the normal Blit runtime error mechanism.
 
 ## Binary primitives
@@ -3143,6 +3172,15 @@ When you pass a temporary byte array directly to a binary reader or writer,
 compression call, file write, checked buffer write, `archive.add`,
 `image.decode`, `image.from_pixels` or `audio.decode`, Blit releases that
 array after the call. Each returned collection has its own lifetime.
+
+The same rule covers a temporary packed byte payload passed to `net.send`,
+`tcp.send`, `udp.send`, `ws.send`, `steam.cloud_write` or the `body` of
+`http.start`. Each operation reads the bytes or makes its own copy before
+returning. Blit can release the temporary even for a partial send or a
+rejected message. Store the bytes first if you might retry. Named and
+borrowed buffers keep their original lifetime. This rule applies to the
+packed payload itself. It does not transfer ownership of a JSON collection,
+request headers or RPC argument list.
 
 ```blit
 import binary

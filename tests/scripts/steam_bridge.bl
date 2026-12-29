@@ -51,6 +51,9 @@ bytes := array[byte](3)
 bytes[1] = 255
 bytes[2] = 29
 steam.cloud_write("slot.blitsave", bytes)
+upload := steam.cloud_write
+upload("slot.blitsave", copy(bytes))
+assert(bytes[1] == 255)
 free(bytes)
 read_slot := steam.cloud_read
 read_slot("missing.blitsave")

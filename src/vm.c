@@ -11973,11 +11973,28 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
     return !blocked || check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
 }
 
-static unsigned native_temporary_collections(NativeId operation)
+static unsigned temporary_byte_payload(Heap *heap, const Slot *args, unsigned index)
+{
+    // A transfer can also accept text or a JSON graph. Only packed bytes
+    // have no children and are consumed or copied before the call returns.
+    Value value = args[index].value;
+    if (value.kind != VALUE_ARRAY || !value.as.object.claim) return 0;
+    uint8_t *data;
+    size_t size;
+    return heap_bytes(heap, value, &data, &size) == HEAP_OK ? 1u << index : 0;
+}
+
+static unsigned native_temporary_collections(NativeId operation, Heap *heap, const Slot *args)
 {
     // Only parameters whose collections and managed children cannot escape the call.
     if (operation >= NATIVE_BINARY_READ_U8 && operation <= NATIVE_BINARY_WRITE_F64) return 1;
     switch (operation) {
+    case NATIVE_NET_SEND: case NATIVE_TCP_SEND: case NATIVE_WS_SEND: case NATIVE_STEAM_CLOUD_WRITE:
+        return temporary_byte_payload(heap, args, 1);
+    case NATIVE_HTTP_START:
+        return temporary_byte_payload(heap, args, 2);
+    case NATIVE_UDP_SEND:
+        return temporary_byte_payload(heap, args, 3);
     case NATIVE_BINARY_DECODE: case NATIVE_COMPRESS_ENCODE: case NATIVE_COMPRESS_DECODE:
     case NATIVE_IMAGE_DECODE: case NATIVE_AUDIO_DECODE:
     case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
@@ -12104,7 +12121,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             result = (Value){.kind = VALUE_VOID};
             ok = ok && !vm->fiber->diag.code;
         }
-        unsigned temporaries = native_temporary_collections((NativeId)native_id);
+        unsigned temporaries = native_temporary_collections((NativeId)native_id, &vm->heap, args);
         for (uint32_t i = 0; i < count; ++i, temporaries >>= 1) {
             if (temporaries & 1) {
                 heap_release_temporary_collection(&vm->heap, caller->id, args[i].value);

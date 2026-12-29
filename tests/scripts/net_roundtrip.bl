@@ -9,7 +9,7 @@ initial := net.stats(client_peer)
 assert(initial.state == net.state.CONNECTING and not initial.connected)
 free(initial)
 got_json := false
-got_bytes := false
+byte_packets := 0
 got_unreliable := false
 client_closed := false
 server_closed := false
@@ -50,6 +50,9 @@ fn server_received(peer : net_peer, channel : int, message : any, reliable : boo
     set(bytes, 2, 0)
     set(bytes, 3, 31)
     net.send(peer, bytes, channel = 0)
+    transmit := net.send
+    transmit(peer, copy(bytes), channel = 0)
+    assert(bytes[1] == 255)
     free(bytes)
     net.send(peer, "ready", channel = 1, reliable = false, ordered = false)
 end
@@ -65,7 +68,7 @@ fn client_received(peer : net_peer, channel : int, message : any, reliable : boo
         catch error
             assert(error == "cannot free a borrowed collection reference")
         end
-        got_bytes = true
+        byte_packets += 1
     else
         assert(channel == 1 and not reliable and message == "ready")
         got_unreliable = true
@@ -95,7 +98,7 @@ incoming_client.connect(client_received)
 server_events.connect(remote_closed)
 client_events.connect(local_closed)
 
-for not (got_json and got_bytes and got_unreliable) then
+for not (got_json and byte_packets == 2 and got_unreliable) then
     net.poll(server)
     net.poll(client)
     assert(time.unscaled_elapsed() < 3)

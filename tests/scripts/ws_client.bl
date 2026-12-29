@@ -30,7 +30,13 @@ fn echo(url : string, secure : bool)
     set(packet, 0, 11)
     set(packet, 44200, 255)
     set(packet, 89999, 90)
-    assert(ws.send(connection, packet))
+    if secure then
+        send := ws.send
+        assert(send(connection, copy(packet)))
+    else
+        assert(ws.send(connection, packet))
+    end
+    assert(packet[44200] == 255)
     free(packet)
     binary := await receive(connection)
     assert(binary.kind == ws.message_kind.BINARY and count(binary.data) == 4)

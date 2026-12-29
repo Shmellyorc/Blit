@@ -70,6 +70,7 @@ fn tcp_roundtrip(address : string)
     free(remote)
     tcp.receive(accepted)
     assert(tcp.receive(accepted) == nil)
+    assert(tcp.send(client, array[byte](0)) == 0)
     assert(tcp.send(client, "abc") == 3)
     tcp.shutdown(client)
     collected := create("array[byte]", 3)
@@ -94,7 +95,9 @@ fn tcp_roundtrip(address : string)
     // A read after shutdown returns an owned, empty byte array.
     tcp.receive(accepted)
     assert(separate == 3 and collected[0] == 97 and collected[1] == 98 and collected[2] == 99)
-    assert(tcp.send(accepted, collected) == 3)
+    transmit := tcp.send
+    assert(transmit(accepted, copy(collected)) == 3)
+    assert(collected[1] == 98)
     free(collected)
     echoed := 0
     for echoed < 3 then
@@ -123,7 +126,8 @@ fn udp_roundtrip(address : string)
     assert(sender.port > 0 and receiver.port > 0 and sender.port != receiver.port)
     assert(udp.receive(second) == nil)
     assert(udp.send(first, address, receiver.port, "hello"))
-    assert(udp.send(first, address, receiver.port, ""))
+    send := udp.send
+    assert(send(first, address, receiver.port, array[byte](0)))
     packet : any = udp.receive(second, limit = 3)
     for packet == nil then
         assert(time.unscaled_elapsed() < 4)
