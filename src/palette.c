@@ -45,6 +45,22 @@ const char *palette_swap(const Image *source, const uint32_t *from, const uint32
         return "out of memory swapping image colors";
     }
     uint8_t *out = pixels;
+    if (count == 1) {
+        // A single replacement only needs a direct comparison.
+        uint32_t key = from[0] & mask;
+        uint32_t replacement = to[0] & mask;
+        for (int y = 0; y < view.height; ++y) {
+            const uint8_t *pixel = view.pixels + (size_t)y * view.stride;
+            for (int x = 0; x < view.width; ++x, pixel += 4, out += 4) {
+                uint32_t color = pixel_rgba(pixel);
+                if ((color & mask) == key && (!preserve_alpha || (color & 255u))) {
+                    color = replacement | (color & ~mask);
+                }
+                write_rgba(out, color);
+            }
+        }
+        return image_take_pixels(view.width, view.height, pixels, result);
+    }
     for (int y = 0; y < view.height; ++y) {
         const uint8_t *pixel = view.pixels + (size_t)y * view.stride;
         for (int x = 0; x < view.width; ++x, pixel += 4, out += 4) {
