@@ -1344,7 +1344,13 @@ two distinct points, such as `[vec2(144, 80), vec2(144, 100)]`. For an
 irregular building, use 3 to 128 points along its outline. Blit joins the
 last point to the first. Avoid crossing edges or repeating a vertex.
 
-Reuse both canvases. For a level with baked lighting, draw its lightmap
+Reuse both canvases. When lighting several copies of a sprite, draw
+them together if the scene order allows it. With the same source, map,
+filter settings and strength, Blit can batch consecutive calls to
+`blit.lightmap`. The same applies to repeated `blit.displace` calls.
+You can vary position and size within the batch.
+
+For a level with baked lighting, draw its lightmap
 over the ambient color before adding moving lights. Group hard lights that
 share a clip under `SCREEN` so they can draw in one batch. Blit computes
 each soft light's shadow separately and blends that light once. Group

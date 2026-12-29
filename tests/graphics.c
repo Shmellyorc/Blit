@@ -60,7 +60,7 @@ static bool patch_pixel(Image *image, int x, int y, uint32_t expected)
 {
     uint32_t actual = 0;
     if (image_get_pixel(image, x, y, &actual) || actual != expected) {
-        fprintf(stderr, "ninepatch pixel (%d, %d): expected %08x, got %08x\n", x, y, expected, actual);
+        fprintf(stderr, "pixel (%d, %d): expected %08x, got %08x\n", x, y, expected, actual);
         return false;
     }
     return true;
@@ -180,6 +180,96 @@ done:
         passed = graphics_set_camera(*graphics, NULL) == NULL && passed;
         passed = graphics_set_target(*graphics, NULL) == NULL && passed;
         canvas_destroy(canvas);
+    }
+    return passed;
+}
+
+static bool paired_mappings(Graphics **graphics)
+{
+    Canvas *target = NULL;
+    Image *sprite = NULL, *field = NULL, *result = NULL;
+    Image *sheet = NULL, *red = NULL, *green = NULL;
+    bool passed = false;
+    char error[256];
+    RenderMetrics metrics = {0};
+    CHECK(canvas_create(graphics, 16, 4, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &target, error, sizeof error));
+    OK(graphics_set_target(*graphics, target));
+    OK(graphics_clear(*graphics, 0));
+    graphics_render_metrics(*graphics, &metrics);
+    OK(image_create(1, 1, UINT32_MAX, &sprite));
+    OK(image_create(1, 1, 0xff0000ff, &field));
+    // An invalid draw may reserve a source slot before its last point fails.
+    const Vec2 invalid[] = {{1, 1}, {2, 2}, {1e10, 3}};
+    CHECK(graphics_triangles(*graphics, invalid, 3, UINT32_MAX));
+    TextureSource source = {.image = sprite}, map = {.image = field};
+    TextureDraw draw = {.mode = TEXTURE_LIGHTMAP, .bounds = {0, 0, 1, 1}, .tint = UINT32_MAX,
+                        .parameters = {{1}}};
+    for (int x = 0; x < 4; ++x) {
+        draw.bounds = (Rect){x, 0, 1, x + 1};
+        OK(graphics_draw_texture(*graphics, source, map, &draw));
+    }
+    // An upload to either texture must finish the reads of its previous contents.
+    OK(image_set_pixel(field, 0, 0, 0x00ffffff));
+    draw.bounds.x = 4;
+    OK(graphics_draw_texture(*graphics, source, map, &draw));
+    OK(image_set_pixel(sprite, 0, 0, 0xffff00ff));
+    draw.bounds.x = 5;
+    OK(graphics_draw_texture(*graphics, source, map, &draw));
+    draw.parameters[0][0] = 0;
+    draw.bounds.x = 6;
+    OK(graphics_draw_texture(*graphics, source, map, &draw));
+    draw.mode = TEXTURE_DISPLACE;
+    for (int x = 7; x < 10; ++x) {
+        draw.bounds.x = x;
+        draw.parameters[0][0] = x == 8 ? -0.0f : 0.0f;
+        OK(graphics_draw_texture(*graphics, source, map, &draw));
+    }
+    draw.bounds.x = 10;
+    draw.parameters[0][1] = 1;
+    OK(graphics_draw_texture(*graphics, source, map, &draw));
+    // Both slots may name the same texture with different filters.
+    draw.bounds.x = 11;
+    draw.parameters[0][1] = 0;
+    draw.map_linear = true;
+    OK(graphics_draw_texture(*graphics, source, source, &draw));
+    draw.bounds.x = 12;
+    draw.map_linear = false;
+    OK(graphics_draw_texture(*graphics, source, source, &draw));
+    // Two views of one backing share a binding, but change the map UVs.
+    OK(image_create(2, 1, 0xff0000ff, &sheet));
+    OK(image_set_pixel(sheet, 1, 0, 0x00ff00ff));
+    OK(image_slice(sheet, 0, 0, 1, 1, &red));
+    OK(image_slice(sheet, 1, 0, 1, 1, &green));
+    draw.mode = TEXTURE_LIGHTMAP;
+    draw.parameters[0][0] = 1;
+    draw.bounds.x = 13;
+    OK(graphics_draw_texture(*graphics, source, (TextureSource){.image = red}, &draw));
+    draw.bounds.x = 14;
+    OK(graphics_draw_texture(*graphics, source, (TextureSource){.image = green}, &draw));
+    image_destroy(sprite);
+    sprite = NULL;
+    image_destroy(field);
+    field = NULL;
+    OK(canvas_to_image(target, &result));
+    for (int x = 0; x < 4; ++x) CHECK(patch_pixel(result, x, x, 0xff0000ff));
+    CHECK(patch_pixel(result, 4, 0, 0x00ffffff));
+    CHECK(patch_pixel(result, 5, 0, 0x00ff00ff));
+    for (int x = 6; x <= 12; ++x) CHECK(patch_pixel(result, x, 0, x == 10 ? 0 : 0xffff00ff));
+    CHECK(patch_pixel(result, 13, 0, 0xff0000ff));
+    CHECK(patch_pixel(result, 14, 0, 0x00ff00ff));
+    CHECK(metrics.batches == 10);
+    passed = true;
+done:
+    graphics_render_metrics(*graphics, NULL);
+    image_destroy(result);
+    image_destroy(green);
+    image_destroy(red);
+    image_destroy(sheet);
+    image_destroy(field);
+    image_destroy(sprite);
+    if (target) {
+        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
+        canvas_destroy(target);
     }
     return passed;
 }
@@ -985,6 +1075,7 @@ int main(int argc, char **argv)
     CHECK(sprite_visibility(&graphics));
     CHECK(mixed_filter_sizes(&graphics));
     CHECK(rectangle_clips(&graphics));
+    CHECK(paired_mappings(&graphics));
     status = 0;
 
 done:

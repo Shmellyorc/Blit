@@ -636,6 +636,12 @@ before presenting. Blit releases temporary corner, position and UV
 arrays passed directly to these calls. If you take the points from a
 larger collection, keep that owner and free it yourself.
 
+Blit can batch consecutive `blit.lightmap` calls or consecutive
+`blit.displace` calls that reuse the same source and map with matching
+filters and strength. Positions and destination sizes can vary. Keep
+the drawing order your scene needs. Blit preserves that order and
+finishes earlier reads before uploading edited pixels.
+
 For `blit.displace`, both inputs fill `bounds`. With positive strength,
 more red samples farther right and more green samples farther down.
 Each channel ranges from the negative offset at zero to the positive
