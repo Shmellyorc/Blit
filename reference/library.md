@@ -1897,6 +1897,7 @@ The word `end` remains reserved outside argument labels.
 | `pathfinding.find(grid, start, end, smooth = false, radius = 0) -> array[vec2]` | Runs A* and returns an owned array. A route includes both endpoints. A blocked endpoint or unreachable destination gives an empty array. |
 | `pathfinding.find_into(grid, start, end, output, smooth = false, radius = 0) -> bool` | Reuse an existing array of `vec2` or `any`. Replace its contents with the path and return `true`, or clear it and return `false` if no route exists. Invalid input leaves the output intact. |
 | `pathfinding.next_step(grid, start, end, radius = 0)` | Return one adjacent `vec2` cell on a cheapest route, the same cell when already at an open destination, or `nil` for blocked endpoints or no route. The value needs no `free`. |
+| `pathfinding.route(grid, start, end, radius = 0) -> array[vec2]` | Plan free movement between exact local positions. Returns an owned array of waypoints including both endpoints, or an empty array if no route is found. |
 | `pathfinding.line_clear(grid, start, end, radius = 0) -> bool` | Check the entire straight path of a point or disc between two local positions, including both endpoints. |
 | `pathfinding.cost(grid, start, end, radius = 0)` | Returns the total route cost, or `nil` if no route exists. |
 | `pathfinding.reachable(grid, start, max_cost, radius = 0) -> array[vec2]` | Returns every cell within a finite, nonnegative movement budget, in ascending route cost. The start is included at zero cost when open. A blocked start gives an empty array. |
@@ -1904,7 +1905,7 @@ The word `end` remains reserved outside argument labels.
 Cardinal moves cost the destination weight. Diagonal moves cost the
 destination weight times √2. Starting in an open cell and routing to the
 same cell costs zero. Cell arguments must be integral and in bounds except for
-`contains`. The position arguments to `line_clear` may be fractional.
+`contains`. The positions passed to `line_clear` and `route` may be fractional.
 Each grid retains its search workspace between queries.
 Free the returned path after use. Existing paths remain valid after grid
 updates and after releasing the grid. Deep copies of owners containing
@@ -1947,7 +1948,7 @@ obstacles and corner rules permit them. Use the default for movement that
 needs every visited grid cell. `pathfinding.cost` always reports the
 weighted grid distance.
 
-Smoothed shortcuts connect **cell centers**. Convert each waypoint with
+Smoothed shortcuts from `find` and `find_into` connect **cell centers**. Convert each waypoint with
 `tilemap.tile_to_world` and pass `center = true`. For a point starting
 off center, visit the first center before following the route and move
 from the last center to the exact destination. Skipping the first center
@@ -1986,6 +1987,48 @@ terrain. Costs use the center cell's weight. A result of no route means
 no legal path through cell centers. An off-center gap might still fit.
 Check the connections to exact positions with `line_clear`. For square
 16-pixel tiles, a 10-pixel radius is `10 / 16` cells.
+
+### Plan from an exact position
+
+Use `route` for click-to-move characters, boats and other actors that can
+move in any direction. Supply both positions and the radius in local cell
+units. Integers are cell centers. The first point is the start and the last
+is the exact goal. Equal positions yield one point if the actor fits.
+A blocked or out-of-bounds position gives an empty array. Free the array
+even when it is empty. Changes to the grid leave the array intact.
+
+```blit
+import pathfinding as nav
+
+board := nav.grid(7, 5)
+nav.set_weight(board, vec2(3, 2), 10)
+start := vec2(0.25, 2)
+goal := vec2(5.75, 2)
+assert(nav.line_clear(board, start, goal))
+points := nav.route(board, start, goal)
+assert(count(points) > 2)
+print(points)
+free(points)
+free(board)
+```
+
+Every leg must pass `line_clear`, including the two endpoint connections.
+The same contact and input validation rules apply. Free movement allows
+all directions regardless of the grid’s diagonal and corner settings.
+Use `find` for cell movement with those settings.
+
+The search considers a direct crossing and connects each endpoint to
+visible centers in the three-by-three area around its nearest center.
+Halfway ties use the greater index. It searches between centers using
+eight directions. On uniform ground it also takes clear shortcuts.
+A narrow winding passage with no usable centers may still be missed.
+
+Each segment costs the distance traveled by the actor’s center in each
+cell times that cell’s weight, summed across the segment. Motion along
+a boundary uses the greater cell index. The radius affects clearance only.
+The search compares these routes without guaranteeing the shortest curve
+through open space. `cost` reports the separate cell-based distance.
+Replan from the current position after terrain changes.
 
 ### Check a straight move
 

@@ -756,6 +756,7 @@ pathfinding	find_into	function	bool	grid : path_grid	start : vec2	end : vec2	out
 pathfinding	reachable	function	array	grid : path_grid	start : vec2	max_cost : float	?radius : float
 pathfinding	next_step	function	any	grid : path_grid	start : vec2	end : vec2	?radius : float
 pathfinding	line_clear	function	bool	grid : path_grid	start : vec2	end : vec2	?radius : float
+pathfinding	route	function	array	grid : path_grid	start : vec2	end : vec2	?radius : float
 particles	create	function	particle_emitter	?capacity : int	?position : vec2	?seed : int	?automatic : bool	?unscaled : bool	?local : bool
 particles	shape	function	void	emitter : particle_emitter	shape : particle_shape	?area : any
 particles	rate	function	void	emitter : particle_emitter	rate : float

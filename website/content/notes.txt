@@ -25,6 +25,7 @@ pathfinding.find_into Reuse an output array for a route. An unreachable goal cle
 pathfinding.cost Return the cheapest grid cost for this radius, or nil if unreachable.
 pathfinding.reachable Return an owned array of cells within budget that the character can reach at this radius.
 pathfinding.next_step Return one cell toward a shared destination, the current cell at the goal, or nil if unreachable. Group calls by goal and radius.
+pathfinding.route Return owned waypoints between exact positions for free movement. Account for terrain weights and a radius in cells.
 pathfinding.line_clear Check a straight move between fractional cell positions. A point or disc must clear blocked cells and the grid boundary.
 geometry.point_in_rect Test a point against rectangle bounds.
 geometry.point_in_circle Test whether the point lies inside the circle defined by center and radius.

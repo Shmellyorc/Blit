@@ -635,79 +635,74 @@ Pass the same radius to the grid search to plan around narrow gaps.
 
 ### Steer a boat through an open gate
 
-A ferry has to reach a dock on the other side of a sea wall. A skiff
-fits through the nearest gate. The ferry needs a wider passage. Try
-the direct crossing first, then plan a detour with the same radius.
-Use cell centers for the search and check the connections to the
-boat’s exact position and the dock.
+A skiff fits through a narrow gate in the sea wall. The ferry has to
+wait for a wider passage. Both boats start between cell centers. Rounding
+the ferry’s start to (1, 2) or the dock to (8, 2) would put its hull
+against the shore. Pass the exact positions to `route` so it can choose
+safe connections at both ends.
 
 ```blit
 import pathfinding as nav
-import math
 
-fn cell(p : vec2) -> vec2
-    return vec2(math.floor(p.x + 0.5), math.floor(p.y + 0.5))
-end
-
-fn plan(board : path_grid, start : vec2, goal : vec2, radius : float) -> array[vec2]
-    moves : array[vec2] = []
-    if nav.line_clear(board, start, goal, radius) then
-        add(moves, goal)
-        return moves
-    end
-    if not nav.line_clear(board, start, start, radius) or not nav.line_clear(board, goal, goal, radius) then
-        return moves
-    end
-    route := nav.find(board, cell(start), cell(goal), smooth = true, radius = radius)
-    defer free(route)
-    if count(route) == 0 then return moves end
-    if not nav.line_clear(board, start, route[0], radius) then return moves end
-    last := route[count(route) - 1]
-    if not nav.line_clear(board, last, goal, radius) then return moves end
-    for point in route then
-        if point != start then add(moves, point) end
-    end
-    if last != goal then add(moves, goal) end
-    return moves
-end
-
-board := nav.grid(10, 9, diagonals = true)
+board := nav.grid(10, 9)
 nav.block_many(board, rect(4, 0, 1, 9))
 nav.block(board, vec2(4, 2), false)
-start := vec2(1.25, 2.125)
-goal := vec2(7.75, 2.125)
+nav.block_many(board, [vec2(0, 2), vec2(9, 2)])
+start := vec2(1.4, 2)
+dock := vec2(7.6, 2)
 radius := 0.65
-skiff := plan(board, start, goal, 0.3)
-assert(count(skiff) == 1)
+
+skiff := nav.route(board, start, dock, radius = 0.3)
+assert(count(skiff) == 2)
 free(skiff)
-moves := plan(board, start, goal, radius)
-assert(count(moves) == 0)
-free(moves)
+stops := nav.route(board, start, dock, radius)
+assert(count(stops) == 0)
+free(stops)
 
 nav.block_many(board, rect(4, 5, 1, 3), false)
-moves = plan(board, start, goal, radius)
-assert(count(moves) > 1)
-position := start
-for point in moves then
-    assert(nav.line_clear(board, position, point, radius))
-    print("Move to", point)
-    position = point
+stops = nav.route(board, start, dock, radius)
+assert(count(stops) > 2 and stops[0] == start)
+for i in 1..count(stops) then
+    assert(nav.line_clear(board, stops[i - 1], stops[i], radius))
+    print("Move to", stops[i])
 end
-assert(position == goal)
-free(moves)
+assert(stops[count(stops) - 1] == dock)
+free(stops)
 free(board)
 ```
 
-With only the small gate open, the empty array tells the ferry to wait.
-Once the wider passage opens, the ferry can sail around to the dock.
-The caller owns the list of stops. The helper releases its temporary
-cell route on return.
+The first waypoint is the boat’s current position. Start sailing toward
+index 1. A single point means you are already there. An empty array means
+no route was found. Free the array in each case.
 
-The direct shortcut assumes uniform costs and free movement. For a game
-with expensive terrain, follow the planned route to respect the weights.
-If a gate can close while the boat is moving, recheck the next leg before
-sailing. The grid searches cell centers. A boat near a wall may need a
-different nearby center to join a route.
+If a gate closes, check the next leg with `line_clear` from the boat’s
+current position. When the way is blocked, stop and call `route` again.
+Changes to the grid leave the old array intact.
+
+### Avoid a slow crossing
+
+A straight line can be safe and still take longer than a detour. Set the
+mud tile’s weight to 10 to make each unit traveled through it cost ten
+times as much as dry ground.
+
+```blit
+import pathfinding as nav
+
+board := nav.grid(7, 5)
+nav.set_weight(board, vec2(3, 2), 10)
+start := vec2(0.25, 2)
+goal := vec2(5.75, 2)
+assert(nav.line_clear(board, start, goal))
+points := nav.route(board, start, goal)
+assert(count(points) > 2)
+print(points)
+free(points)
+free(board)
+```
+
+Follow the returned waypoints in order. Skipping a stop just because you
+can see the destination may send the character straight through the mud.
+The route chooses where to go. Your movement code sets the actual speed.
 
 ## Geometry
 
