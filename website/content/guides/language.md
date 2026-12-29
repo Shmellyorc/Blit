@@ -341,22 +341,27 @@ free(scores)
 
 ### List collected materials
 
-Test for a key before adding inventory rows. The keys array follows dictionary
-insertion order and has its own lifetime. Release it when the menu is built,
-then release the inventory when the game no longer needs it.
+Build a row for each material in insertion order. The loop releases the
+temporary keys array when it finishes. The inventory remains available
+until you free it. If you bind the keys to a name first, free that array
+yourself when you finish using it.
 
 ```blit
 inventory := { wood := 4, stone := 2 }
 if inventory.contains("wood") then
     print(inventory.wood)
 end
-names := inventory.keys()
-for name in names then
+for name in inventory.keys() then
     print(name, inventory[name])
 end
-free(names)
 free(inventory)
 ```
+
+Forward and reverse loops both clean up temporary sources on early exit.
+A literal such as `[sprite]` can take ownership of its entries. Use a
+borrowed reference for a sprite you need to keep. To visit the values of
+a freshly created dictionary, loop over it directly. Calling `.values()`
+on an unnamed dictionary can leave you without a way to free the dictionary.
 
 ### Mix fields and keys
 

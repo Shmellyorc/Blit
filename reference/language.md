@@ -836,6 +836,29 @@ free(scenes)
 
 Iteration bindings are read-only and hold borrowed references. The pass visits entries present when it starts. Removing entries adjusts active iterators, and additions are visible on a subsequent pass. The reported index is the current array position, so removal can cause that index to appear again. Clearing an array ends its current passes. Freeing a collection with an active iterator, including one on an owned descendant, raises an error.
 
+Blit evaluates the loop source once. Forward and reverse loops release a
+temporary collection when the loop finishes, including on `break` or
+`return`. This covers literals and owned results such as `inventory.keys()`.
+A named source or a borrowed source keeps its existing owner.
+
+```blit
+inventory := { wood := 4, stone := 2 }
+for key in inventory.keys() then print(key, inventory[key]) end
+free(inventory)
+```
+
+A temporary literal follows the usual ownership rules. For example,
+`[sprite]` can take ownership of a sprite you own. If the sprite must
+survive the loop, put a borrowed reference in the array or iterate over
+a named collection that you keep alive. Copy a borrowed record with
+`copy(item, deep = true)` to keep its owned data after the loop.
+
+An active iterator over a child keeps the owning tree alive until that
+iterator closes or the child is detached. This also applies to abandoned
+owners during error cleanup. A borrowed argument alone does not extend
+the lifetime. Await work that still needs the source, or pass an
+independent copy with a clear owner.
+
 ## Errors
 
 ```blit
