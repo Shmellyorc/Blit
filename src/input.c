@@ -17,6 +17,7 @@ enum {
     PENDING_PRESS = 1 << 3, PENDING_RELEASE = 1 << 4,
     FIXED_PRESS = 1 << 5, FIXED_RELEASE = 1 << 6,
     MOUSE_BUTTON_COUNT = 6,
+    PROMPT_AXIS_THRESHOLD = 8192, PROMPT_AXIS_TRAVEL = 4096,
 };
 
 typedef struct {
@@ -30,6 +31,7 @@ typedef struct {
     SDL_JoystickID id;
     uint8_t buttons[SDL_GAMEPAD_BUTTON_COUNT];
     Sint16 axes[SDL_GAMEPAD_AXIS_COUNT];
+    Sint16 prompt_origin[SDL_GAMEPAD_AXIS_COUNT];
     unsigned player;
 } InputPad;
 
@@ -118,6 +120,7 @@ struct Input {
     PadChanges pending_pads;
     PadChanges fixed_pads;
     SDL_JoystickID prompt_pad;
+    bool axes_moved;
     InputProfile bindings;
     InputProfile *defaults;
     ControlCapture capture;
@@ -307,6 +310,19 @@ uint64_t input_epoch(const Input *input)
     return input ? input->epoch : 0;
 }
 
+static void select_prompt(Input *input, SDL_JoystickID id)
+{
+    // Motion before another control took over must not count towards the next switch.
+    if (input->axes_moved) {
+        for (size_t i = 0; i < input->pad_count; ++i) {
+            InputPad *pad = input->pads + i;
+            memcpy(pad->prompt_origin, pad->axes, sizeof pad->axes);
+        }
+        input->axes_moved = false;
+    }
+    input->prompt_pad = id;
+}
+
 void input_replay_pointer(Input *input, Vec2 movement, Vec2 wheel)
 {
     if (input) {
@@ -317,7 +333,7 @@ void input_replay_pointer(Input *input, Vec2 movement, Vec2 wheel)
         input->pending.wheel.x += wheel.x;
         input->pending.wheel.y += wheel.y;
         if (fabs(movement.x) + fabs(movement.y) >= 1 || wheel.x || wheel.y) {
-            input->prompt_pad = 0;
+            select_prompt(input, 0);
         }
     }
 }
@@ -440,6 +456,7 @@ static void sample_gamepad(InputPad *pad, bool edges)
     }
     for (SDL_GamepadAxis axis = 0; axis < SDL_GAMEPAD_AXIS_COUNT; ++axis) {
         pad->axes[axis] = SDL_GetGamepadAxis(pad->handle, axis);
+        pad->prompt_origin[axis] = pad->axes[axis];
     }
 }
 
@@ -478,7 +495,7 @@ static const char *remove_gamepad(Input *input, SDL_JoystickID id)
     --input->pad_count;
     memmove(pad, pad + 1, (input->pad_count - index) * sizeof *pad);
     if (input->prompt_pad == id) {
-        input->prompt_pad = 0;
+        select_prompt(input, 0);
     }
     refresh_actions(input, NULL, id);
     return recorded ? NULL : "out of memory recording gamepad disconnect";
@@ -510,7 +527,7 @@ static const char *handle_gamepad_event(Input *input, const SDL_Event *event)
             }
             refresh_actions(input, &control, pad->id);
             if (down) {
-                input->prompt_pad = pad->id;
+                select_prompt(input, pad->id);
             }
         }
         break;
@@ -528,8 +545,14 @@ static const char *handle_gamepad_event(Input *input, const SDL_Event *event)
                 capture_control(input, control, pad->player);
             }
             refresh_actions(input, &control, pad->id);
-            if (abs(value) >= 8192 && abs(value - previous) >= 4096) {
-                input->prompt_pad = pad->id;
+            // Measure net travel across samples, so a slow sweep counts but jitter does not.
+            Sint16 *origin = &pad->prompt_origin[event->gaxis.axis];
+            input->axes_moved = true;
+            if (abs(value) <= PROMPT_AXIS_TRAVEL) {
+                *origin = value;
+            } else if (abs(value) >= PROMPT_AXIS_THRESHOLD &&
+                       (abs(value - previous) >= PROMPT_AXIS_TRAVEL || abs(value - *origin) >= PROMPT_AXIS_TRAVEL)) {
+                select_prompt(input, pad->id);
             }
         }
         break;
@@ -737,7 +760,7 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
             refresh_actions(input, &control, 0);
             if (event->type == SDL_EVENT_KEY_DOWN) {
                 input->key_modifiers[event->key.scancode] = event->key.mod;
-                input->prompt_pad = 0;
+                select_prompt(input, 0);
             }
         }
         return input->track_edits && event->type == SDL_EVENT_KEY_DOWN && event->key.windowID == window ?
@@ -751,7 +774,7 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
             }
             refresh_actions(input, &control, 0);
             if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-                input->prompt_pad = 0;
+                select_prompt(input, 0);
             }
         }
         break;
@@ -760,7 +783,7 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
             accumulate(&input->frame.movement, event->motion.xrel, event->motion.yrel);
             accumulate(&input->pending.movement, event->motion.xrel, event->motion.yrel);
             if (fabsf(event->motion.xrel) + fabsf(event->motion.yrel) >= 1) {
-                input->prompt_pad = 0;
+                select_prompt(input, 0);
             }
         }
         break;
@@ -769,7 +792,7 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
             double direction = event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
             accumulate(&input->frame.wheel, event->wheel.x * direction, event->wheel.y * direction);
             accumulate(&input->pending.wheel, event->wheel.x * direction, event->wheel.y * direction);
-            input->prompt_pad = 0;
+            select_prompt(input, 0);
         }
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:

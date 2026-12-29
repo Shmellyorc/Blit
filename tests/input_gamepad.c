@@ -128,6 +128,51 @@ int main(int argc, char **argv)
     CHECK(!input_gamepad_rumble(input, first, 0.5, 0.25, 0.15));
     CHECK(motor.calls && motor.low == 32768 && motor.high == 16384);
 
+    // A slow sweep can cross the prompt threshold without a single large event.
+    SDL_Event ramp = {.gaxis = {.type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .which = second,
+                                 .axis = SDL_GAMEPAD_AXIS_LEFTX}};
+    for (int sample = 1; sample <= 12; ++sample) {
+        ramp.gaxis.value = (Sint16)(sample * 2048);
+        CHECK(!input_handle_event(input, 0, &ramp));
+        CHECK(input_prompt_gamepad(input) == (sample < 4 ? 0 : second));
+    }
+    SDL_Event choose = {.gbutton = {.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN, .which = first,
+                                     .button = SDL_GAMEPAD_BUTTON_EAST}};
+    CHECK(!input_handle_event(input, 0, &choose) && input_prompt_gamepad(input) == first);
+    choose.type = SDL_EVENT_GAMEPAD_BUTTON_UP;
+    CHECK(!input_handle_event(input, 0, &choose));
+    // Noise around a held position must not win back the prompt.
+    for (int sample = 0; sample < 40; ++sample) {
+        ramp.gaxis.value = (Sint16)(24576 + (sample % 2 ? 512 : -512));
+        CHECK(!input_handle_event(input, 0, &ramp) && input_prompt_gamepad(input) == first);
+    }
+    for (int sample = 1; sample <= 4; ++sample) {
+        ramp.gaxis.value = (Sint16)(24576 + sample * 1024);
+        CHECK(!input_handle_event(input, 0, &ramp));
+        CHECK(input_prompt_gamepad(input) == (sample < 4 ? first : second));
+    }
+    ramp.gaxis.value = 0;
+    CHECK(!input_handle_event(input, 0, &ramp));
+    // A key takes over just before the stick reaches the activation boundary.
+    ramp.gaxis.value = 8180;
+    CHECK(!input_handle_event(input, 0, &ramp));
+    SDL_Event typing = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = 34, .scancode = SDL_SCANCODE_X}};
+    CHECK(!input_handle_event(input, 34, &typing) && input_prompt_gamepad(input) == 0);
+    typing.type = SDL_EVENT_KEY_UP;
+    CHECK(!input_handle_event(input, 34, &typing));
+    ramp.gaxis.value = 8204;
+    CHECK(!input_handle_event(input, 0, &ramp) && input_prompt_gamepad(input) == 0);
+    ramp.gaxis.value = 0;
+    CHECK(!input_handle_event(input, 0, &ramp));
+    ramp.gaxis.axis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+    for (int sample = 1; sample <= 8; ++sample) {
+        ramp.gaxis.value = (Sint16)(sample * 1024);
+        CHECK(!input_handle_event(input, 0, &ramp));
+    }
+    CHECK(input_prompt_gamepad(input) == second);
+    ramp.gaxis.value = 0;
+    CHECK(!input_handle_event(input, 0, &ramp));
+
     SDL_Event motion = {.gaxis = {.type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .which = second,
                                    .axis = SDL_GAMEPAD_AXIS_LEFTY, .value = 26000}};
     CHECK(!input_handle_event(input, 0, &motion));
