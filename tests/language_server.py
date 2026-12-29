@@ -1644,6 +1644,37 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             for item in items:
                 check_edit(code, item, before + "rocket.", after, item["label"])
 
+    # Follow the cursor through branches without reserving names from sibling scopes.
+    for block, hidden in (("if true then L Q end", True),
+                          ("if false then print(1) else if true then L Q end", True),
+                          ("if false then L else Q end", False),
+                          ("for i in 2 then L Q end", True),
+                          ("work := fn() L Q end", True),
+                          ("defer then L Q end", True),
+                          ("try L Q catch err print(err) end", True),
+                          ("try L catch err Q end", False),
+                          ("switch 1 case 1 then L Q end", True),
+                          ("switch 1 case 1 then L else Q end", False)):
+        body = block.replace("L", "score := missing").replace("Q", "print(score)")
+        code = 'score := "outer"\nfn play()\n    ' + body + '\nend\nplay()\n'
+        [issue] = replace(code, revision)
+        revision += 1
+        assert issue["code"] == "BL2002" and "missing" in issue["message"], issue
+        use = choose(source_uri, code, 2, "print(sc", True)
+        items = client.query("textDocument/completion", use)
+        assert [i["detail"] for i in items if i["label"] == "score"] == ([] if hidden else ["string"]), code
+
+    # The outer value remains visible inside the initializer of its namesake.
+    code = ('score := "41"\nfn play()\n    score := convert(score, number)\n'
+            '    print(score)\nend\nplay()\n')
+    assert replace(code, revision) == []
+    revision += 1
+    for row, prefix, detail in ((2, "convert(", "string"), (3, "print(", "number")):
+        for n in range(len("score") + 1):
+            use = choose(source_uri, code, row, prefix + "score"[:n], True)
+            items = client.query("textDocument/completion", use)
+            assert [i["detail"] for i in items if i["label"] == "score"] == [detail], items
+
     # Two independent errors must leave valid locals and calls usable.
     for first, second, expected in (("print(unknown)", "print(other)", "BL2002"),
                                     ("print(4))", "print(1))", "BL1003"),

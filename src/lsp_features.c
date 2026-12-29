@@ -644,6 +644,59 @@ static Type static_receiver(const Program *program, const Source *source, Span r
     return !ref || ref->kind == SEMANTIC_TYPE || ref->callable == native_type_constructor(type) ? type : TYPE_INFER;
 }
 
+// Follow only the statement containing the cursor. Sibling branches and
+// declarations in completed blocks cannot hide names here.
+static const Node *statement_at(const Node *body, size_t at)
+{
+    while (body && body->span.end < at) body = body->next;
+    return body && body->span.start <= at ? body : NULL;
+}
+
+static const Node *function_body(const Module *module, size_t at)
+{
+    const Node *scope = module ? statement_at(module->statements, at) : NULL;
+    return scope && scope->kind == AST_FN ? scope->as.function.body : NULL;
+}
+
+static const Node *inner_body(const Node *node, size_t at)
+{
+    switch (node->kind) {
+    case AST_IF:
+        for (; node; node = node->as.branch.else_if) {
+            if (statement_at(node->as.branch.yes, at)) return node->as.branch.yes;
+            if (statement_at(node->as.branch.no, at)) return node->as.branch.no;
+        }
+        return NULL;
+    case AST_SWITCH:
+        for (const SwitchCase *arm = node->as.selection.cases; arm; arm = arm->next) {
+            if (statement_at(arm->body, at)) return arm->body;
+        }
+        return statement_at(node->as.selection.otherwise, at) ? node->as.selection.otherwise : NULL;
+    case AST_FOR: return node->as.loop.body;
+    case AST_TRY:
+        if (statement_at(node->as.attempt.body, at)) return node->as.attempt.body;
+        return statement_at(node->as.attempt.handler, at) ? node->as.attempt.handler : NULL;
+    case AST_DEFER_BLOCK: return node->as.expression;
+    case AST_DECLARATION: {
+        const Node *value = node->as.declaration.initializer;
+        return value && value->kind == AST_FN ? value->as.function.body : NULL;
+    }
+    default: return NULL;
+    }
+}
+
+// Failed analysis can leave local types unknown. These names still hide
+// outer values, but only after their initializer.
+static const Node *next_local(const Node *node, size_t at)
+{
+    while (node && node->span.start <= at) {
+        if (node->span.end >= at) node = inner_body(node, at);
+        else if (node->kind == AST_DECLARATION) return node;
+        else node = node->next;
+    }
+    return NULL;
+}
+
 static void complete_members(Completion *list, const Program *program, const Module *module, const Node *body)
 {
     size_t operator = list->prefix.start - 1;
@@ -735,8 +788,9 @@ static void complete_members(Completion *list, const Program *program, const Mod
     const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
     const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);
     if (!qualified && !ref && symbol && symbol->global != NO_INDEX) {
-        for (const Node *node = body; node && node->span.end < receiver.start; node = node->next) {
-            if (node->kind == AST_DECLARATION && text_equal(node->as.declaration.name, name)) return;
+        for (const Node *node = next_local(body, receiver.start); node;
+             node = next_local(node->next, receiver.start)) {
+            if (text_equal(node->as.declaration.name, name)) return;
         }
     }
     if (symbol && symbol->global == NO_INDEX && symbol->function == NO_INDEX &&
@@ -1035,20 +1089,8 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
 static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
                                    const Module *module, size_t offset);
 
-// Failed analysis can leave a function's local declarations untyped.
-// They still hide module values after their initializers. Use only direct
-// statements in the enclosing function, never declarations in sibling blocks.
-static const Node *function_body(const Module *module, size_t offset)
-{
-    for (const Node *node = module ? module->statements : NULL; node; node = node->next) {
-        if (node->span.start > offset) break;
-        if (node->kind == AST_FN && offset < node->span.end) return node->as.function.body;
-    }
-    return NULL;
-}
-
 static void completion(LanguageServer *server, const Program *program, const Source *source,
-                       size_t offset, bool incomplete, WireOutput *out)
+                       size_t offset, bool incomplete, const SemanticReference *selected, WireOutput *out)
 {
     wire_raw(out, "[");
     Completion list = {.out = out, .source = source, .prefix = word_at(source, offset),
@@ -1067,12 +1109,15 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                 const SemanticReference *ref = &program->references.data[i - 1];
                 if (ref->declaration && ref->visible_until && ref->span.end <= offset &&
                     ref->visible_until >= offset && same_file(ref->source, source)) {
+                    // An initializer can refer to an outer value with the same name.
+                    if (selected && selected->target == ref->source && selected->kind == SEMANTIC_VALUE &&
+                        selected->target_span.start < ref->span.start && text_equal(ref->name, selected->name)) continue;
                     complete(&list, ref->name, completion_kind(ref->kind), types_name(&program->types, ref->type));
                 }
             }
             // Keep resolved locals above, then reserve unresolved names before module fallback.
-            for (const Node *node = body; node && node->span.end < offset; node = node->next) {
-                if (node->kind == AST_DECLARATION && completion_prefix(&list, node->as.declaration.name) &&
+            for (const Node *node = next_local(body, offset); node; node = next_local(node->next, offset)) {
+                if (completion_prefix(&list, node->as.declaration.name) &&
                     !VECTOR_PUSH(&list.names, node->as.declaration.name)) {
                     out->failed = true;
                     break;
@@ -2167,6 +2212,12 @@ static void repair_completion(LanguageServer *server, const Source *source, size
     if (end == start) {
         return;
     }
+    // Omitting the line must not also erase a declaration before the cursor.
+    const Module *module = find_module(program, source->path);
+    const Node *body = function_body(module, offset);
+    for (const Node *local = next_local(body, offset); local; local = next_local(local->next, offset)) {
+        if (local->span.start >= start) return;
+    }
     char *copy = malloc(source->length);
     if (!copy) {
         return;
@@ -2322,10 +2373,11 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         if (repaired) ref = symbol_at(&program, &source, offset);
     }
     if (is_completion) {
-        if (!closed && !repair_member(server, &source, offset, &program) && !ref) {
+        bool member = !closed && repair_member(server, &source, offset, &program);
+        if (!closed && !member && !ref) {
             repair_completion(server, &source, offset, &program);
         }
-        completion(server, &program, &source, offset, !compiled || syntax_error != SIZE_MAX, out);
+        completion(server, &program, &source, offset, !compiled || syntax_error != SIZE_MAX, member ? NULL : ref, out);
     } else if (is_signature) {
         signature_help(&program, &source, offset, out);
     } else if (is_hover) {

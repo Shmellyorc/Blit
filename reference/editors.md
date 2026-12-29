@@ -66,8 +66,10 @@ built-in scalar types alongside visible variables and enums.
 While you edit, completion, hover, signature help and Go to Definition
 can work around up to two unrelated broken statements on separate lines.
 BlitLS analyzes a temporary copy and keeps diagnostics tied to your open
-file. A broken declaration or an ambiguous scope may leave a symbol
-unresolved. Fix the reported errors before renaming a symbol.
+file. Inside `score := convert(score, number)`, the argument refers to the
+outer `score`. After that line, the new local takes over. If BlitLS cannot
+resolve its type, it may withhold suggestions until you fix the declaration.
+Fix the reported errors before renaming a symbol.
 
 In Beacon Crossing, a typed `hero` exposes `hero.cell.x` and the methods of
 `hero.cell`, a `vec2`. The `unit` in the heterogeneous update loop has type
