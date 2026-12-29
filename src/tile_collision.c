@@ -451,7 +451,11 @@ static const char *object_tile(CollisionBuild *build, StaticBody *body, Value ob
 {
     TileImport *io = build->io;
     Value reference = tile_json_get(io, object, "tile");
-    uint32_t gid = (uint32_t)tile_json_get(io, reference, "gid").as.integer;
+    int64_t id;
+    if (!tile_json_int(io, reference, "gid", 0, 1, TILEMAP_CELL_ID, &id)) {
+        return "invalid Tiled collision tile ID";
+    }
+    uint32_t gid = (uint32_t)id;
     uint32_t cell = tilemap_tile_for_gid(tilemap_tileset_for_gid(build->map, gid), gid);
     const Vec2 *vertices;
     if (!cell || !tilemap_collision_polygon(build->map, cell, 0, &vertices)) {

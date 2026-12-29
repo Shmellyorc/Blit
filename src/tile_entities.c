@@ -17,6 +17,7 @@ typedef struct {
     Value identifier, name, id, grid, color, points, tile, text, template;
     Vec2 position, size, pivot;
     double rotation;
+    uint32_t packed_gid;
     TileEntityKind kind;
     bool visible;
 } EntityInfo;
@@ -359,7 +360,7 @@ static const char *read_tiled_entity(TileImport *io, const Tilemap *map, Value r
     uint32_t gid = (uint32_t)packed_gid & TILEMAP_CELL_ID;
     if (gid) {
         info->kind = TILE_ENTITY_TILE;
-        info->tile = value_integer(packed_gid);
+        info->packed_gid = (uint32_t)packed_gid;
         info->pivot = tiled_pivot(map, gid);
     } else if (info->points.kind != VALUE_NIL) {
         info->kind = TILE_ENTITY_POLYGON;
@@ -503,9 +504,10 @@ static const char *normalize_entity(TileImport *io, const Tilemap *map, Value ra
     failure = attach_entity_fields(io, *out, raw, ldtk);
     if (!failure) {
         Value tile = nil;
-        if (info.tile.kind != VALUE_NIL) {
-            failure = ldtk ? ldtk_tile_reference(io, info.tile, &tile) :
-                tiled_tile_reference(io, (uint32_t)info.tile.as.integer, &tile);
+        if (info.packed_gid) {
+            failure = tiled_tile_reference(io, info.packed_gid, &tile);
+        } else if (info.tile.kind != VALUE_NIL) {
+            failure = ldtk_tile_reference(io, info.tile, &tile);
         }
         if (!failure) {
             failure = insert_member(io, *out, value_string(text_from_cstr("tile")), tile, true);

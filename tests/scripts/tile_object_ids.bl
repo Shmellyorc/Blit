@@ -1,0 +1,43 @@
+import fs
+import image
+import json
+import physics
+import tile_import_assets
+import tilemap
+
+tile_import_assets.write()
+
+fn occupied(world : physics_world, x : number) -> bool
+    found := physics.overlap_rect(rect(x - 0.25, 81.75, 0.5, 0.5), world, mask = 1)
+    present := count(found) > 0
+    free(found)
+    return present
+end
+
+world := physics.world(pixels_per_meter = 32, automatic = false)
+// Move the same sparse tile across the byte and short boundaries.
+// The flipped object covers the right half, the unflipped one the left.
+fixture := json.parse(fs.read_text("maps/collision.tmj"))
+for gid in [28, 255, 256, 65535, 65536] then
+    fixture.tilesets[1].firstgid = gid - 8
+    for flip in [false, true] then
+        packed := gid
+        if flip then packed += 2147483648 end
+        fixture.layers[1].objects[4].gid = packed
+        fs.write_text("maps/object-id.tmj", json.encode(fixture))
+        variant := tilemap.load("maps/object-id.tmj")
+        shapes := tilemap.build_collision(variant, "Objects", world)
+        assert(occupied(world, 211) == flip)
+        assert(occupied(world, 200) != flip)
+        actors := tilemap.entities(variant, "Objects")
+        tile := actors[4].tile
+        assert(tile.gid == gid and tile.flip_x == flip and not tile.flip_y and not tile.diagonal)
+        free(actors)
+        free(shapes)
+        free(variant)
+    end
+end
+free(fixture)
+free(world)
+fs.remove("maps/object-id.tmj")
+print("tile_object_ids verified")
