@@ -50,6 +50,39 @@ assert(camera.world_to_screen(lens, vec2(0, 0), screen).x == 55.25)
 camera.update(lens, 0.875)
 assert(camera.world_to_screen(lens, vec2(0, 0), screen) == vec2(50, 30))
 
+fn check_snap_ties()
+    view := camera.create(pixel_snap = true)
+    defer free(view)
+    size := vec2(100, 60)
+    for n in [-900000000, -1024, 0, 1024, 900000000] then
+        marker := vec2(50 + n, 30 - n)
+        for tick in -3..4 then
+            camera.set_position(view, marker + vec2(tick + 0.5, 0.5 - tick))
+            expected := vec2(50 - tick, 30 + tick)
+            assert(camera.world_to_screen(view, marker, size) == expected)
+            assert(camera.screen_to_world(view, expected, size) == marker)
+        end
+    end
+    // Keep the representable neighbors on their own sides of the tie.
+    camera.set_position(view, vec2.ZERO)
+    camera.set_offset(view, vec2(-5.551115123125783e-17, -1))
+    assert(camera.world_to_screen(view, vec2.ZERO, vec2(1, 1)) == vec2.ZERO)
+    camera.set_offset(view, vec2(0, -1.0000000000000002))
+    assert(camera.world_to_screen(view, vec2.ZERO, vec2(1, 1)) == vec2(1, -1))
+    camera.set_offset(view, vec2.ZERO)
+    camera.set_rotation(view, 90)
+    camera.set_zoom(view, 1.5)
+    for shift in [-600, 0, 600] then
+        point := vec2(shift + 1, 1 - shift)
+        camera.set_position(view, point)
+        assert(camera.world_to_screen(view, point, size) == vec2(50.5, 30.5))
+        camera.set_pixel_snap(view, false)
+        assert(camera.world_to_screen(view, point, size) == vec2(50, 30))
+        camera.set_pixel_snap(view, true)
+    end
+end
+check_snap_ties()
+
 fn check_follow_size()
     view := camera.create(vec2(50, 40), smoothing = 1)
     defer free(view)

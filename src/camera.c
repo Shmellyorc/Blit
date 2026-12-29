@@ -193,6 +193,14 @@ bool camera_update(Camera *camera, double seconds, Vec2 size)
     return true;
 }
 
+static double snap_translation(double value)
+{
+    // Resolve half pixels toward the positive axis, even as the translation
+    // crosses zero. Adding 0.5 first can round a value just below the tie up.
+    double lower = floor(value);
+    return value - lower < 0.5 ? lower : lower + 1;
+}
+
 bool camera_transform(const Camera *camera, Vec2 size, CameraTransform *transform)
 {
     if (!(size.x > 0 && size.y > 0 && valid_point(size))) {
@@ -216,8 +224,8 @@ bool camera_transform(const Camera *camera, Vec2 size, CameraTransform *transfor
         translation.y += sin(phase * 1.371) * amplitude;
     }
     if (camera->pixel_snap) {
-        translation.x = round(translation.x);
-        translation.y = round(translation.y);
+        translation.x = snap_translation(translation.x);
+        translation.y = snap_translation(translation.y);
     }
     *transform = (CameraTransform){cosine, sine, zoom, translation};
     return true;

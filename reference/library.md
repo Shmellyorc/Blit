@@ -290,7 +290,7 @@ next draw call.
 | `camera.set_bounds(camera, bounds, size : vec2) -> void` | Constrains the centered, rotated view to a world rectangle before applying screen offset and shake. A view larger than the bounds is centered on that axis. Pass nil or omit the bounds to clear them. The optional size sets the logical view dimensions used for follow. |
 | `camera.bounds(camera)` | Returns the configured world rectangle or nil when the camera has no bounds. |
 | `camera.visible_bounds(camera, size : vec2) -> rect` | Returns the axis-aligned rectangle enclosing the four visible world corners. Omit `size` to use the current drawing target. Includes zoom, rotation, offset, shake and pixel snapping. |
-| `camera.set_pixel_snap(camera, enabled : bool) -> void` | Rounds the final screen translation to the nearest logical pixel. |
+| `camera.set_pixel_snap(camera, enabled : bool) -> void` | Rounds the final screen translation to the nearest logical pixel. Exact half ties go right or down, so −0.5 becomes 0 and 0.5 becomes 1. |
 | `camera.set_smoothing(camera, rate : float) -> void`, `camera.follow(camera, position : vec2, deadzone : vec2) -> void` | Set the exponential follow rate in inverse seconds and update the desired world focus. A rate of zero moves immediately. |
 | `camera.shake(camera, strength : float, seconds : float, frequency = 18) -> void` | Starts a decaying shake in logical pixels with frequency in cycles per second. |
 | `camera.update(camera, seconds : float) -> void` | Advances follow and shake in a manual loop. The automatic loop advances all live cameras by scaled frame time before update. |

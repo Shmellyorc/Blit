@@ -248,6 +248,30 @@ print(camera.world_to_screen(view, player, size))
 free(view)
 ```
 
+### Pan by one pixel
+
+Pixel snapping rounds the camera translation in logical screen units.
+An exact half pixel goes toward the right or bottom, even when the
+translation is negative. This keeps a one-pixel pan from skipping the
+center of the screen.
+
+```blit
+import camera
+
+view := camera.create(pixel_snap = true)
+size := vec2(100, 60)
+marker := vec2(50, 30)
+for tick in 4 then
+    camera.set_position(view, vec2(48.5 + tick, 30))
+    print(camera.world_to_screen(view, marker, size).x)
+end
+free(view)
+```
+
+The marker visits columns 52, 51, 50 and 49. Older versions chose 49
+at the third step because they rounded −0.5 to −1. Only exact negative
+half ties change. Leave snapping off for continuous subpixel movement.
+
 ### Convert a click to world space
 
 At double zoom, moving 20 screen pixels right moves 10 world units right.

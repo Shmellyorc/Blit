@@ -166,7 +166,7 @@ pattern Pattern for matching file names.
 peer Connection to the remote player.
 peers Maximum number of simultaneous peers.
 pitch Playback rate from 0.05 to 8. Use 1 for the original pitch.
-pixel_snap Align the camera to whole pixels.
+pixel_snap Align the final camera translation to logical pixels. Half pixels round right or down.
 pixels RGBA bytes in rows from top to bottom.
 pixels_per_meter How many game pixels represent one meter.
 player Player assigned to this input.
