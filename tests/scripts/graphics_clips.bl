@@ -2,6 +2,7 @@ import blit
 import canvas
 import draw
 import image
+import runtime
 
 surface := canvas.create(16, 16)
 other := canvas.create(16, 16)
@@ -100,5 +101,62 @@ captured := canvas.to_image(surface)
 assert(image.get_pixel(captured, 1, 1) == #ffffffa0)
 assert(image.get_pixel(captured, 0, 1) == #00000000)
 free(captured)
+blit.pop_clip()
+
+fn live_objects() -> int
+    stats := runtime.stats()
+    live := stats.managed_allocations
+    free(stats)
+    return live
+end
+
+fn triangle() -> array[vec2]
+    return [vec2(0, 0), vec2(0, 12), vec2(12, 0)]
+end
+
+fn deferred_clip()
+    defer blit.push_polygon([vec2(0, 0), vec2(0, 12), vec2(12, 0)])
+end
+
+fn borrowed_clip(points : array[vec2])
+    blit.push_polygon(points)
+end
+
+// The clip snapshots the vertices even when the caller owns the array.
+corners := triangle()
+borrowed_clip(corners)
+corners[0] = vec2(16, 16)
+assert(count(corners) == 3)
+free(corners)
+draw.clear(#00000000)
+draw.rect(whole, #baddee)
+blit.pop_clip()
+snapshot := canvas.to_image(surface)
+assert(image.get_pixel(snapshot, 1, 1) == #baddee)
+assert(image.get_pixel(snapshot, 15, 15) == #00000000)
+free(snapshot)
+
+before := live_objects()
+for i in 8 then
+    blit.push_polygon([vec2(0, 0), vec2(0, 12), vec2(12, 0)])
+    blit.pop_clip()
+    blit.push_polygon(subtract = true, points = triangle())
+    blit.pop_clip()
+    deferred_clip()
+    blit.pop_clip()
+    try
+        blit.push_polygon([[1], [2], [3]])
+        assert(false)
+    catch message
+        assert(message == "blit.push_polygon requires vec2 points")
+    end
+    try
+        blit.push_polygon([vec2(0, 0), vec2(1, 1)])
+        assert(false)
+    catch message
+        assert(message == "blit.push_polygon requires 3..512 points")
+    end
+    assert(live_objects() == before)
+end
 free(surface)
 print("graphics_clips verified")

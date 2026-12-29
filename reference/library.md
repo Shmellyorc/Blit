@@ -516,7 +516,7 @@ stack. Drawable density changes re-rasterize the logical clips. An explicit canv
 | --- | --- |
 | `blit.push_rect(bounds, feather = 0, subtract = false)` | Intersects the active clip with a rectangle. |
 | `blit.push_circle(center, radius, feather = 0, subtract = false)` | Intersects with a circle. |
-| `blit.push_polygon(points, feather = 0, subtract = false)` | Intersects with a polygon of 3 through 512 points. The even-odd fill rule supports concave polygons. |
+| `blit.push_polygon(points, feather = 0, subtract = false)` | Intersects with a polygon of 3 through 512 `vec2` points. The even-odd fill rule supports concave polygons. The clip snapshots the points. Blit releases a temporary array after the call. You can change or free a named array immediately. |
 | `blit.push_mask(source, position, scale = vec2(1, 1), rotation = 0, mode = blit.mask_mode.ALPHA, opacity = 1, key = #ffffffff, subtract = false)` | Intersects with a snapshot of an image or canvas. Position anchors the source's top-left corner and rotation turns clockwise in degrees around that anchor. Scale can reflect either axis. |
 | `blit.pop_clip()` | Removes the top layer and restores the previous coverage. An empty stack raises an error. |
 | `blit.clear_clips()` | Removes all layers from the active target. |

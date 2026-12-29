@@ -11968,7 +11968,7 @@ static unsigned native_temporary_collections(NativeId operation)
     // Only parameters whose collections and managed children cannot escape the call.
     switch (operation) {
     case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
-    case NATIVE_DRAW_POLYGON:
+    case NATIVE_DRAW_POLYGON: case NATIVE_BLIT_PUSH_POLYGON:
         return 1;
     case NATIVE_INPUT_BIND: case NATIVE_PATHFINDING_BLOCK_MANY:
     case NATIVE_TILEMAP_SET_PROPERTIES: case NATIVE_TILEMAP_BUILD_NAVIGATION:

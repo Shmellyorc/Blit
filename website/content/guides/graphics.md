@@ -427,6 +427,42 @@ fn draw()
 end
 ```
 
+### Sweep a triangular beam
+
+Move the two lower corners of a triangle to sweep a searchlight across
+a crate. Pop the clip before drawing the lamp and the floor so both stay
+visible throughout the sweep.
+
+```blit
+import blit
+import draw
+import math
+import window
+
+window.create(320, 180, "Watchtower")
+seconds := 0.0
+
+fn update(dt : number)
+    seconds += dt
+end
+
+fn draw()
+    draw.clear(#0e1934)
+    x := 160 + 85 * math.sin(seconds * 60)
+    blit.push_polygon([vec2(160, 26), vec2(x + 50, 154), vec2(x - 50, 154)])
+    blit.gradient(rect(0, 26, 320, 128), #fff0ad, #796147, finish = vec2(0, 1))
+    draw.rect(rect(148, 130, 24, 24), #ed7239)
+    blit.pop_clip()
+    draw.circle(vec2(160, 26), 8, #fffbd2)
+    draw.rect(rect(0, 154, 320, 26), #223555)
+end
+```
+
+The clip keeps a snapshot of its points. Blit releases the inline array
+after each call. If you keep the points in a named array, you can edit
+or free it as soon as you push the clip. Push a new clip to use the
+changed points.
+
 ### Use an image as a mask
 
 Only the opaque left half of the mask reveals the orange rectangle.
