@@ -40,6 +40,7 @@ first := audio.play(music, pan = -1, bus = "Music")
 second := audio.play(music, pan = 1, volume = 0.5, bus = "Playback")
 free(music)
 first_finished := audio.finished(first)
+second_finished := audio.finished(second)
 time.set_scale(0)
 for iteration in 0..59 then
     if iteration == 8 then
@@ -57,6 +58,10 @@ for iteration in 0..59 then
 end
 free(file)
 await first_finished
+// The two play calls can fall on opposite sides of a mixer callback.
+if audio.is_alive(second) then
+    await second_finished
+end
 assert(not audio.is_alive(first) and not audio.is_alive(second))
 await time.wait(0.12, unscaled = true)
 print("PulseAudio stream playback completed")

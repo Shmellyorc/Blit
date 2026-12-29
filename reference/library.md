@@ -984,7 +984,7 @@ error. Offline output uses the same mixer and returns actual PCM samples.
 | `audio.set_loop(voice, loop)` | Enable or disable looping. |
 | `audio.fade(voice, volume, seconds)` | Ramps the fade gain to a factor from zero through one. Fade gain multiplies the voice volume. |
 | `audio.crossfade(from, to, seconds)` | Ramps a playing voice out and an independent voice in on the same mixer clock. Starts the destination if paused and stops the source at the end. A zero duration changes over immediately. |
-| `audio.finished(voice) -> signal` | Returns a borrowed signal while the voice exists. Listeners receive `audio.finish_reason.FINISHED`, `STOPPED` or `ERROR` on natural completion, stop or a stream read failure. |
+| `audio.finished(voice) -> signal` | Returns a borrowed signal while the voice exists. Store it in a variable before awaiting it. Listeners receive `audio.finish_reason.FINISHED`, `STOPPED` or `ERROR` on natural completion, stop or a stream read failure. |
 | `audio.spatial(voice, position, near = 32, far = 512)`, `audio.listener(position)` | Position a voice and the listener in two dimensions. Distance attenuation is linear between the specified near and far distances. |
 | `audio.render(frames) -> array[float]` | Renders 1 through 480,000 frames in offline mode. The owned array interleaves left and right samples. |
 
@@ -1000,9 +1000,12 @@ A paused voice is still valid. Once playback finishes or you stop the voice,
 its handle expires. That handle can never control a later playback, even
 if you play the same clip again.
 
-To wait for the bell, use `await audio.finished(voice)` while the voice is
-still valid. To respond without waiting, connect a listener to the signal.
-Blit owns the signal. The listener receives `FINISHED` when the clip reaches
+To wait for the bell, save `done := audio.finished(voice)` while the voice
+is valid, then use `await done`. Awaiting the call directly returns the
+signal immediately. Each voice has its own completion signal.
+
+To respond without waiting, connect a listener to the signal. Blit owns
+the signal. The listener receives `FINISHED` when the clip reaches
 the end, `STOPPED` when you stop it, or `ERROR` if a stream read fails.
 
 Pausing the game clock won’t pause the music. Device playback, fades and

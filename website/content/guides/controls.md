@@ -48,9 +48,9 @@ can be ahead of the speakers by the device’s output latency.
 
 Try slowing the voice to half speed after saving the checkpoint, then
 restore normal speed when resuming. Changing pitch preserves progress
-between samples. For a one-shot effect, wait for `audio.finished(voice)`
-to detect the end. The cursor can already be at the sound length while
-the mixer finishes the last sample.
+between samples. For a one-shot effect, save `done := audio.finished(voice)`
+and use `await done` as in the chime example. The cursor can reach the
+sound length while the mixer finishes the last sample.
 
 ```blit
 import audio
