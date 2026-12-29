@@ -46,6 +46,36 @@ free(w)
 
 ## Rigid-body physics / World queries
 
+### Cast back from a wall
+
+A ball can still touch a wall at the end of a cast. On the return trip,
+skip hits at fraction zero to find the opposite wall, even when both
+walls belong to the same body.
+
+```blit
+import physics
+
+w := physics.world(automatic = false)
+walls := physics.create(physics.body.STATIC, vec2.ZERO, w)
+physics.add_rect(walls, vec2(20, 40))
+physics.add_rect(walls, vec2(20, 40), offset = vec2(160, 0))
+center := vec2(80, 0)
+motion := vec2(160, 0)
+hit := physics.cast_circle(center, 5, motion, w)
+center += motion * hit.fraction
+free(hit)
+back := physics.cast_circle(center, 5, -motion, w, ignore_initial = true)
+assert(back.body == walls and back.fraction > 0 and back.normal.x > 0)
+free(back)
+free(walls)
+free(w)
+```
+
+The default keeps initial hits. Their normal can be zero, so check the
+normal before reflecting a velocity. Use `ignore_initial` only when you
+want to pass over all starting contacts, including overlaps. Use
+`physics.overlap_circle` to check whether the ball starts inside a wall.
+
 ### Pick a lever and check its reach
 
 Use world coordinates for the pointer and the hand. The lever's handle sits 20 pixels left of its body origin. Its nearest edge is only 12 pixels from the hand, so the player can reach it with a 16-pixel grab.

@@ -960,7 +960,8 @@ tolerance, passes through. Set `enabled = false` to restore ordinary contact.
 Each query takes the optional named arguments `world = nil`, `mask = -1`,
 `sensors = false`, and `ignore = nil`. Use the mask to include only specified
 collision layers. Set sensors to true to include sensor shapes, or supply a
-body from the same world to ignore.
+body from the same world to ignore. Shapes with their own collision mask
+set to zero are excluded even when their layer matches the query.
 
 | Function | Geometry |
 | --- | --- |
@@ -972,9 +973,20 @@ body from the same world to ignore.
 | `physics.cast_capsule(first, second, radius, motion, …)`, `physics.overlap_capsule(first, second, radius, …)` | A capsule joining two world points. |
 
 A cast returns an owned dictionary with a borrowed `body`, a world-space
-`point`, a unit `normal`, and a `fraction` from zero through one along the
-requested displacement. A miss returns nil. Use an overlap query for bodies
-already intersecting the query shape. Overlap queries return an owned array
+`point`, a surface `normal`, and a `fraction` from zero through one along the
+requested displacement. A miss returns nil. An initial hit can have a zero
+normal. Check it before reflecting motion.
+
+`physics.raycast`, `physics.cast_rect`, `physics.cast_circle`, and
+`physics.cast_capsule` accept a final optional `ignore_initial = false`.
+Set it to true to skip every hit at fraction zero, including initial
+overlaps, and find the nearest positive hit. Other shapes on the same
+body remain eligible. Box2D uses a contact tolerance, so a cast starting
+at a previous hit can register immediate contact even when moving away.
+Skipping initial hits also skips contacts when moving into a wall. Use an
+overlap query to detect penetration before moving.
+
+Overlap queries return an owned array
 with one borrowed reference per matching body. Freeing a result leaves its
 bodies alive.
 

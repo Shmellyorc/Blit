@@ -5801,6 +5801,9 @@ static bool native_physics_query(Vm *vm, const Frame *frame, NativeId operation,
         query.mask = (uint64_t)args[used + 1].value.as.integer;
     }
     query.sensors = args[used + 2].bound && args[used + 2].value.as.boolean;
+    if (operation >= NATIVE_PHYSICS_RAYCAST && operation <= NATIVE_PHYSICS_CAST_CAPSULE) {
+        query.ignore_initial = args[used + 4].bound && args[used + 4].value.as.boolean;
+    }
     const Slot *ignore = &args[used + 3];
     if (ignore->bound && ignore->value.kind != VALUE_NIL &&
         !check_heap(vm, frame, active_span(frame), heap_get_physics_body(&vm->heap, ignore->value, &query.ignore))) {

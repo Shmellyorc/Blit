@@ -506,10 +506,10 @@ physics	add_capsule	function	void	body : physics_body	first : vec2	second : vec2
 physics	add_polygon	function	void	body : physics_body	vertices : array	?density : float	?friction : float	?bounce : float	?layer : int	?mask : int	?sensor : bool
 physics	add_line	function	void	body : physics_body	first : vec2	second : vec2	?density : float	?friction : float	?bounce : float	?layer : int	?mask : int	?sensor : bool
 physics	add_chain	function	void	body : physics_body	vertices : array	?loop : bool	?friction : float	?bounce : float	?layer : int	?mask : int
-physics	raycast	function	any	start : vec2	finish : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any
-physics	cast_rect	function	any	bounds : rect	motion : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any
-physics	cast_circle	function	any	center : vec2	radius : float	motion : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any
-physics	cast_capsule	function	any	first : vec2	second : vec2	radius : float	motion : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any
+physics	raycast	function	any	start : vec2	finish : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any	?ignore_initial : bool
+physics	cast_rect	function	any	bounds : rect	motion : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any	?ignore_initial : bool
+physics	cast_circle	function	any	center : vec2	radius : float	motion : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any	?ignore_initial : bool
+physics	cast_capsule	function	any	first : vec2	second : vec2	radius : float	motion : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any	?ignore_initial : bool
 physics	overlap_rect	function	array	bounds : rect	?world : any	?mask : int	?sensors : bool	?ignore : any
 physics	overlap_circle	function	array	center : vec2	radius : float	?world : any	?mask : int	?sensors : bool	?ignore : any
 physics	overlap_capsule	function	array	first : vec2	second : vec2	radius : float	?world : any	?mask : int	?sensors : bool	?ignore : any

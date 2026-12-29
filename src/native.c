@@ -899,20 +899,22 @@ static const ParameterInfo physics_chain_parameters[] = {
 #define PHYSICS_QUERY_PARAMETERS \
     GAME_PARAMETER("world", TYPE_ANY), GAME_PARAMETER("mask", TYPE_INT), GAME_PARAMETER("sensors", TYPE_BOOL), \
     GAME_PARAMETER("ignore", TYPE_ANY)
+#define PHYSICS_CAST_PARAMETERS PHYSICS_QUERY_PARAMETERS, GAME_PARAMETER("ignore_initial", TYPE_BOOL)
 static const ParameterInfo physics_raycast_parameters[] = {
-    GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("finish", TYPE_VEC2), PHYSICS_QUERY_PARAMETERS,
+    GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("finish", TYPE_VEC2), PHYSICS_CAST_PARAMETERS,
 };
 static const ParameterInfo physics_cast_rect_parameters[] = {
-    GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("motion", TYPE_VEC2), PHYSICS_QUERY_PARAMETERS,
+    GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("motion", TYPE_VEC2), PHYSICS_CAST_PARAMETERS,
 };
 static const ParameterInfo physics_cast_circle_parameters[] = {
     GAME_PARAMETER("center", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT),
-    GAME_PARAMETER("motion", TYPE_VEC2), PHYSICS_QUERY_PARAMETERS,
+    GAME_PARAMETER("motion", TYPE_VEC2), PHYSICS_CAST_PARAMETERS,
 };
 static const ParameterInfo physics_cast_capsule_parameters[] = {
     GAME_PARAMETER("first", TYPE_VEC2), GAME_PARAMETER("second", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT),
-    GAME_PARAMETER("motion", TYPE_VEC2), PHYSICS_QUERY_PARAMETERS,
+    GAME_PARAMETER("motion", TYPE_VEC2), PHYSICS_CAST_PARAMETERS,
 };
+#undef PHYSICS_CAST_PARAMETERS
 static const ParameterInfo physics_overlap_rect_parameters[] = {
     GAME_PARAMETER("bounds", TYPE_RECT), PHYSICS_QUERY_PARAMETERS,
 };
@@ -2172,10 +2174,10 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PHYSICS_ADD_POLYGON] = {TEXT("add_polygon"), physics_polygon_parameters, 2, 8, TYPE_VOID},
     [NATIVE_PHYSICS_ADD_LINE] = {TEXT("add_line"), physics_line_parameters, 3, 9, TYPE_VOID},
     [NATIVE_PHYSICS_ADD_CHAIN] = {TEXT("add_chain"), physics_chain_parameters, 2, 7, TYPE_VOID},
-    [NATIVE_PHYSICS_RAYCAST] = {TEXT("raycast"), physics_raycast_parameters, 2, 6, TYPE_ANY},
-    [NATIVE_PHYSICS_CAST_RECT] = {TEXT("cast_rect"), physics_cast_rect_parameters, 2, 6, TYPE_ANY},
-    [NATIVE_PHYSICS_CAST_CIRCLE] = {TEXT("cast_circle"), physics_cast_circle_parameters, 3, 7, TYPE_ANY},
-    [NATIVE_PHYSICS_CAST_CAPSULE] = {TEXT("cast_capsule"), physics_cast_capsule_parameters, 4, 8, TYPE_ANY},
+    [NATIVE_PHYSICS_RAYCAST] = {TEXT("raycast"), physics_raycast_parameters, 2, 7, TYPE_ANY},
+    [NATIVE_PHYSICS_CAST_RECT] = {TEXT("cast_rect"), physics_cast_rect_parameters, 2, 7, TYPE_ANY},
+    [NATIVE_PHYSICS_CAST_CIRCLE] = {TEXT("cast_circle"), physics_cast_circle_parameters, 3, 8, TYPE_ANY},
+    [NATIVE_PHYSICS_CAST_CAPSULE] = {TEXT("cast_capsule"), physics_cast_capsule_parameters, 4, 9, TYPE_ANY},
     [NATIVE_PHYSICS_OVERLAP_RECT] = {TEXT("overlap_rect"), physics_overlap_rect_parameters, 1, 5, TYPE_ARRAY},
     [NATIVE_PHYSICS_OVERLAP_CIRCLE] = {TEXT("overlap_circle"), physics_overlap_circle_parameters, 2, 6, TYPE_ARRAY},
     [NATIVE_PHYSICS_OVERLAP_CAPSULE] = {TEXT("overlap_capsule"), physics_overlap_capsule_parameters, 3, 7, TYPE_ARRAY},

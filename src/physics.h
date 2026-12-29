@@ -90,6 +90,7 @@ typedef struct {
     PhysicsBody *ignore;
     bool sensors;
     bool overlap;
+    bool ignore_initial;
 } PhysicsQuery;
 
 typedef struct {

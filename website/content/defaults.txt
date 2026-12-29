@@ -54,6 +54,7 @@ physics.sensor Defaults to false.
 physics.sensors Defaults to false.
 physics.world Omit or pass nil to use the default physics world.
 physics.ignore Omit or pass nil to include all matching bodies.
+physics.ignore_initial Defaults to false.
 physics.joint.anchor Distance joints default to the first body's origin. Other joints default to the second body's origin.
 physics.joint.second_anchor Defaults to the second body's origin for distance joints.
 physics.joint.limits Omit for no explicit limits.

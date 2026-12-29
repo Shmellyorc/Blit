@@ -812,6 +812,10 @@ static PhysicsBody *query_body(b2ShapeId shape, const PhysicsQuery *query)
 static float cast_query_hit(b2ShapeId shape, b2Pos point, b2Vec2 normal, float fraction, void *context)
 {
     QueryState *state = context;
+    // Reject just this shape and keep the current search interval.
+    if (fraction == 0 && state->query->ignore_initial) {
+        return -1;
+    }
     const PhysicsBody *body = query_body(shape, state->query);
     if (!body) {
         return -1;

@@ -105,6 +105,7 @@ hour Hour of the day.
 id Identifier of the item to use.
 identifier Entity name as written in the map editor.
 ignore Body to skip in the query.
+ignore_initial Skip zero-fraction hits and continue the cast, including other shapes on the same body.
 ignore_case Ignore differences in letter case.
 image The image to read or change.
 images Image paths to preload.
