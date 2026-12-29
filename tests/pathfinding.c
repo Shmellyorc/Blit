@@ -241,7 +241,7 @@ static void check_disc_routes(void)
     for (unsigned i = 0; i < 4; ++i) {
         double radius = i % 2 ? 1.45 : 1.4;
         CHECK(!path_grid_next_step(grid, a, b, radius, &next));
-        CHECK(next == (i % 2 ? 51 : 52));
+        CHECK(next == (i % 2 ? 51u : 52u));
     }
     CHECK(!path_grid_find(grid, a, b, 1.45, true, &path));
     path_grid_smooth(grid, &path, 1.45);
