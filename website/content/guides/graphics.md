@@ -1154,6 +1154,100 @@ translucent layer separately. An opaque normal canvas can be baked once
 for static scenery. Keep it aligned with the light target as the camera
 moves and draw the final composite with the camera reset.
 
+### Cast sunlight through a gate
+
+Use the gate sprite itself as the shadow shape. Draw the sun on a
+transparent canvas. Then erase the gate's silhouette from that canvas,
+keeping the bottom corners fixed at the feet of the posts. The opening
+between them lets the sun through. The blue lamp and the ambient light
+live on a separate canvas, so they still reach the shaded stones.
+
+```blit
+import blit
+import canvas
+import draw
+import math
+import window
+
+window.create(320, 180, "The sundial court")
+floor := canvas.create(320, 180, canvas.resolution.FIXED)
+sun := canvas.create(320, 180, canvas.resolution.FIXED)
+lights := canvas.create(320, 180, canvas.resolution.FIXED)
+gate := canvas.create(48, 48, canvas.resolution.FIXED)
+seconds := 0.0
+
+draw.target(floor)
+draw.clear(#ad8067)
+for y in 12 then
+    for x in 16 then
+        draw.rect(rect(x * 20, y * 15, 19, 14), #ffdfa3)
+    end
+end
+draw.target(gate)
+draw.clear(#00000000)
+draw.rect(rect(4, 8, 8, 40), #b6563c)
+draw.rect(rect(36, 8, 8, 40), #b6563c)
+draw.rect(rect(0, 0, 48, 10), #f29950)
+draw.rect(rect(0, 0, 48, 3), #ffe38c)
+draw.target(nil)
+
+fn update(dt : number)
+    seconds += dt
+end
+
+fn draw()
+    phase := 18 * seconds
+    direction := 270 + 55 * math.sin(phase)
+    elevation := 24 + 32 * math.cos(phase) * math.cos(phase)
+    length := 48 / math.tan(elevation)
+    shift := vec2(-math.cos(direction), -math.sin(direction)) * length
+
+    draw.target(sun)
+    draw.clear(#00000000)
+    blit.sun(direction, elevation, #ffde8c, intensity = 1.3)
+    blit.blend(blit.blend_mode.ERASE)
+    for i in 3 then
+        left := vec2(64 + 72 * i, 64)
+        right := left + vec2(48, 0)
+        blit.quad(gate, [left + shift, right + shift, right, left])
+    end
+    blit.blend(blit.blend_mode.ALPHA)
+
+    draw.target(lights)
+    draw.clear(#49395d)
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.light(vec2(160, 110), 44, #72e8ff)
+    draw.blit(sun, vec2(0, 0))
+    blit.blend(blit.blend_mode.ALPHA)
+
+    draw.target(nil)
+    blit.lightmap(floor, lights, rect(0, 0, 320, 180))
+    for i in 3 then
+        draw.blit(gate, vec2(64 + 72 * i, 16))
+    end
+end
+
+fn exit()
+    free(gate)
+    free(lights)
+    free(sun)
+    free(floor)
+end
+```
+
+The sun direction points toward the light. Project the top edge in the
+opposite direction by the gate height divided by the tangent of the
+elevation. Blit uses degrees. This example keeps the sun above the
+horizon and behind the gates. For a full day cycle, skip the projection
+at the horizon, directly overhead or when the shadow lies edge-on.
+For a moving camera, draw the ground, shadow corners and lamp in the
+same view. Reset the camera for the full-canvas draws.
+
+`blit.quad` copies the corners and releases the inline array. For a large
+grove, reuse a four-point array and change the corners for each tree.
+Free it when the scene exits. Restore the blend mode on each canvas
+before switching targets, since canvases remember their own settings.
+
 ### Light a transparent layer
 
 A lightmap describes how much red, green and blue light reaches each part

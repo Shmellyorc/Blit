@@ -608,6 +608,12 @@ reclaims space in small batches.
 | `blit.perspective(source, corners, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
 | `blit.mesh(source, positions, uv, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
 
+`blit.quad`, `blit.perspective` and `blit.mesh` copy the vertex data
+during the call. You can reuse or free named arrays immediately, even
+before presenting. Blit releases temporary corner, position and UV
+arrays passed directly to these calls. If you take the points from a
+larger collection, keep that owner and free it yourself.
+
 For `blit.displace`, both inputs fill `bounds`. With positive strength,
 more red samples farther right and more green samples farther down.
 Each channel ranges from the negative offset at zero to the positive
@@ -855,6 +861,10 @@ Two shapes collide when each one's layer intersects the other's mask.
 | `physics.add_polygon(body, vertices, …)` | A convex hull of three through eight distinct non-collinear vertices. |
 | `physics.add_line(body, first, second, …)` | A two-sided segment. |
 | `physics.add_chain(body, vertices, loop = false, friction = 0.6, bounce = 0, layer = 1, mask = -1)` | A one-sided edge chain on a static body. Open chains require at least two vertices. Loops require at least three. A horizontal segment listed from left to right faces upward. |
+
+`physics.add_polygon` and `physics.add_chain` copy the vertices into
+the shape. Blit releases a temporary vertex array after the call.
+You can edit or free a named array without changing the shape.
 
 `physics.one_way(body, normal = vec2(0, -1), enabled = true)` makes a static
 or kinematic body's solid shapes collide only on the specified local-facing
@@ -2910,6 +2920,10 @@ All queries return a boolean and include boundary contact. Segments are finite a
 | `circle_intersects_rect` | `center, radius, bounds` |
 | `segments_intersect` | `a, b, c, d` endpoints |
 | `polygons_intersect` | `a, b` vertex arrays |
+
+Both polygon queries borrow named arrays and release temporary vertex
+arrays on return. For example, you can pass an inline triangle to
+`geometry.polygons_intersect` alongside a named outline.
 
 ## Spatial indexing
 

@@ -13,12 +13,12 @@ easing | Compare the halfway point | Slide a panel | Check the endpoints
 vec2 | Move a copy | Move toward a target
 rect | Place a hitbox | Hit-test a button | Compare two boxes
 color | Tint a damaged actor | Adjust a palette's brightness
-geometry | Hit-test a button | Check a pickup radius | Compare two boxes
+geometry | Hit-test a button | Check a pickup radius | Compare two boxes | Build a ramp from vertices
 window | Draw the first frame | Scale pixel art | Check the current mode | Watch for resizes
 monitor | Find the primary display | List available screens | Refresh the display list
 draw | Draw the first frame | Draw a badge once | Crop a health bar | Center a button label | Draw a custom polygon
 image | Paint a pixel | Crop a tile | Save and reload
-blit | Recolor one team | Fade a palette | Add colored light | Sweep a triangular beam | Use an image as a mask | Draw independent sprites | Repeat a stripe | Bend a pattern | Choose which colors feed the bloom | Shift the hue | Draw a tiled panel
+blit | Recolor one team | Fade a palette | Add colored light | Sweep a triangular beam | Use an image as a mask | Draw independent sprites | Repeat a stripe | Bend a pattern | Choose which colors feed the bloom | Shift the hue | Draw a tiled panel | Cast sunlight through a gate
 canvas | Resize a surface | Draw a badge once | Read a pixel back | Compare logical and backing sizes
 camera | Center the player | Convert a click to world space | Keep the HUD still
 font | Measure a label | Check character coverage | Add color symbols to a label | Size a dialogue box to its text | Wrap a sign to a measured width | Center a button label
@@ -34,7 +34,7 @@ tile_room | Keep room state until you leave | Transfer ownership between rooms
 grid | Trace a row | Include diagonals | Reuse a selection
 spatial | Find nearby items | Move an item | Remove an item
 pathfinding | Walk around a wall | Make mud expensive | Guide a group through a gate | Follow a route from an exact position | Steer a boat through an open gate
-physics | Drop a ball | Find the floor | Listen for a landing | Shorten a tether | Stop at a platform
+physics | Drop a ball | Find the floor | Listen for a landing | Shorten a tether | Stop at a platform | Build a ramp from vertices
 scene | Give a scene its own file | Keep gameplay on screen while a menu takes input | Open and close the overlay | Preview a wipe
 locale | Choose a plural form | Insert a player name | Count crates
 text | Clean a player name | Edit a menu list

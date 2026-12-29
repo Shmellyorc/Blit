@@ -16,6 +16,34 @@ free(ball)
 free(w)
 ```
 
+### Build a ramp from vertices
+
+Use one outline for the ramp and a placement check. The physics body
+copies the vertices, so the ray still hits the slope after you free
+the outline. The chain and the small triangle use temporary arrays
+that Blit releases after each call.
+
+```blit
+import geometry
+import physics
+
+w := physics.world(automatic = false)
+ramp := physics.create(physics.body.STATIC, vec2(0, 0), w)
+slope := [vec2(0, 40), vec2(80, 0), vec2(80, 40)]
+physics.add_polygon(ramp, slope)
+physics.add_chain(ramp, [vec2(80, 0), vec2(160, 0)])
+assert(geometry.point_in_polygon(vec2(60, 20), slope))
+assert(geometry.polygons_intersect(slope,
+    [vec2(40, 16), vec2(48, 24), vec2(32, 24)]))
+free(slope)
+
+hit := physics.raycast(vec2(60, -10), vec2(60, 50), w)
+assert(hit.body == ramp)
+free(hit)
+free(ramp)
+free(w)
+```
+
 ## Rigid-body physics / World queries
 
 ### Pick a lever and check its reach
