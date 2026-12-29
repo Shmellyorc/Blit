@@ -385,7 +385,9 @@ For joined emoji, skin tones and emoji presentation selectors, Blit
 looks for one color face that covers the sequence. The face must also
 support the full combination for it to form a single glyph. Plain symbols
 use the usual font order. White text preserves the original colors.
-Other text colors tint them. The primary face still sets the line height.
+Other text colors tint them. For fixed-size color fonts, Blit scales the
+embedded bitmap and its position relative to the baseline together.
+The primary face still sets the line height.
 
 The returned size includes character spacing and spacing between lines.
 It excludes outline, shadow and the extra room in the rectangle.

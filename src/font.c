@@ -663,27 +663,47 @@ static const char *glyph_bitmap(const FT_Bitmap *bitmap, int left, int top, doub
     return image_take_pixels((int)bitmap->width, (int)bitmap->rows, rgba, &result->image);
 }
 
-// Some FreeType builds can select a color strike but cannot decode its PNGs.
-// Use the same HarfBuzz font and pixel size as shaping, then cache the glyph
-// through the usual raster path. The blob owns the bytes until decoding ends.
+// FreeType can select a color strike even when built without PNG decoding.
+// Query that strike at its native size. Reading bearings at the requested
+// text size rounds them before scaling and can shift the mask by a texel.
 static const char *embedded_png(FontBacking *face, uint32_t index, FontGlyph *result)
 {
-    hb_blob_t *blob = hb_ot_color_glyph_reference_png(face->shaping, index);
+    hb_font_t *font = face->shaping;
+    if (!FT_IS_SCALABLE(face->face)) {
+        FT_Size_Metrics metrics = face->face->size->metrics;
+        font = hb_font_create(hb_font_get_face(face->shaping));
+        if (font == hb_font_get_empty()) return "out of memory reading bitmap font metrics";
+        hb_ot_font_set_funcs(font);
+        hb_font_set_ppem(font, metrics.x_ppem, metrics.y_ppem);
+        hb_font_set_scale(font, metrics.x_ppem * 64, metrics.y_ppem * 64);
+    }
+    hb_blob_t *blob = hb_ot_color_glyph_reference_png(font, index);
     unsigned length;
     const char *data = hb_blob_get_data(blob, &length);
     hb_glyph_extents_t bounds;
     const char *failure = "FreeType could not load the requested glyph";
     if (length >= 8 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8) &&
-        hb_font_get_glyph_extents(face->shaping, index, &bounds) && bounds.height < 0) {
+        hb_font_get_glyph_extents(font, index, &bounds) && bounds.height < 0) {
         Image *image = NULL;
         failure = image_load(NULL, (FileBytes){.data = (uint8_t *)data, .count = length}, &image);
         if (!failure) {
-            double scale = -(double)bounds.height / (64.0 * image_view(image).height);
-            *result = (FontGlyph){.image = image, .scale = scale,
-                                  .left = bounds.x_bearing / 64.0, .top = bounds.y_bearing / 64.0};
+            ImageView view = image_view(image);
+            double left = bounds.x_bearing / 64.0, top = bounds.y_bearing / 64.0;
+            double height = -(double)bounds.height / 64.0;
+            double scale = font == face->shaping ? 1 : face->raster_scale;
+            // Undo conversion through font units only when the metrics
+            // describe the native pixel dimensions of this bitmap.
+            if (font != face->shaping && round(bounds.width / 64.0) == view.width && round(height) == view.height) {
+                left = round(left);
+                top = round(top);
+                height = view.height;
+            }
+            *result = (FontGlyph){.image = image, .scale = height / view.height * scale,
+                                  .left = left * scale, .top = top * scale};
         }
     }
     hb_blob_destroy(blob);
+    if (font != face->shaping) hb_font_destroy(font);
     return failure;
 }
 
