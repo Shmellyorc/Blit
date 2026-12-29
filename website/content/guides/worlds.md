@@ -633,6 +633,90 @@ that touches a wall or the grid boundary fails the check. If a shortcut
 fails, try a closer waypoint. If no step fits, stop or plan a wider route.
 Grid searches still use cell centers and take no character radius.
 
+### Steer a boat through an open gate
+
+A boat has to reach a dock on the other side of a sea wall. Try the
+direct crossing first. If the wall gets in the way, ask for the full
+cell route and test up to eight upcoming stops at a time. Keep the
+farthest stop the boat can safely reach in one straight move.
+
+```blit
+import pathfinding as nav
+import math
+
+fn cell(p : vec2) -> vec2
+    return vec2(math.floor(p.x + 0.5), math.floor(p.y + 0.5))
+end
+
+fn plan(board : path_grid, start : vec2, goal : vec2, radius : float) -> array[vec2]
+    moves : array[vec2] = []
+    if nav.line_clear(board, start, goal, radius) then
+        add(moves, goal)
+        return moves
+    end
+    if not nav.line_clear(board, start, start, radius) or not nav.line_clear(board, goal, goal, radius) then
+        return moves
+    end
+    route := nav.find(board, cell(start), cell(goal))
+    defer free(route)
+    if count(route) == 0 then return moves end
+    if route[count(route) - 1] != goal then add(route, goal) end
+    position := start
+    first := 0
+    for first < count(route) then
+        last := first + 8
+        if last > count(route) then last = count(route) end
+        chosen := -1
+        for i in reverse first..last then
+            if nav.line_clear(board, position, route[i], radius) then
+                chosen = i
+                break
+            end
+        end
+        if chosen < 0 then
+            clear(moves)
+            break
+        end
+        position = route[chosen]
+        add(moves, position)
+        first = chosen + 1
+    end
+    return moves
+end
+
+board := nav.grid(9, 6, diagonals = true)
+nav.block_many(board, rect(4, 0, 1, 6))
+start := vec2(0.25, 0.125)
+goal := vec2(7.75, 1.25)
+radius := 0.3
+moves := plan(board, start, goal, radius)
+assert(count(moves) == 0)
+free(moves)
+
+nav.block(board, vec2(4, 4), false)
+moves = plan(board, start, goal, radius)
+assert(count(moves) > 1)
+position := start
+for point in moves then
+    assert(nav.line_clear(board, position, point, radius))
+    print("Move to", point)
+    position = point
+end
+assert(position == goal)
+free(moves)
+free(board)
+```
+
+With the gate shut, the empty array tells the boat to wait. Once it opens,
+the boat heads for (3, 4), passes through the gate to (5, 4) and sails
+to the exact dock position. The caller owns the list of stops. The helper
+releases its temporary cell route on return.
+
+This example assumes equal travel costs, free movement, strict corners and
+a boat narrower than one cell. A wider boat may need a different route
+even when the center of a cell is reachable. If the gate can close while
+the boat is moving, check the next leg again before sailing.
+
 ## Geometry
 
 ### Hit-test a button
