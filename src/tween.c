@@ -118,6 +118,18 @@ static WideProduct fractional_distance(uint64_t distance, long double amount)
     long double fraction = frexpl(amount, &exponent);
     if (exponent < -64) return (WideProduct){0, 1};
     WideProduct p = wide_product(distance, (uint64_t)(fraction * 0x1p64L));
+#if LDBL_MANT_DIG > 64
+    // A scaled clock may carry more than 64 significant bits. Fold the
+    // tail into the product before deciding which side of a tie it is on.
+    long double high = fraction * 0x1p64L;
+    long double tail = high - (long double)(uint64_t)high;
+    if (tail != 0) {
+        WideProduct extra = wide_product(distance, (uint64_t)(tail * 0x1p64L));
+        p.low += extra.high;
+        p.high += p.low < extra.high;
+        p.low |= extra.low != 0;
+    }
+#endif
     if (!exponent) return p;
     if (exponent == -64) return (WideProduct){0, p.high | (p.low != 0)};
     unsigned shift = (unsigned)-exponent;
