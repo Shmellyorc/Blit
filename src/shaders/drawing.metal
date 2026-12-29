@@ -158,6 +158,15 @@ fragment float4 draw_fragment(VertexOutput input [[stage_in]],
         case 2: sample_color = texture2.read(texel); break;
         default: sample_color = texture3.read(texel); break;
         }
+    } else if (effect[0].x == 1.0f) {
+        // Plain quads, perspective quads and meshes can share a batch across textures.
+        float2 dims = effect[1].xy;
+        switch (input.source) {
+        case 0: sample_color = bounded_sample(texture0, sampler0, input.bounds, input.uv, dims); break;
+        case 1: sample_color = bounded_sample(texture1, sampler1, input.bounds, input.uv, dims); break;
+        case 2: sample_color = bounded_sample(texture2, sampler2, input.bounds, input.uv, dims); break;
+        default: sample_color = bounded_sample(texture3, sampler3, input.bounds, input.uv, dims); break;
+        }
     } else if (effect[0].x > 0) {
         sample_color = mapped_color(input, texture0, sampler0, texture1, sampler1, effect);
     } else {
