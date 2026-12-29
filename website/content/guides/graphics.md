@@ -960,6 +960,152 @@ grade a single sprite. The controls run in a fixed order. Brightness,
 contrast, saturation and hue share one clamp before the RGBA mask, so
 bright areas can retain detail that separate passes would lose.
 
+### Animate a lava river
+
+Treat shades of gray as temperatures. Draw a dark crust first, then
+light up the cracks in red, orange and pale yellow. All three colors
+come from the same small canvas, so the highlights follow the flow.
+
+Run this example to watch a cable car cross the caldera. To reuse just
+the river, keep the two noise images, the `heat` and `lava` canvases,
+`update` and `melt`. Draw the lava and its glow over your own background.
+
+```blit
+import blit
+import canvas
+import draw
+import math
+import noise
+import window
+
+window.create(960, 540, "Caldera line", 320, 180, filter = window.filter.NEAREST)
+tile := rect(0, 0, 160, 48)
+river := rect(0, 92, 320, 96)
+heat := canvas.create(160, 48, canvas.resolution.FIXED, window.filter.LINEAR)
+lava := canvas.create(160, 48, canvas.resolution.FIXED)
+plates := noise.texture(160, 48, vec2(24, 12), noise.kind.CELLULAR,
+    seed = 17, octaves = 2, seamless = true)
+eddies := noise.texture(80, 48, vec2(12, 6), noise.kind.SIMPLEX,
+    seed = 23, low = #00000066, high = #ffffff66, seamless = true)
+phase := 0.0
+
+sky := canvas.create(320, 92, canvas.resolution.FIXED)
+rim := canvas.create(320, 64, canvas.resolution.FIXED)
+
+draw.target(sky)
+blit.gradient(rect(0, 0, 320, 92), #311856, #ff8056, finish = vec2(0, 1))
+draw.circle(vec2(224, 51), 27, #ffda88)
+for i in 6 then
+    draw.rect(rect(175 + i * 41 % 74, 43 + 6 * i, 56, 1 + i % 3), #fe836bbb)
+end
+for i in 11 then
+    x := i * 32
+    peak := vec2(x, 38 + i * 17 % 42)
+    draw.triangle(vec2(x - 68, 94), peak, vec2(x + 56, 94), #b94354)
+    draw.triangle(vec2(x - 68, 94), peak, vec2(x - 16, 94), #852951)
+end
+for i in 33 then
+    y := 66 + i * 17 % 19 + 7 * math.sin(i * 81)
+    draw.rect(rect(i * 10, y, 10, 38), #492040)
+    draw.rect(rect(i * 10, y, 3, 38), #722348)
+end
+blit.gradient(rect(0, 68, 320, 24), #ff472400, #ff5212cc, finish = vec2(0, 1))
+
+draw.target(rim)
+draw.clear(#00000000)
+for i in 22 then
+    x := i * 15
+    top := math.round(6 + i * 17 % 21 + 43 * math.sin(i * 8))
+    draw.rect(rect(x, top, 15, 71), #190e2b)
+    draw.rect(rect(x + 11, top, 4, 71), #2e1230)
+    draw.rect(rect(x, top, 15, 2), #fe5934)
+end
+draw.target(nil)
+
+fn update(dt : number)
+    phase += dt / 12
+    phase -= math.floor(phase)
+end
+
+fn melt()
+    // The opaque layer replaces the entire previous frame.
+    draw.target(heat)
+    blit.repeat(plates, tile, offset = vec2(-160 * phase, 0))
+    blit.repeat(eddies, tile, offset = vec2(80 * phase, 48 * phase))
+
+    // Each tint starts to appear at a different heat level.
+    draw.target(lava)
+    draw.clear(#2e1632)
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.grade(heat, tile, brightness = 1.31, contrast = 19, mask = #f32604)
+    blit.grade(heat, tile, brightness = 1.10, contrast = 13, mask = #ff9d0d)
+    blit.grade(heat, tile, brightness = 1.02, contrast = 15, mask = #fff599)
+    blit.blend(blit.blend_mode.ALPHA)
+    draw.target(nil)
+end
+
+fn draw()
+    melt()
+    draw.blit(sky, vec2.ZERO)
+    draw.blit(lava, vec2(0, 92), scale = vec2(2, 2))
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.glow(lava, river, radius = 7, intensity = 1.1, threshold = 0.45, softness = 0.28)
+    blit.blend(blit.blend_mode.ALPHA)
+
+    for i in 32 then
+        rise := phase * 3 + i / 32.0
+        age := rise - math.floor(rise)
+        spark := color.lerp(#ffeb84, #ff783800, age)
+        y := 123 - 82 * age
+        draw.rect(rect(i * 67 % 320 + 5 * math.sin(phase * 720 + i * 47), y, 1, 2), spark)
+    end
+    draw.line(vec2(0, 3), vec2(320, 43), #170f2d)
+    draw.line(vec2(0, 7), vec2(320, 47), #170f2d, 2)
+    x := math.round(160 - 127 * math.cos(phase * 360))
+    y := math.round(7 + x / 8)
+    draw.rect(rect(x - 4, y - 3, 8, 5), #170f2d)
+    draw.line(vec2(x, y), vec2(x, y + 13), #170f2d, 2)
+    draw.rounded_rect(rect(x - 14, y + 10, 28, 19), #170f2d, 4)
+    draw.rect(rect(x - 15, y + 11, 30, 2), #f84d38)
+    for i in 3 then draw.rect(rect(x - 11 + 8 * i, y + 13, 6, 7), #8cffee) end
+    draw.rect(rect(x - 12, y + 24, 24, 2), #f84d38)
+    draw.blit(rim, vec2(0, 116))
+end
+
+fn exit()
+    free(plates)
+    free(eddies)
+    free(heat)
+    free(lava)
+    free(sky)
+    free(rim)
+end
+```
+
+**Motion.** The opaque cellular texture supplies the large plates.
+The second texture is 40% opaque and moves diagonally against the
+current. This changes the shape of the cracks as they travel. The
+offsets cover whole tiles in 12 seconds. Wrapping the phase before
+multiplying by the tile size keeps the offsets small. Both textures,
+the sky and the foreground rocks are made once. The lava is drawn
+at twice its original size, so each source pixel covers two rows and
+two columns. The bottom eight rows extend past the window. This keeps
+the pixel art aligned without stretching the last few rows.
+
+**Color.** Each `blit.grade` reads the original heat. A higher
+`brightness` brings that tint into darker areas. A higher `contrast`
+sharpens the boundary. Try increasing the last brightness from
+`1.02` to `1.12` for wider yellow seams. With `SCREEN`, the black
+parts of each pass leave the earlier colors visible. With `ALPHA`,
+the last opaque pass would cover them.
+
+**Coverage.** For a river with holes or a fading surface, shape or
+fade the finished lava once. Drawing a translucent source three
+times builds up opacity. Apply glow to the shaped surface and draw
+foreground objects afterward to keep their edges sharp. Use the
+river’s shape in your game logic for collision checks. Reading the
+glow back from the screen would include light outside the river.
+
 ### Cast a shadow from a fence
 
 A pair of points blocks light from either side. This fence leaves gaps

@@ -3043,6 +3043,13 @@ The first and last pixels are neighbors. To animate a looping pattern,
 generate the image once and scroll it with `blit.repeat`. Generation is
 synchronous and costs more with large images, extra octaves and wrapping.
 
+To animate a surface that changes shape, scroll an opaque grayscale
+tile and a translucent one at different speeds onto the same canvas.
+Use a second canvas for color. Under `blit.blend_mode.SCREEN`, draw the
+grayscale canvas several times with `blit.grade`, changing brightness,
+contrast and the color mask for each band. Restore `ALPHA` afterward.
+Apply any overall fade once to the finished color canvas.
+
 ```blit
 import noise
 
