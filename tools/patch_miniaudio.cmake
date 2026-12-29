@@ -78,6 +78,25 @@ patch_sound("    *pFrameCountOut = totalFramesRead;" [=[    *pFrameCountOut = to
         blit_audio_advance(pSound, consumed);
     }]=])
 
+# The engine's rate-ratio helper truncates to thousandths. Use millihertz
+# for the 48 kHz float mixer and keep that denominator across pitch changes.
+# Reducing to 1/1 on a return to normal pitch would lose fractional time.
+patch_sound("    gcf = ma_gcf_u32(pResampler->config.sampleRateIn, pResampler->config.sampleRateOut);"
+    [=[    gcf = sampleRateOut == BLIT_MIX_RATE_MILLIHZ && pResampler->config.format == ma_format_f32 &&
+          pResampler->config.lpfOrder == 0 ? 1 : ma_gcf_u32(sampleRateIn, sampleRateOut);]=])
+patch_sound("((oldRateTimeFract * newSampleRateOut) / oldSampleRateOut);"
+    "(ma_uint32)(((ma_uint64)oldRateTimeFract * newSampleRateOut) / oldSampleRateOut);")
+patch_sound("        ma_resampler_set_rate_ratio(&pEngineNode->resampler, basePitch * pEngineNode->oldPitch * pEngineNode->oldDopplerPitch);"
+    [=[        double rate = blit_audio_rate(pEngineNode->sampleRate, pEngineNode->oldPitch, pEngineNode->oldDopplerPitch);
+        if (pEngineNode->resampler.pBackendVTable == &g_ma_linear_resampler_vtable &&
+            pEngineNode->resampler.format == ma_format_f32 && pEngineNode->resampler.state.linear.config.lpfOrder == 0 &&
+            ma_engine_get_sample_rate(pEngineNode->pEngine) == BLIT_MIX_RATE_MILLIHZ / 1000 &&
+            rate >= 1 && rate <= UINT32_MAX) {
+            ma_resampler_set_rate(&pEngineNode->resampler, (ma_uint32)rate, BLIT_MIX_RATE_MILLIHZ);
+        } else {
+            ma_resampler_set_rate_ratio(&pEngineNode->resampler, basePitch * pEngineNode->oldPitch * pEngineNode->oldDopplerPitch);
+        }]=])
+
 # Browsers can deliver several queued ScriptProcessor callbacks for the same
 # playback interval after the game yields the main thread. Mix that interval
 # once so the audio clock and voice cursors follow the output device.

@@ -94,6 +94,34 @@ tail = audio.stream("tail.wav")
 check_end(tail)
 free(tail)
 
+// Pitch changes must preserve the fractional source position. The cursor
+// includes the frame loaded for the most recent output sample.
+timed := audio.stream("clock.wav")
+half := audio.play(timed, pitch = 0.5)
+segment := audio.render(48000)
+free(segment)
+near(audio.cursor(half) * 44100, 22050, "half-speed clock")
+audio.set_pitch(half, 1)
+segment = audio.render(48000)
+free(segment)
+near(audio.cursor(half) * 44100, 66150, "restored clock")
+audio.stop(half)
+
+motor := audio.play(timed)
+for i in 100 then
+    audio.set_pitch(motor, 1.001)
+    block := audio.render(500)
+    free(block)
+    audio.set_pitch(motor, 1)
+    block = audio.render(500)
+    free(block)
+end
+// After 100 cycles the last output used the source position at 100049
+// normal-speed ticks. Include the single frame loaded for interpolation.
+near(audio.cursor(motor) * 44100, 91921, "fractional pitch changes")
+audio.stop(motor)
+free(timed)
+
 fn check_cursor(clip : sound)
     probe := audio.play(clip)
     tiny := audio.render(54)
@@ -228,6 +256,9 @@ def main():
         with wave.open(str(root / "tail.wav"), "wb") as fixture:
             fixture.setparams((2, 2, 48000, 513, "NONE", "not compressed"))
             fixture.writeframes(bytes(512 * 4) + struct.pack("<hh", 16384, -8192))
+        with wave.open(str(root / "clock.wav"), "wb") as fixture:
+            fixture.setparams((1, 2, 44100, 132300, "NONE", "not compressed"))
+            fixture.writeframes(bytes(132300 * 2))
         (root / "invalid.wav").write_bytes(b"this file has no audio")
         program = root / "stream.bl"
         program.write_text(PROGRAM)

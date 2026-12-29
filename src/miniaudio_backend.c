@@ -1,14 +1,29 @@
+#include <math.h>
+#include <stdint.h>
+
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
 
 struct ma_sound;
 void blit_audio_prepare(struct ma_sound *sound);
 static void blit_audio_advance(struct ma_sound *sound, unsigned int frames);
-
 static unsigned int blit_audio_drain(struct ma_sound *sound, float *output, unsigned int capacity, unsigned int channels);
+
+#define BLIT_MIX_RATE_MILLIHZ 48000000
+static double blit_audio_rate(unsigned int rate, float pitch, float doppler);
 
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio_backend.h"
+
+static double blit_audio_rate(unsigned int rate, float pitch, float doppler)
+{
+    // Preserve exact decimal factors such as 1.2 when they round-trip to
+    // the same float. Other factors retain the mixer's finer pitch resolution.
+    double units = (double)pitch * 1000;
+    double nearest = floor(units + 0.5);
+    if ((float)(nearest / 1000) == pitch) units = nearest;
+    return floor(rate * units * doppler + 0.5);
+}
 
 ma_uint64 blit_audio_atomic_get(ma_atomic_uint64 *value)
 {
