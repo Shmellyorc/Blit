@@ -1,4 +1,5 @@
 import image
+import font
 import archive
 import fs
 import runtime
@@ -109,6 +110,18 @@ free(box)
 free(duplicate)
 
 image.save(raster, "copy.PNG")
+try
+    free(font.create("copy.PNG", "A", spacing = 1025))
+    assert(false)
+catch message
+    assert(message == "font.create: invalid glyph order or texture font spacing", message)
+end
+try
+    free(font.from_image(raster, "A", spacing = 1025))
+    assert(false)
+catch message
+    assert(message == "font.from_image: invalid glyph order or texture font spacing", message)
+end
 png := image.load("copy.PNG")
 assert(image.get_pixel(png, 3, 2) == #22448880)
 free(png)
