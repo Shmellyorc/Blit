@@ -1134,8 +1134,16 @@ static bool visible_local(const SemanticReference *ref, const Source *source, si
            ref->visible_until >= offset && same_file(ref->source, source);
 }
 
+// At most two declarations can be omitted by statement recovery. Keep
+// their original names until completion has finished with the overlay.
+typedef struct {
+    Text name;
+    size_t start;
+} OmittedLocal;
+
 static void completion(LanguageServer *server, const Program *program, const Source *source,
-                       size_t offset, bool incomplete, const SemanticReference *selected, WireOutput *out)
+                       size_t offset, bool incomplete, const SemanticReference *selected,
+                       const OmittedLocal omitted[2], WireOutput *out)
 {
     wire_raw(out, "[");
     Completion list = {.out = out, .source = source, .prefix = word_at(source, offset),
@@ -1160,6 +1168,20 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                     if (visible_local(ref, source, offset) && ref->span.start > last) last = ref->span.start;
                 }
                 unresolved_locals(body, offset, last, &list, (Text){0});
+            }
+            for (size_t i = 0; i < 2; ++i) {
+                if (!omitted[i].name.length) continue;
+                // A later, resolved declaration can shadow the omitted one.
+                bool hidden = false;
+                for (size_t j = program->references.count; j; --j) {
+                    const SemanticReference *ref = &program->references.data[j - 1];
+                    if (ref->span.start >= omitted[i].start && visible_local(ref, source, offset) &&
+                        text_equal(ref->name, omitted[i].name)) {
+                        hidden = true;
+                        break;
+                    }
+                }
+                if (!hidden && !VECTOR_PUSH(&list.names, omitted[i].name)) out->failed = true;
             }
             for (size_t i = program->references.count; i; --i) {
                 const SemanticReference *ref = &program->references.data[i - 1];
@@ -2054,9 +2076,34 @@ static bool separate_binding(const Program *program, const Source *source, size_
            (offset < repair.line.start || offset >= fn->span.end);
 }
 
+// A partially typed name is not a full identifier in the token scan
+// below. Remember only declarations visible at this particular cursor.
+static bool covers_cursor(const Program *program, const Source *source, Span name, size_t end, size_t offset)
+{
+    if (offset <= end) return false;
+    const Node *body = function_body(find_module(program, source->path), offset);
+    if (body) {
+        for (const Node *local = next_local(body, offset); local; local = next_local(local->next, offset)) {
+            if (same_span(local->as.declaration.name_span, name)) return true;
+        }
+        return false;
+    }
+    // A syntax error can leave the function unparsed. Do not carry a
+    // skipped name past a possible block boundary in that case.
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = end};
+    for (;;) {
+        Token token = lexer_next(&lexer);
+        if (token.span.start >= offset || token.kind == TOK_EOF) return true;
+        if (token.kind == TOK_ERROR || token.kind == TOK_END || token.kind == TOK_ELSE ||
+            token.kind == TOK_CASE || token.kind == TOK_CATCH) return false;
+    }
+}
+
 // Isolate a broken statement only when the rest of the overlay can
 // keep the same bindings, byte offsets and line endings.
-static bool statement_span(const Source *source, size_t offset, size_t at, bool syntax, StatementRepair *repair)
+static bool statement_span(const Source *source, size_t offset, size_t at, bool syntax, StatementRepair *repair,
+                           const Program *program, const Source *original, OmittedLocal *omitted)
 {
     if (at > source->length) return false;
     size_t start = at, end = at;
@@ -2117,6 +2164,12 @@ static bool statement_span(const Source *source, size_t offset, size_t at, bool 
     if (declaration) {
         // Never expose an outer binding by hiding a broken local declaration.
         Text identifier = token_text(source, name);
+        // When recovery backed up a line, the cursor can still be
+        // inside the initializer, where the outer name is in scope.
+        if (omitted && offset > at && starts_with(identifier, slice(source, word_at(source, offset))) &&
+            covers_cursor(program, source, name.span, end, offset)) {
+            *omitted = (OmittedLocal){slice(original, name.span), name.span.start};
+        }
         lexer = (Lexer){.source = source, .diag = &diag, .cursor = end};
         TokenKind prior = TOK_EOF;
         bool saw_end = false;
@@ -2145,16 +2198,16 @@ static size_t semantic_error(const Diagnostic *failure, const Source *source)
 }
 
 static char *repair_statement(LanguageServer *server, Source *source, size_t offset, Program *program,
-                              const Diagnostic *failure, size_t syntax_error)
+                              const Diagnostic *failure, size_t syntax_error, OmittedLocal omitted[2])
 {
     StatementRepair first;
     // Call recovery can report a syntax error on the next valid line.
     // Prefer an earlier semantic failure in that case.
     size_t semantic = semantic_error(failure, source);
     bool syntax = syntax_error < offset || semantic == SIZE_MAX;
-    if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &first)) {
+    if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &first, program, source, omitted)) {
         syntax = !syntax;
-        if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &first)) return NULL;
+        if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &first, program, source, omitted)) return NULL;
     }
 
     char *copy = malloc(source->length);
@@ -2174,7 +2227,8 @@ static char *repair_statement(LanguageServer *server, Source *source, size_t off
         bool parse = syntax && same_file(retry.source, &view) && !strncmp(retry.code, "BL1", 3);
         size_t at = parse ? retry.span.start : semantic_error(&retry, &view);
         StatementRepair second;
-        bool omit = statement_span(&view, offset, at, parse, &second);
+        bool omit = statement_span(&view, offset, at, parse, &second, &alternative, source,
+                                   omitted ? &omitted[1] : NULL);
         if (parse || omit) {
             if (omit) memset(copy + second.line.start, ' ', second.line.end - second.line.start);
             Program next = {.recover_syntax = true, .discover_members = true};
@@ -2262,12 +2316,28 @@ static char *repair_conversion(Source *source, size_t offset, size_t error)
 
 // A bare argument at the end of a line can make the next statement
 // part of the call. Keep its name intact while resolving earlier locals.
-static char *repair_argument(Source *source, size_t offset)
+static char *repair_argument(Source *source, size_t offset, size_t *comma)
 {
     Span word = word_at(source, offset);
     size_t before = word.start;
     while (before && isblank((unsigned char)source->data[before - 1])) --before;
     if (!before || !strchr("(,", source->data[before - 1])) return NULL;
+    // A missing final argument can hide every declaration in a nested
+    // block. Analyze the call without its trailing comma, then restore
+    // the original argument position for contextual suggestions.
+    if (source->data[before - 1] == ',' && word.start == offset) {
+        size_t cursor = offset;
+        while (cursor < source->length && isblank((unsigned char)source->data[cursor])) ++cursor;
+        if (cursor < source->length && source->data[cursor] == ')' && enclosing_call(source, offset).call) {
+            char *view = malloc(source->length);
+            if (!view) return NULL;
+            memcpy(view, source->data, source->length);
+            *comma = before - 1;
+            view[*comma] = ' ';
+            source->data = view;
+            return view;
+        }
+    }
     Diagnostic diag = {0};
     Lexer lexer = {.source = source, .cursor = word.start, .diag = &diag};
     Token name = lexer_next(&lexer);
@@ -2354,7 +2424,7 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     // Completing the member syntax can uncover a different error in a module initializer.
     char *statement = NULL;
     if (diag.code && !member_receiver(&alternative, source, prefix.start)) {
-        statement = repair_statement(server, &repaired, offset, &alternative, &diag, SIZE_MAX);
+        statement = repair_statement(server, &repaired, offset, &alternative, &diag, SIZE_MAX, NULL);
     }
     receiver = symbol_at(&alternative, source, prefix.start - 1);
     bool found = member_receiver(&alternative, source, prefix.start) != NULL ||
@@ -2431,12 +2501,13 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         return true;
     }
     char *closed = NULL;
+    size_t comma = SIZE_MAX;
     size_t syntax_error = doc->syntax_error;
     if (is_completion && syntax_error != SIZE_MAX) {
         closed = repair_conversion(&source, offset, syntax_error);
         if (closed) syntax_error = SIZE_MAX;
         else {
-            closed = repair_argument(&source, offset);
+            closed = repair_argument(&source, offset, &comma);
             if (closed && syntax_error >= offset) syntax_error = SIZE_MAX;
         }
     }
@@ -2447,16 +2518,18 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
                              lsp_compile(server, doc->path, true, &program, &diag);
     const SemanticReference *ref = symbol_at(&program, &source, offset);
     char *repaired = NULL;
+    OmittedLocal omitted[2] = {0};
     if (program.discover_members && !ref && (!compiled || syntax_error != SIZE_MAX)) {
-        repaired = repair_statement(server, &source, offset, &program, &diag, syntax_error);
+        repaired = repair_statement(server, &source, offset, &program, &diag, syntax_error, is_completion ? omitted : NULL);
         if (repaired) ref = symbol_at(&program, &source, offset);
     }
     if (is_completion) {
+        if (comma != SIZE_MAX) (repaired ? repaired : closed)[comma] = ',';
         bool member = !closed && repair_member(server, &source, offset, &program);
         if (!closed && !member && !ref) {
             repair_completion(server, &source, offset, &program);
         }
-        completion(server, &program, &source, offset, !compiled || syntax_error != SIZE_MAX, member ? NULL : ref, out);
+        completion(server, &program, &source, offset, !compiled || syntax_error != SIZE_MAX, member ? NULL : ref, omitted, out);
     } else if (is_signature) {
         signature_help(&program, &source, offset, out);
     } else if (is_hover) {

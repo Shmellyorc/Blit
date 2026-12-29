@@ -69,6 +69,9 @@ BlitLS analyzes a temporary copy and keeps diagnostics tied to your open
 file. Inside `score := convert(score, number)`, the argument refers to the
 outer `score`. After that line, the new local takes over. If BlitLS cannot
 resolve its type, it may withhold suggestions until you fix the declaration.
+For example, after `ship := missing`, typing `sh` inside that block no
+longer suggests an outer `ship`. That outer name is still available in
+the initializer and after the block ends.
 A broken local named `ship` in one function need not block suggestions for
 a different `ship` in another function. In `for ship in 0..ship.speed then`,
 the range reads the outer `ship`. Inside the loop, `ship` is the loop

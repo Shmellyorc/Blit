@@ -1747,21 +1747,36 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                     check_edit(code, item, before + "player.", after, item["label"])
             client.query("textDocument/rename", dict(use, newName="actor"), error=-32602)
 
-    # A partial name can refer to the failed local even when the next
-    # complete spelling appears in a different function.
-    for bad in ("ship := missing", 'ship : int = "bad"'):
-        for n in range(len("ship") + 1):
-            prefix = "ship"[:n]
-            before = f'ship := "outer"\nfn play()\n    {bad}\n    print("🧊", '
-            after = ')\nend\nfn later()\n    ship := 1\nend\n'
-            code = before + prefix + after
-            assert replace(code, revision)
-            revision += 1
-            at = choose(source_uri, code, 3, '🧊", ' + prefix, True)
-            items = client.query("textDocument/completion", at)
-            assert "ship" not in {item["label"] for item in items}, (code, items)
-            for item in items:
-                check_edit(code, item, before, after, item["label"])
+    # Test every prefix, including a missing final argument and a complete
+    # name. Recovery must not substitute the outer string for a broken local.
+    call = 'print("🧊", |)'
+    for body, expected in (
+            ("ship := missing\n    " + call, []),
+            ('ship : int = "bad"\n    ' + call, []),
+            ("ship := 1)\n    " + call, []),
+            ("if true then\n        print(3))\n        ship := missing\n        " + call + "\n    end", []),
+            ("if true then\n        ship := missing\n        for n in 1..3 then " + call + " end\n    end", []),
+            ("if true then\n        ship := missing\n    else\n        " + call + "\n    end", ["string"]),
+            ("if true then\n        ship := missing\n    end\n    " + call, ["string"]),
+            ("ship := convert(|, number)", ["string"]),
+            ('ship := join("🧊",\n        |, "aft")', ["string"]),
+            ("print(missing)\n    ship := convert(ship, number)\n    " + call, ["number"])):
+        template = ('ship := "outer"\nfn join(a : string, b : string, c : string) -> int\n    return 1\nend\n'
+                    'fn play()\n    ' + body + '\nend\n')
+        for suffix in ("", "fn later()\n    ship := 1\nend\n"):
+            before, after = (template + suffix).replace("\n", "\r\n").split("|")
+            for n in range(len("ship") + 1):
+                prefix = "ship"[:n]
+                code = before + prefix + after
+                issues = replace(code, revision)
+                revision += 1
+                if not expected:
+                    assert issues, code
+                at = choose(source_uri, code, before.count("\n"), before.split("\n")[-1] + prefix, True)
+                items = client.query("textDocument/completion", at)
+                assert [i["detail"] for i in items if i["label"] == "ship"] == expected, (code, items)
+                for item in items:
+                    check_edit(code, item, before, after, item["label"])
 
     # An inner block ending does not end the local's lifetime.
     for broken in ("score := missing", "score := 1)"):
