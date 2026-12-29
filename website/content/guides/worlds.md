@@ -229,6 +229,61 @@ free(map)
 free(tile)
 ```
 
+### Open two gates without changing the road
+
+A cart has to pass two gates on a straight road. The road has a muddy
+patch that costs five movement points to cross. The game sets this cost
+on the pathfinding grid, so rebuilding the whole grid would erase it.
+
+The map changes as soon as you clear a tile. Update the grid and the
+physics walls before the cart moves. Here the gates are in different
+chunks, so each needs its own collision update.
+
+```blit
+import image
+import pathfinding as nav
+import physics
+import tilemap
+
+map := tilemap.create(96, 1, 16, 16)
+sheet := image.create(16, 16, #ba6342)
+gate := tilemap.add_tileset(map, sheet)
+free(sheet)
+tilemap.set_collision(map, gate)
+gates := [vec2(8, 0), vec2(80, 0)]
+for cell in gates then tilemap.set(map, cell, gate) end
+
+world := physics.world(automatic = false)
+walls := tilemap.build_collision(map, "Ground", world)
+grid := tilemap.build_navigation(map)
+mud := vec2(48, 0)
+nav.set_weight(grid, mud, 5)
+goal := vec2(95, 0)
+assert(nav.cost(grid, vec2.ZERO, goal) == nil)
+
+for cell in gates then
+    tilemap.set(map, cell, 0)
+    tilemap.update_navigation(grid, map, region = rect(cell.x, cell.y, 1, 1))
+    tilemap.update_collision(walls, cell = cell)
+end
+
+assert(nav.weight(grid, mud) == 5)
+print(nav.cost(grid, vec2.ZERO, goal))
+free(gates)
+free(grid)
+free(walls)
+free(world)
+free(map)
+```
+
+The trip costs 99 points for 95 steps, including four extra points for
+the mud. A single rectangle around both gates would also refresh the
+muddy cell and drop the cost to 95.
+
+For a row of adjacent gates, refresh one rectangle covering the row.
+Call `tilemap.update_collision` once per affected 32×32 chunk. Keep the
+map and physics world alive until you free the walls.
+
 ### Light a tiled floor
 
 The tiles have transparent gutters and bevels on their left and right edges.
