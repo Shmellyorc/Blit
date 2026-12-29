@@ -1747,6 +1747,22 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                     check_edit(code, item, before + "player.", after, item["label"])
             client.query("textDocument/rename", dict(use, newName="actor"), error=-32602)
 
+    # A partial name can refer to the failed local even when the next
+    # complete spelling appears in a different function.
+    for bad in ("ship := missing", 'ship : int = "bad"'):
+        for n in range(len("ship") + 1):
+            prefix = "ship"[:n]
+            before = f'ship := "outer"\nfn play()\n    {bad}\n    print("🧊", '
+            after = ')\nend\nfn later()\n    ship := 1\nend\n'
+            code = before + prefix + after
+            assert replace(code, revision)
+            revision += 1
+            at = choose(source_uri, code, 3, '🧊", ' + prefix, True)
+            items = client.query("textDocument/completion", at)
+            assert "ship" not in {item["label"] for item in items}, (code, items)
+            for item in items:
+                check_edit(code, item, before, after, item["label"])
+
     # An inner block ending does not end the local's lifetime.
     for broken in ("score := missing", "score := 1)"):
         code = f'score := "old"\nfn play()\n    {broken}\n    if true then print(1) end\n    print(score)\nend\n'

@@ -2044,12 +2044,14 @@ typedef struct {
 // A later use can only be ignored if the parsed function containing
 // the skipped declaration ends before that use. An inner 'end' or a
 // partial function is insufficient.
-static bool separate_binding(const Program *program, const Source *source, StatementRepair repair)
+static bool separate_binding(const Program *program, const Source *source, size_t offset, StatementRepair repair)
 {
     if (repair.reuse == SIZE_MAX) return true;
     const Module *module = find_module(program, source->path);
     const Node *fn = module ? statement_at(module->statements, repair.line.start) : NULL;
-    return fn && fn->kind == AST_FN && fn->span.end > repair.line.end && fn->span.end <= repair.reuse;
+    // The cursor itself may be a partial use missing from the token scan.
+    return fn && fn->kind == AST_FN && fn->span.end > repair.line.end && fn->span.end <= repair.reuse &&
+           (offset < repair.line.start || offset >= fn->span.end);
 }
 
 // Isolate a broken statement only when the rest of the overlay can
@@ -2178,7 +2180,7 @@ static char *repair_statement(LanguageServer *server, Source *source, size_t off
             Program next = {.recover_syntax = true, .discover_members = true};
             Diagnostic last = {0};
             ok = lsp_compile_override(server, &view, &next, &last);
-            if ((!omit || separate_binding(&next, &view, second)) &&
+            if ((!omit || separate_binding(&next, &view, offset, second)) &&
                 (ok || parse || next.references.count > alternative.references.count)) {
                 program_destroy(&alternative);
                 alternative = next;
@@ -2193,7 +2195,7 @@ static char *repair_statement(LanguageServer *server, Source *source, size_t off
         }
     }
     if ((!ok && alternative.references.count <= program->references.count) ||
-        !separate_binding(&alternative, &view, first)) {
+        !separate_binding(&alternative, &view, offset, first)) {
         program_destroy(&alternative);
         free(copy);
         return NULL;
