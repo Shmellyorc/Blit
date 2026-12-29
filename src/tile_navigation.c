@@ -25,6 +25,14 @@ typedef struct {
     PathTerrain terrain;
 } NavigationCacheEntry;
 
+_Static_assert((NAVIGATION_CACHE_SIZE & (NAVIGATION_CACHE_SIZE - 1)) == 0, "navigation cache needs a power of two");
+
+typedef struct {
+    NavigationCacheEntry *entries;
+    uint32_t mask;
+    bool can_expand;
+} NavigationCache;
+
 static const char *heap_error(HeapStatus status)
 {
     return status == HEAP_OK ? NULL : heap_status_message(status);
@@ -240,17 +248,43 @@ static const char *tile_terrain(TileImport *io, const Tilemap *map, NavigationRu
     return failure;
 }
 
+static const char *load_terrain(TileImport *io, const Tilemap *map, NavigationRule rule, uint32_t tile,
+                                NavigationCache *cache, NavigationCacheEntry **entry)
+{
+    // IDs a sheet row apart can repeatedly evict one another. Expand only on
+    // a conflict, and keep the small cache usable if extra storage is unavailable.
+    if ((*entry)->key && cache->can_expand) {
+        cache->can_expand = false;
+        NavigationCacheEntry *all = calloc(tilemap_tile_count(map) + 1, sizeof *all);
+        if (all) {
+            for (size_t i = 0; i < NAVIGATION_CACHE_SIZE; ++i) {
+                NavigationCacheEntry old = cache->entries[i];
+                if (old.key) {
+                    all[old.key - 1] = old;
+                }
+            }
+            cache->entries = all;
+            cache->mask = UINT32_MAX;
+            *entry = &all[tile];
+        }
+    }
+    const char *failure = tile_terrain(io, map, rule, tile, &(*entry)->terrain);
+    if (!failure) {
+        (*entry)->key = tile + 1;
+    }
+    return failure;
+}
+
 static const char *apply_chunk(TileImport *io, const Tilemap *map, NavigationRule rule, NavigationRegion region,
-                               TileChunkView chunk, int x, int y, PathTerrain *terrain, NavigationCacheEntry *cache)
+                               TileChunkView chunk, int x, int y, PathTerrain *terrain, NavigationCache *cache)
 {
     if (!chunk.cells) {
-        NavigationCacheEntry *empty = &cache[0];
+        NavigationCacheEntry *empty = &cache->entries[0];
         if (empty->key != 1) {
-            const char *failure = tile_terrain(io, map, rule, 0, &empty->terrain);
+            const char *failure = load_terrain(io, map, rule, 0, cache, &empty);
             if (failure) {
                 return failure;
             }
-            empty->key = 1;
         }
         if (!empty->terrain.blocked && empty->terrain.weight == 0) {
             return NULL;
@@ -266,14 +300,12 @@ static const char *apply_chunk(TileImport *io, const Tilemap *map, NavigationRul
     for (int row = y; row < bottom; ++row) {
         for (int column = x; column < right; ++column) {
             uint32_t tile = chunk.cells ? chunk.cells[(row - chunk.y) * TILEMAP_CHUNK_SIDE + column - chunk.x] & TILEMAP_CELL_ID : 0;
-            uint32_t key = tile + 1;
-            NavigationCacheEntry *entry = &cache[tile % NAVIGATION_CACHE_SIZE];
-            if (entry->key != key) {
-                const char *failure = tile_terrain(io, map, rule, tile, &entry->terrain);
+            NavigationCacheEntry *entry = &cache->entries[tile & cache->mask];
+            if (entry->key != tile + 1) {
+                const char *failure = load_terrain(io, map, rule, tile, cache, &entry);
                 if (failure) {
                     return failure;
                 }
-                entry->key = key;
             }
             PathTerrain *cell = &terrain[(size_t)(row - region.y) * (size_t)region.width + (size_t)(column - region.x)];
             cell->blocked |= entry->terrain.blocked;
@@ -288,25 +320,35 @@ static const char *apply_chunk(TileImport *io, const Tilemap *map, NavigationRul
 static const char *apply_rule(TileImport *io, const Tilemap *map, NavigationRule rule, NavigationRegion region,
                               PathTerrain *terrain)
 {
-    if (rule.block == TILE_NAVIGATION_NEVER && !rule.blocked_field.length && !rule.walkable_field.length &&
-        !rule.cost_field.length && rule.blocked_values.kind == VALUE_NIL && rule.value_costs.kind == VALUE_NIL) {
+    bool uses_metadata = rule.blocked_field.length || rule.walkable_field.length || rule.cost_field.length ||
+        rule.blocked_values.kind != VALUE_NIL || rule.value_costs.kind != VALUE_NIL;
+    if (rule.block == TILE_NAVIGATION_NEVER && !uses_metadata) {
         return NULL;
     }
-    NavigationCacheEntry cache[NAVIGATION_CACHE_SIZE] = {0};
+    NavigationCacheEntry local[NAVIGATION_CACHE_SIZE] = {0};
+    NavigationCache cache = {
+        .entries = local, .mask = NAVIGATION_CACHE_SIZE - 1,
+        .can_expand = uses_metadata && (size_t)region.width * (size_t)region.height >= NAVIGATION_CACHE_SIZE,
+    };
+    const char *failure = NULL;
     for (int y = region.y; y < region.y + region.height;) {
         int next_row = y;
         for (int x = region.x; x < region.x + region.width;) {
             TileChunkView chunk = tilemap_chunk_for_cell(map, rule.layer, x, y);
-            const char *failure = apply_chunk(io, map, rule, region, chunk, x, y, terrain, cache);
+            failure = apply_chunk(io, map, rule, region, chunk, x, y, terrain, &cache);
             if (failure) {
-                return failure;
+                goto done;
             }
             x = chunk.x + TILEMAP_CHUNK_SIDE;
             next_row = chunk.y + TILEMAP_CHUNK_SIDE;
         }
         y = next_row;
     }
-    return NULL;
+done:
+    if (cache.entries != local) {
+        free(cache.entries);
+    }
+    return failure;
 }
 
 static const char *apply_navigation(TileImport *io, PathGrid *grid, const Tilemap *map, Value rules,

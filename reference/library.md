@@ -2116,12 +2116,19 @@ Weights use the same valid range as `pathfinding.set_weight`. Generated grids
 own their data and remain usable after freeing the map and rules.
 
 `tilemap.update_navigation(grid, map, rules = nil, region = nil)` reapplies
-the supplied rules or the default collision rule to an integral rectangle in map coordinates. Specify a small
-region to update an edited area. Omit `region` to refresh the full grid.
+the supplied rules or the default collision rule to an integral rectangle in
+map coordinates. Omit `region` to refresh the full grid.
 Cells in the refreshed area start open with weight 1 before applying the
 rules. Cells outside the area retain their current values. An invalid rule
 or property leaves the grid unchanged. You can still edit the generated
 grid directly with the pathfinding edit functions.
+
+For nearby edits, read `tilemap.dirty_region(map, layer)` and pass the
+result as `region` only when it is non-nil. Reset the dirty region after a
+successful update. For distant edits, refresh each affected rectangle
+separately. One bounding rectangle also resets any custom weights and
+obstacles between the edits. When a grid covers only part of a map,
+restrict each update to the cells inside that grid.
 
 ```blit
 import pathfinding

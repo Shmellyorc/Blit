@@ -1,5 +1,6 @@
 import image
 import pathfinding
+import runtime
 import tile_import_assets
 import tilemap
 
@@ -132,4 +133,60 @@ free(one_open)
 free(allow)
 free(rules)
 free(map)
+
+// Alternate IDs a sheet row apart. Metadata work should scale with the
+// distinct tiles, even across chunk boundaries and missing chunks.
+map = tilemap.create(96, 4, 1, 1)
+sheet = image.create(128, 2, #ffffff)
+first := tilemap.add_tileset(map, sheet)
+free(sheet)
+shallow := { depth := 2, closed := false }
+deep := { depth := 9, closed := true }
+tilemap.set_properties(map, shallow, tile = first)
+tilemap.set_properties(map, deep, tile = first + 128)
+free(shallow)
+free(deep)
+for x in 64 then
+    tilemap.fill(map, rect(x, 0, 1, 4), first + 128 * (x % 2))
+end
+rules = [{ layer := "Ground", cost_field := "depth", blocked_field := "closed" }]
+grid = pathfinding.grid(96, 4)
+runtime.measure()
+tilemap.update_navigation(grid, map, rules)
+sample := runtime.stats()
+assert(sample.allocations < 16 and sample.allocations == sample.releases)
+free(sample)
+runtime.measure(false)
+for x in 96 then
+    cell := vec2(x, 3)
+    if x < 64 then
+        assert(pathfinding.weight(grid, cell) == 2 + 7 * (x % 2))
+        assert(pathfinding.blocked(grid, cell) == (x % 2 == 1))
+    else
+        assert(pathfinding.weight(grid, cell) == 1 and not pathfinding.blocked(grid, cell))
+    end
+end
+// A failed refresh must leave the previous terrain intact.
+pathfinding.set_weight(grid, vec2(0, 0), 5)
+invalid := { depth := 0 }
+tilemap.set_properties(map, invalid, tile = first + 128)
+free(invalid)
+try
+    tilemap.update_navigation(grid, map, rules)
+    assert(false)
+catch message
+    assert(message == "tilemap.update_navigation: navigation cost field must have a weight in 0.000001..1000000")
+end
+assert(pathfinding.weight(grid, vec2(0, 0)) == 5)
+assert(pathfinding.blocked(grid, vec2(1, 0)))
+replacement := { depth := 3, closed := false }
+tilemap.set_properties(map, replacement, tile = first + 128)
+free(replacement)
+tilemap.update_navigation(grid, map, rules, region = rect(0, 0, 32, 4))
+free(map)
+free(rules)
+assert(pathfinding.weight(grid, vec2(0, 0)) == 2)
+assert(pathfinding.weight(grid, vec2(1, 0)) == 3 and not pathfinding.blocked(grid, vec2(1, 0)))
+assert(pathfinding.weight(grid, vec2(33, 0)) == 9 and pathfinding.blocked(grid, vec2(33, 0)))
+free(grid)
 print("tile_navigation verified")
