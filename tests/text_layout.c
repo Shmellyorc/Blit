@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <string.h>
 
 #define CHECK(expression) do { \
     if (!(expression)) { \
@@ -161,6 +162,20 @@ static bool reveal_limits(Font *font)
             text_layout_destroy(&part);
         }
         text_layout_destroy(&all);
+    }
+    // Exercise growth beyond the initial estimate and a partial cut in
+    // the middle of a long label. Regional indicators pair from the start.
+    char label[600];
+    memset(label, 'A', 300);
+    static const char suffix[] = "🇨🇦🇬🇧🇯🇵é\r\nZ";
+    memcpy(label + 300, suffix, sizeof suffix);
+    static const int64_t tail[] = {300, 300, 302, 302, 304, 304, 306, 306, 308, 309, 310};
+    options.bounded = false;
+    for (size_t i = 0; i < sizeof tail / sizeof *tail; ++i) {
+        int64_t visible = 300 + (int64_t)i;
+        CHECK(!text_reveal_layout(font, text_from_cstr(label), &options, &part, &visible));
+        CHECK(visible == tail[i] && part.count > 300);
+        text_layout_destroy(&part);
     }
     ok = true;
 done:

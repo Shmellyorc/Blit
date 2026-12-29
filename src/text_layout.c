@@ -12,7 +12,7 @@
 #include <string.h>
 
 enum { TEXT_CODEPOINT_LIMIT = 1024 * 1024 };
-enum { COVERAGE_COUNT = 128 };
+enum { COVERAGE_COUNT = 128, INITIAL_TEXT_CAPACITY = 256 };
 
 typedef struct {
     size_t first;
@@ -143,7 +143,13 @@ static const char *decode_text(Text text, LayoutState *state)
     }
     const uint8_t *bytes = (const uint8_t *)text.data;
     int32_t end = (int32_t)text.length;
+    // Avoid successive reallocations for short labels. Bound the initial
+    // estimate since multi-byte characters and ligatures can shrink it.
+    size_t initial = text.length < INITIAL_TEXT_CAPACITY ? text.length : INITIAL_TEXT_CAPACITY;
     size_t points_capacity = 0;
+    if (!reserve(&state->points, &points_capacity, initial, sizeof *state->points)) {
+        return "out of memory decoding text";
+    }
     for (int32_t offset = 0; offset < end;) {
         UChar32 cp;
         U8_NEXT(bytes, offset, end, cp);
@@ -171,22 +177,25 @@ static const char *decode_text(Text text, LayoutState *state)
 
 // Reuse the same boundaries for carets, line breaks, color sequences and
 // partial reveals. A single grapheme can cross several font runs.
-static const char *prepare_boundaries(LayoutState *state)
+static const char *prepare_boundaries(LayoutState *state, int64_t *visible)
 {
     if (state->checked_boundaries) return NULL;
-    state->checked_boundaries = true;
+    // A reveal-only query runs after shaping. It needs a single stop,
+    // so do not build or mark a complete table for it.
+    if (!visible) state->checked_boundaries = true;
     Text text = state->input;
-    bool ascii = text.length == state->length || ascii_text(text);
+    bool ascii = !visible && (text.length == state->length || ascii_text(text));
     if (!state->carets && !state->color_sequences) {
         if (ascii) return NULL;
-        // Only ordinary scalar boundaries are possible if there are no
-        // special grapheme break properties. CRLF was already folded.
-        size_t i = 0;
-        for (; i < state->length; ++i) {
+        // CRLF was folded during decoding. A cut between two ordinary
+        // scalars needs no further context. Otherwise let ICU decide.
+        size_t i = visible ? (size_t)*visible - 1 : 0;
+        size_t limit = visible ? (size_t)*visible + 1 : state->length;
+        for (; i < limit; ++i) {
             uint32_t cp = state->points[i];
             if (cp >= 0x80 && u_getIntPropertyValue((UChar32)cp, UCHAR_GRAPHEME_CLUSTER_BREAK) != U_GCB_OTHER) break;
         }
-        if (i == state->length) return NULL;
+        if (i == limit) return NULL;
     }
     FontStore *store = state->font->primary->store;
     UBreakIterator *iterator = NULL;
@@ -209,18 +218,26 @@ static const char *prepare_boundaries(LayoutState *state)
     int32_t offset = 0;
     size_t cluster = 0;
     do {
+        size_t previous = cluster;
         // Match decode_text's CRLF folding while mapping ICU byte offsets.
         while (offset < boundary) {
             U8_FWD_1(bytes, offset, end);
             if (offset < end && bytes[offset - 1] == '\r' && bytes[offset] == '\n') ++offset;
             ++cluster;
         }
-        if (state->boundary_count == capacity &&
-            !reserve(&state->boundaries, &capacity, state->boundary_count + 1, sizeof *state->boundaries)) {
-            failure = "out of memory preparing Unicode grapheme boundaries";
-            break;
+        if (visible) {
+            if (cluster >= (size_t)*visible) {
+                if (cluster > (size_t)*visible) *visible = (int64_t)previous;
+                break;
+            }
+        } else {
+            if (state->boundary_count == capacity &&
+                !reserve(&state->boundaries, &capacity, state->boundary_count + 1, sizeof *state->boundaries)) {
+                failure = "out of memory preparing Unicode grapheme boundaries";
+                break;
+            }
+            state->boundaries[state->boundary_count++] = (GraphemeBoundary){(uint32_t)cluster, (uint32_t)offset};
         }
-        state->boundaries[state->boundary_count++] = (GraphemeBoundary){(uint32_t)cluster, (uint32_t)offset};
         if (offset == end) break;
         if (iterator) {
             boundary = ubrk_next(iterator);
@@ -228,7 +245,9 @@ static const char *prepare_boundaries(LayoutState *state)
             boundary = offset + 1;
         }
     } while (boundary != UBRK_DONE);
-    if (!failure && cluster != state->length) failure = "incomplete Unicode grapheme boundaries";
+    if (!failure && (visible ? cluster < (size_t)*visible : cluster != state->length)) {
+        failure = "incomplete Unicode grapheme boundaries";
+    }
     if (iterator) {
         // Release the borrowed input before returning the iterator to this store.
         static const UChar empty[] = {0};
@@ -747,7 +766,7 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
         SBParagraphRelease(paragraph);
         return failure;
     }
-    failure = prepare_boundaries(state);
+    failure = prepare_boundaries(state, NULL);
     if (!failure) {
         double *advances = calloc(end - first, sizeof *advances);
         if (!advances) {
@@ -802,7 +821,11 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
     LayoutState state = {.input = input, .font = font, .layout = result, .options = options, .carets = carets, .baseline = result->ascent,
                          .line_height = result->line_height};
     failure = decode_text(input, &state);
-    if (!failure && (carets || state.color_sequences)) failure = prepare_boundaries(&state);
+    size_t initial = state.length < INITIAL_TEXT_CAPACITY ? state.length : INITIAL_TEXT_CAPACITY;
+    if (!failure && !reserve(&result->glyphs, &result->capacity, initial, sizeof *result->glyphs)) {
+        failure = "text layout exceeds available glyph memory";
+    }
+    if (!failure && (carets || state.color_sequences)) failure = prepare_boundaries(&state, NULL);
     if (!failure) {
         CharacterCoverage coverage[COVERAGE_COUNT];
         if (state.length >= COVERAGE_COUNT) {
@@ -844,7 +867,7 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
     if (!failure && visible && *visible > 0 && (uint64_t)*visible < state.length) {
         size_t cut = (size_t)*visible;
         if (state.points[cut - 1] >= 0x80 || state.points[cut] >= 0x80) {
-            failure = prepare_boundaries(&state);
+            failure = prepare_boundaries(&state, visible);
             if (!failure && state.boundaries) {
                 size_t i = boundary_index(&state, cut);
                 if (state.boundaries[i].cluster != cut) *visible = state.boundaries[i - 1].cluster;
