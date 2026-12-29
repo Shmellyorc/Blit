@@ -218,6 +218,20 @@ fn check_row_order()
             tilemap.set(field, -1, 1, 0)
         end
     end
+    // Keep one tile in each of four neighboring chunks. An offscreen
+    // cell in the same band must contribute nothing to the row counts.
+    tilemap.set(field, -1, -1, first)
+    tilemap.set(field, 0, -1, second)
+    tilemap.set(field, 29, -1, first)
+    draw.clear(#00000000)
+    tilemap.draw(field, vec2(4, 6))
+    assert(tilemap.drawn(field) == 4)
+    pixels := canvas.to_image(panel)
+    assert(image.get_pixel(pixels, 3, 3) == #ff8080)
+    assert(image.get_pixel(pixels, 4, 3) == #80ff80)
+    assert(image.get_pixel(pixels, 3, 4) == #80ff80)
+    assert(image.get_pixel(pixels, 4, 4) == #ff8080)
+    free(pixels)
     draw.target(nil)
     free(panel)
     free(field)
