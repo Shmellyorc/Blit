@@ -1323,10 +1323,9 @@ static bool literal_base(const Source *source, CallContext call, Signature sig, 
 
 // Insert only after the text being completed. All offsets through the
 // replacement range remain identical to the open document.
-static char *close_string(Source *source, size_t offset, bool close_call)
+static char *insert_closing(Source *source, size_t offset, const char *end)
 {
-    const char end[] = "\")";
-    size_t added = close_call ? 2 : 1;
+    size_t added = strlen(end);
     if (source->length > SIZE_MAX - added) return NULL;
     char *text = malloc(source->length + added);
     if (!text) return NULL;
@@ -1344,7 +1343,7 @@ static void complete_unterminated_asset_root(Completion *list, LanguageServer *s
     const Source *source = list->source;
     if (offset < source->length && source->data[offset] != '\r' && source->data[offset] != '\n') return;
     Source repaired = *source;
-    char *text = close_string(&repaired, offset, true);
+    char *text = insert_closing(&repaired, offset, "\")");
     if (!text) return;
     Program alternative = {.recover_syntax = true};
     Diagnostic diag = {0};
@@ -1919,56 +1918,64 @@ static void references(LanguageServer *server, const Program *program, const Sem
     path_set_destroy(&directories);
 }
 
-// Omit one unrelated, broken statement only in the read-only editor overlay.
-// Keep byte offsets and line endings so references still map to the open file.
-static char *repair_statement(LanguageServer *server, Source *source, size_t offset, Program *program,
-                              const Diagnostic *failure, size_t syntax_error)
+// Isolate a broken statement only when the rest of the overlay can
+// keep the same bindings, byte offsets and line endings.
+static bool statement_span(const Source *source, size_t offset, size_t at, bool syntax, Span *span)
 {
-    size_t at = syntax_error;
-    if (failure->code && same_file(failure->source, source) &&
-        (!strncmp(failure->code, "BL2", 3) || !strcmp(failure->code, "BL3001"))) at = failure->span.start;
-    if (at > source->length) return NULL;
+    if (at > source->length) return false;
     size_t start = at, end = at;
     while (start && source->data[start - 1] != '\n') --start;
-    // A dangling declaration or member access can be diagnosed at the next statement.
+    // A dangling declaration or call can be diagnosed on the next line.
+    // Never remove just its initializer, even across blank or comment lines.
     size_t previous = start;
-    while (previous && isspace((unsigned char)source->data[previous - 1])) --previous;
-    if (at == syntax_error && previous && strchr("=.,(", source->data[previous - 1])) {
+    while (previous) {
+        while (previous && isspace((unsigned char)source->data[previous - 1])) --previous;
+        if (!previous) break;
         size_t prior = previous;
         while (prior && source->data[prior - 1] != '\n') --prior;
+        Source prefix = {.data = source->data, .length = previous, .path = source->path};
         Diagnostic check = {0};
-        Lexer scan = {.source = source, .diag = &check, .cursor = prior};
+        Lexer scan = {.source = &prefix, .diag = &check, .cursor = prior};
+        TokenKind last = TOK_EOF;
         for (;;) {
             Token token = lexer_next(&scan);
-            if (token.kind == TOK_ERROR || token.kind == TOK_EOF || token.span.end > previous) break;
-            if (token.span.end == previous && (token.kind == TOK_DECLARE || token.kind == TOK_DOT ||
-                token.kind == TOK_LPAREN || token.kind == TOK_COMMA)) {
-                start = prior;
-                end = previous;
-                break;
-            }
+            if (token.kind == TOK_EOF) break;
+            if (token.kind == TOK_ERROR) return false;
+            last = token.kind;
         }
+        if (last == TOK_DECLARE || last == TOK_DOT || last == TOK_LPAREN || last == TOK_COMMA) {
+            if (!syntax) return false;
+            start = prior;
+            end = previous;
+            syntax = false;
+        } else if (last != TOK_EOF) {
+            if ((last >= TOK_ASSIGN && last <= TOK_SHR_SET) || last == TOK_LBRACKET || last == TOK_LBRACE ||
+                last == TOK_COLON || last == TOK_RANGE || last == TOK_AND || last == TOK_OR ||
+                last == TOK_NOT || last == TOK_AWAIT) return false;
+            break;
+        }
+        previous = prior;
     }
     while (end < source->length && source->data[end] != '\r' && source->data[end] != '\n') ++end;
-    if (start == end || (offset >= start && offset <= end)) return NULL;
+    if (start == end || (offset >= start && offset <= end)) return false;
 
     Diagnostic diag = {0};
     Lexer lexer = {.source = source, .diag = &diag, .cursor = start};
     Token name = lexer_next(&lexer);
     if (name.kind == TOK_CONST || name.kind == TOK_DEFER) name = lexer_next(&lexer);
-    if (name.kind != TOK_NAME || name.span.start >= end) return NULL;
+    if (name.kind != TOK_NAME || name.span.start >= end) return false;
     Token next = lexer_next(&lexer);
     bool declaration = next.kind == TOK_DECLARE || next.kind == TOK_COLON;
     // Several statements can share a line. Keep other declarations and scope boundaries intact.
     for (Token token = next; token.span.start < end && token.kind != TOK_EOF; token = lexer_next(&lexer)) {
         if (token.kind == TOK_ERROR) {
-            if (token.span.end < end) return NULL;
+            if (token.span.end < end) return false;
             break;
         }
         if ((token.span.start != next.span.start && (token.kind == TOK_DECLARE || token.kind == TOK_COLON)) ||
             (token.kind >= TOK_CONST && token.kind <= TOK_USING &&
              token.kind != TOK_TRUE && token.kind != TOK_FALSE && token.kind != TOK_NIL &&
-             token.kind != TOK_AND && token.kind != TOK_OR && token.kind != TOK_NOT)) return NULL;
+             token.kind != TOK_AND && token.kind != TOK_OR && token.kind != TOK_NOT)) return false;
     }
     if (declaration) {
         // Never expose an outer binding by hiding a broken local declaration.
@@ -1978,21 +1985,67 @@ static char *repair_statement(LanguageServer *server, Source *source, size_t off
         for (;;) {
             Token token = lexer_next(&lexer);
             if (token.kind == TOK_EOF) break;
-            if (token.kind == TOK_ERROR) return NULL;
+            if (token.kind == TOK_ERROR) return false;
             if (token.kind == TOK_NAME && prior != TOK_DOT &&
-                text_equal(token_text(source, token), identifier)) return NULL;
+                text_equal(token_text(source, token), identifier)) return false;
             prior = token.kind;
         }
     }
+    *span = (Span){start, end};
+    return true;
+}
+
+static size_t semantic_error(const Diagnostic *failure, const Source *source)
+{
+    if (failure->code && same_file(failure->source, source) &&
+        (!strncmp(failure->code, "BL2", 3) || !strcmp(failure->code, "BL3001"))) return failure->span.start;
+    return SIZE_MAX;
+}
+
+static char *repair_statement(LanguageServer *server, Source *source, size_t offset, Program *program,
+                              const Diagnostic *failure, size_t syntax_error)
+{
+    Span line;
+    // Call recovery can report a syntax error on the next valid line.
+    // Prefer an earlier semantic failure in that case.
+    size_t semantic = semantic_error(failure, source);
+    bool syntax = syntax_error < offset || semantic == SIZE_MAX;
+    if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &line)) {
+        syntax = !syntax;
+        if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &line)) return NULL;
+    }
+
     char *copy = malloc(source->length);
     if (!copy) return NULL;
     memcpy(copy, source->data, source->length);
-    memset(copy + start, ' ', end - start);
+    memset(copy + line.start, ' ', line.end - line.start);
     Source view = {.path = source->path, .data = copy, .length = source->length};
-    Program alternative = {.recover_syntax = true, .discover_members = true};
+    // A strict parse after a syntax error can identify a second bad line.
+    // A partial call at the cursor still needs normal call recovery.
+    Program alternative = {.recover_syntax = !syntax, .discover_members = true};
     Diagnostic retry = {0};
-    if (!lsp_compile_override(server, &view, &alternative, &retry) &&
-        alternative.references.count <= program->references.count) {
+    bool ok = lsp_compile_override(server, &view, &alternative, &retry);
+    // Bound recovery to one more independent statement. Keep the first
+    // result if a failed retry does not reveal any more references.
+    if (!ok && retry.code && !symbol_at(&alternative, &view, offset)) {
+        bool parse = syntax && same_file(retry.source, &view) && !strncmp(retry.code, "BL1", 3);
+        size_t at = parse ? retry.span.start : semantic_error(&retry, &view);
+        bool omit = statement_span(&view, offset, at, parse, &line);
+        if (parse || omit) {
+            if (omit) memset(copy + line.start, ' ', line.end - line.start);
+            Program next = {.recover_syntax = true, .discover_members = true};
+            Diagnostic last = {0};
+            ok = lsp_compile_override(server, &view, &next, &last);
+            if (ok || parse || next.references.count > alternative.references.count) {
+                program_destroy(&alternative);
+                alternative = next;
+            } else {
+                program_destroy(&next);
+                memcpy(copy + line.start, source->data + line.start, line.end - line.start);
+            }
+        }
+    }
+    if (!ok && alternative.references.count <= program->references.count) {
         program_destroy(&alternative);
         free(copy);
         return NULL;
@@ -2054,7 +2107,26 @@ static char *repair_conversion(Source *source, size_t offset, size_t error)
     } else if (value.kind != TOK_ERROR) {
         return NULL;
     }
-    return close_string(source, end, close_call);
+    return insert_closing(source, end, close_call ? "\")" : "\"");
+}
+
+// A bare argument at the end of a line can make the next statement
+// part of the call. Keep its name intact while resolving earlier locals.
+static char *repair_argument(Source *source, size_t offset)
+{
+    Span word = word_at(source, offset);
+    size_t before = word.start;
+    while (before && isblank((unsigned char)source->data[before - 1])) --before;
+    if (!before || !strchr("(,", source->data[before - 1])) return NULL;
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .cursor = word.start, .diag = &diag};
+    Token name = lexer_next(&lexer);
+    if (name.kind != TOK_NAME || name.span.start != word.start || name.span.end < offset) return NULL;
+    Token next = lexer_next(&lexer);
+    if (next.kind != TOK_NAME || !memchr(source->data + name.span.end, '\n', next.span.start - name.span.end)) return NULL;
+    CallContext call = enclosing_call(source, word.start);
+    if (!call.call || call.argument_start != before) return NULL;
+    return insert_closing(source, name.span.end, ")");
 }
 
 static void repair_completion(LanguageServer *server, const Source *source, size_t offset, Program *program)
@@ -2202,8 +2274,16 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         *error = "position must identify a UTF-16 boundary in this document";
         return true;
     }
-    char *closed = is_completion && doc->syntax_error != SIZE_MAX ?
-                   repair_conversion(&source, offset, doc->syntax_error) : NULL;
+    char *closed = NULL;
+    size_t syntax_error = doc->syntax_error;
+    if (is_completion && syntax_error != SIZE_MAX) {
+        closed = repair_conversion(&source, offset, syntax_error);
+        if (closed) syntax_error = SIZE_MAX;
+        else {
+            closed = repair_argument(&source, offset);
+            if (closed && syntax_error >= offset) syntax_error = SIZE_MAX;
+        }
+    }
     Program program = {.recover_syntax = is_completion || is_signature,
                        .discover_members = is_completion || is_signature || is_hover || is_definition};
     Diagnostic diag = {0};
@@ -2211,7 +2291,6 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
                              lsp_compile(server, doc->path, true, &program, &diag);
     const SemanticReference *ref = symbol_at(&program, &source, offset);
     char *repaired = NULL;
-    size_t syntax_error = closed ? SIZE_MAX : doc->syntax_error;
     if (program.discover_members && !ref && (!compiled || syntax_error != SIZE_MAX)) {
         repaired = repair_statement(server, &source, offset, &program, &diag, syntax_error);
         if (repaired) ref = symbol_at(&program, &source, offset);

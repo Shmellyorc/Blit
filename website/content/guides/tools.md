@@ -104,6 +104,11 @@ end
 print(double_score(12))
 ```
 
+Try adding `print(lives)` and `print(coins)` on separate lines before the
+function. Leave both variables undefined. You can still hover over the
+`double_score` call or jump to its definition while BlitLS reports the
+error. Remove both lines before renaming the function.
+
 ## Execution backends
 
 ### Make a repeatable workload

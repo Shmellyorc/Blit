@@ -1609,6 +1609,60 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         assert client.query("textDocument/definition", use) is None, statement
         assert client.query("textDocument/hover", use) is None, statement
 
+    # A broken multiline initializer must never capture the following call.
+    # Even a successful retry can resolve its argument to the wrong variable.
+    for lhs in ("fuel :=", "fuel : number =", "fuel := 1 +", "fuel := -"):
+        for extra in ("", "    print(unknown)\r\n", "    print(1))\r\n"):
+            code = ('fuel := "outer"\r\nfn measure(x : any) -> number return 1 end\r\n'
+                    'fn play()\r\n' + extra + f'    {lhs} // keep\r\n    // next\r\n'
+                    '        missing\r\n    measure(fuel)\r\nend\r\nplay()\r\n')
+            assert replace(code, revision)
+            revision += 1
+            use = choose(source_uri, code, code.splitlines().index("    measure(fuel)"), "fuel")
+            assert client.query("textDocument/definition", use) is None, code
+            assert client.query("textDocument/hover", use) is None, code
+
+    # Two independent errors must leave valid locals and calls usable.
+    for first, second, expected in (("print(unknown)", "print(other)", "BL2002"),
+                                    ("print(4))", "print(1))", "BL1003"),
+                                    ('print("unfinished', 'units : number = "bad"', "BL1002"),
+                                    ("unused := typo", "print(4))", "BL1003")):
+        lines = gameplay.splitlines()
+        lines.insert(1, first)
+        lines.insert(5, second)
+        code = "\r\n".join(lines) + "\r\n"
+        [issue] = replace(code, revision)
+        revision += 1
+        assert issue["code"] == expected, issue
+        use = choose(source_uri, code, 6, "player")
+        assert client.query("textDocument/hover", use)["contents"]["value"] == "player : totals"
+        assert client.query("textDocument/definition", use)["range"]["start"] == position(code, 3, "player")
+        arg = choose(source_uri, code, 6, "amount, ", True)
+        assert client.query("textDocument/signatureHelp", arg)["activeParameter"] == 1
+        before, after = code.split("player.amount")
+        for n in range(len("amount") + 1):
+            point = choose(source_uri, code, 6, "player." + "amount"[:n], True)
+            offers = client.query("textDocument/completion", point)
+            assert "amount" in {i["label"] for i in offers}
+            for item in offers:
+                check_edit(code, item, before + "player.", after, item["label"])
+        client.query("textDocument/rename", dict(use, newName="actor"), error=-32602)
+
+    # Local names shadow globals even if analysis stopped before their declaration.
+    for bad in ("", "print(a)\n", "print(a)\nprint(b)\n", "print(1))\nprint(b)\n"):
+        code = ('impulse := "old"\nfn run()\n' + bad +
+                'impulse := 1\nprint("🚀", imp\nprint(2)\nend\n')
+        assert replace(code, revision)
+        revision += 1
+        before, after = code.split('🚀", imp')
+        row = code.splitlines().index('print("🚀", imp')
+        for n in range(4):
+            use = choose(source_uri, code, row, '🚀", ' + "imp"[:n], True)
+            items = client.query("textDocument/completion", use)
+            assert [x["detail"] for x in items if x["label"] == "impulse"] == ["number"], items
+            for item in items:
+                check_edit(code, item, before + '🚀", ', after, item["label"])
+
     assert replace(gameplay, revision) == []
 
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
