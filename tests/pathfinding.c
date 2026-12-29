@@ -267,6 +267,66 @@ static void check_disc_routes(void)
     path_grid_destroy(grid);
 }
 
+static void check_exact_positions(void)
+{
+    PathGrid *grid;
+    GridPath path;
+    CHECK(!path_grid_create(10, 9, false, PATH_CORNERS_STRICT, &grid));
+    Vec2 start = {1.4, 2}, end = {7.6, 2};
+    CHECK(path_grid_route(grid, start, end, NAN, &path));
+    CHECK(path_grid_route(grid, (Vec2){INFINITY, 1}, end, 0, &path));
+    CHECK(!path_grid_route(grid, start, (Vec2){9.5, 1}, 0, &path) && !path.found);
+    CHECK(!path_grid_route(grid, start, end, 0.65, &path) && path.found && path.count == 0);
+    CHECK(!path_grid_edit_rect(grid, (Rect){4, 0, 1, 5}, PATH_EDIT_BLOCK, 0));
+    CHECK(!path_grid_block(grid, (Vec2){0, 2}, true));
+    CHECK(!path_grid_block(grid, (Vec2){9, 2}, true));
+    // First build the smaller, cardinal-only clearance mask.
+    CHECK(!path_grid_find(grid, (Vec2){2, 2}, (Vec2){7, 2}, 0.65, true, &path) && path.found);
+    CHECK(!path_grid_route(grid, start, end, 0.65, &path) && path.found && path.count > 0);
+    Vec2 previous = start;
+    for (size_t i = 0; i <= path.count; ++i) {
+        Vec2 next = i == path.count ? end : path_grid_cell(grid, path.cells[i]);
+        bool clear;
+        CHECK(!path_grid_line_clear(grid, previous, next, 0.65, &clear) && clear);
+        previous = next;
+    }
+    CHECK(!path_grid_edit_rect(grid, (Rect){4, 5, 1, 4}, PATH_EDIT_BLOCK, 0));
+    CHECK(!path_grid_route(grid, start, end, 0.65, &path) && !path.found);
+    path_grid_destroy(grid);
+
+    CHECK(!path_grid_create(6, 2, true, PATH_CORNERS_ALLOW, &grid));
+    CHECK(!path_grid_set_weight(grid, (Vec2){2, 1}, 3));
+    CHECK(!path_grid_set_weight(grid, (Vec2){3, 1}, 2));
+    CHECK(!path_grid_route(grid, (Vec2){2, 1}, (Vec2){2.75, 1}, 0, &path));
+    CHECK(path.found && path.count == 0 && path.cost == 2);
+    CHECK(!path_grid_route(grid, (Vec2){2.75, 1}, (Vec2){2, 1}, 0, &path));
+    CHECK(path.found && path.cost == 2);
+    // A line on a horizontal boundary uses the greater row index.
+    CHECK(!path_grid_route(grid, (Vec2){2.25, 0.5}, (Vec2){2.5, 0.5}, 0, &path));
+    CHECK(path.found && path.cost == 0.75);
+    CHECK(!path_grid_route(grid, (Vec2){2, nextafter(0.5, 0)}, (Vec2){2.25, nextafter(0.5, 0)}, 0, &path));
+    CHECK(path.found && path.cost == 0.25);
+    CHECK(!path_grid_block(grid, (Vec2){0, 1}, true));
+    CHECK(!path_grid_block(grid, (Vec2){1, 0}, true));
+    CHECK(!path_grid_route(grid, (Vec2){0, 0}, (Vec2){1, 1}, 0, &path) && !path.found);
+    path_grid_destroy(grid);
+
+    // The direct line just clips expensive cells. Rounding both crossing
+    // times to one double used to erase those intervals in one direction.
+    CHECK(!path_grid_create(256, 256, true, PATH_CORNERS_STRICT, &grid));
+    CHECK(!path_grid_edit_rect(grid, (Rect){0, 0, 256, 256}, PATH_EDIT_WEIGHT, 1e6));
+    for (int i = 0; i < 256; ++i) {
+        CHECK(!path_grid_set_weight(grid, (Vec2){i, i}, 1e-6));
+    }
+    start = (Vec2){0, 1.4e-14};
+    end = (Vec2){255, 255};
+    CHECK(!path_grid_route(grid, start, end, 0, &path));
+    CHECK(path.found && path.count && path.cells[0] == 0 && path.cost < 0.000361);
+    CHECK(!path_grid_route(grid, end, start, 0, &path));
+    CHECK(path.found && path.count && path.cells[path.count - 1] == 0 && path.cost < 0.000361);
+    path_grid_destroy(grid);
+}
+
 static void check_large_grid(void)
 {
     PathGrid *grid;
@@ -297,6 +357,7 @@ int main(void)
     check_large_grid();
     check_clearance();
     check_disc_routes();
+    check_exact_positions();
     printf("A* matched the all-pairs oracle for %u weighted route queries\n", 4u * (1u << CELLS) * CELLS * CELLS);
     return EXIT_SUCCESS;
 }

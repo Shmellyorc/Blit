@@ -1373,6 +1373,12 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     for param, index in (("end", 2), ("grid", 0), ("start", 1)):
         hint = client.query("textDocument/signatureHelp", choose(source_uri, walk, 2, param + " = ", True))
         assert hint["activeParameter"] == index and "end : vec2" in hint["signatures"][0]["label"], hint
+    precise = walk.replace("next_step(", "route(radius = 0.65, ")
+    assert replace(precise, revision) == []
+    revision += 1
+    for param, index in (("radius", 3), ("end", 2), ("grid", 0), ("start", 1)):
+        hint = client.query("textDocument/signatureHelp", choose(source_uri, precise, 2, param + " = ", True))
+        assert hint["activeParameter"] == index and "radius : float" in hint["signatures"][0]["label"], hint
     bad = walk.replace("vec2.ONE", "123")
     [diagnostic] = replace(bad, revision)
     revision += 1

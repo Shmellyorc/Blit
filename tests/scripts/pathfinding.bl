@@ -323,4 +323,45 @@ fn check_ferry()
     free(board)
 end
 check_ferry()
+
+fn check_positions()
+    board := pathfinding.grid(10, 9)
+    pathfinding.block_many(board, rect(4, 0, 1, 5))
+    pathfinding.block_many(board, [vec2(0, 2), vec2(9, 2)])
+    a := vec2(1.4, 2)
+    b := vec2(7.6, 2)
+    points : array[vec2] = pathfinding.route(radius = 0.65, end = b, grid = board, start = a)
+    assert(count(points) > 2 and points[0] == a)
+    pathfinding.block_many(board, rect(4, 5, 1, 4))
+    missing := pathfinding.route(board, a, b)
+    assert(count(missing) == 0)
+    free(missing)
+    try
+        pathfinding.route(board, a, b, -1)
+        assert(false)
+    catch message
+        assert(message == "pathfinding.route: radius must be finite and nonnegative")
+    end
+    free(board)
+    assert(points[count(points) - 1] == b)
+    free(points)
+
+    board = pathfinding.grid(7, 5)
+    a = vec2(0.25, 2)
+    b = vec2(5.75, 2)
+    points = pathfinding.route(board, a, a)
+    assert(count(points) == 1 and points[0] == a)
+    free(points)
+    pathfinding.set_weight(board, vec2(3, 2), 100)
+    points = pathfinding.route(board, a, b)
+    assert(count(points) > 2)
+    // A weighted tile can be grazed at a corner without entering it.
+    for i in 1..count(points) then
+        assert(points[i - 1] != points[i] and points[i] != vec2(3, 2))
+        assert(pathfinding.line_clear(board, points[i - 1], points[i]))
+    end
+    free(points)
+    free(board)
+end
+check_positions()
 print("pathfinding verified")

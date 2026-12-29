@@ -474,9 +474,10 @@ static double contact_radius(double radius)
 // The starting disc already fits. For each one-cell step only its newly
 // covered cells need testing. Store one horizontal and one diagonal sweep,
 // then rotate or reflect these offsets to match the direction of travel.
-static bool prepare_steps(PathGrid *grid, double radius)
+static bool prepare_steps(PathGrid *grid, double radius, bool diagonals)
 {
-    if (!grid->blocked || radius < 0.5 || grid->steps.radius == radius) {
+    if (!grid->blocked || radius < 0.5 ||
+        (grid->steps.radius == radius && (!diagonals || grid->steps.count > grid->steps.straight))) {
         return true;
     }
     StepMask *mask = &grid->steps;
@@ -506,7 +507,7 @@ static bool prepare_steps(PathGrid *grid, double radius)
                 mask->offsets[mask->straight++] = (StepOffset){span + 1, -y};
             }
         }
-        if (!grid->diagonals) {
+        if (!diagonals) {
             continue;
         }
         for (int x = span + 1; x <= outer; ++x) {
@@ -566,10 +567,11 @@ static bool fits(const PathGrid *grid, uint32_t cell, double radius)
     return !is_blocked(grid, cell) && (radius < 0.5 - 4 * DBL_EPSILON || clear_move(grid, cell, cell, radius));
 }
 
+static const int8_t steps[][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1},
+                                 {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
+
 static bool visit_neighbors(PathGrid *grid, uint32_t cell, SearchTarget target)
 {
-    static const int8_t steps[][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1},
-                                     {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
     int x = (int)(cell % grid->width), y = (int)(cell / grid->width);
     unsigned count = grid->diagonals ? 8 : 4;
     double cost_here = grid->nodes[cell].cost;
@@ -644,7 +646,7 @@ static const char *single_cell(PathGrid *grid, uint32_t cell, GridPath *result)
     return NULL;
 }
 
-static const char *start_search(PathGrid *grid, uint32_t first, double remaining, double radius)
+static const char *reset_search(PathGrid *grid, double radius, bool diagonals)
 {
     size_t cells = (size_t)grid->width * grid->height;
     if (!grid->nodes) {
@@ -654,7 +656,7 @@ static const char *start_search(PathGrid *grid, uint32_t first, double remaining
         }
     }
     grid->reverse_goal = UINT32_MAX;
-    if (!prepare_steps(grid, radius)) {
+    if (!prepare_steps(grid, radius, diagonals)) {
         return "out of memory preparing path clearance";
     }
     if (!++grid->generation) {
@@ -662,6 +664,15 @@ static const char *start_search(PathGrid *grid, uint32_t first, double remaining
         ++grid->generation;
     }
     grid->queue_count = 0;
+    return NULL;
+}
+
+static const char *start_search(PathGrid *grid, uint32_t first, double remaining, double radius)
+{
+    const char *failure = reset_search(grid, radius, grid->diagonals);
+    if (failure) {
+        return failure;
+    }
     return open_node(grid, first, UINT32_MAX, 0, remaining) ? NULL :
            "out of memory opening the path search queue";
 }
@@ -934,10 +945,10 @@ static bool line_open(const PathGrid *grid, uint32_t start, uint32_t end)
     return true;
 }
 
-void path_grid_smooth(PathGrid *grid, GridPath *path, double radius)
+static size_t compress_runs(PathGrid *grid, const GridPath *path)
 {
     if (path->count < 3) {
-        return;
+        return path->count;
     }
     uint32_t *cells = grid->path;
     size_t count = 1;
@@ -950,6 +961,13 @@ void path_grid_smooth(PathGrid *grid, GridPath *path, double radius)
         }
     }
     cells[count++] = cells[path->count - 1];
+    return count;
+}
+
+void path_grid_smooth(PathGrid *grid, GridPath *path, double radius)
+{
+    size_t count = compress_runs(grid, path);
+    uint32_t *cells = grid->path;
     if (!grid->diagonals || grid->weighted_cells || count < 3) {
         path->count = count;
         return;
@@ -968,4 +986,236 @@ void path_grid_smooth(PathGrid *grid, GridPath *path, double radius)
         i = next;
     }
     path->count = packed;
+}
+
+// Positions exactly on a boundary belong to the cell on its positive side.
+// Compare before rounding so the predecessor of 0.5 stays in cell zero.
+static int nearest_center(double position)
+{
+    double low = floor(position);
+    return (int)low + (position >= low + 0.5);
+}
+
+// Keep the low part of a boundary crossing. Two times can round to the
+// same double while enclosing a short stretch of very expensive terrain.
+typedef struct {
+    double time, error;
+} Crossing;
+
+static double difference_tail(double a, double b, double difference)
+{
+    double part = difference - a;
+    return (a - (difference - part)) - (b + part);
+}
+
+static Crossing crossing(double a, double b, double edge)
+{
+    if ((b >= a && edge >= b) || (b <= a && edge <= b)) {
+        return (Crossing){1, 0};
+    }
+    double distance = edge - a, length = b - a;
+    double t = distance / length;
+    double remainder = fma(-t, length, distance) +
+                       (difference_tail(edge, a, distance) - t * difference_tail(b, a, length));
+    return (Crossing){t, remainder / length};
+}
+
+static double interval(Crossing from, Crossing to)
+{
+    return (to.time - from.time) + (to.error - from.error);
+}
+
+// Both endpoints and the segment have passed the clearance test. Split
+// the length at tile boundaries so a shortcut pays for all terrain crossed.
+static double segment_cost(const PathGrid *grid, Vec2 a, Vec2 b)
+{
+    double length = hypot(b.x - a.x, b.y - a.y);
+    if (!grid->weighted_cells) {
+        return length;
+    }
+    int x = nearest_center(a.x), y = nearest_center(a.y);
+    int sx = b.x < a.x ? -1 : 1, sy = b.y < a.y ? -1 : 1;
+    Crossing current = {0, 0};
+    double cost = 0;
+    for (;;) {
+        Crossing tx = crossing(a.x, b.x, x + sx * 0.5);
+        Crossing ty = crossing(a.y, b.y, y + sy * 0.5);
+        double order = interval(tx, ty);
+        Crossing next = order >= 0 ? tx : ty;
+        cost += interval(current, next) * cell_weight(grid, (uint32_t)y * grid->width + (uint32_t)x);
+        if (next.time == 1 && next.error >= 0) {
+            return cost * length;
+        }
+        if (order >= 0) {
+            x += sx;
+        }
+        if (order <= 0) {
+            y += sy;
+        }
+        current = next;
+    }
+}
+
+typedef struct {
+    uint32_t cell;
+    double cost;
+} Connection;
+
+static size_t connections(const PathGrid *grid, Vec2 point, double radius, Connection links[9])
+{
+    int cx = nearest_center(point.x), cy = nearest_center(point.y);
+    size_t count = 0;
+    for (int y = cy - 1; y <= cy + 1; ++y) {
+        for (int x = cx - 1; x <= cx + 1; ++x) {
+            Vec2 center = {x, y};
+            bool clear;
+            path_grid_line_clear(grid, point, center, radius, &clear);
+            if (clear) {
+                links[count++] = (Connection){cell_index(grid, center), segment_cost(grid, point, center)};
+            }
+        }
+    }
+    return count;
+}
+
+static double route_estimate(const PathGrid *grid, Vec2 p, Vec2 goal)
+{
+    return hypot(goal.x - p.x, goal.y - p.y) * grid->heuristic_weight;
+}
+
+// Free motion permits all eight directions. Each half of a center step
+// lies in one of its two cells, so the length uses their average weight.
+static bool visit_route_neighbors(PathGrid *grid, uint32_t cell, Vec2 end, double radius)
+{
+    Vec2 p = path_grid_cell(grid, cell);
+    double weight = cell_weight(grid, cell);
+    for (unsigned i = 0; i < 8; ++i) {
+        int dx = steps[i][0], dy = steps[i][1];
+        int x = (int)p.x + dx, y = (int)p.y + dy;
+        if (x < 0 || y < 0 || (uint32_t)x >= grid->width || (uint32_t)y >= grid->height) {
+            continue;
+        }
+        uint32_t neighbor = (uint32_t)y * grid->width + (uint32_t)x;
+        double distance = dx && dy ? diagonal_cost : 1;
+        double cost = grid->nodes[cell].cost + distance * 0.5 * (weight + cell_weight(grid, neighbor));
+        SearchNode *known = grid->nodes + neighbor;
+        if ((known->generation == grid->generation && known->cost <= cost) || is_blocked(grid, neighbor)) {
+            continue;
+        }
+        if (dx && dy && !diagonal_open(grid, (uint32_t)p.x, (uint32_t)p.y, (uint32_t)x, (uint32_t)y, PATH_CORNERS_STRICT)) {
+            continue;
+        }
+        if (radius >= 0.5 && !step_fits(grid, cell, x, y, dx, dy, radius)) {
+            continue;
+        }
+        if (!open_node(grid, neighbor, cell, cost, route_estimate(grid, (Vec2){x, y}, end))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Keep only interior waypoints. The caller adds the exact endpoints.
+static void route_waypoints(PathGrid *grid, GridPath *path, Vec2 start, Vec2 end, double radius)
+{
+    size_t count = compress_runs(grid, path);
+    uint32_t *cells = grid->path;
+    size_t packed = 0;
+    Vec2 previous = start;
+    for (size_t i = 0; i < count;) {
+        size_t next = i;
+        if (!grid->weighted_cells) {
+            next = i + 8 < count ? i + 8 : count;
+            while (next > i) {
+                Vec2 point = next == count ? end : path_grid_cell(grid, cells[next]);
+                bool clear;
+                path_grid_line_clear(grid, previous, point, radius, &clear);
+                if (clear) {
+                    break;
+                }
+                --next;
+            }
+            if (next == count) {
+                break;
+            }
+        }
+        Vec2 point = path_grid_cell(grid, cells[next]);
+        if ((point.x != previous.x || point.y != previous.y) && (point.x != end.x || point.y != end.y)) {
+            cells[packed++] = cells[next];
+        }
+        previous = point;
+        i = next + 1;
+    }
+    path->count = packed;
+}
+
+const char *path_grid_route(PathGrid *grid, Vec2 start, Vec2 end, double radius, GridPath *result)
+{
+    *result = (GridPath){0};
+    bool clear;
+    const char *failure = path_grid_line_clear(grid, start, end, radius, &clear);
+    if (failure) {
+        return failure;
+    }
+    double best = INFINITY;
+    if (clear) {
+        best = segment_cost(grid, start, end);
+        *result = (GridPath){.found = true, .cost = best};
+        if (!grid->weighted_cells || best == 0) {
+            return NULL;
+        }
+    } else {
+        path_grid_line_clear(grid, start, start, radius, &clear);
+        if (!clear) {
+            return NULL;
+        }
+        path_grid_line_clear(grid, end, end, radius, &clear);
+        if (!clear) {
+            return NULL;
+        }
+    }
+
+    Connection from[9], to[9];
+    size_t starts = connections(grid, start, radius, from);
+    size_t goals = connections(grid, end, radius, to);
+    if (!starts || !goals) {
+        return NULL;
+    }
+    double clearance = contact_radius(radius);
+    failure = reset_search(grid, clearance, true);
+    if (failure) {
+        return failure;
+    }
+    for (size_t i = 0; i < starts; ++i) {
+        uint32_t cell = from[i].cell;
+        double remaining = route_estimate(grid, path_grid_cell(grid, cell), end);
+        if (!open_node(grid, cell, UINT32_MAX, from[i].cost, remaining)) {
+            return "out of memory opening the path search queue";
+        }
+    }
+    // Reaching the first goal center need not minimize the final connection.
+    uint32_t last = UINT32_MAX;
+    while (grid->queue_count) {
+        uint32_t cell = queue_pop(grid);
+        if (grid->nodes[cell].rank >= best) {
+            break;
+        }
+        for (size_t i = 0; i < goals; ++i) {
+            if (cell == to[i].cell && grid->nodes[cell].cost + to[i].cost < best) {
+                best = grid->nodes[cell].cost + to[i].cost;
+                last = cell;
+            }
+        }
+        if (!visit_route_neighbors(grid, cell, end, clearance)) {
+            return "out of memory growing the path search queue";
+        }
+    }
+    if (last != UINT32_MAX) {
+        failure = finish_path(grid, last, true, result);
+        if (!failure) {
+            result->cost = best;
+            route_waypoints(grid, result, start, end, radius);
+        }
+    }
+    return failure;
 }

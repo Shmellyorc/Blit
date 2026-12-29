@@ -8963,7 +8963,8 @@ static const char *pathfinding_edit(Heap *heap, PathGrid *grid, Value cells, Val
     return failure;
 }
 
-static HeapStatus store_path_cells(Heap *heap, Value output, PathGrid *grid, GridPath path, bool replace)
+static HeapStatus store_path_cells(Heap *heap, Value output, PathGrid *grid, GridPath path, bool replace,
+                                   const Slot *endpoints)
 {
     if (replace) {
         Type type;
@@ -8976,13 +8977,22 @@ static HeapStatus store_path_cells(Heap *heap, Value output, PathGrid *grid, Gri
             return HEAP_ELEMENT_TYPE;
         }
     }
-    HeapStatus status = heap_array_reserve(heap, output, path.count);
+    bool exact = endpoints && path.found;
+    bool distinct = exact && (endpoints[0].value.as.vec2.x != endpoints[1].value.as.vec2.x ||
+                              endpoints[0].value.as.vec2.y != endpoints[1].value.as.vec2.y);
+    HeapStatus status = heap_array_reserve(heap, output, path.count + exact + distinct);
+    if (exact && status == HEAP_OK) {
+        status = heap_array_add(heap, output, endpoints[0].value, false);
+    }
     if (replace && status == HEAP_OK) {
         status = heap_clear(heap, output);
     }
     for (size_t i = 0; i < path.count && status == HEAP_OK; ++i) {
         Vec2 point = path_grid_cell(grid, path.cells[i]);
         status = heap_array_add(heap, output, value_vec2(point.x, point.y), false);
+    }
+    if (distinct && status == HEAP_OK) {
+        status = heap_array_add(heap, output, endpoints[1].value, false);
     }
     return status;
 }
@@ -8996,9 +9006,14 @@ static bool native_pathfinding_search(Vm *vm, const Frame *frame, NativeId opera
     const Slot *size = &args[natives[operation].parameter_count - 1];
     double radius = size->bound ? size->value.as.decimal : 0;
     GridPath path;
-    const char *failure = operation == NATIVE_PATHFINDING_REACHABLE ?
-        path_grid_reachable(grid, start, args[2].value.as.decimal, radius, &path) :
-        path_grid_find(grid, start, args[2].value.as.vec2, radius, collect, &path);
+    const char *failure;
+    if (operation == NATIVE_PATHFINDING_REACHABLE) {
+        failure = path_grid_reachable(grid, start, args[2].value.as.decimal, radius, &path);
+    } else if (operation == NATIVE_PATHFINDING_ROUTE) {
+        failure = path_grid_route(grid, start, args[2].value.as.vec2, radius, &path);
+    } else {
+        failure = path_grid_find(grid, start, args[2].value.as.vec2, radius, collect, &path);
+    }
     if (failure) {
         return pathfinding_failure(vm, frame, operation, failure);
     }
@@ -9016,11 +9031,12 @@ static bool native_pathfinding_search(Vm *vm, const Frame *frame, NativeId opera
     AllocationSite site = {&frame->fn->module->source, span};
     if (replace) {
         *result = value_bool(path.found);
-        return check_heap(vm, frame, span, store_path_cells(&vm->heap, args[3].value, grid, path, true));
+        return check_heap(vm, frame, span, store_path_cells(&vm->heap, args[3].value, grid, path, true, NULL));
     }
     HeapStatus status = heap_make_array(&vm->heap, TYPE_VEC2, 0, frame->id, site, result);
     if (status == HEAP_OK) {
-        status = store_path_cells(&vm->heap, *result, grid, path, false);
+        const Slot *endpoints = operation == NATIVE_PATHFINDING_ROUTE ? args + 1 : NULL;
+        status = store_path_cells(&vm->heap, *result, grid, path, false, endpoints);
         if (status != HEAP_OK) {
             heap_free(&vm->heap, *result);
         }
@@ -9044,7 +9060,8 @@ static bool native_pathfinding(Vm *vm, const Frame *frame, NativeId operation, c
         if (!check_heap(vm, frame, span, heap_get_path_grid(&vm->heap, args[0].value, &grid))) {
             return false;
         }
-        if (operation == NATIVE_PATHFINDING_FIND || operation == NATIVE_PATHFINDING_COST ||
+        if (operation == NATIVE_PATHFINDING_FIND || operation == NATIVE_PATHFINDING_ROUTE ||
+            operation == NATIVE_PATHFINDING_COST ||
             operation == NATIVE_PATHFINDING_FIND_INTO || operation == NATIVE_PATHFINDING_REACHABLE) {
             return native_pathfinding_search(vm, frame, operation, args, grid, result);
         }
@@ -11568,7 +11585,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_grid(vm, frame, id, args, result);
     }
     if ((id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_REACHABLE) ||
-        id == NATIVE_PATHFINDING_NEXT_STEP || id == NATIVE_PATHFINDING_LINE_CLEAR) {
+        id == NATIVE_PATHFINDING_NEXT_STEP || id == NATIVE_PATHFINDING_LINE_CLEAR || id == NATIVE_PATHFINDING_ROUTE) {
         return native_pathfinding(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {
