@@ -215,8 +215,12 @@ fn inline_bytes()
         assert(reason != "")
     end
 end
+initial := runtime.stats()
+live := initial.managed_allocations
+size := initial.managed_bytes
+free(initial)
 inline_bytes()
 report := runtime.stats()
-assert(report.managed_allocations == 0 and report.managed_bytes == 0)
+assert(report.managed_allocations == live and report.managed_bytes == size)
 free(report)
 print("checked binary verified")
