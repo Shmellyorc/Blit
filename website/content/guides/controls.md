@@ -46,6 +46,12 @@ alive. You can seek while paused. The cursor shows the requested position
 immediately and playback continues from there when you resume. The mixer
 can be ahead of the speakers by the device’s output latency.
 
+Try slowing the voice to half speed after saving the checkpoint, then
+restore normal speed when resuming. Changing pitch preserves progress
+between samples. For a one-shot effect, wait for `audio.finished(voice)`
+to detect the end. The cursor can already be at the sound length while
+the mixer finishes the last sample.
+
 ```blit
 import audio
 
@@ -55,11 +61,13 @@ voice := audio.play(music, loop = true)
 intro := audio.render(240)
 free(intro)
 checkpoint := audio.cursor(voice)
+audio.set_pitch(voice, 0.5)
 later := audio.render(480)
 free(later)
 audio.pause(voice)
 audio.seek(voice, checkpoint)
 assert(audio.cursor(voice) == checkpoint)
+audio.set_pitch(voice, 1)
 audio.resume(voice)
 samples := audio.render(480)
 assert(count(samples) == 960)

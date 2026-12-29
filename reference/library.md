@@ -1012,7 +1012,14 @@ you want the sound to pause with the game.
 For a cue tied to playback, read `audio.cursor(voice)` while the voice is
 alive. It tracks the source frames the mixer consumes, including changes
 in pitch and loop wraps. Reading ahead to fill a buffer won’t trigger a
-cue early. Resampling and output buffering can delay what you hear.
+cue early. Changing pitch keeps the fractional source position. For
+example, half speed consumes 22,050 frames of a 44.1 kHz stream in the
+first second. Resampling and output buffering can delay what you hear.
+
+At the end of a sound, the mixer finishes interpolating the last samples.
+The cursor can reach the sound length while the voice is still alive.
+Use `audio.finished` to react to completion. A seek must be strictly
+before the end, even when restoring a saved cursor.
 
 A paused voice keeps its position. If you seek while paused, you can read
 the new position immediately. The mixer applies it when playback resumes.
