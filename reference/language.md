@@ -498,11 +498,18 @@ owner alive when using operations that can return borrowed children,
 such as `get`, array `slice` and dictionary `values`. A loop can keep these
 owners alive for you when the lookup is part of its source expression.
 
-A direct lookup can also borrow from a fresh temporary. This draws
-the first collision polygon in a cell known to have one.
+A direct lookup can also borrow from a fresh temporary. Here the
+triangle belongs to the dictionary returned by `hitbox()`. Blit releases
+both collections after the point test.
 
 ```blit
-draw.polygon(tilemap.collision_shapes(map, "Walls", rect(4, 2, 1, 1))[0], #485268)
+import geometry
+
+fn hitbox()
+    return { vertices := [vec2.ZERO, vec2(10, 0), vec2(0, 10)] }
+end
+
+print(geometry.point_in_polygon(vec2(2, 2), hitbox().vertices))
 ```
 
 For supported synchronous inputs such as polygon vertices, palette

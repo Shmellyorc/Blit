@@ -1625,13 +1625,15 @@ objects and generated physics bodies contribute no shapes. Adjacent
 cells stay separate. A layer selection of `-1` includes overlapping
 polygons from different layers.
 
-Keep the snapshot in a variable to reuse it. Free the outer array once
-to release all its polygons. A [direct temporary lookup](language.md#arrays-and-ownership)
-such as `draw.polygon(tilemap.collision_shapes(map, 0, cells)[0], color)`
-releases the snapshot after the call. Use this only when you know the
-region has a polygon. It survives edits and even `free(map)`.
-Capture again after relevant edits, layer movement or a change to the
-map position. The old vertices stay unchanged. For large maps, keep the
+Keep the snapshot in a variable to reuse it. Its vertices stay unchanged
+after edits and even after `free(map)`. Capture again after relevant edits,
+layer movement or a change to the map position. Free the outer array once
+to release all its polygons.
+
+If you only need one polygon and know the region has one, use a
+[direct temporary lookup](language.md#arrays-and-ownership) such as
+`draw.polygon(tilemap.collision_shapes(map, 0, cells)[0], color)`.
+Blit releases that snapshot after drawing. For large maps, keep the
 query local. Each layer can supply up to 1,048,576 occupied cells in a
 query. Lights also apply their own geometry and coordinate limits.
 
