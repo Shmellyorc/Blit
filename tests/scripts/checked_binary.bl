@@ -1,4 +1,6 @@
 import binary
+import compress
+import runtime
 import fs
 import resource
 
@@ -177,4 +179,44 @@ catch reason
     assert(group[0] == guarded and guarded.read_u8(0) == 1)
 end
 free(group)
+
+fn write_later()
+    defer fs.write_bytes(bytes = binary.encode(42), path = "later.bls")
+end
+
+fn inline_bytes()
+    write_later()
+    assert(binary.decode(fs.read_bytes("later.bls")) == 42)
+    output := fs.open("later.bls", fs.mode.WRITE)
+    assert(fs.write(output, binary.create(4)) == 4)
+    free(output)
+    fs.append_bytes("later.bls", binary.create(4))
+    read := binary.read_u64
+    assert(read(offset = 0, bytes = fs.read_bytes("later.bls")) == 0)
+    fs.remove("later.bls")
+    binary.write_f64(binary.create(8), 0, 1.25)
+
+    buffer := binary.checked(256)
+    write := buffer.write_bytes
+    state := { score := 17 }
+    write(bytes = compress.decode(compress.encode(binary.encode(state))), offset = 0)
+    saved := buffer.read_bytes(0)
+    alias := saved
+    restored := binary.decode(plain_dicts = true, bytes = alias)
+    assert(restored.score == state.score and count(saved) > 0)
+    free(restored)
+    free(saved)
+    free(state)
+    free(buffer)
+    try
+        binary.read_u32(binary.create(3), 0)
+        assert(false)
+    catch reason
+        assert(reason != "")
+    end
+end
+inline_bytes()
+report := runtime.stats()
+assert(report.managed_allocations == 0 and report.managed_bytes == 0)
+free(report)
 print("checked binary verified")

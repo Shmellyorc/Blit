@@ -10,6 +10,7 @@ import wave
 
 PROGRAM = """
 import audio
+import runtime
 import fs
 
 fn near_value(actual : float, expected : float)
@@ -26,6 +27,16 @@ encoded := fs.read_bytes("bands.wav")
 independent := audio.decode(encoded)
 free(encoded)
 assert(independent != source)
+initial := runtime.stats()
+live := initial.managed_allocations
+size := initial.managed_bytes
+free(initial)
+inline_sound := audio.decode(fs.read_bytes("bands.wav"))
+near_value(audio.length(inline_sound), 0.1)
+free(inline_sound)
+report := runtime.stats()
+assert(report.managed_allocations == live and report.managed_bytes == size)
+free(report)
 first : voice = audio.play(source, pan = -1)
 second := audio.play(independent, pan = 1, volume = 0.5)
 free(independent)

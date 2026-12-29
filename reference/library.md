@@ -3138,6 +3138,25 @@ assert(binary.read_u32(bytes, 0, binary.endian.BIG) == 65536)
 free(bytes)
 ```
 
+Keep a named byte array when you need to reuse it and free it when finished.
+When you pass a temporary byte array directly to a binary reader or writer,
+compression call, file write, checked buffer write, `archive.add`,
+`image.decode`, `image.from_pixels` or `audio.decode`, Blit releases that
+array after the call. Each returned collection has its own lifetime.
+
+```blit
+import binary
+import compress
+
+player := { score := 17 }
+packed := compress.encode(binary.encode(player))
+restored := binary.decode(compress.decode(packed))
+assert(restored.score == player.score)
+free(restored)
+free(packed)
+free(player)
+```
+
 ### Checked binary buffers
 
 Use `binary.checked(size = 0)` to create an owned, zero-initialized buffer

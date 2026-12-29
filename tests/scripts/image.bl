@@ -1,6 +1,7 @@
 import image
 import archive
 import fs
+import runtime
 
 raster : image = image.create(4, 3, #22448880)
 assert(type(raster) == "image" and image.size(raster) == vec2(4, 3))
@@ -134,6 +135,7 @@ assert(image.get_pixel(again, 3, 2) == #22448880)
 free(again)
 pack := archive.create("images.pack")
 archive.add(pack, "stored.webp", encoded)
+archive.add(pack, "new.png", image.encode(raster, image.format.PNG))
 archive.finish(pack)
 free(pack)
 free(encoded)
@@ -148,7 +150,15 @@ try
 catch message
     assert(message != "")
 end
+copy_png := image.decode(fs.read_bytes("assets/new.png"))
+copy_rgba := image.from_pixels(4, 3, image.pixels(copy_png))
+free(copy_png)
+assert(image.get_pixel(copy_rgba, 3, 2) == #22448880)
+free(copy_rgba)
 archive.unmount(mount)
 free(packed)
 free(raster)
+report := runtime.stats()
+assert(report.managed_allocations == 0 and report.managed_bytes == 0)
+free(report)
 print("images verified")
