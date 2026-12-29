@@ -1,4 +1,4 @@
-"""Build a tiny two-tone OpenType bitmap strike and render it through the SDK."""
+"""Build tiny OpenType bitmap fonts and render them through the SDK."""
 from pathlib import Path
 from struct import pack
 import subprocess
@@ -11,7 +11,7 @@ def chunk(kind, payload):
     return pack(">I", len(payload)) + kind + payload + pack(">I", zlib.crc32(kind + payload))
 
 
-def font(strike=16, top=12, width=16, height=16):
+def bitmap(strike, top, width, height):
     # A two-tone icon mapped to U+1F40C. One CBDT format 17 glyph and
     # one CBLC index range. No outlines or external font files.
     row = b"\0" + bytes.fromhex("ff6600ff") * (width // 2) + bytes.fromhex("0099ffff") * (width // 2)
@@ -23,6 +23,19 @@ def font(strike=16, top=12, width=16, height=16):
            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
     glyph = pack(">BBBbBI", height, width, 0, top, width, len(png)) + png
     metrics = pack(">12b", top, top - strike, strike, 1, 0, 0, 0, 0, top, top - strike, 0, 0)
+    return strike, metrics, glyph, png
+
+
+def font(*strikes):
+    # Each strike gets a 48-byte size record and a 24-byte index block.
+    data = pack(">I", 0x30000)
+    sizes = pack(">II", 0x30000, len(strikes))
+    indices = b""
+    for strike, metrics, glyph, _ in strikes:
+        offset = 8 + 48 * len(strikes) + len(indices)
+        sizes += pack(">4I", offset, 24, 1, 0) + metrics * 2 + pack(">HHBBBB", 1, 1, strike, strike, 32, 1)
+        indices += pack(">HHIHHIII", 1, 1, 8, 1, 17, len(data), 0, len(glyph))
+        data += glyph
     tables = {
         b"head": pack(">IIIIHH16xhhhhHHhhh", 65536, 65536, 0, 0x5f0f3cf5, 0, 1024, 0, -256, 1024, 768, 0, 8, 2, 0, 0),
         b"hhea": pack(">IhhhHhhh8hH", 65536, 768, -256, 0, 1024, 0, 0, 1024, 1, 0, 0, 0, 0, 0, 0, 0, 2),
@@ -31,9 +44,8 @@ def font(strike=16, top=12, width=16, height=16):
         b"post": pack(">I28x", 0x30000),
         b"cmap": pack(">HHHHIHHIIIIIIIII", 0, 1, 3, 10, 12, 12, 0, 40, 0, 2,
                       0x2764, 0x2764, 1, 0x1f40c, 0x1f40c, 1),
-        b"CBDT": pack(">I", 0x30000) + glyph,
-        b"CBLC": (pack(">6I", 0x30000, 1, 56, 24, 1, 0) + metrics * 2
-                  + pack(">HHBBBBHHIHHIII", 1, 1, strike, strike, 32, 1, 1, 1, 8, 1, 17, 4, 0, len(glyph)))
+        b"CBDT": data,
+        b"CBLC": sizes + indices,
     }
     header = pack(">IHHHH", 65536, 8, 128, 3, 0)
     body = b""
@@ -42,7 +54,7 @@ def font(strike=16, top=12, width=16, height=16):
         checksum = sum(int.from_bytes(padded[i:i+4], "big") for i in range(0, len(padded), 4))
         header += pack(">4sIII", tag, checksum & 0xffffffff, 140 + len(body), len(value))
         body += padded
-    return header + body, png
+    return header + body
 
 
 PROGRAM = """
@@ -78,22 +90,20 @@ free(pixels)
 free(surface)
 free(label)
 
-// Match a scaled 109 px strike to its source PNG at the same baseline.
-large := font.load("large.ttf")
-source := image.load("large.png")
-target := canvas.create(64, 64, canvas.resolution.FIXED, window.filter.LINEAR)
+// Compare the selected bitmap with its PNG at the same baseline.
+target := canvas.create(96, 96, canvas.resolution.FIXED, window.filter.LINEAR)
 draw.target(target)
-for size in [22, 24, 31] then
-    metrics := font.metrics(large, size)
-    scale := size / 109
+fn check_strike(face : font, source : image, size : int, strike : int, top : int)
+    metrics := font.metrics(face, size)
+    scale := size / strike
     draw.clear(#00000000)
-    draw.text("🐌", vec2(5, 5), font = large, size = size)
+    draw.text("🐌", vec2(5, 5), font = face, size = size)
     actual := canvas.to_image(target)
     draw.clear(#00000000)
-    draw.blit(source, vec2(5, 5 + metrics.ascent - 101 * scale), scale = vec2(scale, scale))
+    draw.blit(source, vec2(5, 5 + metrics.ascent - top * scale), scale = vec2(scale, scale))
     expected := canvas.to_image(target)
-    for y in 56 then
-        for x in 56 then
+    for y in 96 then
+        for x in 96 then
             assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y))
         end
     end
@@ -101,20 +111,35 @@ for size in [22, 24, 31] then
     free(actual)
     free(metrics)
 end
+small := image.load("small.png")
+large := image.load("large.png")
+single := font.load("large.ttf")
+for size in [22, 24, 31] then check_strike(single, large, size, 109, 101) end
+// Cross the midpoint in both directions and revisit the cached smaller strike.
+pair := font.load("pair.ttf")
+check_strike(pair, small, 62, 16, 12)
+check_strike(pair, large, 63, 109, 101)
+check_strike(pair, small, 22, 16, 12)
+check_strike(pair, small, 62, 16, 12)
 draw.target(nil)
 free(target)
-free(source)
+free(small)
 free(large)
+free(single)
+free(pair)
 """
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        (root / "icon.ttf").write_bytes(font()[0])
-        large, png = font(109, 101, 136, 128)
-        (root / "large.ttf").write_bytes(large)
-        (root / "large.png").write_bytes(png)
+        small = bitmap(16, 12, 16, 16)
+        large = bitmap(109, 101, 136, 128)
+        (root / "icon.ttf").write_bytes(font(small))
+        (root / "large.ttf").write_bytes(font(large))
+        (root / "pair.ttf").write_bytes(font(small, large))
+        (root / "small.png").write_bytes(small[3])
+        (root / "large.png").write_bytes(large[3])
         (root / "main.bl").write_text(PROGRAM, encoding="utf-8")
         result = subprocess.run([sys.argv[1], "--debug-memory", "main.bl"], cwd=root,
                                 capture_output=True, text=True)
