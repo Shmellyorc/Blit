@@ -48,7 +48,25 @@ async function lockStorage(id) {
 
 // Emscripten calls IDBFS.quit before onExit. Keep the connection open
 // through the last queued write, including a second batch during a sync.
-function closeAfterWrites(idbfs, mount) {
+function monitorStorage(idbfs, mount) {
+    // Auto-persist consumes the sync callback without reporting its error.
+    // Forward it unchanged so the existing queue still drains on shutdown.
+    const sync = idbfs.syncfs.bind(idbfs);
+    idbfs.syncfs = (target, populate, complete) => {
+        const finish = error => {
+            if (error && !populate && target === mount && !storageMessage) {
+                storageMessage = "Browser storage failed. Recent changes may be lost.";
+                console.error(storageMessage, error);
+            }
+            complete(error);
+        };
+        try {
+            sync(target, populate, finish);
+        } catch (error) {
+            finish(error);
+        }
+    };
+
     const quit = idbfs.quit.bind(idbfs);
     idbfs.quit = () => {
         if (!mount.idbPersistState) {
@@ -82,8 +100,13 @@ async function openStorage(player, game) {
         if (release) {
             const root = fs.mount(player.IDBFS, {autoPersist: true}, directory);
             mounted = true;
+            // Restoring entries creates local files. Auto-saving a partial
+            // restore would delete the entries we have not read yet.
+            const queuePersist = player.IDBFS.queuePersist;
+            player.IDBFS.queuePersist = () => {};
             await new Promise((resolve, reject) => fs.syncfs(true, error => error ? reject(error) : resolve()));
-            closeAfterWrites(player.IDBFS, root.mount);
+            player.IDBFS.queuePersist = queuePersist;
+            monitorStorage(player.IDBFS, root.mount);
             window.addEventListener("pagehide", event => {
                 if (!event.persisted) {
                     release();
@@ -140,7 +163,8 @@ try {
             onAbort: reason => stop(lastError || `The game stopped unexpectedly. ${reason}`),
             onExit: async code => {
                 await storageClosed;
-                stop(lastError || (code ? `The game exited with status ${code}.` : "Game ended."));
+                const result = lastError || (code ? `The game exited with status ${code}.` : "Game ended.");
+                stop(storageMessage ? `${result} ${storageMessage}` : result);
             },
         })).catch(async error => {
             const config = await gameConfig.catch(() => null);

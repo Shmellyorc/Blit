@@ -149,6 +149,11 @@ When a host takes a ZIP upload, put `index.html` at the root of the ZIP.
 
 Save progress during play. An abruptly closed tab can skip `exit()`.
 Browser saves use IndexedDB when the page permits persistent storage.
+Relative saves keep their paths. Use `fs.userdata(game_id)` for separate
+save directories within the same project. IDs are case-sensitive. Keep the
+project ID, site origin and browser profile the same between sessions.
+The browser saves changes in the background. Watch for warnings about
+temporary storage or failed writes, even when a file operation succeeds.
 Use HTTP and WebSocket services for browser games and configure the server to
 allow the game's origin. See the publishing reference for target installation
 and browser restrictions.

@@ -1112,9 +1112,11 @@ char *file_project_asset_path(const char *root, Text name)
     return actual;
 }
 
+#define USERDATA_ID_LIMIT 120
+
 int file_userdata(Text game, char **result)
 {
-    if (!game.length || game.length > 120 || game.data[0] == '.' || game.data[game.length - 1] == '.') {
+    if (!game.length || game.length > USERDATA_ID_LIMIT || game.data[0] == '.' || game.data[game.length - 1] == '.') {
         return EINVAL;
     }
     for (size_t i = 0; i < game.length; ++i) {
@@ -1125,7 +1127,20 @@ int file_userdata(Text game, char **result)
         }
     }
     char *base = NULL;
-#ifdef _WIN32
+#ifdef __EMSCRIPTEN__
+    // The browser launcher selects the project's mounted save directory
+    // before starting the player. Keep relative saves at its root.
+    char *root = path_real(".", true);
+    if (!root) return io_error();
+    base = path_combine(root, text_from_cstr(".blit-userdata"));
+    free(root);
+    if (!base) return ENOMEM;
+    // A raw ID such as __proto__ can disappear from the browser
+    // filesystem's directory listing and never reach IndexedDB.
+    char segment[3 + USERDATA_ID_LIMIT] = {'i', 'd', '-'};
+    memcpy(segment + 3, game.data, game.length);
+    game = (Text){segment, 3 + game.length};
+#elif defined(_WIN32)
     const wchar_t *directory = _wgetenv(L"LOCALAPPDATA");
     char *utf8 = directory ? path_wide_to_utf8(directory) : NULL;
     if (utf8) {

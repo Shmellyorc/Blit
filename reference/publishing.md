@@ -339,9 +339,18 @@ The browser drives the same `enter`, `fixed_update`, `update`, `draw`
 and `exit` callbacks. The browser may pause frames in a background tab.
 Games can save during play through the virtual filesystem. Saves use IndexedDB
 when allowed by the site and browser and belong to the project ID on that
-origin. On a normal exit, the player waits for pending save writes before
-showing “Game ended.” Closing the tab or browser can interrupt writes and skip `exit`.
-Reserve the exit callback for cleanup after a normal game exit.
+origin. Relative saves keep their existing paths. `fs.userdata(game_id)` creates a
+separate directory for each valid, case-sensitive ID under the project's
+`.blit-userdata` directory. Reserve that directory for this purpose. A change
+of project ID, browser profile or origin (including port) selects different storage.
+
+A successful write or replacement updates the virtual filesystem. IndexedDB
+synchronization follows in the background. The player waits for pending writes
+on normal exit. If synchronization fails, for example because storage is full,
+the player logs the error and warns that recent changes may be lost. If opening
+storage fails or another tab holds the save lock, the player warns that saves
+are temporary. Closing the tab or browser abruptly can interrupt writes and
+skip `exit`. Save during play and reserve `exit` for cleanup.
 
 The `web` feature tag is available in browser packages. Use `http` and
 `ws` for browser networking. Cross-origin HTTP requires the server to permit

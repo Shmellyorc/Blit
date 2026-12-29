@@ -3153,7 +3153,9 @@ Use a trusted directory where only trusted users can rename files or change acce
 - Blit checks the original file identity and access metadata again before replacement. An external writer with directory access can still race the final check. Coordinate writers to the same name.
 - Replacement protects against ordinary write errors. It does not force the file and directory to stable storage. A crash can leave temporary data and a power loss can lose changes.
 
-On Linux, `userdata` uses `XDG_DATA_HOME` or `~/.local/share`. On macOS it uses `~/Library/Application Support`. On Windows it uses `LOCALAPPDATA`. File operations report errors through the normal Blit runtime error mechanism.
+On Linux, `userdata` uses `XDG_DATA_HOME` or `~/.local/share`. On macOS it uses `~/Library/Application Support`. On Windows it uses `LOCALAPPDATA`. File operations report synchronous errors through the normal Blit runtime error mechanism.
+
+In browser packages, `fs.userdata("hero")` returns a directory inside the current project's browser save storage. IDs are case-sensitive and separate. Use the returned path instead of constructing the directory name. Keep the project ID and the site's origin stable to find prior saves. Existing relative files stay in their original locations. The browser copies changes to IndexedDB asynchronously. A successful filesystem call only confirms the write to the virtual filesystem. See [browser publishing](publishing.md) for storage warnings and shutdown behavior.
 
 ## Binary primitives
 

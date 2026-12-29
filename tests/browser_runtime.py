@@ -40,12 +40,22 @@ fn enter()
     assert(system.platform() == system.platform.WEB)
     assert(system.architecture() == system.architecture.WASM32)
     assert(system.has_feature("web"))
+    first := fs.userdata("hero.1")
+    second := fs.userdata("hero.10")
+    unusual := fs.userdata("__proto__")
+    assert(first != second and first == fs.userdata("hero.1"))
     if fs.exists("state.txt") then
         assert(fs.read_text("state.txt") == "saved")
         assert(fs.read_text("last-frame.txt") == "finished")
+        assert(fs.read_text("{first}/state.txt") == "first")
+        assert(fs.read_text("{second}/state.txt") == "second")
+        assert(fs.read_text("{unusual}/state.txt") == "third")
         print("save restored")
     else
         fs.write_text("state.txt", "saved")
+        fs.replace_text("{first}/state.txt", "first")
+        fs.replace_text("{second}/state.txt", "second")
+        fs.replace_text("{unusual}/state.txt", "third")
         print("save written")
     end
     image.set_pixel(texture, 0, 1, #45e2b3)
@@ -346,6 +356,15 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                             errors.append(message.text)
 
                     page.on("console", console)
+                    # Loading an incomplete local tree must never delete stored saves.
+                    page.add_init_script("""
+                        window.deletedSaves = [];
+                        const remove = IDBObjectStore.prototype.delete;
+                        IDBObjectStore.prototype.delete = function(key) {
+                            window.deletedSaves.push(key);
+                            return remove.call(this, key);
+                        };
+                    """)
                     page.goto(url)
                     for save in ("save written", "save restored"):
                         messages.clear()
@@ -395,8 +414,23 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                         assert save in messages, messages
                         assert "browser runtime verified" in messages, messages
                         assert "default parameters verified" in messages, messages
+                    assert page.evaluate("window.deletedSaves") == []
                     assert not errors, errors
                     if simulate_no_adapter and not headed:
+                        # A local write can succeed even if the browser refuses the commit.
+                        page.reload()
+                        with page.expect_console_message(lambda message: message.text == "browser drawing"):
+                            page.get_by_role("button", name="Play").click(timeout=20000)
+                        page.evaluate("""() => {
+                            IDBObjectStore.prototype.put = () => {
+                                throw new DOMException("Storage full", "QuotaExceededError");
+                            };
+                        }""")
+                        page.keyboard.press("Escape")
+                        expect(page.get_by_role("status")).to_have_text(
+                            "Game ended. Browser storage failed. Recent changes may be lost.", timeout=20000
+                        )
+                        assert not errors, errors
                         check_startup_errors(browser, url, target)
         finally:
             server.shutdown()
