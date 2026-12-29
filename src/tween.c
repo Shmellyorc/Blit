@@ -2,6 +2,7 @@
 #include "easing.h"
 #include "game_value.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 
@@ -63,24 +64,36 @@ static long double mix(long double from, long double to, long double ratio)
     return from * (1 - ratio) + to * ratio;
 }
 
+static double mix_decimal(long double from, long double to, double ratio)
+{
+    // Back and Elastic can overshoot. Leave headroom for both weighted
+    // terms even where long double has the same exponent range as double.
+    if (fabsl(from) > DBL_MAX / 4 || fabsl(to) > DBL_MAX / 4) {
+        long double scaled = mix(from / 4, to / 4, ratio);
+        if (scaled > DBL_MAX / 4) return DBL_MAX;
+        if (scaled < -DBL_MAX / 4) return -DBL_MAX;
+        return (double)(scaled * 4);
+    }
+    return (double)mix(from, to, ratio);
+}
+
 static bool mix_value(Value from, Value to, double ratio, Value *result)
 {
     switch (value_type(from)) {
     case TYPE_NUMBER: {
-        long double value = mix(number_value(from), number_value(to), ratio);
         if (from.kind != VALUE_FLOAT && to.kind != VALUE_FLOAT) {
-            long double rounded = roundl(value);
+            long double rounded = roundl(mix(number_value(from), number_value(to), ratio));
             int64_t integer = rounded >= 0x1p63L ? INT64_MAX : rounded <= -0x1p63L ? INT64_MIN : (int64_t)rounded;
             *result = value_integer(integer);
             return true;
         }
-        double decimal = (double)value;
+        double decimal = mix_decimal(number_value(from), number_value(to), ratio);
         *result = (Value){VALUE_FLOAT, {.decimal = decimal}};
         return isfinite(decimal);
     }
     case TYPE_VEC2: {
-        double x = (double)mix(from.as.vec2.x, to.as.vec2.x, ratio);
-        double y = (double)mix(from.as.vec2.y, to.as.vec2.y, ratio);
+        double x = mix_decimal(from.as.vec2.x, to.as.vec2.x, ratio);
+        double y = mix_decimal(from.as.vec2.y, to.as.vec2.y, ratio);
         *result = value_vec2(x, y);
         return isfinite(x) && isfinite(y);
     }
