@@ -4,6 +4,7 @@ import image
 import input
 import resource
 import time
+import text
 
 fn wait_for(asset : any, state : string, reloads : int)
     deadline := time.unscaled_elapsed() + 4
@@ -25,10 +26,20 @@ asset := image.load("watched.png")
 alias : any = asset
 copy_handle := image.copy(asset)
 slice := image.slice(asset, 0, 0, 1, 1)
+try
+    resource.watch(asset, "absent.png")
+    assert(false)
+catch message
+    assert(text.starts_with(message, "resource.watch '") and
+        text.ends_with(message, "/absent.png': watched asset file is unavailable"), message)
+end
 resource.watch(asset, "watched.png")
 
 fs.write_text("watched.png", "invalid image")
 await wait_for(asset, "failed", 0)
+failed := resource.info(asset)
+assert(text.ends_with(failed.reload_error, "/watched.png: invalid or unsupported PNG, JPEG, BMP, WebP, or SVG image"))
+free(failed)
 assert(image.get_pixel(alias, 0, 0) == #112233)
 fs.remove("watched.png")
 await wait_for(asset, "failed", 0)

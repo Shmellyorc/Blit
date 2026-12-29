@@ -116,6 +116,25 @@ end
     _, [event] = run(entry)
     assert event["message"] == "binary.decode at byte 0: invalid native save signature", event
 
+    if os.name != "nt":
+        # Exercise dynamic scene compilation with a path longer than the VM message.
+        child = ("林🌱" * 24 + "/") * 4 + "坏.bl"
+        (root / child).parent.mkdir(parents=True)
+        fixture(root, child, "n := )")
+        entry = fixture(root, "dynamic.bl", f"""import scene
+where := "{child}"
+try
+    scene.add(where)
+catch message
+    print(message)
+end
+scene.add(where)
+""")
+        caught, [event] = run(entry)
+        assert event["code"] == "BL5001" and event["message"] == caught.strip(), event
+        assert caught.startswith("scene.add: ...") and "\ufffd" not in caught, event
+        assert caught.strip().endswith("/坏.bl:1:6 [BL1003] expected expression, found ')'"), event
+
     def tile_error(call, suffix, setup=""):
         source = "import tilemap\nimport fs\nimport archive\n" + setup
         entry = fixture(root, "map.bl", source + f"""try

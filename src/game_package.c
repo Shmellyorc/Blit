@@ -53,10 +53,12 @@ static int hex_digit(char code)
     return -1;
 }
 
+static const char key_required[] = "set BLIT_PACKAGE_KEY to a 64-digit hexadecimal archive key";
+
 const char *game_package_key(uint8_t key[ARCHIVE_KEY_LENGTH])
 {
     const char *hex = getenv("BLIT_PACKAGE_KEY");
-    const char *error = "set BLIT_PACKAGE_KEY to a 64-digit hexadecimal archive key";
+    const char *error = key_required;
     if (!hex || strlen(hex) != ARCHIVE_KEY_LENGTH * 2) {
         return error;
     }
@@ -173,7 +175,7 @@ const char *game_package_launch(const char *player, const char *archive, const c
 }
 
 static const char *open_backing(FileStream *input, const char *executable, uint32_t flags,
-                                uint64_t length, int64_t executable_length, uint64_t *start)
+                                uint64_t length, int64_t executable_length, uint64_t *start, char **sidecar)
 {
     *start = 0;
     if (flags & GAME_EMBEDDED) {
@@ -193,8 +195,8 @@ static const char *open_backing(FileStream *input, const char *executable, uint3
     }
     memcpy(path, executable, size);
     memcpy(path + size, extension, sizeof extension);
+    *sidecar = path;
     int status = file_open(path, FILE_MODE_READ, input);
-    free(path);
     if (status == ENOENT) {
         return "missing game pack alongside the executable (.blpk)";
     }
@@ -232,7 +234,7 @@ static const char *open_game_archive(FileStream *input, uint64_t start, uint64_t
 }
 
 static const char *read_game(FileStream *input, const char *executable, const uint8_t footer[GAME_FOOTER],
-                              int64_t executable_length, Archive **archive, char **root)
+                              int64_t executable_length, Archive **archive, char **root, char **origin)
 {
     uint32_t flags = (uint32_t)binary_load_word(footer + 12, 4, true);
     uint64_t length = binary_load_word(footer + 16, 8, true);
@@ -240,7 +242,7 @@ static const char *read_game(FileStream *input, const char *executable, const ui
         return "invalid game package footer";
     }
     uint64_t start;
-    const char *error = open_backing(input, executable, flags, length, executable_length, &start);
+    const char *error = open_backing(input, executable, flags, length, executable_length, &start, origin);
     if (!error) {
         error = open_game_archive(input, start, length, flags,
                                   (uint32_t)binary_load_word(footer + 24, 4, true), archive);
@@ -258,7 +260,7 @@ static const char *read_game(FileStream *input, const char *executable, const ui
 }
 
 static const char *open_bundle_pack(const char *bundle, const char *resources, FileStream *descriptor,
-                                    Archive **archive)
+                                    Archive **archive, char **origin)
 {
     uint8_t footer[GAME_FOOTER];
     int64_t actual;
@@ -294,8 +296,8 @@ static const char *open_bundle_pack(const char *bundle, const char *resources, F
         return "cannot allocate game bundle pack path";
     }
     FileStream backing = {0};
+    *origin = path;
     status = file_open(path, FILE_MODE_READ, &backing);
-    free(path);
     if (!status) {
         status = length_of(&backing, &actual);
     }
@@ -315,7 +317,7 @@ static const char *open_bundle_pack(const char *bundle, const char *resources, F
     return error;
 }
 
-static const char *read_bundle(const char *executable, Archive **archive, char **root)
+static const char *read_bundle(const char *executable, Archive **archive, char **root, char **origin)
 {
     char *macos = path_directory(executable);
     char *contents = macos && text_equal(path_basename(macos), text_from_cstr("MacOS")) ? path_directory(macos) : NULL;
@@ -331,7 +333,11 @@ static const char *read_bundle(const char *executable, Archive **archive, char *
         FileStream input = {0};
         int status = file_open(descriptor, FILE_MODE_READ, &input);
         error = status ? "cannot open BlitGame in the app resources" :
-                open_bundle_pack(bundle, resources, &input, archive);
+                open_bundle_pack(bundle, resources, &input, archive, origin);
+        if (error && !*origin) {
+            *origin = descriptor;
+            descriptor = NULL;
+        }
         file_close(&input);
     }
     if (*archive) {
@@ -395,8 +401,9 @@ static bool footer_before_certificate(FileStream *input, int64_t size, int64_t *
     return false;
 }
 
-const char *game_package_open(const char *executable, Archive **archive, char **root)
+const char *game_package_open(const char *executable, Archive **archive, char **root, char *message, size_t size)
 {
+    char *origin = NULL;
     FileStream input = {0};
     int status = file_open(executable, FILE_MODE_READ, &input);
     int64_t length = 0;
@@ -415,13 +422,20 @@ const char *game_package_open(const char *executable, Archive **archive, char **
             int64_t launch_size = length;
             if (memcmp(footer, magic, sizeof magic) == 0 ||
                 footer_before_certificate(&input, length, &launch_size, footer)) {
-                error = read_game(&input, executable, footer, launch_size, archive, root);
+                error = read_game(&input, executable, footer, launch_size, archive, root, &origin);
             }
         }
     }
     file_close(&input);
     if (!status && !error && !*archive) {
-        error = read_bundle(executable, archive, root);
+        error = read_bundle(executable, archive, root, &origin);
     }
-    return status ? strerror(status) : error;
+    if (status) {
+        error = strerror(status);
+    }
+    if (error && error != key_required && !archive_key_error(error)) {
+        error = path_format_error(message, size, text_from_cstr(origin ? origin : executable), error);
+    }
+    free(origin);
+    return error;
 }

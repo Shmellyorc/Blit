@@ -2385,7 +2385,8 @@ Other sound handles and voices already playing keep their original audio.
 Streaming still follows the usual rules for streamed sounds.
 
 `resource.info(asset)` includes `reload_state`, `reloads` and
-`reload_error` for a watched asset. A missing or invalid file leaves the
+`reload_error` for a watched asset. In 0.4 the error string identifies the
+watched file before the reason. A missing or invalid file leaves the
 previous data usable. The next file change triggers another attempt. Use
 `resource.unwatch(asset)` to remove a watch. Freeing the asset retires the
 watch without keeping the asset alive. Manual graphical games service watches
@@ -3139,6 +3140,10 @@ now report `binary.load '/games/flight/slot.bls' at byte 0: invalid native save 
 The error code, reason and byte offset are unchanged. Argument errors,
 pack compatibility checks and in-memory operations such as `binary.decode`
 keep their existing wording. Missing input profiles still return `false`.
+
+When diagnosing startup failures, check the indicated replay file, compiled
+program, package or archive member. Long scene paths may also start with
+`...` so the source location and compiler error stay visible.
 
 | Function | Behavior |
 | --- | --- |

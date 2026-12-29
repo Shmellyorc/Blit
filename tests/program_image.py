@@ -229,6 +229,7 @@ free(item)
         assert not result.stdout, result
         diagnostic = json.loads(result.stderr)
         assert diagnostic["code"] == "BL4002" and fragment in diagnostic["message"], result
+        assert diagnostic["message"].count(corrupt.name) == 1, diagnostic
 
     for contents in ('data := {}\nassert(not data.contains("missing"))\nfree(data)\n',
                      'import math\nassert(math.sqrt(4) == 2)\n',

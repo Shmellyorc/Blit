@@ -2039,7 +2039,11 @@ static bool native_resource_info(Vm *vm, const Frame *frame, Value value, Value 
         fields[count] = "reloads";
         values[count++] = stat_count(watch.reloads);
         Value error = {.kind = VALUE_NIL};
-        ok = !watch.error[0] || owned_string(vm, frame, text_from_cstr(watch.error), &error);
+        if (watch.error[0]) {
+            char message[512];
+            path_format_error(message, sizeof message, text_from_cstr(watch.path), watch.error);
+            ok = owned_string(vm, frame, text_from_cstr(message), &error);
+        }
         fields[count] = "reload_error";
         values[count++] = error;
     }
@@ -2060,9 +2064,13 @@ static bool native_resource_watch(Vm *vm, const Frame *frame, const Slot *args)
     char *path;
     const char *error = path_project(vm->program->root, value_string_text(args[1].value), &path);
     if (!error) {
-        error = asset_watch_add(&vm->watches, &vm->vfs, &vm->heap, args[0].value, path);
+        bool file_error;
+        error = asset_watch_add(&vm->watches, &vm->vfs, &vm->heap, args[0].value, path, &file_error);
         if (error) {
+            bool ok = file_error ? file_failure(vm, frame, NATIVE_RESOURCE_WATCH, path, error) :
+                      runtime_error(vm, frame, error);
             free(path);
+            return ok;
         }
     }
     return !error || runtime_error(vm, frame, error);
@@ -13852,8 +13860,12 @@ static bool scene_diagnostic(Vm *vm, const Frame *frame, const Diagnostic *diagn
     if (diagnostic->source) {
         size_t line, column;
         source_location(diagnostic->source, diagnostic->span.start, &line, &column);
-        return vm_error(vm, frame, active_span(frame), "BL5001", "scene.add: %s:%zu:%zu [%s] %s",
-                        diagnostic->source->path, line, column, diagnostic->code, diagnostic->message);
+        Text path = text_from_cstr(diagnostic->source->path);
+        size_t reason = strlen(diagnostic->message);
+        Text suffix = path_diagnostic_suffix(path, reason < 352 ? 440 - reason : 88);
+        return vm_error(vm, frame, active_span(frame), "BL5001", "scene.add: %s%s:%zu:%zu [%s] %s",
+                        suffix.length == path.length ? "" : "...", suffix.data, line, column,
+                        diagnostic->code, diagnostic->message);
     }
     return vm_error(vm, frame, active_span(frame), "BL5001", "scene.add: %s", diagnostic->message);
 }
@@ -15904,6 +15916,10 @@ static bool vm_prepare(Vm *vm, Fiber *foreground, const Program *program, FILE *
     }
     const char *trace_error = input_trace_open(&vm->input_trace, options->record_input, options->replay_input);
     if (trace_error) {
+        char message[512];
+        if (options->replay_input && !options->record_input) {
+            trace_error = path_format_error(message, sizeof message, text_from_cstr(options->replay_input), trace_error);
+        }
         report_startup_error(vm, "BL5001", trace_error);
         input_trace_close(&vm->input_trace);
         free(vm->globals);

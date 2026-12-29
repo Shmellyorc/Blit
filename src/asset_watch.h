@@ -14,13 +14,15 @@ typedef struct {
 } AssetWatches;
 
 typedef struct {
+    const char *path;
     const char *error;
     bool pending;
     uint64_t reloads;
 } AssetWatchInfo;
 
 // Takes ownership of path on success.
-const char *asset_watch_add(AssetWatches *watches, const Vfs *vfs, Heap *heap, Value value, char *path);
+const char *asset_watch_add(AssetWatches *watches, const Vfs *vfs, Heap *heap, Value value, char *path,
+                            bool *file_error);
 bool asset_watch_remove(AssetWatches *watches, Value value);
 bool asset_watch_info(const AssetWatches *watches, Value value, AssetWatchInfo *info);
 void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCache *images, SoundCache *sounds,

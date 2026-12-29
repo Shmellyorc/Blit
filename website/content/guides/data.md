@@ -367,6 +367,10 @@ free(saved)
 
 ### Upgrade a saved run
 
+If a save fails to load, keep the original file and log the caught message.
+In Blit 0.4 it includes the file path along with the byte offset and reason.
+A call to `binary.decode` works on bytes in memory and has no filename.
+
 Suppose a game update renames `points` to `score` and gives each player
 three lives. Ordinary loads expect the original named dictionary definition.
 Pass `plain_dicts = true` to read its saved fields even if that definition

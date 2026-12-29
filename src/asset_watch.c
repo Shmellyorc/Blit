@@ -33,11 +33,13 @@ static bool watch_target(Heap *heap, Value target, WatchedAsset *asset)
            !audio_sound_streaming(asset->sound);
 }
 
+static const char unavailable[] = "watched asset file is unavailable";
+
 static const char *watch_file(const Vfs *vfs, const char *path, SDL_PathInfo *stamp, VfsSource *source)
 {
     char *canonical = path_real(path, false);
     if (!canonical) {
-        return "watched asset file is unavailable";
+        return unavailable;
     }
     const char *error = NULL;
     if (!path_contains(vfs->root, canonical) || !vfs_writable(vfs, path) || !vfs_writable(vfs, canonical)) {
@@ -110,12 +112,14 @@ bool asset_watch_info(const AssetWatches *watches, Value value, AssetWatchInfo *
         return false;
     }
     const AssetWatch *watch = watches->items + index;
-    *info = (AssetWatchInfo){watch->error, watch->ticket == watches->pending_ticket, watch->reloads};
+    *info = (AssetWatchInfo){watch->path, watch->error, watch->ticket == watches->pending_ticket, watch->reloads};
     return true;
 }
 
-const char *asset_watch_add(AssetWatches *watches, const Vfs *vfs, Heap *heap, Value value, char *path)
+const char *asset_watch_add(AssetWatches *watches, const Vfs *vfs, Heap *heap, Value value, char *path,
+                            bool *file_error)
 {
+    *file_error = false;
     WatchedAsset asset;
     if (!watch_target(heap, value, &asset)) {
         return "watch requires a live image or decoded sound";
@@ -123,6 +127,7 @@ const char *asset_watch_add(AssetWatches *watches, const Vfs *vfs, Heap *heap, V
     SDL_PathInfo stamp;
     const char *error = watch_file(vfs, path, &stamp, NULL);
     if (error) {
+        *file_error = error == unavailable;
         return error;
     }
     size_t index = find_watch(watches, value);

@@ -407,8 +407,10 @@ bool program_stage_scene(Program *stage, const Program *base, const Types *live_
     }
     char *resolved = resolve_import(base, base->root, path);
     if (!resolved) {
-        diagnostic_set(diag, NULL, (Span){0}, "BL3001", "cannot resolve scene '%.*s': %s",
-                       (int)path.length, path.data, strerror(errno));
+        int error = errno;
+        Text suffix = path_diagnostic_suffix(path, 320);
+        diagnostic_set(diag, NULL, (Span){0}, "BL3001", "cannot resolve scene '%s%.*s': %s",
+                       suffix.length == path.length ? "" : "...", (int)suffix.length, suffix.data, strerror(error));
         return false;
     }
     for (Module *module = base->modules; module; module = module->next) {

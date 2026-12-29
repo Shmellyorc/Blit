@@ -426,3 +426,13 @@ Text path_diagnostic_suffix(Text path, size_t limit)
     }
     return path;
 }
+
+// The path and reason may both be borrowed. Write into a separate diagnostic buffer.
+const char *path_format_error(char *out, size_t size, Text path, const char *reason)
+{
+    size_t used = strlen(reason) + sizeof "...: ";
+    Text suffix = path_diagnostic_suffix(path, size > used ? size - used : 0);
+    snprintf(out, size, "%s%.*s: %s", path.length == suffix.length ? "" : "...",
+             (int)suffix.length, suffix.data, reason);
+    return out;
+}

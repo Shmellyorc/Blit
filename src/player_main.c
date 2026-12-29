@@ -15,6 +15,15 @@
 #include <unicode/udata.h>
 #endif
 
+static void image_error_path(Diagnostic *diag, const char *path)
+{
+    if (diag->code && strcmp(diag->code, "BL4002") == 0) {
+        char reason[sizeof diag->message];
+        memcpy(reason, diag->message, strlen(diag->message) + 1);
+        path_format_error(diag->message, sizeof diag->message, text_from_cstr(path), reason);
+    }
+}
+
 static int usage(FILE *out, int status)
 {
     fputs("Usage: blit-player [--root PROJECT] [--jit|--no-jit|--aot MODULE] [--virtual-time] [--diagnostics=json]\n"
@@ -100,14 +109,16 @@ static int play_browser_image(const FileBytes *image, const char *root, VmOption
         int status = vm_run_browser(&game->program, stdout, stderr, &game->options,
                                     finish_browser_program, game, &deferred);
         return deferred ? status : finish_browser_program(game, status);
+    } else {
+        image_error_path(&diag, BLIT_GAME_PROGRAM);
     }
     diagnostic_write(stderr, options.diagnostics, &diag, NULL, 0);
     return game ? finish_browser_program(game, EXIT_FAILURE) : EXIT_FAILURE;
 }
 #endif
 
-static int play_image(const FileBytes *image, const char *root, const char *report, const char *native,
-                      VmOptions options)
+static int play_image(const FileBytes *image, const char *path, const char *root, const char *report,
+                      const char *native, VmOptions options)
 {
 #ifdef __EMSCRIPTEN__
     if (options.base_archive && !report && !native && !options.record_input && !options.replay_input) {
@@ -117,6 +128,9 @@ static int play_image(const FileBytes *image, const char *root, const char *repo
     Diagnostic diag = {0};
     Program program = {0};
     bool ready = program_image_read(&program, image, root, &diag);
+    if (!ready) {
+        image_error_path(&diag, path);
+    }
     options.debug_memory |= program.debug_info;
     AotModule aot = {0};
     if (ready && native) {
@@ -164,10 +178,12 @@ static int run_image(const char *path, const char *root, const char *report, con
     int status = EXIT_FAILURE;
     if (failure) {
         Diagnostic diag = {0};
-        diagnostic_set(&diag, NULL, (Span){0}, "BL4002", "cannot read '%s': %s", path, strerror(failure));
+        Text suffix = path_diagnostic_suffix(text_from_cstr(path), 320);
+        diagnostic_set(&diag, NULL, (Span){0}, "BL4002", "cannot read '%s%s': %s",
+                       suffix.data == path ? "" : "...", suffix.data, strerror(failure));
         diagnostic_write(stderr, options.diagnostics, &diag, NULL, 0);
     } else {
-        status = play_image(&image, root ? root : directory, report, native, options);
+        status = play_image(&image, path, root ? root : directory, report, native, options);
     }
     free(image.data);
     free(absolute);
@@ -179,6 +195,12 @@ static int package_failure(const char *error)
 {
     fprintf(stderr, "error[BL4101]: %s\n", error);
     return EXIT_FAILURE;
+}
+
+static int package_file_failure(const char *path, const char *error)
+{
+    char message[512];
+    return package_failure(path_format_error(message, sizeof message, text_from_cstr(path), error));
 }
 
 #ifdef __EMSCRIPTEN__
@@ -254,13 +276,13 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
     FileInfo info;
     if (!archive_info(archive, name, &info) || info.kind != FILE_REGULAR ||
         info.size <= 0 || info.size > (int64_t)BLIT_IMAGE_LIMIT) {
-        return package_failure("game archive is missing its compiled program or notices");
+        return package_file_failure(name.data, "game archive is missing its compiled program or notices");
     }
     FileBytes bytes = {0};
     const char *error = archive_read(archive, name, 0, (size_t)info.size, false, &bytes);
     int status;
     if (error) {
-        status = package_failure(error);
+        status = package_file_failure(name.data, error);
     } else if (notices) {
         status = fwrite(bytes.data, 1, bytes.count, stdout) == bytes.count && !fflush(stdout) ?
                  EXIT_SUCCESS : package_failure("cannot write game notices");
@@ -279,8 +301,10 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
             }
         }
         char *native = NULL;
+        const char *origin = BLIT_GAME_MANIFEST;
         Text member = text_from_cstr(BLIT_GAME_BACKEND);
         if (!error && !use_vm && !report && archive_info(archive, member, &info)) {
+            origin = BLIT_GAME_BACKEND;
             FileBytes backend = {0};
             error = info.kind == FILE_REGULAR && info.size == 3 ? archive_read(archive, member, 0, 3, false, &backend) :
                     "invalid game backend selection";
@@ -296,7 +320,8 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
             }
             free(backend.data);
         }
-        status = error ? package_failure(error) : play_image(&bytes, root, report, native, options);
+        status = error ? package_file_failure(origin, error) :
+                 play_image(&bytes, BLIT_GAME_PROGRAM, root, report, native, options);
         free(native);
         heap_destroy(&metadata_heap);
         arena_destroy(&feature_storage);
@@ -311,18 +336,18 @@ int blit_cli(int argc, char **argv)
     if (argc > 1 && strcmp(argv[1], "--package") == 0) {
         const char *unicode_error = load_browser_unicode();
         if (unicode_error) {
-            return package_failure(unicode_error);
+            return package_file_failure("/blit-unicode.dat", unicode_error);
         }
         FileStream input = {0};
         int opened = file_open("/game.blpk", FILE_MODE_READ, &input);
         if (opened) {
-            return package_failure(strerror(opened));
+            return package_file_failure("/game.blpk", strerror(opened));
         }
         Archive *browser_archive = NULL;
         const char *archive_error = archive_open(&input, NULL, &browser_archive);
         file_close(&input);
         if (archive_error) {
-            return package_failure(archive_error);
+            return package_file_failure("/game.blpk", archive_error);
         }
         int result = run_package(browser_archive, ".", (size_t)(argc - 2), argv + 2);
         archive_release(browser_archive);
@@ -337,7 +362,8 @@ int blit_cli(int argc, char **argv)
     char *self = platform_executable();
     char *executable = self ? path_real(self, false) : NULL;
     free(self);
-    const char *error = executable ? game_package_open(executable, &archive, &game_root) : NULL;
+    char message[512];
+    const char *error = executable ? game_package_open(executable, &archive, &game_root, message, sizeof message) : NULL;
     free(executable);
     if (error) {
         return package_failure(error);

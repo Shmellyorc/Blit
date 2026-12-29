@@ -186,7 +186,7 @@ print("Composition replay verified")
     for data in invalid:
         bad.write_bytes(data)
         failed = run(blit, "--replay-input", bad, entry, expected=1)
-        assert "input trace" in failed.stderr
+        assert "input trace" in failed.stderr and failed.stderr.count(bad.name) == 1, failed
 
     (project / "overlay.bl").write_text("""import input
 fn update(dt : float)

@@ -278,10 +278,11 @@ with temporary_output(prefix="blit publish ") as temporary:
                                           env={**ENV, "BLIT_PACKAGE_KEY": "ab" + "00" * 31}).stderr
     original = sidecar.read_bytes()
     sidecar.write_bytes(original[:-1])
-    assert b"size does not match" in run(external, cwd=area, status=1).stderr
+    diagnostic = run(external, cwd=area, status=1).stderr
+    assert b"size does not match" in diagnostic and diagnostic.count(sidecar.name.encode()) == 1, diagnostic
     sidecar.unlink()
     diagnostic = run(external, cwd=area, status=1).stderr
-    assert b"missing game pack" in diagnostic, diagnostic
+    assert b"missing game pack" in diagnostic and diagnostic.count(sidecar.name.encode()) == 1, diagnostic
     if external.is_dir():
         assert b"alongside the app (.app.blpk)" in diagnostic
         (renamed / "Contents/Resources/game.blpk").unlink()
