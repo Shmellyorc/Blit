@@ -3114,9 +3114,11 @@ Filesystem paths use `path.resolve` rules. Relative paths are rooted at the proj
 | Function | Behavior |
 | --- | --- |
 | `read_text(path)` | Reads and validates UTF-8. Preserves line endings and embedded zero bytes. |
-| `write_text(path, text)`, `append_text(path, text)` | Write UTF-8 bytes. Write replaces existing contents. Append preserves them. |
+| `write_text(path, text)`, `append_text(path, text)` | Write UTF-8 bytes. Write truncates first. Append preserves existing contents. |
 | `read_bytes(path)` | Returns an owned packed `array[byte]`. |
-| `write_bytes(path, bytes)`, `append_bytes(path, bytes)` | Take a packed `array[byte]` and write the bytes unchanged. |
+| `write_bytes(path, bytes)`, `append_bytes(path, bytes)` | Write a packed `array[byte]` unchanged. Write truncates first. Append preserves existing contents. |
+| `replace_text(path, text)` | Stage UTF-8 text, preserving line endings and embedded zeros, then replace or create the file. |
+| `replace_bytes(path, bytes)` | Stage a packed `array[byte]` unchanged, then replace or create the file. |
 | `exists(path)` | Returns false for a missing path. |
 | `info(path)` | Returns an owned dictionary with `kind`, `size` in bytes and `modified` in Unix seconds, or nil for a missing path. Kinds are `fs.kind.FILE`, `DIRECTORY` and `OTHER`. |
 | `list(path)` | Returns an owned `array[string]` of names in UTF-8 byte order. |
@@ -3139,11 +3141,11 @@ Filesystem paths use `path.resolve` rules. Relative paths are rooted at the proj
 
 `read(file, size)` returns an owned packed byte array and can return fewer bytes at EOF. Omit size to read the rest of the stream. Individual reads are limited to 256 MiB. `write(file, bytes)` accepts a packed byte array and returns the number of bytes written. `seek(file, offset, origin = fs.origin.START)` moves by a signed byte offset from the start, current position or end. The other origins are `fs.origin.CURRENT` and `fs.origin.END`. `tell(file)` returns the current byte position. An `APPEND_READ` stream begins at offset zero. Writes in either append mode always go to EOF. `flush(file)` reports buffered write errors. `free(file)` closes the owner and invalidates borrows. A shallow collection copy can borrow its files. Deep copies reject owned open files.
 
-A failed direct write can leave a partial file. In particular,
-`fs.write_bytes` truncates the destination before writing. Keep named
-bytes if you need to recover and check the file position before resuming
-a stream. For game state, `binary.save` writes a temporary file before
-replacing the previous save.
+A failed direct write with `fs.write_text` or `fs.write_bytes` can leave an empty or partial file. Keep named bytes if you need to retry and check the file position before resuming a stream.
+
+Use `fs.replace_text` or `fs.replace_bytes` to keep the previous version on a write, close or replacement error. Like `binary.save`, both write a temporary file in the destination directory and close it before renaming it into place. Empty content creates a zero-length file. The directory must exist and allow creation and replacement. Budget space for the entire new file alongside the old one. Both calls return no value and raise a catchable runtime error on failure. Blit attempts to remove the temporary file on failure. A named byte array remains yours. Blit releases a freshly created temporary input after the call.
+
+Replacement changes the directory entry. File permissions and other metadata can change. For example, with a Linux umask of `022`, a private `0600` file can become `0644`. Use a private directory for sensitive data. On Linux a final symbolic link is replaced, other hard links keep the old contents and existing readers can finish reading the old file. On Windows a handle that denies delete sharing can prevent replacement. Host filesystem rules apply. The calls do not force file data or the containing directory to stable storage. A crash can leave a temporary file, and a power loss can lose changes.
 
 On Linux, `userdata` uses `XDG_DATA_HOME` or `~/.local/share`. On macOS it uses `~/Library/Application Support`. On Windows it uses `LOCALAPPDATA`. File operations report errors through the normal Blit runtime error mechanism.
 

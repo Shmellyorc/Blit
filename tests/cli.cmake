@@ -1113,6 +1113,18 @@ fn invalid()
     archive.mount(pack, "assets", overlay = true)
     free(pack)
     free(payload)
+    try
+        fs.replace_text("assets/file", "blocked")
+        assert(false)
+    catch message
+        assert(count(message) > 0)
+    end
+    try
+        fs.replace_bytes("assets/file", fs.read_bytes("assets/file"))
+        assert(false)
+    catch message
+        assert(count(message) > 0)
+    end
     fs.write_text("assets/file", "blocked")
 end
 invalid()]=])

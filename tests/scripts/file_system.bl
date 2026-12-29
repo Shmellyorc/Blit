@@ -1,3 +1,4 @@
+import binary
 import fs
 import path
 
@@ -111,6 +112,31 @@ try
     assert(false)
 catch message
     assert(message == "path contains a zero byte")
+end
+checkpoint := "roundtrip/保存.bin"
+replace := fs.replace_bytes
+fs.replace_text(text = raw, path = checkpoint)
+assert(fs.read_text(checkpoint) == raw)
+for i in 16 then
+    replace(bytes = binary.encode(i), path = checkpoint)
+    assert(binary.decode(fs.read_bytes(checkpoint)) == i)
+    fs.replace_bytes(checkpoint, nul)
+    assert(fs.read_text(checkpoint) == raw)
+end
+assert(nul[1] == 65)
+fs.replace_bytes(checkpoint, binary.create(0))
+assert(fs.read_text(checkpoint) == "")
+fs.remove(checkpoint)
+fs.replace_bytes(checkpoint, packed)
+assert(packed[3] == 255)
+fs.replace_text(checkpoint, "")
+assert(fs.read_text(checkpoint) == "")
+fs.remove(checkpoint)
+try
+    replace("roundtrip", binary.encode(7))
+    assert(false)
+catch message
+    assert(count(message) > 0 and fs.read_text(name) == text)
 end
 free(nul)
 try

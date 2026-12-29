@@ -1785,6 +1785,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_FS_APPEND_TEXT] = {TEXT("append_text"), fs_text_parameters, 2, 2, TYPE_VOID},
     [NATIVE_FS_READ_BYTES] = {TEXT("read_bytes"), path_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_FS_WRITE_BYTES] = {TEXT("write_bytes"), fs_bytes_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_FS_REPLACE_TEXT] = {TEXT("replace_text"), fs_text_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_FS_REPLACE_BYTES] = {TEXT("replace_bytes"), fs_bytes_parameters, 2, 2, TYPE_VOID},
     [NATIVE_FS_APPEND_BYTES] = {TEXT("append_bytes"), fs_bytes_parameters, 2, 2, TYPE_VOID},
     [NATIVE_FS_EXISTS] = {TEXT("exists"), path_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_FS_LIST] = {TEXT("list"), path_parameters, 1, 1, TYPE_ARRAY},
@@ -2642,6 +2644,7 @@ const NativeLibrary *native_library(Text name)
 NativeLibraryFunction native_library_function_at(const NativeLibrary *library, size_t index)
 {
     static const struct { NativeId library, first, last; } additions[] = {
+        {NATIVE_FS_OPEN, NATIVE_FS_REPLACE_TEXT, NATIVE_FS_REPLACE_BYTES},
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
         {NATIVE_DRAW_CLEAR, NATIVE_DRAW_POLYGON, NATIVE_DRAW_ROUNDED_RECT},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},

@@ -236,6 +236,8 @@ fs	copy	function	void	from : string	to : string
 fs	move	function	void	from : string	to : string
 fs	info	function	any	path : string
 fs	userdata	function	string	game_id : string
+fs	replace_text	function	void	path : string	text : string
+fs	replace_bytes	function	void	path : string	bytes : array
 binary	create	function	array	?size : int
 binary	read_u8	function	number	bytes : array	offset : int	?endian : binary_endian
 binary	read_u16	function	number	bytes : array	offset : int	?endian : binary_endian

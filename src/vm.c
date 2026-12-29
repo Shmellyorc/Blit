@@ -2264,10 +2264,12 @@ static bool native_file_path(Vm *vm, const Frame *frame, NativeId operation, con
         free(bytes.data);
         return ok;
     }
-    if (operation >= NATIVE_FS_WRITE_TEXT && operation <= NATIVE_FS_APPEND_BYTES) {
+    bool replace = operation == NATIVE_FS_REPLACE_TEXT || operation == NATIVE_FS_REPLACE_BYTES;
+    if (replace || (operation >= NATIVE_FS_WRITE_TEXT && operation <= NATIVE_FS_APPEND_BYTES)) {
         const uint8_t *data;
         size_t size;
-        if (operation == NATIVE_FS_WRITE_TEXT || operation == NATIVE_FS_APPEND_TEXT) {
+        if (operation == NATIVE_FS_WRITE_TEXT || operation == NATIVE_FS_APPEND_TEXT ||
+            operation == NATIVE_FS_REPLACE_TEXT) {
             Text text = value_string_text(args[1].value);
             data = (const uint8_t *)text.data;
             size = text.length;
@@ -2277,6 +2279,10 @@ static bool native_file_path(Vm *vm, const Frame *frame, NativeId operation, con
                 return false;
             }
             data = packed;
+        }
+        if (replace) {
+            failure = vfs_writable(&vm->vfs, path) ? file_replace_bytes(path, data, size) : EROFS;
+            return !failure || file_operation_error(vm, frame, operation, path, failure);
         }
         FileMode mode = operation == NATIVE_FS_WRITE_TEXT || operation == NATIVE_FS_WRITE_BYTES ?
                         FILE_MODE_WRITE : FILE_MODE_APPEND;
@@ -11418,7 +11424,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_PATH_NORMALIZE && id <= NATIVE_PATH_RESOLVE) {
         return native_path(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_FS_OPEN && id <= NATIVE_FS_USERDATA) {
+    if ((id >= NATIVE_FS_OPEN && id <= NATIVE_FS_USERDATA) ||
+        id == NATIVE_FS_REPLACE_TEXT || id == NATIVE_FS_REPLACE_BYTES) {
         return native_fs(vm, frame, id, args, result);
     }
     if (id >= NATIVE_BINARY_CREATE && id <= NATIVE_BINARY_WRITE_F64) {
@@ -12000,7 +12007,8 @@ static unsigned native_temporary_collections(NativeId operation, Heap *heap, con
     case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
     case NATIVE_DRAW_POLYGON: case NATIVE_BLIT_PUSH_POLYGON:
         return 1;
-    case NATIVE_FS_WRITE: case NATIVE_FS_WRITE_BYTES: case NATIVE_FS_APPEND_BYTES: case NATIVE_CHECKED_WRITE_BYTES:
+    case NATIVE_FS_WRITE: case NATIVE_FS_WRITE_BYTES: case NATIVE_FS_APPEND_BYTES:
+    case NATIVE_FS_REPLACE_BYTES: case NATIVE_CHECKED_WRITE_BYTES:
     case NATIVE_BLIT_QUAD: case NATIVE_BLIT_PERSPECTIVE:
     case NATIVE_GEOMETRY_POINT_POLYGON: case NATIVE_PHYSICS_ADD_POLYGON: case NATIVE_PHYSICS_ADD_CHAIN:
     case NATIVE_INPUT_BIND: case NATIVE_PATHFINDING_BLOCK_MANY:

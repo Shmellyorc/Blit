@@ -230,6 +230,27 @@ fs.append_text("run.txt", "Finish\n")
 print(fs.read_text("run.txt"))
 ```
 
+### Keep the last complete file
+
+Use `fs.replace_text` for settings and `fs.replace_bytes` for raw data you want to keep if a write fails. Both can create a file in an existing directory. Direct writes with `fs.write_text` and `fs.write_bytes` truncate the old file first and can leave partial data.
+
+```blit
+import fs
+import binary
+
+try
+    fs.replace_text("player.txt", "Ada")
+    fs.replace_bytes("score.bin", binary.encode(120))
+    print(fs.read_text("player.txt"), binary.decode(fs.read_bytes("score.bin")))
+catch message
+    print(message)
+end
+```
+
+Each call replaces one file independently. Blit releases the temporary encoded bytes. Keep a named buffer and free it yourself if you need to retry. For a single game state, `binary.save` combines encoding and replacement.
+
+Allow enough free space for the full new file beside the old one. Blit closes the temporary file before replacing the destination and tries to remove it on failure. File permissions may change, and a Windows file lock can block replacement. This protects against ordinary write failures. It does not guarantee durability after a power loss.
+
 ### Read a byte range
 
 Skip the first two bytes of a four-byte file. The returned bytes are the letters C and D in ASCII.
