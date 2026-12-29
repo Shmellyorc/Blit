@@ -1,4 +1,5 @@
 import animation
+import geometry
 import image
 import input
 import json
@@ -108,7 +109,67 @@ fn check_loop_sources()
     end
 end
 
+fn triangle()
+    return [vec2.ZERO, vec2(8, 0), vec2(0, 8)]
+end
+
+fn outlines()
+    return { pages := [[triangle(), triangle()]], other := triangle() }
+end
+
+fn reject_outline() -> array
+    throw "no outline"
+end
+
+fn sample_point(a, b, c, d, e, f)
+    return vec2(a + b + c, d + e + f)
+end
+
+fn indexed_inputs()
+    inside := geometry.point_in_polygon
+    overlap := geometry.polygons_intersect
+    kept := triangle()
+    point := vec2(1, 1)
+    for n in 8 then
+        assert(overlap(b = outlines()["pages"][0][1], a = outlines().other))
+        // The second expression uses more registers than the first.
+        assert(geometry.point_in_polygon(vertices = [triangle(), triangle()][0],
+                                         point = sample_point(0, 1, 0, 0, 1, 0)))
+        assert(inside(point, { shape := kept }.shape))
+        assert(inside(point, [kept, triangle()][1]))
+        assert(count(outlines().pages[0]) == 2)
+        try
+            inside(point, [kept, triangle()][2])
+            assert(false)
+        catch message
+            assert(message == "array index out of bounds")
+        end
+        try
+            overlap({ other := kept, shape := triangle() }.shape, reject_outline())
+            assert(false)
+        catch message
+            assert(message == "no outline")
+        end
+        try
+            inside(point, [{ shape := kept }, { shape := reject_outline() }][0].shape)
+            assert(false)
+        catch message
+            assert(message == "no outline")
+        end
+        try
+            inside(point, [kept, [vec2.ZERO, vec2(1, 0)]][1])
+            assert(false)
+        catch message
+            assert(message == "polygon requires at least three vertices")
+        end
+        assert(inside(point, kept))
+    end
+    free(kept)
+end
+
 initial := live_allocations()
+indexed_inputs()
+assert(live_allocations() == initial)
 await check_loop_sources()
 assert(live_allocations() == initial)
 check_drop_tables()

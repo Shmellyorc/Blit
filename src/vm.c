@@ -78,7 +78,7 @@ typedef struct {
     Type type;
     bool bound;
     bool pending_children;
-    bool pending_save;
+    bool pending_nested;
     uint64_t scope;
     Cell *cell;
 } Slot;
@@ -846,8 +846,8 @@ static bool pop_scope(Vm *vm, Frame frame, bool unwinding)
             Slot *slot = get_register(vm, &frame, i);
             if (slot->pending_children && slot->scope == scope.id) {
                 slot->pending_children = false;
-                if (slot->pending_save) {
-                    heap_restore_save_bindings(&vm->heap, slot->value, frame.id, read_live_root, vm);
+                if (slot->pending_nested) {
+                    heap_restore_temporary_bindings(&vm->heap, slot->value, frame.id, read_live_root, vm);
                 } else {
                     heap_borrow_temporary_arguments(&vm->heap, slot->value, frame.id, read_live_root, vm);
                 }
@@ -12067,63 +12067,42 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
     return !blocked || check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
 }
 
-static unsigned temporary_byte_payload(Heap *heap, const Slot *args, unsigned index)
+static bool packed_input(Heap *heap, Value value)
 {
-    // A transfer can also accept text or a JSON graph. Only packed bytes
-    // have no children and are consumed or copied before the call returns.
-    Value value = args[index].value;
-    if (value.kind != VALUE_ARRAY || !value.as.object.claim) return 0;
     uint8_t *data;
     size_t size;
-    return heap_bytes(heap, value, &data, &size) == HEAP_OK ? 1u << index : 0;
+    return value.kind == VALUE_ARRAY && heap_bytes(heap, value, &data, &size) == HEAP_OK;
 }
 
 static unsigned native_temporary_collections(NativeId operation, Heap *heap, const Slot *args)
 {
-    // Only parameters whose collections and managed children cannot escape the call.
-    if (operation >= NATIVE_BINARY_READ_U8 && operation <= NATIVE_BINARY_WRITE_F64) return 1;
-    switch (operation) {
-    case NATIVE_NET_SEND: case NATIVE_TCP_SEND: case NATIVE_WS_SEND: case NATIVE_STEAM_CLOUD_WRITE:
-        return temporary_byte_payload(heap, args, 1);
-    case NATIVE_HTTP_START:
-        return temporary_byte_payload(heap, args, 2);
-    case NATIVE_UDP_SEND:
-        return temporary_byte_payload(heap, args, 3);
-    case NATIVE_BINARY_DECODE: case NATIVE_COMPRESS_ENCODE: case NATIVE_COMPRESS_DECODE:
-    case NATIVE_IMAGE_DECODE: case NATIVE_AUDIO_DECODE:
-    case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
-    case NATIVE_DRAW_POLYGON: case NATIVE_BLIT_PUSH_POLYGON:
-        return 1;
-    case NATIVE_FS_WRITE: case NATIVE_FS_WRITE_BYTES: case NATIVE_FS_APPEND_BYTES:
-    case NATIVE_FS_REPLACE_BYTES: case NATIVE_CHECKED_WRITE_BYTES:
-    case NATIVE_BLIT_QUAD: case NATIVE_BLIT_PERSPECTIVE:
-    case NATIVE_BLIT_PALETTE_CYCLE: case NATIVE_BLIT_QUANTIZE:
-    case NATIVE_GEOMETRY_POINT_POLYGON: case NATIVE_PHYSICS_ADD_POLYGON: case NATIVE_PHYSICS_ADD_CHAIN:
-    case NATIVE_INPUT_BIND: case NATIVE_PATHFINDING_BLOCK_MANY:
-    case NATIVE_TILEMAP_SET_PROPERTIES: case NATIVE_TILEMAP_BUILD_NAVIGATION:
-        return 1u << 1;
-    case NATIVE_IMAGE_FROM_PIXELS: case NATIVE_ARCHIVE_ADD:
-    case NATIVE_TILEMAP_SET_COLLISION: case NATIVE_TILEMAP_UPDATE_NAVIGATION:
-        return 1u << 2;
-    case NATIVE_BLIT_PALETTE_SWAP:
-    case NATIVE_BLIT_MESH: case NATIVE_PATHFINDING_SET_WEIGHTS:
-        return (1u << 1) | (1u << 2);
-    case NATIVE_BLIT_PALETTE_LERP:
-    case NATIVE_GEOMETRY_POLYGON_POLYGON: case NATIVE_RESOURCE_PRELOAD:
-        return 3;
-    case NATIVE_SCENE_ADD:
-        return 1u << 5; // startup collection is copied before the call returns
-    case NATIVE_ANIMATION_SET_CLIP:
-        return (1u << 2) | (1u << 5);
-    case NATIVE_ANIMATION_ADD:
-        return (1u << 2) | (1u << 4) | (1u << 6); // frames, durations, events
-    case NATIVE_TILEMAP_ANIMATE:
-        return (1u << 2) | (1u << 3); // frames, durations
-    case NATIVE_PARTICLES_CURVE:
-        return (1u << 1) | (1u << 2) | (1u << 3); // positions, colors, sizes
-    default:
-        return 0;
+    uint32_t index = native_byte_parameter(operation);
+    if (index == NO_INDEX) return native_temporary_inputs(operation);
+    Value value = args[index].value;
+    return value.kind == VALUE_ARRAY && value.as.object.claim && packed_input(heap, value) ? 1u << index : 0;
+}
+
+// Resolve aliases at the call itself. A script taking the same arguments
+// may retain the selected entry, so never infer the consumer from its name.
+static bool indexed_input(Value callee, CallSite site, uint32_t argument)
+{
+    if (callee.kind != VALUE_NATIVE || callee.as.function >= NATIVE_COUNT) return false;
+    NativeId id = (NativeId)callee.as.function;
+    if (id == NATIVE_PRINT) return !site.arguments[argument].name.length;
+    unsigned mask = native_indexed_inputs(id);
+    if (!mask) return false;
+    Text name = site.arguments[argument].name;
+    uint32_t index = 0;
+    if (name.length) {
+        const Native *native = &natives[id];
+        while (index < native->parameter_count && !text_equal(native->parameters[index].name, name)) ++index;
+        if (index == native->parameter_count) return false;
+    } else {
+        for (uint32_t i = 0; i < argument; ++i) {
+            if (!site.arguments[i].name.length) ++index;
+        }
     }
+    return index < 32 && (mask & (1u << index));
 }
 
 // Retrieve the original container even if binding another argument fails.
@@ -12209,7 +12188,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         // Serialize while the graph is intact. Restoring a named child
         // before encoding would turn it into an external borrow.
         if (saving && !check_heap(vm, caller, active_span(caller),
-                                  heap_restore_save_bindings(&vm->heap, extra, caller->id, read_live_root, vm))) {
+                                  heap_restore_temporary_bindings(&vm->heap, extra, caller->id, read_live_root, vm))) {
             ok = false;
         }
         heap_release_temporary_collection(&vm->heap, caller->id, extra);
@@ -13274,7 +13253,7 @@ static bool register_defer(Vm *vm, const Frame *frame, Instruction ins)
         value_retain(value);
         // A deferred save must keep its full graph until serialization.
         Slot *slot = get_register(vm, frame, site.arguments[i].reg);
-        if (slot->pending_save) slot->pending_children = false;
+        if (slot->pending_nested) slot->pending_children = false;
         vm->fiber->captures.data[vm->fiber->captures.count++] = value;
     }
     return true;
@@ -13463,17 +13442,38 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
                 return false;
             }
             break;
-        case OP_GUARD_CHILDREN: {
+        case OP_RELEASE_INPUT: {
+            Slot *slot = get_register(vm, frame, ins.a);
+            if (slot->pending_children && slot->pending_nested && slot->scope == active_scope(vm)->id) {
+                Value owner = slot->value;
+                Value callee = read_value(vm, frame, ins.b);
+                if (callee.kind != VALUE_NATIVE ||
+                    (native_byte_parameter((NativeId)callee.as.function) != NO_INDEX &&
+                     !packed_input(&vm->heap, read_value(vm, frame, ins.c)))) {
+                    slot->pending_children = false;
+                    break;
+                }
+                if (!check_heap(vm, frame, active_span(frame),
+                                heap_restore_temporary_bindings(&vm->heap, owner, frame->id, read_live_root, vm))) {
+                    return false;
+                }
+                slot->pending_children = false;
+                heap_release_temporary_collection(&vm->heap, frame->id, owner);
+            }
+            break;
+        }
+        case OP_GUARD_INPUT: case OP_GUARD_CHILDREN: {
             // An indirect callee can also be an unrelated script function.
             Value callee = read_value(vm, frame, ins.b);
             Slot *slot = get_register(vm, frame, ins.a);
             if (callee.kind != VALUE_NATIVE || slot->bound || slot->cell) break;
-            bool saving = callee.as.function == NATIVE_BINARY_ENCODE || callee.as.function == NATIVE_BINARY_SAVE;
-            // Only saves guard nested entries. Other calls borrow the outer array.
-            bool array = !ins.c && (callee.as.function == NATIVE_TWEEN_SEQUENCE ||
+            bool indexed = ins.op == OP_GUARD_INPUT;
+            if (indexed && !indexed_input(callee, frame->fn->calls.data[ins.c], ins.operation)) break;
+            bool nested = indexed || callee.as.function == NATIVE_BINARY_ENCODE || callee.as.function == NATIVE_BINARY_SAVE;
+            bool array = !indexed && !ins.c && (callee.as.function == NATIVE_TWEEN_SEQUENCE ||
                                     callee.as.function == NATIVE_TWEEN_PARALLEL || callee.as.function == NATIVE_BLIT_LIGHT);
-            if (((saving || array) && slot->value.kind == VALUE_ARRAY) || (saving && slot->value.kind == VALUE_DICT)) {
-                slot->pending_save = saving;
+            if (((nested || array) && slot->value.kind == VALUE_ARRAY) || (nested && slot->value.kind == VALUE_DICT)) {
+                slot->pending_nested = nested;
                 slot->scope = active_scope(vm)->id;
                 slot->pending_children = true;
                 active_scope(vm)->pending_children = true;

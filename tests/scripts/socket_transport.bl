@@ -128,6 +128,7 @@ fn udp_roundtrip(address : string)
     assert(udp.send(first, address, receiver.port, "hello"))
     send := udp.send
     assert(send(first, address, receiver.port, array[byte](0)))
+    assert(send(first, address, receiver.port, { payloads := [array[byte](0)] }.payloads[0]))
     packet : any = udp.receive(second, limit = 3)
     for packet == nil then
         assert(time.unscaled_elapsed() < 4)
@@ -137,14 +138,16 @@ fn udp_roundtrip(address : string)
     assert(packet.address == address and packet.port == sender.port and packet.truncated)
     assert(count(packet.bytes) == 3 and packet.bytes[0] == 104 and packet.bytes[2] == 108)
     free(packet)
-    empty : any = udp.receive(second)
-    for empty == nil then
-        assert(time.unscaled_elapsed() < 4)
-        await time.wait(0.002, unscaled = true)
-        empty = udp.receive(second)
+    for i in 2 then
+        empty : any = udp.receive(second)
+        for empty == nil then
+            assert(time.unscaled_elapsed() < 4)
+            await time.wait(0.002, unscaled = true)
+            empty = udp.receive(second)
+        end
+        assert(count(empty.bytes) == 0 and not empty.truncated)
+        free(empty)
     end
-    assert(count(empty.bytes) == 0 and not empty.truncated)
-    free(empty)
     free(sender)
     free(receiver)
 end

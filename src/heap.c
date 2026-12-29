@@ -2450,9 +2450,9 @@ HeapStatus heap_borrow_temporary_arguments(Heap *heap, Value arguments, uint64_t
     return HEAP_OK;
 }
 
-// Follow only owned edges through anonymous save containers. Stop at a
+// Follow only owned edges through anonymous temporary containers. Stop at a
 // named owner so its whole subtree (including shared references) stays intact.
-HeapStatus heap_restore_save_bindings(Heap *heap, Value value, uint64_t frame, HeapReadRoot read_root, void *context)
+HeapStatus heap_restore_temporary_bindings(Heap *heap, Value value, uint64_t frame, HeapReadRoot read_root, void *context)
 {
     if (value.kind != VALUE_ARRAY && value.kind != VALUE_DICT) return HEAP_OK;
     const ManagedObject *object = value_object(heap, value.as.object.handle, value.kind);

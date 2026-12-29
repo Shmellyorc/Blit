@@ -1674,6 +1674,48 @@ static const ParameterInfo test_parameters[] = {
     [NATIVE_CHECKED_READ_##suffix] = {TEXT("read_" name), checked_read_parameters, 1, 2, TYPE_NUMBER}, \
     [NATIVE_CHECKED_WRITE_##suffix] = {TEXT("write_" name), checked_##kind##_parameters, 2, 3, TYPE_VOID}
 
+unsigned native_temporary_inputs(NativeId operation)
+{
+    // Only parameters whose collections and managed children cannot escape the call.
+    if (operation >= NATIVE_BINARY_READ_U8 && operation <= NATIVE_BINARY_WRITE_F64) return 1;
+    switch (operation) {
+    case NATIVE_BINARY_DECODE: case NATIVE_COMPRESS_ENCODE: case NATIVE_COMPRESS_DECODE:
+    case NATIVE_IMAGE_DECODE: case NATIVE_AUDIO_DECODE:
+    case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
+    case NATIVE_DRAW_POLYGON: case NATIVE_BLIT_PUSH_POLYGON:
+        return 1;
+    case NATIVE_FS_WRITE: case NATIVE_FS_WRITE_BYTES: case NATIVE_FS_APPEND_BYTES:
+    case NATIVE_FS_REPLACE_BYTES: case NATIVE_CHECKED_WRITE_BYTES:
+    case NATIVE_BLIT_QUAD: case NATIVE_BLIT_PERSPECTIVE:
+    case NATIVE_BLIT_PALETTE_CYCLE: case NATIVE_BLIT_QUANTIZE:
+    case NATIVE_GEOMETRY_POINT_POLYGON: case NATIVE_PHYSICS_ADD_POLYGON: case NATIVE_PHYSICS_ADD_CHAIN:
+    case NATIVE_INPUT_BIND: case NATIVE_PATHFINDING_BLOCK_MANY:
+    case NATIVE_TILEMAP_SET_PROPERTIES: case NATIVE_TILEMAP_BUILD_NAVIGATION:
+        return 1u << 1;
+    case NATIVE_IMAGE_FROM_PIXELS: case NATIVE_ARCHIVE_ADD:
+    case NATIVE_TILEMAP_SET_COLLISION: case NATIVE_TILEMAP_UPDATE_NAVIGATION:
+        return 1u << 2;
+    case NATIVE_BLIT_PALETTE_SWAP:
+    case NATIVE_BLIT_MESH: case NATIVE_PATHFINDING_SET_WEIGHTS:
+        return (1u << 1) | (1u << 2);
+    case NATIVE_BLIT_PALETTE_LERP:
+    case NATIVE_GEOMETRY_POLYGON_POLYGON: case NATIVE_RESOURCE_PRELOAD:
+        return 3;
+    case NATIVE_SCENE_ADD:
+        return 1u << 5; // startup collection is copied before the call returns
+    case NATIVE_ANIMATION_SET_CLIP:
+        return (1u << 2) | (1u << 5);
+    case NATIVE_ANIMATION_ADD:
+        return (1u << 2) | (1u << 4) | (1u << 6); // frames, durations, events
+    case NATIVE_TILEMAP_ANIMATE:
+        return (1u << 2) | (1u << 3); // frames, durations
+    case NATIVE_PARTICLES_CURVE:
+        return (1u << 1) | (1u << 2) | (1u << 3); // positions, colors, sizes
+    default:
+        return 0;
+    }
+}
+
 const NativeBytes native_byte_results[NATIVE_COUNT] = {
     [NATIVE_BINARY_CREATE] = {.name = "binary.create"},
     [NATIVE_BINARY_ENCODE] = {.name = "binary.encode"},

@@ -1071,8 +1071,9 @@ static uint32_t image_opcode_count(const Program *program, uint32_t version)
         const Instructions *instructions = &program->functions.data[i]->instructions;
         for (size_t ip = 0; ip < instructions->count; ++ip) {
             Opcode op = (Opcode)instructions->data[ip].op;
-            if (op == OP_GUARD_CHILDREN) return OP_COUNT;
-            if (op == OP_ITER_BEGIN_REVERSE) count = OP_GUARD_CHILDREN;
+            if (op == OP_GUARD_INPUT || op == OP_RELEASE_INPUT) return OP_COUNT;
+            if (op == OP_GUARD_CHILDREN) count = OP_GUARD_INPUT;
+            if (op == OP_ITER_BEGIN_REVERSE && count < OP_GUARD_CHILDREN) count = OP_GUARD_CHILDREN;
         }
     }
     return count;
@@ -1134,7 +1135,8 @@ static bool image_body(ImageCodec *codec)
         }
     }
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
-        opcode_count == OP_COUNT || opcode_count == OP_GUARD_CHILDREN || (version == DEFAULT_IMAGE_VERSION ?
+        opcode_count == OP_COUNT || opcode_count == OP_GUARD_INPUT ||
+        opcode_count == OP_GUARD_CHILDREN || (version == DEFAULT_IMAGE_VERSION ?
         opcode_count == OP_ITER_BEGIN_REVERSE :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_JUMP_BOUND);
     if ((!version_3 && version != IMAGE_VERSION && version != RECEIVER_IMAGE_VERSION &&

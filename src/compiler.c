@@ -42,6 +42,13 @@ typedef struct {
     uint32_t callee;
 } SaveInput;
 
+typedef struct InputGuard {
+    const Node *source;
+    uint32_t callee, peak, guards;
+    uint8_t argument;
+    bool inside_receiver;
+} InputGuard;
+
 typedef struct Compiler {
     Program *program;
     struct Compiler *parent;
@@ -52,6 +59,7 @@ typedef struct Compiler {
     const Parameter *pending_defaults;
     Loop *loop;
     SaveInput save;
+    InputGuard *input;
     const Node *discarded_call;
     uint32_t next_reg;
     uint32_t scope_depth;
@@ -311,6 +319,7 @@ static uint32_t reg(Compiler *c, Span span)
         return NO_INDEX;
     }
     uint32_t result = c->next_reg++;
+    if (c->input && c->next_reg > c->input->peak) c->input->peak = c->next_reg;
     if (c->loop && c->loop->source && c->next_reg > c->loop->source_peak) {
         c->loop->source_peak = c->next_reg;
     }
@@ -862,7 +871,35 @@ static Expr compile_source_child(Compiler *c, const Node *parent, const Node *no
     if (follow) c->loop->source = node;
     bool save_entry = parent && !receiver && c->save.source == parent;
     if (save_entry) c->save.source = node;
+    InputGuard *input = c->input;
+    bool track = input && parent && input->source == parent &&
+                 (parent->kind == AST_INDEX || parent->kind == AST_MEMBER ||
+                  parent->kind == AST_ARRAY || parent->kind == AST_DICT);
+    bool nested = track && input->inside_receiver;
+    if (track) {
+        input->source = node;
+        input->inside_receiver = nested || receiver;
+    }
     Expr value = compile_expected(c, node, slot, expected);
+    if (track) {
+        input->source = parent;
+        input->inside_receiver = nested;
+        Type base = type_base(value.type);
+        bool fresh = node->kind == AST_CALL || node->kind == AST_ARRAY || node->kind == AST_DICT ||
+                     node->kind == AST_AWAIT;
+        if (fresh && (receiver || nested) && !c->diag->code &&
+            (base == TYPE_ARRAY || base == TYPE_DICT || base == TYPE_ANY)) {
+            // Keep the original receiver before a lookup overwrites its slot.
+            // Nested literal entries need restoration if a sibling throws.
+            if (receiver) instruction(c, node->span, OP_MOVE, NO_INDEX, slot, 0);
+            uint32_t guard = instruction(c, node->span, OP_GUARD_INPUT, receiver ? NO_INDEX : slot,
+                                         input->callee, input->guards);
+            if (guard != NO_INDEX) {
+                c->fn->instructions.data[guard].operation = input->argument;
+                input->guards = guard;
+            }
+        }
+    }
     if (save_entry) {
         c->save.source = parent;
         // A sibling may throw before the enclosing literal exists.
@@ -1256,6 +1293,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     Type variable_type = TYPE_INFER;
     Expr endpoint = expression_type(TYPE_INFER);
     Span endpoint_span = node->span;
+    InputGuard inputs = {.callee = callee, .guards = NO_INDEX};
     CallSite site = {.count = count + first_argument + (value_tween ? 1 : 0)};
     if (site.count) {
         site.arguments = allocate(c, node->span, (size_t)site.count * sizeof *site.arguments);
@@ -1334,8 +1372,24 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             bool lookup = operation == NATIVE_GET && (parameter == 0 || parameter == 2);
             SaveInput outer = c->save;
             if (save_value) c->save = (SaveInput){arg->value, callee};
+            InputGuard *previous = c->input;
+            NodeKind kind = arg->value->kind;
+            bool indexed = mode == CALL_PLAIN && first_argument + i <= UINT8_MAX &&
+                (kind == AST_INDEX || kind == AST_MEMBER || kind == AST_ARRAY || kind == AST_DICT) &&
+                (target.callable == NO_INDEX || operation == NATIVE_PRINT ||
+                 (parameter < 32 && (native_indexed_inputs(operation) & (1u << parameter))));
+            // Later arguments can need more scratch registers than the
+            // original lookup, including nested calls in named arguments.
+            bool tracking = indexed || inputs.guards != NO_INDEX;
+            if (tracking) {
+                inputs.source = indexed ? arg->value : NULL;
+                inputs.argument = (uint8_t)(first_argument + i);
+                c->input = &inputs;
+            }
             value = compile_source_child(c, lookup ? node : NULL, arg->value, slot,
                                          arg == positional_coordinate ? TYPE_ANY : expected, true);
+            c->input = previous;
+            if (tracking && previous && previous->peak < inputs.peak) previous->peak = inputs.peak;
             c->save = outer;
         }
         // A later option can throw after a temporary has adopted named
@@ -1488,6 +1542,20 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         uint32_t ip = instruction(c, node->span, mode == CALL_AWAITED ? OP_AWAIT_CALL : OP_CALL, dst, callee, index);
         if (ip != NO_INDEX && discarded && (bytes || target.callable == NO_INDEX)) {
             c->fn->instructions.data[ip].operation = CALL_DISCARD_BYTES;
+        }
+    }
+    // Like loop receivers, place saved roots past the expression scratch
+    // registers. Patch the call site only after nested calls have compiled.
+    if (inputs.peak > c->next_reg) c->next_reg = inputs.peak;
+    while (inputs.guards != NO_INDEX) {
+        uint32_t ip = inputs.guards;
+        Instruction *guard = &c->fn->instructions.data[ip];
+        inputs.guards = guard->c;
+        guard->c = index;
+        if (guard->a == NO_INDEX) {
+            uint32_t owner = reg(c, node->span);
+            guard->a = c->fn->instructions.data[ip - 1].a = owner;
+            instruction(c, node->span, OP_RELEASE_INPUT, owner, callee, site.arguments[guard->operation].reg);
         }
     }
     c->next_reg = mark;

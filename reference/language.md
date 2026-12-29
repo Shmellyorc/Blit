@@ -498,6 +498,26 @@ owner alive when using operations that can return borrowed children,
 such as `get`, array `slice` and dictionary `values`. A loop can keep these
 owners alive for you when the lookup is part of its source expression.
 
+A direct lookup can also borrow from a fresh temporary. This draws
+the first collision polygon in a cell known to have one.
+
+```blit
+draw.polygon(tilemap.collision_shapes(map, "Walls", rect(4, 2, 1, 1))[0], #485268)
+```
+
+For supported synchronous inputs such as polygon vertices, palette
+colors and light blockers, Blit keeps the parent array or dictionary
+alive through the call. It then releases the temporary and the values it
+owns. This works with nested indices, field lookups and aliases of the
+same built-in. Named owners and borrowed inputs keep their lifetimes.
+For transfers that accept several data formats, this cleanup applies only
+to packed bytes.
+
+Keep a named parent when reusing a child, passing it to a function you
+write, deferring the call or using a lookup helper that may return a
+borrow. Keep that parent alive until the last use of the child and free
+the parent once. Storing an indexed child alone does not transfer ownership.
+
 When a built-in returns a fresh byte array and you discard the result as
 a statement, Blit releases those bytes. This also applies through a function
 alias, `await` or `defer`. The call still runs and can fail. BL2004 warns

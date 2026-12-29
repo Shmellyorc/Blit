@@ -13,7 +13,8 @@ typedef enum {
     OP_DEFER_CALL, OP_DEFER_BLOCK, OP_DEFER_END,
     OP_CLOSURE, OP_GET_CAPTURE, OP_SET_CAPTURE, OP_SELF, OP_AWAIT_CALL, OP_AWAIT, OP_SIGNAL,
     OP_WRITE_PATH, OP_SWITCH, OP_METHOD, OP_ENUM_METHOD, OP_DICT_KEYS,
-    OP_JUMP_BOUND, OP_BIND_DEFAULT, OP_END_DEFAULTS, OP_ITER_BEGIN_REVERSE, OP_GUARD_CHILDREN, OP_COUNT,
+    OP_JUMP_BOUND, OP_BIND_DEFAULT, OP_END_DEFAULTS, OP_ITER_BEGIN_REVERSE, OP_GUARD_CHILDREN,
+    OP_GUARD_INPUT, OP_RELEASE_INPUT, OP_COUNT,
 } Opcode;
 
 #define NO_INDEX UINT32_MAX
@@ -546,6 +547,28 @@ static inline const NativeBytes *native_byte_result(NativeId id)
 
 extern const Native native_tween_value_call;
 extern const Native natives[NATIVE_COUNT];
+unsigned native_temporary_inputs(NativeId operation);
+// Transfers accept other formats too. Only the packed byte overload
+// qualifies, so the VM must check the actual input after evaluation.
+static inline uint32_t native_byte_parameter(NativeId operation)
+{
+    switch (operation) {
+    case NATIVE_NET_SEND: case NATIVE_TCP_SEND: case NATIVE_WS_SEND: case NATIVE_STEAM_CLOUD_WRITE: return 1;
+    case NATIVE_HTTP_START: return 2;
+    case NATIVE_UDP_SEND: return 3;
+    default: return NO_INDEX;
+    }
+}
+
+static inline unsigned native_indexed_inputs(NativeId operation)
+{
+    // These readers already handle their immediate arguments separately.
+    if (operation == NATIVE_BLIT_LIGHT) return 1u << 10;
+    if (operation == NATIVE_BINARY_ENCODE) return 1;
+    if (operation == NATIVE_BINARY_SAVE) return 1u << 1;
+    uint32_t bytes = native_byte_parameter(operation);
+    return bytes == NO_INDEX ? native_temporary_inputs(operation) : 1u << bytes;
+}
 extern const Native native_dict_add;
 extern const Native *const native_coordinate_signatures[NATIVE_COUNT];
 static inline const Native *native_coordinate_signature(NativeId id)
