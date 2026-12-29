@@ -307,7 +307,8 @@ fn check_grade_batch()
     draw.clear(#00000000)
     runtime.measure()
     for y in 8 then
-        blit.grade(red, rect(0, y, 1, 1), temperature = 1)
+        // A negative whole turn has a negative zero sine.
+        blit.grade(red, rect(0, y, 1, 1), hue = -360, temperature = 1)
         blit.grade(green, rect(1, y, 1, 1), temperature = 1)
         blit.grade(blue, rect(2, y, 1, 1), temperature = 1)
         blit.grade(gray, rect(3, y, 1, 1), temperature = 1)

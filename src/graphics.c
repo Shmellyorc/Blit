@@ -953,14 +953,27 @@ static const char *finish_draw(Graphics *graphics, const RenderSurface *surface)
     return failure;
 }
 
+static bool matching_tone(const Graphics *graphics, const TextureDraw *tone)
+{
+    if (!tone) return !graphics->has_tone;
+    if (!graphics->has_tone) return false;
+    // Opposite signs of zero are equivalent, but even a small nonzero
+    // difference can change rounding after the other color operations.
+    for (size_t i = 0; i < 3; ++i) {
+        for (size_t j = 0; j < 4; ++j) {
+            if (graphics->tone[i][j] != tone->parameters[i][j]) return false;
+        }
+    }
+    return true;
+}
+
 static const char *reserve_vertices(Graphics *graphics, size_t count, GpuTexture *texture, bool linear,
                                     int mapping_width, int mapping_height, const TextureDraw *tone, uint32_t *source)
 {
     if (graphics->vertex_count + count > VERTEX_BATCH_LIMIT ||
         (graphics->vertex_count && (graphics->mapping_width != mapping_width ||
                                     graphics->mapping_height != mapping_height ||
-                                    graphics->has_tone != (tone != NULL) ||
-                                    (tone && memcmp(graphics->tone, tone->parameters, sizeof graphics->tone))))) {
+                                    !matching_tone(graphics, tone)))) {
         const char *failure = flush_batch(graphics);
         if (failure) {
             return failure;
