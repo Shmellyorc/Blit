@@ -50,6 +50,30 @@ assert(camera.world_to_screen(lens, vec2(0, 0), screen).x == 55.25)
 camera.update(lens, 0.875)
 assert(camera.world_to_screen(lens, vec2(0, 0), screen) == vec2(50, 30))
 
+fn check_distant_focus()
+    view := camera.create(offset = vec2(0.0625, 0.03125))
+    defer free(view)
+    center := vec2(48.0625, 28.03125)
+    size := vec2(96, 56)
+    delta := vec2(-1.0 / 32768, 1.0 / 65536)
+    for angle in [0, 29, -90] then
+        camera.set_rotation(view, angle)
+        for zoom in [1.2, 1.375, 1000000] then
+            camera.set_zoom(view, zoom)
+            camera.set_position(view, vec2.ZERO)
+            expected := camera.world_to_screen(view, delta, size)
+            for sign in [-1, 1] then
+                focus := vec2(900000000, -900000000) * sign
+                camera.set_position(view, focus)
+                assert(camera.world_to_screen(view, focus, size) == center)
+                assert(camera.world_to_screen(view, focus + delta, size) == expected)
+                assert(camera.screen_to_world(view, expected, size) == focus + delta)
+            end
+        end
+    end
+end
+check_distant_focus()
+
 fn check_snap_ties()
     view := camera.create(pixel_snap = true)
     defer free(view)

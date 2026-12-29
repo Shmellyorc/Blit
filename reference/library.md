@@ -282,6 +282,12 @@ changes. Call `draw.camera(nil)` before compositing a world canvas in logical
 screen coordinates. Freeing the camera restores screen-space drawing on the
 next draw call.
 
+With pixel snapping off, drawing and coordinate conversions subtract the
+bounded camera focus before rotation and zoom. The inverse adds the focus
+back last. This keeps small screen offsets visible far from the world origin.
+Pixels on sampling boundaries can differ from earlier versions. Precision
+lost in the original world coordinates cannot be recovered.
+
 | Function | Behavior |
 | --- | --- |
 | `camera.position(camera) -> vec2`, `camera.offset(camera) -> vec2`, `camera.zoom(camera) -> float`, `camera.rotation(camera) -> float` | Query the smoothed world focus, screen offset, zoom and rotation in degrees. |

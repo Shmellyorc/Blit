@@ -213,10 +213,13 @@ bool camera_transform(const Camera *camera, Vec2 size, CameraTransform *transfor
     Vec2 position = camera->smoothing > 0 ? camera->position : camera->target;
     Vec2 focus = bounded_focus(camera, size, position);
     double cosine = camera->cosine, sine = camera->sine, zoom = camera->zoom;
-    Vec2 translation = {
-        size.x / 2 + camera->offset.x - zoom * (cosine * focus.x + sine * focus.y),
-        size.y / 2 + camera->offset.y - zoom * (cosine * focus.y - sine * focus.x),
-    };
+    Vec2 translation = {size.x / 2 + camera->offset.x, size.y / 2 + camera->offset.y};
+    if (camera->pixel_snap) {
+        // Snapping applies to the translation of the world origin.
+        translation.x -= zoom * (cosine * focus.x + sine * focus.y);
+        translation.y -= zoom * (cosine * focus.y - sine * focus.x);
+        focus = (Vec2){0, 0};
+    }
     if (camera->shake_elapsed < camera->shake_duration) {
         double amplitude = camera->shake_strength * (1 - camera->shake_elapsed / camera->shake_duration);
         double phase = camera->shake_elapsed * camera->shake_frequency * (2 * pi);
@@ -227,13 +230,15 @@ bool camera_transform(const Camera *camera, Vec2 size, CameraTransform *transfor
         translation.x = snap_translation(translation.x);
         translation.y = snap_translation(translation.y);
     }
-    *transform = (CameraTransform){cosine, sine, zoom, translation};
+    *transform = (CameraTransform){cosine, sine, zoom, translation, focus};
     return true;
 }
 
 Vec2 camera_world_to_screen(const CameraTransform *transform, Vec2 world)
 {
     double c = transform->cosine, s = transform->sine, zoom = transform->zoom;
+    world.x -= transform->focus.x;
+    world.y -= transform->focus.y;
     return (Vec2){transform->translation.x + zoom * (c * world.x + s * world.y),
                   transform->translation.y + zoom * (c * world.y - s * world.x)};
 }
@@ -243,7 +248,7 @@ Vec2 camera_screen_to_world(const CameraTransform *transform, Vec2 screen)
     double x = (screen.x - transform->translation.x) / transform->zoom;
     double y = (screen.y - transform->translation.y) / transform->zoom;
     double c = transform->cosine, s = transform->sine;
-    return (Vec2){c * x - s * y, c * y + s * x};
+    return (Vec2){transform->focus.x + (c * x - s * y), transform->focus.y + (c * y + s * x)};
 }
 
 Rect camera_world_bounds(const CameraTransform *transform, Vec2 target_size)

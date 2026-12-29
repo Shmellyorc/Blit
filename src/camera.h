@@ -27,6 +27,7 @@ typedef struct {
     double cosine, sine;
     double zoom;
     Vec2 translation;
+    Vec2 focus;
 } CameraTransform;
 
 void camera_init(Camera *camera);

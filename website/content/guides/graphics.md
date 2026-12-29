@@ -248,6 +248,31 @@ print(camera.world_to_screen(view, player, size))
 free(view)
 ```
 
+### Track a distant sprite
+
+With snapping off, Blit subtracts the camera focus before rotating and
+zooming. A nearby sprite keeps the same screen position when you move
+the sprite and the camera together. Use the dimensions of the pane you
+are drawing into when converting outside a draw call.
+
+```blit
+import camera
+
+origin := vec2(900000000, -450000000)
+size := vec2(96, 56)
+view := camera.create(origin, zoom = 1.2, offset = vec2(0.25, 0))
+marker := origin + vec2(10, 0)
+screen := camera.world_to_screen(view, marker, size)
+print(screen)
+assert(camera.screen_to_world(view, screen, size) == marker)
+free(view)
+```
+
+The marker appears at (60.25, 28). A pixel exactly on a texture boundary
+can change from older builds. At large coordinates a very small movement
+can already be lost when the game adds it to the position. The camera
+cannot restore that part of the input.
+
 ### Pan by one pixel
 
 Pixel snapping rounds the camera translation in logical screen units.

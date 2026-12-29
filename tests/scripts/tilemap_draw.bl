@@ -334,6 +334,35 @@ fn check_clock_boundary()
 end
 check_clock_boundary()
 
+fn check_distant_picking()
+    board := canvas.create(96, 56, canvas.resolution.FIXED)
+    field := tilemap.create(0, 0, 17, 9, tilemap.projection.ISOMETRIC)
+    tilemap.set_layer(field, 0, offset = vec2(3.25, -4.125))
+    view := camera.create(rotation = 29, offset = vec2(0.0625, 0.03125))
+    draw.target(board)
+    draw.camera(view)
+    for zoom in [1.2, 1000000] then
+        camera.set_zoom(view, zoom)
+        for sign in [-1, 1] then
+            origin := vec2(900000000, -900000000) * sign
+            cell := vec2(2, 3)
+            corner := tilemap.tile_to_world(field, cell, position = origin, layer = 0)
+            camera.set_position(view, corner)
+            center := vec2(48.0625, 28.03125)
+            assert(camera.world_to_screen(view, corner) == center)
+            assert(tilemap.pick(field, center, origin, layer = 0) == cell)
+            assert(tilemap.pick(field, center + vec2(0, 1), origin, view, 0) == cell)
+            assert(tilemap.pick(field, center - vec2(0, 1), origin, view, 0) == cell - vec2(1, 1))
+        end
+    end
+    draw.camera(nil)
+    draw.target(nil)
+    free(view)
+    free(field)
+    free(board)
+end
+check_distant_picking()
+
 fn check_camera_coordinates()
     panel := canvas.create(128, 96, canvas.resolution.FIXED)
     draw.target(panel)
