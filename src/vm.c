@@ -4711,25 +4711,29 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
                     free(path);
                     return false;
                 }
+                const char *decode_error = NULL;
                 if (operation == NATIVE_FONT_LOAD) {
                     int64_t index = args[1].bound ? args[1].value.as.integer : 0;
                     if (index < 0 || index > 65535) {
                         free(bytes.data);
                         failure = "font face index must be within 0..65535";
                     } else {
-                        failure = font_load(&vm->fonts, bytes, (unsigned)index, &produced);
-                        if (failure) {
-                            file_failure(vm, frame, operation, path, failure);
-                            free(path);
-                            return false;
-                        }
+                        decode_error = font_load(&vm->fonts, bytes, (unsigned)index, &produced);
                     }
                 } else {
-                    failure = image_load(&vm->images, bytes, &sheet);
-                    owned_sheet = !failure;
+                    decode_error = image_load(&vm->images, bytes, &sheet);
+                    owned_sheet = !decode_error;
                     free(bytes.data);
                 }
+                if (decode_error && !legacy_texture) {
+                    file_failure(vm, frame, operation, path, decode_error);
+                    free(path);
+                    return false;
+                }
                 free(path);
+                if (legacy_texture) {
+                    failure = decode_error;
+                }
             }
         }
         if (!failure && sheet) {

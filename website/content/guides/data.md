@@ -65,8 +65,9 @@ free(atlas)
 
 ### Handle an unreadable asset
 
-In 0.4, `image.load()` and `font.load()` include the asset path in decode
-errors. This also works for mounted files. If a game compares a caught
+In 0.4, `image.load()`, `font.load()` and `font.create()` include the asset
+path in decode errors, including for mounted files. A spacing error still
+describes the font settings. If a game compares a caught
 message with an exact string from an older SDK, update that comparison.
 The decoder reason stays the same. A fallback can use the full message
 for troubleshooting without parsing it.

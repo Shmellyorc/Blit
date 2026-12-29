@@ -1,5 +1,6 @@
 import font
 import image
+import fs
 import text
 
 regular := font.default()
@@ -54,6 +55,14 @@ end
 image.set_pixel(sheet, 1, 1, #112233)
 image.set_pixel(sheet, 1, 3, #ddccbb)
 image.set_pixel(sheet, 8, 3, #11aaee)
+image.save(sheet, "glyphs.png")
+try
+    free(font.create("glyphs.png", "i .🚀", spacing = 1025))
+    assert(false)
+catch message
+    assert(message == "font.create: invalid glyph order or texture font spacing", message)
+end
+fs.remove("glyphs.png")
 bitmap := font.from_image(sheet, "i .🚀", spacing = 0, line_spacing = 1)
 defer free(bitmap)
 assert(font.measure("i .🚀i", vec2(0, 0), bitmap) == vec2(10, 4))

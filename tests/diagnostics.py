@@ -33,6 +33,7 @@ with tempfile.TemporaryDirectory() as folder:
     # asset, including the virtual path for an archive member.
     for loader, name, reason in (
         ("image.load", "森.png", "invalid or unsupported PNG, JPEG, BMP, WebP, or SVG image"),
+        ("font.create", "表.png", "invalid or unsupported PNG, JPEG, BMP, WebP, or SVG image"),
         ("font.load", "字.ttf", "invalid font face or missing Unicode character map"),
     ):
         fixture(root, name, b"broken")
@@ -49,7 +50,8 @@ mount := archive.mount(pack, "庭")
 free(pack)
 """
                 asset = "庭/" + name
-            call = f'free({loader}("{asset}"))'
+            extra = ', "A"' if loader == "font.create" else ""
+            call = f'free({loader}("{asset}"{extra}))'
             entry = fixture(root, "load.bl", setup + f"""try
     {call}
 catch message
@@ -58,7 +60,7 @@ end
 {call}
 """)
             caught, [event] = run(entry)
-            assert event["code"] == "BL5001" and event["nativeOperation"] == "load", event
+            assert event["code"] == "BL5001" and event["nativeOperation"] == loader.split(".")[1], event
             assert event["location"]["start"]["line"] == setup.count("\n") + 6, event
             assert caught.strip() == event["message"], event
             assert event["message"].startswith(f"{loader} '") and event["message"].endswith(f"{asset}': {reason}"), event
