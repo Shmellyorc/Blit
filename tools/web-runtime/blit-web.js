@@ -5,6 +5,7 @@ const status = document.getElementById("status");
 
 let player;
 let storageMessage = "";
+let storageClosed;
 let lastError = "";
 
 function stop(message) {
@@ -45,6 +46,27 @@ async function lockStorage(id) {
     });
 }
 
+// Emscripten calls IDBFS.quit before onExit. Keep the connection open
+// through the last queued write, including a second batch during a sync.
+function closeAfterWrites(idbfs, mount) {
+    const quit = idbfs.quit.bind(idbfs);
+    idbfs.quit = () => {
+        if (!mount.idbPersistState) {
+            quit();
+            return;
+        }
+        storageClosed = new Promise(resolve => {
+            idbfs.onAutoPersistStateChanged = active => {
+                if (!active) {
+                    idbfs.onAutoPersistStateChanged = null;
+                    quit();
+                    resolve();
+                }
+            };
+        });
+    };
+}
+
 async function openStorage(player, game) {
     const id = game.id;
     if (typeof id !== "string" || !/^[a-z0-9.-]{1,96}$/.test(id) || id === "." || id === "..") {
@@ -58,9 +80,10 @@ async function openStorage(player, game) {
     try {
         release = await lockStorage(id);
         if (release) {
-            fs.mount(player.IDBFS, {autoPersist: true}, directory);
+            const root = fs.mount(player.IDBFS, {autoPersist: true}, directory);
             mounted = true;
             await new Promise((resolve, reject) => fs.syncfs(true, error => error ? reject(error) : resolve()));
+            closeAfterWrites(player.IDBFS, root.mount);
             window.addEventListener("pagehide", event => {
                 if (!event.persisted) {
                     release();
@@ -115,7 +138,10 @@ try {
                 console.error(text);
             },
             onAbort: reason => stop(lastError || `The game stopped unexpectedly. ${reason}`),
-            onExit: code => stop(lastError || (code ? `The game exited with status ${code}.` : "Game ended.")),
+            onExit: async code => {
+                await storageClosed;
+                stop(lastError || (code ? `The game exited with status ${code}.` : "Game ended."));
+            },
         })).catch(async error => {
             const config = await gameConfig.catch(() => null);
             // A minimal module with one i64 memory, minimum one page.

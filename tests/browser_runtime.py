@@ -42,6 +42,7 @@ fn enter()
     assert(system.has_feature("web"))
     if fs.exists("state.txt") then
         assert(fs.read_text("state.txt") == "saved")
+        assert(fs.read_text("last-frame.txt") == "finished")
         print("save restored")
     else
         fs.write_text("state.txt", "saved")
@@ -163,6 +164,7 @@ fn exit()
     free(texture)
     free(density)
     free(target)
+    fs.write_text("last-frame.txt", "finished")
     print("browser runtime verified")
 end
 """
@@ -344,9 +346,9 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                             errors.append(message.text)
 
                     page.on("console", console)
+                    page.goto(url)
                     for save in ("save written", "save restored"):
                         messages.clear()
-                        page.goto(url)
                         expect(page.get_by_role("button", name="Play")).to_be_enabled(timeout=20000)
                         with page.expect_console_message(
                             lambda message: "browser drawing" in message.text or "error[BL" in message.text
@@ -378,8 +380,18 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                             expect(page.locator("#blit-canvas")).to_have_attribute("width", "720")
                             expect(page.locator("#blit-canvas")).to_have_attribute("height", "600")
                         page.locator("#blit-canvas").focus()
-                        page.keyboard.press("Escape")
-                        expect(page.get_by_role("status")).to_have_text("Game ended.", timeout=20000)
+                        if save == "save written":
+                            # Reload at the first visible completion signal, without a polling grace period.
+                            page.locator("#status").evaluate("""status => {
+                                new MutationObserver(() => {
+                                    if (status.textContent === "Game ended.") location.reload();
+                                }).observe(status, {childList: true});
+                            }""")
+                            with page.expect_event("load", timeout=20000):
+                                page.keyboard.press("Escape")
+                        else:
+                            page.keyboard.press("Escape")
+                            expect(page.get_by_role("status")).to_have_text("Game ended.", timeout=20000)
                         assert save in messages, messages
                         assert "browser runtime verified" in messages, messages
                         assert "default parameters verified" in messages, messages

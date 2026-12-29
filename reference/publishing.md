@@ -339,7 +339,8 @@ The browser drives the same `enter`, `fixed_update`, `update`, `draw`
 and `exit` callbacks. The browser may pause frames in a background tab.
 Games can save during play through the virtual filesystem. Saves use IndexedDB
 when allowed by the site and browser and belong to the project ID on that
-origin. A tab or browser shutdown can interrupt writes and skip `exit`.
+origin. On a normal exit, the player waits for pending save writes before
+showing “Game ended.” Closing the tab or browser can interrupt writes and skip `exit`.
 Reserve the exit callback for cleanup after a normal game exit.
 
 The `web` feature tag is available in browser packages. Use `http` and
