@@ -128,6 +128,22 @@ int main(int argc, char **argv)
     CHECK(!input_gamepad_rumble(input, first, 0.5, 0.25, 0.15));
     CHECK(motor.calls && motor.low == 32768 && motor.high == 16384);
 
+    CHECK(!input_gamepad_rumble(input, first, 0.5, 0.25, 0));
+    CHECK(!motor.low && !motor.high);
+    CHECK(!input_gamepad_rumble(input, first, 1, 1, 60));
+    CHECK(motor.low == UINT16_MAX && motor.high == UINT16_MAX);
+    CHECK(input_gamepad_rumble(input, first, 0, 0, -1));
+    CHECK(input_gamepad_rumble(input, first, 0, 0, NAN));
+    CHECK(input_gamepad_rumble(input, first, 0, 0, INFINITY));
+    CHECK(input_gamepad_rumble(input, first, 0, 0, 60.001));
+    CHECK(input_gamepad_rumble(input, first, -1, 0, 0));
+    CHECK(motor.low == UINT16_MAX && motor.high == UINT16_MAX);
+    CHECK(!input_gamepad_rumble(input, first, 0.5, 0.25, 0.0001));
+    CHECK(motor.low == 32768 && motor.high == 16384);
+    SDL_Delay(10);
+    SDL_UpdateGamepads();
+    CHECK(!motor.low && !motor.high);
+
     // A slow sweep can cross the prompt threshold without a single large event.
     SDL_Event ramp = {.gaxis = {.type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .which = second,
                                  .axis = SDL_GAMEPAD_AXIS_LEFTX}};

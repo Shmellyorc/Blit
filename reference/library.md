@@ -1253,7 +1253,7 @@ whose family is unavailable.
 | `input.gamepad_assign(gamepad, player)`, `input.gamepad_info(gamepad)` | Assign a device to player 1 through 32 or pass zero to unassign it. The owned info dictionary contains `name`, `type` (an `input.gamepad_type`), `player` and `rumble`. |
 | `input.gamepad_label(gamepad, button)` | Returns a button prompt label, such as `"A"` or `"Cross"`, for the controller. |
 | `input.device()`, `input.device_gamepad()` | Report the latest meaningful input device as `input.device_type.KEYBOARD_MOUSE` or `input.device_type.GAMEPAD`, and its gamepad ID or nil. A gradual stick or trigger movement can switch prompts. Small fluctuations around a held position leave them unchanged. |
-| `input.gamepad_rumble(gamepad, low, high, seconds = 0.2)` | Drives supported low- and high-frequency motors at strengths from 0 through 1. Duration is at most 60 seconds. |
+| `input.gamepad_rumble(gamepad, low, high, seconds = 0.2)` | Drives supported low- and high-frequency motors at strengths from 0 through 1. Zero seconds stops both motors. Positive durations up to 60 seconds round to the nearest millisecond, with a minimum of one millisecond. |
 
 Gamepad edges and connection changes use the same fixed-update consumption
 rules as keyboard edges. Deadzones are at least zero and strictly below one.

@@ -480,6 +480,7 @@ input.axis Gamepad axis to read.
 input.axis_threshold How far to move an axis to capture it.
 input.caret Text cursor position.
 input.down Action for moving down.
+input.gamepad_rumble.seconds Zero stops both motors. Positive durations up to 60 seconds round to the nearest millisecond, with a one-millisecond minimum.
 input.high Strength of the high-frequency rumble motor.
 input.hotspot Point on the cursor image used for clicks.
 input.key Keyboard key to test.

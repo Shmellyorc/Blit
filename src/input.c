@@ -1261,7 +1261,13 @@ const char *input_gamepad_rumble(Input *input, int64_t id, double low, double hi
     }
     Uint16 low_strength = (Uint16)lround(low * 65535);
     Uint16 high_strength = (Uint16)lround(high * 65535);
+    // SDL gives a nonzero motor request with zero milliseconds no expiry.
     Uint32 duration = (Uint32)lround(seconds * 1000);
+    if (seconds == 0) {
+        low_strength = high_strength = 0;
+    } else if (!duration) {
+        duration = 1;
+    }
     return SDL_RumbleGamepad(pad->handle, low_strength, high_strength, duration) ? NULL : SDL_GetError();
 }
 

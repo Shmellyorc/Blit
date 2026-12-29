@@ -202,6 +202,29 @@ print(count(pads))
 free(pads)
 ```
 
+### Stop vibration when a round ends
+
+A hit can trigger a short pulse. To cancel an active pulse on the same
+controller, pass zero seconds. This stops both motors even with nonzero
+strengths. Earlier versions could request vibration without an expiry
+when the duration rounded to zero.
+
+```blit
+import input
+
+fn hit(pad)
+    input.gamepad_rumble(pad, 0.75, 0.25, seconds = 0.15)
+end
+
+fn end_round(pad)
+    input.gamepad_rumble(pad, 0, 0, seconds = 0)
+end
+```
+
+Use a connected controller that reports rumble support. Positive durations
+round to the nearest millisecond with a minimum of one millisecond.
+The controller and polling rate determine when you feel the pulse.
+
 ### Show the active controller button
 
 Hold Space or the bottom face button to open the hatch. Moving a stick
