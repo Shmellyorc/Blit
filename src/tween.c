@@ -69,7 +69,18 @@ static double mix_decimal(long double from, long double to, double ratio)
     // Back and Elastic can overshoot. Leave headroom for both weighted
     // terms even where long double has the same exponent range as double.
     if (fabsl(from) > DBL_MAX / 4 || fabsl(to) > DBL_MAX / 4) {
-        long double scaled = mix(from / 4, to / 4, ratio);
+        from /= 4;
+        to /= 4;
+        // Starting at the nearer endpoint preserves small changes between
+        // large same-sign numbers, including a constant at the limit.
+        long double scaled;
+        if (signbit(from) != signbit(to)) {
+            scaled = mix(from, to, ratio);
+        } else if (ratio <= 0.5) {
+            scaled = from + (to - from) * ratio;
+        } else {
+            scaled = to + (from - to) * (1.0L - ratio);
+        }
         if (scaled > DBL_MAX / 4) return DBL_MAX;
         if (scaled < -DBL_MAX / 4) return -DBL_MAX;
         return (double)(scaled * 4);

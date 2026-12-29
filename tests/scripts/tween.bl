@@ -340,6 +340,16 @@ fn check_large_samples()
     free(stable)
     free(nearby)
 
+    constant := [limit]
+    still := tween.property(constant, 0, limit, 1, ease = easing.curve.IN_BACK, automatic = false)
+    tween.play(still)
+    for i in 64 then
+        tween.update(still, 0.015625)
+        assert(constant[0] == limit)
+    end
+    free(still)
+    free(constant)
+
     big := -1.7e308
     state := await tween.value(big, 1.7e308, 0.25, ease = easing.curve.OUT_ELASTIC)
     assert(state == tween.state.FINISHED and big == 1.7e308)
