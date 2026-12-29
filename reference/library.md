@@ -1894,12 +1894,12 @@ The word `end` remains reserved outside argument labels.
 | `pathfinding.block_many(grid, cells, blocked = true)` | Set or clear obstacles in a cell array or an integral rectangle. Terrain weights are retained. |
 | `pathfinding.set_weight(grid, cell, weight)`, `pathfinding.weight(grid, cell)` | Set or read a destination cell's terrain cost. Default 1. Valid weights run from 0.000001 through 1,000,000. |
 | `pathfinding.set_weights(grid, cells, weights)` | Apply one weight to a cell array or integral rectangle. For a cell array, pass a parallel weight array to give each cell its own cost. Obstacles are retained. |
-| `pathfinding.find(grid, start, end, smooth = false) -> array[vec2]` | Runs A* and returns an owned array. A route includes both endpoints. A blocked endpoint or unreachable destination gives an empty array. |
-| `pathfinding.find_into(grid, start, end, output, smooth = false) -> bool` | Reuse an existing array of `vec2` or `any`. Replace its contents with the path and return `true`, or clear it and return `false` if no route exists. Invalid input leaves the output intact. |
-| `pathfinding.next_step(grid, start, end)` | Return one adjacent `vec2` cell on a cheapest route, the same cell when already at an open destination, or `nil` for blocked endpoints or no route. The value needs no `free`. |
+| `pathfinding.find(grid, start, end, smooth = false, radius = 0) -> array[vec2]` | Runs A* and returns an owned array. A route includes both endpoints. A blocked endpoint or unreachable destination gives an empty array. |
+| `pathfinding.find_into(grid, start, end, output, smooth = false, radius = 0) -> bool` | Reuse an existing array of `vec2` or `any`. Replace its contents with the path and return `true`, or clear it and return `false` if no route exists. Invalid input leaves the output intact. |
+| `pathfinding.next_step(grid, start, end, radius = 0)` | Return one adjacent `vec2` cell on a cheapest route, the same cell when already at an open destination, or `nil` for blocked endpoints or no route. The value needs no `free`. |
 | `pathfinding.line_clear(grid, start, end, radius = 0) -> bool` | Check the entire straight path of a point or disc between two local positions, including both endpoints. |
-| `pathfinding.cost(grid, start, end)` | Returns the total route cost, or `nil` if no route exists. |
-| `pathfinding.reachable(grid, start, max_cost) -> array[vec2]` | Returns every cell within a finite, nonnegative movement budget, in ascending route cost. The start is included at zero cost when open. A blocked start gives an empty array. |
+| `pathfinding.cost(grid, start, end, radius = 0)` | Returns the total route cost, or `nil` if no route exists. |
+| `pathfinding.reachable(grid, start, max_cost, radius = 0) -> array[vec2]` | Returns every cell within a finite, nonnegative movement budget, in ascending route cost. The start is included at zero cost when open. A blocked start gives an empty array. |
 
 Cardinal moves cost the destination weight. Diagonal moves cost the
 destination weight times √2. Starting in an open cell and routing to the
@@ -1927,7 +1927,7 @@ free(board)
 print(cell)
 ```
 
-Group calls by goal. Editing terrain, searching for a different goal or
+Group calls by goal and radius. Editing terrain, changing either value or
 using the workspace for another search discards the saved search.
 For an isolated trip across open ground or frequently alternating goals,
 `find_into` can be faster. Equal-cost paths can differ between the two
@@ -1953,6 +1953,39 @@ off center, visit the first center before following the route and move
 from the last center to the exact destination. Skipping the first center
 can cut through a blocked neighbor. A character with a physical radius
 also needs clearance around walls.
+
+### Plan for character size
+
+Pass the same `radius` in cells to `find`, `find_into`, `cost`, `reachable`
+and `next_step`. A positive radius requires room for the entire disc along
+each step and each smoothed shortcut. Touching a blocked square or the
+outside boundary blocks movement. Even a grid that allows cutting corners
+cannot squeeze a disc through a blocked corner. Zero keeps the grid's
+original movement and corner rules. Negative or nonfinite radii raise errors.
+
+```blit
+import pathfinding as nav
+
+board := nav.grid(7, 5)
+nav.block_many(board, rect(3, 0, 1, 5))
+nav.block(board, vec2(3, 2), false)
+a := vec2(1, 2)
+b := vec2(5, 2)
+assert(nav.cost(board, a, b, radius = 0.3) == 4)
+assert(nav.next_step(board, a, b, radius = 0.6) == nil)
+nav.block_many(board, rect(3, 1, 1, 3), false)
+route := nav.find(board, a, b, smooth = true, radius = 0.6)
+assert(count(route) == 2)
+free(route)
+free(board)
+```
+
+Cells without enough space behave like blocked cells for that search,
+including the start and destination. `blocked` still reports the underlying
+terrain. Costs use the center cell's weight. A result of no route means
+no legal path through cell centers. An off-center gap might still fit.
+Check the connections to exact positions with `line_clear`. For square
+16-pixel tiles, a 10-pixel radius is `10 / 16` cells.
 
 ### Check a straight move
 

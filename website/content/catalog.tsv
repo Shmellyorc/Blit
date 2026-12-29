@@ -747,14 +747,14 @@ pathfinding	block	function	void	grid : path_grid	cell : vec2	?blocked : bool
 pathfinding	blocked	function	bool	grid : path_grid	cell : vec2
 pathfinding	set_weight	function	void	grid : path_grid	cell : vec2	weight : float
 pathfinding	weight	function	float	grid : path_grid	cell : vec2
-pathfinding	find	function	array	grid : path_grid	start : vec2	end : vec2	?smooth : bool
-pathfinding	cost	function	any	grid : path_grid	start : vec2	end : vec2
+pathfinding	find	function	array	grid : path_grid	start : vec2	end : vec2	?smooth : bool	?radius : float
+pathfinding	cost	function	any	grid : path_grid	start : vec2	end : vec2	?radius : float
 pathfinding	origin	function	vec2	grid : path_grid
 pathfinding	block_many	function	void	grid : path_grid	cells : any	?blocked : bool
 pathfinding	set_weights	function	void	grid : path_grid	cells : any	weights : any
-pathfinding	find_into	function	bool	grid : path_grid	start : vec2	end : vec2	output : array	?smooth : bool
-pathfinding	reachable	function	array	grid : path_grid	start : vec2	max_cost : float
-pathfinding	next_step	function	any	grid : path_grid	start : vec2	end : vec2
+pathfinding	find_into	function	bool	grid : path_grid	start : vec2	end : vec2	output : array	?smooth : bool	?radius : float
+pathfinding	reachable	function	array	grid : path_grid	start : vec2	max_cost : float	?radius : float
+pathfinding	next_step	function	any	grid : path_grid	start : vec2	end : vec2	?radius : float
 pathfinding	line_clear	function	bool	grid : path_grid	start : vec2	end : vec2	?radius : float
 particles	create	function	particle_emitter	?capacity : int	?position : vec2	?seed : int	?automatic : bool	?unscaled : bool	?local : bool
 particles	shape	function	void	emitter : particle_emitter	shape : particle_shape	?area : any

@@ -20,7 +20,11 @@ time.timer Create an owned stopped timer. Repeat and unscaled both default to fa
 time.start Start or restart a timer, optionally replacing its duration in seconds.
 time.stop Cancel the current timer wait.
 time.repeat Enable or disable restarting on completion. Repeating timers need a positive duration.
-pathfinding.next_step Return one cell toward a shared destination, the current cell at the goal, or nil if unreachable.
+pathfinding.find Return an owned array of cells on a cheapest route. Set radius in cells to plan for a disc.
+pathfinding.find_into Reuse an output array for a route. An unreachable goal clears the array and returns false.
+pathfinding.cost Return the cheapest grid cost for this radius, or nil if unreachable.
+pathfinding.reachable Return an owned array of cells within budget that the character can reach at this radius.
+pathfinding.next_step Return one cell toward a shared destination, the current cell at the goal, or nil if unreachable. Group calls by goal and radius.
 pathfinding.line_clear Check a straight move between fractional cell positions. A point or disc must clear blocked cells and the grid boundary.
 geometry.point_in_rect Test a point against rectangle bounds.
 geometry.point_in_circle Test whether the point lies inside the circle defined by center and radius.

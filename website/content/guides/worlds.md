@@ -631,14 +631,15 @@ In a game, handle an empty route before indexing it. Test each proposed
 move from the actual position, especially after a door closes. A disc
 that touches a wall or the grid boundary fails the check. If a shortcut
 fails, try a closer waypoint. If no step fits, stop or plan a wider route.
-Grid searches still use cell centers and take no character radius.
+Pass the same radius to the grid search to plan around narrow gaps.
 
 ### Steer a boat through an open gate
 
-A boat has to reach a dock on the other side of a sea wall. Try the
-direct crossing first. If the wall gets in the way, ask for the full
-cell route and test up to eight upcoming stops at a time. Keep the
-farthest stop the boat can safely reach in one straight move.
+A ferry has to reach a dock on the other side of a sea wall. A skiff
+fits through the nearest gate. The ferry needs a wider passage. Try
+the direct crossing first, then plan a detour with the same radius.
+Use cell centers for the search and check the connections to the
+boat’s exact position and the dock.
 
 ```blit
 import pathfinding as nav
@@ -657,43 +658,33 @@ fn plan(board : path_grid, start : vec2, goal : vec2, radius : float) -> array[v
     if not nav.line_clear(board, start, start, radius) or not nav.line_clear(board, goal, goal, radius) then
         return moves
     end
-    route := nav.find(board, cell(start), cell(goal))
+    route := nav.find(board, cell(start), cell(goal), smooth = true, radius = radius)
     defer free(route)
     if count(route) == 0 then return moves end
-    if route[count(route) - 1] != goal then add(route, goal) end
-    position := start
-    first := 0
-    for first < count(route) then
-        last := first + 8
-        if last > count(route) then last = count(route) end
-        chosen := -1
-        for i in reverse first..last then
-            if nav.line_clear(board, position, route[i], radius) then
-                chosen = i
-                break
-            end
-        end
-        if chosen < 0 then
-            clear(moves)
-            break
-        end
-        position = route[chosen]
-        add(moves, position)
-        first = chosen + 1
+    if not nav.line_clear(board, start, route[0], radius) then return moves end
+    last := route[count(route) - 1]
+    if not nav.line_clear(board, last, goal, radius) then return moves end
+    for point in route then
+        if point != start then add(moves, point) end
     end
+    if last != goal then add(moves, goal) end
     return moves
 end
 
-board := nav.grid(9, 6, diagonals = true)
-nav.block_many(board, rect(4, 0, 1, 6))
-start := vec2(0.25, 0.125)
-goal := vec2(7.75, 1.25)
-radius := 0.3
+board := nav.grid(10, 9, diagonals = true)
+nav.block_many(board, rect(4, 0, 1, 9))
+nav.block(board, vec2(4, 2), false)
+start := vec2(1.25, 2.125)
+goal := vec2(7.75, 2.125)
+radius := 0.65
+skiff := plan(board, start, goal, 0.3)
+assert(count(skiff) == 1)
+free(skiff)
 moves := plan(board, start, goal, radius)
 assert(count(moves) == 0)
 free(moves)
 
-nav.block(board, vec2(4, 4), false)
+nav.block_many(board, rect(4, 5, 1, 3), false)
 moves = plan(board, start, goal, radius)
 assert(count(moves) > 1)
 position := start
@@ -707,15 +698,16 @@ free(moves)
 free(board)
 ```
 
-With the gate shut, the empty array tells the boat to wait. Once it opens,
-the boat heads for (3, 4), passes through the gate to (5, 4) and sails
-to the exact dock position. The caller owns the list of stops. The helper
-releases its temporary cell route on return.
+With only the small gate open, the empty array tells the ferry to wait.
+Once the wider passage opens, the ferry can sail around to the dock.
+The caller owns the list of stops. The helper releases its temporary
+cell route on return.
 
-This example assumes equal travel costs, free movement, strict corners and
-a boat narrower than one cell. A wider boat may need a different route
-even when the center of a cell is reachable. If the gate can close while
-the boat is moving, check the next leg again before sailing.
+The direct shortcut assumes uniform costs and free movement. For a game
+with expensive terrain, follow the planned route to respect the weights.
+If a gate can close while the boat is moving, recheck the next leg before
+sailing. The grid searches cell centers. A boat near a wall may need a
+different nearby center to join a route.
 
 ## Geometry
 
