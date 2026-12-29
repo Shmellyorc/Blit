@@ -2642,7 +2642,7 @@ original raw and JSON packet kinds.
 | `tcp.listen(port = 0, address = "127.0.0.1", backlog = 16)` | Opens an owned TCP listener. |
 | `tcp.connect(address, port, timeout = 5)` | Resolves the host and starts a nonblocking connection. Timeout is in seconds and applies after name resolution. |
 | `tcp.accept(socket)`, `tcp.status(socket)` | Returns an owned accepted socket or nil when no connection is queued. Status returns `tcp.state.CONNECTING` or `tcp.state.CONNECTED`. A failed or expired connection raises an error. |
-| `tcp.send(socket, data)` | Writes as much of a string or packed byte array as the socket can accept. Returns the byte count, which can be zero or shorter than the payload. |
+| `tcp.send(socket, data)` | Accepts a string or packed byte array of at most 1 MiB per call. Returns the byte count, which can be zero or shorter than the payload. |
 | `tcp.receive(socket, limit = 4096)` | Returns owned packed bytes or nil when no input is available. An empty array means orderly end of the peer's output. A read is limited to 1 MiB. |
 | `tcp.shutdown(socket, reading = false, writing = true)` | Shuts down either or both halves of a connected stream. |
 | `udp.bind(port = 0, address = "127.0.0.1")` | Binds an owned UDP socket. |
@@ -2662,15 +2662,17 @@ retains the first `limit` bytes. Polling code can initialize a variable as
 Keep a named buffer when you need to retry a transfer. A TCP send can
 accept part of a packet or return zero. Remember the number of bytes
 accepted and retry only the remaining suffix on a later update. This
-helper sends once and leaves the caller's packet intact.
+helper sends at most 1 MiB and leaves the caller's packet intact.
 
 ```blit
 import tcp
 
 fn send_more(connection : socket_handle, packet : array[byte], sent : int) -> int
     if sent == count(packet) then return sent end
-    if sent == 0 then return tcp.send(connection, packet) end
-    tail := packet.slice(sent, count(packet) - sent)
+    length := count(packet) - sent
+    if sent == 0 and length <= 1048576 then return tcp.send(connection, packet) end
+    if length > 1048576 then length = 1048576 end
+    tail := packet.slice(sent, length)
     defer free(tail)
     return sent + tcp.send(connection, tail)
 end
