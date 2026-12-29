@@ -1276,8 +1276,7 @@ The default window accepts only the current input poll, including every
 catch-up step in the same frame. A positive window includes its deadline.
 Age advances at each poll in unscaled seconds, even when game time is paused.
 Replays use recorded intervals. The window must be nonnegative and fit
-the nanosecond clock. As with timers, the runtime multiplies the supplied
-number by one billion and rounds up to whole nanoseconds.
+the nanosecond clock. The window uses the same [duration rounding](#time) as a timer.
 A press while airborne can expire before the next
 fixed step, so check in a contact callback if the landing itself matters.
 
@@ -3655,6 +3654,29 @@ end)
 ## Time
 
 `import time`
+
+The game clock converts durations in seconds to whole nanoseconds.
+If a whole nanosecond count converts back to the supplied seconds,
+Blit uses that count. Otherwise it rounds a fractional nanosecond up.
+Very long durations are limited by floating-point precision. Beyond
+about 97 days adjacent nanoseconds can have the same value in seconds.
+
+In 0.4 a rounding correction can shift a deadline by one nanosecond.
+For example, `0.067` now gives exactly 67,000,000 nanoseconds. A
+67 ms frame followed by a 33 ms frame repeats at 100 ms, just as
+it does in Tiled. The same conversion applies to waits, timers,
+input windows, sprite and tile animations, tweens and RPC timeouts.
+A deadline can still fall between updates.
+
+```blit
+import time
+
+pulse := time.timer(0.067)
+assert(pulse.duration == 0.067)
+time.start(pulse)
+await pulse.finished
+free(pulse)
+```
 
 `await time.wait(seconds, unscaled = false)` suspends for the supplied nonnegative duration on the scaled game clock. Pass `unscaled = true` to use the monotonic scheduler clock. A zero wait yields even while the game clock is paused. `await time.frame` or `await time.frame()` waits one unscaled headless frame, about 1/60 second. Both operations return no value.
 

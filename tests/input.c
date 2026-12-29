@@ -3,6 +3,7 @@
 #include <SDL3/SDL_main.h>
 #include <limits.h>
 
+#include "game_clock.h"
 #include "input.h"
 #include "input_trace.h"
 
@@ -70,6 +71,19 @@ static int buffered_actions(void)
     input_set_poll_time(input, 84000000);
     CHECK(!input_consume_press(input, jump, 79999999, &used) && !used);
     CHECK(!input_consume_press(input, jump, 80000000, &used) && used);
+
+    uint64_t window;
+    CHECK(game_clock_duration(0.067, &window));
+    input_begin_frame(input);
+    CHECK(!input_handle_event(input, window_id, &down));
+    CHECK(!input_handle_event(input, window_id, &up));
+    input_set_poll_time(input, 90000000);
+    input_begin_frame(input);
+    input_set_poll_time(input, 157000000);
+    CHECK(!input_consume_press(input, jump, window, &used) && used);
+    input_begin_frame(input);
+    input_set_poll_time(input, 157000001);
+    CHECK(!input_consume_press(input, menu, window, &used) && !used);
 
     // Reconfiguration while held must not queue a press.
     CHECK(!input_handle_event(input, window_id, &down));

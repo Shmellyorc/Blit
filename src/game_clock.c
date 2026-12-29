@@ -64,10 +64,18 @@ bool game_clock_deadline(const GameClock *clock, bool scaled, long double target
 
 bool game_clock_duration(double seconds, uint64_t *nanoseconds)
 {
-    double nanos = ceil(seconds * 1.0e9);
-    if (!isfinite(nanos) || seconds < 0.0 || nanos >= 0x1p64) {
+    double nanos = seconds * 1.0e9;
+    if (!(nanos >= 0 && nanos < 0x1p64)) {
         return false;
     }
-    *nanoseconds = (uint64_t)nanos;
+    if (nanos < 0x1p53) {
+        // Multiplication can put 0.067 just above 67000000, or round a
+        // fraction down to an integer. Compare in the original units.
+        int64_t whole = (int64_t)nanos;
+        *nanoseconds = (uint64_t)whole + (seconds > (double)whole / 1.0e9);
+    } else {
+        // At this magnitude the product already has whole nanosecond spacing.
+        *nanoseconds = (uint64_t)nanos;
+    }
     return true;
 }

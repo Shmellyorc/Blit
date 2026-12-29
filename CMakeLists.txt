@@ -628,6 +628,11 @@ if(BUILD_TESTING)
     blit_c17(blit_heap_tests)
     add_test(NAME heap COMMAND blit_heap_tests)
 
+    add_executable(blit_game_clock_tests tests/game_clock.c)
+    target_link_libraries(blit_game_clock_tests PRIVATE blit_language)
+    blit_c17(blit_game_clock_tests)
+    add_test(NAME game_clock COMMAND blit_game_clock_tests)
+
     add_executable(blit_viewport_tests tests/viewport.c)
     target_link_libraries(blit_viewport_tests PRIVATE blit_language)
     blit_c17(blit_viewport_tests)

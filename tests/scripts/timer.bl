@@ -1,5 +1,16 @@
 import time
 
+boundary := time.timer(0.067)
+assert(boundary.duration == 0.067)
+time.start(boundary)
+await time.wait(0.060)
+assert(boundary.running)
+await time.wait(0.007)
+assert(not boundary.running)
+free(boundary)
+await time.wait(0.067, unscaled = true)
+assert(time.unscaled_delta() == 0.067)
+
 zero : timer = time.timer(0)
 assert(type(zero) == "timer" and not zero.running and type(zero.finished) == "signal")
 time.start(zero)
