@@ -319,6 +319,38 @@ void preload_service_destroy(PreloadService *service)
     free(service);
 }
 
+// Caller holds the service lock on native targets. A canceled read may
+// still be finishing, but the next batch can already use the pending slot.
+static bool service_busy(const PreloadService *service)
+{
+    PreloadBatch *batch = service->pending;
+#ifndef __EMSCRIPTEN__
+    if (!batch) {
+        batch = service->running;
+    }
+#endif
+    if (!batch || SDL_GetAtomicInt(&batch->canceled)) {
+        return false;
+    }
+    PreloadProgress progress = preload_progress(batch);
+    return progress.completed != progress.total;
+}
+
+bool preload_busy(PreloadService *service)
+{
+    if (!service) {
+        return false;
+    }
+#ifdef __EMSCRIPTEN__
+    return service_busy(service);
+#else
+    SDL_LockMutex(service->lock);
+    bool busy = service_busy(service);
+    SDL_UnlockMutex(service->lock);
+    return busy;
+#endif
+}
+
 const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synchronous)
 {
     if (synchronous || !batch->progress.total) {
@@ -356,15 +388,9 @@ const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synch
     return NULL;
 #else
     SDL_LockMutex(service->lock);
-    // The worker owns a claimed batch until its current read finishes.
-    // An unclaimed canceled request still belongs to the pending slot.
-    PreloadBatch *previous = service->pending ? service->pending : service->running;
-    if (previous && !SDL_GetAtomicInt(&previous->canceled)) {
-        PreloadProgress progress = preload_progress(previous);
-        if (progress.completed != progress.total) {
-            SDL_UnlockMutex(service->lock);
-            return "another asset preload batch is still running";
-        }
+    if (service_busy(service)) {
+        SDL_UnlockMutex(service->lock);
+        return "another asset preload batch is still running";
     }
     PreloadBatch *discarded = service->pending;
     SDL_AtomicIncRef(&batch->references);

@@ -2616,6 +2616,13 @@ handle see the update. Existing image copies and slices keep their pixels.
 Other sound handles and voices already playing keep their original audio.
 Streaming still follows the usual rules for streamed sounds.
 
+Game preloads take priority over development hot reload. You can submit
+`resource.preload()` during a watched file update. The worker finishes any
+active read before starting the game batch. Frequent batches can delay
+hot reload. When the loader is available again, Blit checks the latest
+edits for assets that are still watched. The limit of one running game
+batch is unchanged.
+
 `resource.info(asset)` includes `reload_state`, `reloads` and
 `reload_error` for a watched asset. In 0.4 the error string identifies the
 watched file before the reason. A missing or invalid file leaves the

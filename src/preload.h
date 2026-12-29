@@ -37,6 +37,7 @@ typedef struct {
 // Consumes pinned sources and optional diagnostic labels on success.
 const char *preload_create(PreloadSource *sources, size_t count, PreloadBatch **result);
 const char *preload_start(PreloadService **service, PreloadBatch *batch, bool synchronous);
+bool preload_busy(PreloadService *service);
 void preload_service_destroy(PreloadService *service);
 #ifdef __EMSCRIPTEN__
 void preload_browser_step(PreloadService *service);

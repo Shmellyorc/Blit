@@ -21,7 +21,7 @@ struct AssetWatch {
     char *path;
     SDL_PathInfo seen;
     char error[192];
-    bool available;
+    bool available, retry;
 };
 
 static bool watch_target(Heap *heap, Value target, WatchedAsset *asset)
@@ -112,7 +112,8 @@ bool asset_watch_info(const AssetWatches *watches, Value value, AssetWatchInfo *
         return false;
     }
     const AssetWatch *watch = watches->items + index;
-    *info = (AssetWatchInfo){watch->path, watch->error, watch->ticket == watches->pending_ticket, watch->reloads};
+    *info = (AssetWatchInfo){watch->path, watch->error, watch->retry || watch->ticket == watches->pending_ticket,
+                            watch->reloads};
     return true;
 }
 
@@ -215,9 +216,32 @@ static bool finish_watch_job(AssetWatches *watches, const Vfs *vfs, Heap *heap, 
     return true;
 }
 
+void asset_watch_defer(AssetWatches *watches)
+{
+    // A finished result can wait for the usual timestamp check. Cancel
+    // unfinished work without joining the worker or holding its read open.
+    if (preload_progress(watches->pending).completed) {
+        return;
+    }
+    for (size_t i = 0; i < watches->count; ++i) {
+        AssetWatch *watch = watches->items + i;
+        if (watch->ticket == watches->pending_ticket) {
+            watch->retry = true;
+            break;
+        }
+    }
+    discard_batch(watches);
+    watches->next_scan = 0;
+}
+
 void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCache *images, SoundCache *sounds,
                       PreloadService **worker, uint64_t now, bool synchronous)
 {
+    // Only the game thread submits batches. Leave edits on disk until
+    // the shared loader is free, then check the latest stamps.
+    if ((!watches->pending && now < watches->next_scan) || preload_busy(*worker)) {
+        return;
+    }
     if (watches->pending && !finish_watch_job(watches, vfs, heap, images, sounds)) {
         return;
     }
@@ -239,12 +263,14 @@ void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCa
         SDL_PathInfo current;
         VfsSource file = {0};
         const char *error = watch_file(vfs, watch->path, &current, &file);
+        bool retry = watch->retry;
+        watch->retry = false;
         if (error) {
             watch->available = false;
             update_error(watch, error);
             continue;
         }
-        if (watch->available && same_stamp(current, watch->seen)) {
+        if (!retry && watch->available && same_stamp(current, watch->seen)) {
             vfs_release_source(&file);
             continue;
         }

@@ -2141,6 +2141,9 @@ static bool native_preload(Vm *vm, const Frame *frame, const Slot *args, Value *
         preload_cancel(batch);
         return check_heap(vm, frame, span, status);
     }
+    if (total && vm->watches.pending) {
+        asset_watch_defer(&vm->watches);
+    }
     error = preload_start(&vm->preloads, batch, vm->options->virtual_time);
     if (error) {
         heap_free(&vm->heap, *result);

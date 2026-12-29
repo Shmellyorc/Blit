@@ -25,6 +25,7 @@ const char *asset_watch_add(AssetWatches *watches, const Vfs *vfs, Heap *heap, V
                             bool *file_error);
 bool asset_watch_remove(AssetWatches *watches, Value value);
 bool asset_watch_info(const AssetWatches *watches, Value value, AssetWatchInfo *info);
+void asset_watch_defer(AssetWatches *watches);
 void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCache *images, SoundCache *sounds,
                       PreloadService **worker, uint64_t now, bool synchronous);
 void asset_watches_destroy(AssetWatches *watches);

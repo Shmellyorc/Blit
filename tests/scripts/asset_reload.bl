@@ -105,6 +105,40 @@ free(same_size)
 free(start)
 free(next)
 
+// An editor refresh and a level load share a worker. Check both orders
+// without assuming which reads finish before the next statement.
+fn load_level(watch_first : bool)
+    fs.copy("same-size.bmp", "flag.bmp")
+    flag := image.load("flag.bmp")
+    resource.watch(flag, "flag.bmp")
+    if watch_first then
+        fs.copy("sheet.png", "flag.bmp")
+        input.poll()
+    end
+    level := resource.preload(["sheet.png", "absent.png"])
+    fs.copy("watched.png", "flag.bmp")
+    input.poll()
+    current := resource.info(flag)
+    assert(current.reload_error == nil)
+    free(current)
+    await wait_for(flag, "ready", 1)
+    assert(image.get_pixel(flag, 0, 0) == #112233)
+    progress := resource.info(level)
+    assert(progress.completed == 2 and progress.failed == 1)
+    free(progress)
+    sheet := resource.take_preloaded(level, 0)
+    assert(image.get_pixel(sheet, 1023, 1023) == #446688)
+    free(sheet)
+    free(level)
+    free(flag)
+end
+
+sheet := image.create(1024, 1024, #446688)
+image.save(sheet, "sheet.png")
+free(sheet)
+await load_level(true)
+await load_level(false)
+
 fs.copy("first.wav", "watched.wav")
 sound := audio.load("watched.wav")
 streamed := audio.stream("watched.wav")
