@@ -1730,24 +1730,11 @@ static const char *file_operation_module(NativeId operation)
     return "file";
 }
 
-// Keep the filename and leave room for the reason in the VM diagnostic.
-static Text diagnostic_path(Text path, size_t limit)
-{
-    if (path.length > limit) {
-        size_t start = path.length - limit;
-        while (start < path.length && ((unsigned char)path.data[start] & 0xc0) == 0x80) {
-            ++start;
-        }
-        return (Text){path.data + start, path.length - start};
-    }
-    return path;
-}
-
 static bool file_failure(Vm *vm, const Frame *frame, NativeId operation, const char *path, const char *message)
 {
     const char *module = file_operation_module(operation);
     if (path) {
-        Text name = diagnostic_path(text_from_cstr(path), 320);
+        Text name = path_diagnostic_suffix(text_from_cstr(path), 320);
         return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s '%s%s': %s",
                         module, natives[operation].name.data, name.data == path ? "" : "...", name.data, message);
     }
@@ -2087,7 +2074,7 @@ static bool prepare_preload_sources(Vm *vm, const Frame *frame, PreloadSource *s
         sources[i].error = vfs_pin_file(&vm->vfs, path, &sources[i].file);
         free(path);
         Text original = value_string_text(name);
-        Text label = diagnostic_path(original, 320);
+        Text label = path_diagnostic_suffix(original, 320);
         size_t prefix = original.length == label.length ? 0 : 3;
         sources[i].label = malloc(prefix + label.length + 1);
         if (!sources[i].label) {
@@ -2234,8 +2221,8 @@ static bool native_string_list(Vm *vm, const Frame *frame, const FileNames *name
 static bool move_failure(Vm *vm, const Frame *frame, Text from, Text to, int failure)
 {
     const char *reason = file_error_reason(&vm->vfs, NULL, failure);
-    Text a = diagnostic_path(from, 160);
-    Text b = diagnostic_path(to, 160);
+    Text a = path_diagnostic_suffix(from, 160);
+    Text b = path_diagnostic_suffix(to, 160);
     if (text_equal(a, b) && !text_equal(from, to)) {
         size_t shared = a.length;
         while (shared < from.length && shared < to.length &&
@@ -2245,9 +2232,9 @@ static bool move_failure(Vm *vm, const Frame *frame, Text from, Text to, int fai
         while (shared && ((unsigned char)from.data[from.length - shared] & 0xc0) == 0x80) {
             --shared;
         }
-        Text left = diagnostic_path((Text){from.data, from.length - shared}, 80);
-        Text right = diagnostic_path((Text){to.data, to.length - shared}, 80);
-        Text tail = diagnostic_path(a, 80);
+        Text left = path_diagnostic_suffix((Text){from.data, from.length - shared}, 80);
+        Text right = path_diagnostic_suffix((Text){to.data, to.length - shared}, 80);
+        Text tail = path_diagnostic_suffix(a, 80);
         return vm_error(vm, frame, active_span(frame), "BL5001", "fs.move '...%.*s...%s' to '...%.*s...%s': %s",
                         (int)left.length, left.data, tail.data, (int)right.length, right.data, tail.data, reason);
     }

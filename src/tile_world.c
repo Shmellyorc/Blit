@@ -343,7 +343,7 @@ static void destroy_patterns(TiledWorldPattern *patterns, size_t count)
     free(patterns);
 }
 
-static const char *compile_pattern(TileImport *io, Value entry, TiledWorldPattern *pattern)
+static const char *compile_pattern(TileImport *io, const char *path, Value entry, TiledWorldPattern *pattern)
 {
     Text expression = tile_json_text(io, entry, "regexp");
     int64_t x, y, mx, my, width, height;
@@ -364,8 +364,9 @@ static const char *compile_pattern(TileImport *io, Value entry, TiledWorldPatter
         if (pcre2_get_error_message(error, message, sizeof message) < 0) {
             return "invalid Tiled world filename pattern";
         }
-        snprintf(io->error, sizeof io->error, "invalid Tiled world pattern at byte %zu: %s", (size_t)offset, (char *)message);
-        return io->error;
+        char reason[240];
+        snprintf(reason, sizeof reason, "invalid Tiled world pattern at byte %zu: %s", (size_t)offset, (char *)message);
+        return tile_import_error(io, path, reason);
     }
     uint32_t captures = 0;
     pcre2_pattern_info(pattern->code, PCRE2_INFO_CAPTURECOUNT, &captures);
@@ -438,7 +439,7 @@ static const char *tiled_world_patterns(TileImport *io, TileWorld *world, Value 
     }
     const char *failure = NULL;
     for (size_t i = 0; i < count && !failure; ++i) {
-        failure = compile_pattern(io, tile_json_at(io, entries, i), &patterns[i]);
+        failure = compile_pattern(io, world->path, tile_json_at(io, entries, i), &patterns[i]);
     }
     FileNames files = {0};
     char *directory = NULL;
@@ -456,8 +457,9 @@ static const char *tiled_world_patterns(TileImport *io, TileWorld *world, Value 
     if (!failure) {
         int status = vfs_list(io->vfs, directory, &files);
         if (status) {
-            snprintf(io->error, sizeof io->error, "cannot list Tiled world directory: %s", strerror(status));
-            failure = io->error;
+            char reason[256];
+            snprintf(reason, sizeof reason, "cannot list Tiled world directory: %s", strerror(status));
+            failure = tile_import_error(io, world->path, reason);
         }
     }
     if (!failure) {
@@ -586,6 +588,7 @@ const char *tile_world_open(TileImport *io, Text path, TileWorld **result)
             } else {
                 failure = "expected an LDtk project or Tiled world file";
             }
+            failure = tile_import_error(io, world->path, failure);
             heap_free(io->heap, root);
         }
     }
@@ -720,25 +723,27 @@ const char *tile_world_details(TileImport *io, const TileWorld *world, size_t in
     *level = world->levels[index];
     *storage = (Value){0};
     Text file = world->format == TILE_IMPORT_TILED ? level->file : level->external;
+    char *path = NULL;
     if (file.length) {
-        char *path;
         const char *failure = tile_import_path(world->path, file, &path);
         if (failure) {
-            return failure;
+            return tile_import_error(io, world->path, failure);
         }
         if (world->format == TILE_IMPORT_TILED && tile_text_is(path_extension(path), "tmx")) {
             free(path);
-            return "Tiled world levels must reference maps exported as JSON";
+            return tile_import_error(io, world->path, "Tiled world levels must reference maps exported as JSON");
         }
         JsonProjection project = world->format == TILE_IMPORT_TILED ? tiled_header : ldtk_header;
         failure = tile_import_projected_json(io, path, project, NULL, storage);
-        free(path);
         if (failure) {
+            free(path);
             return failure;
         }
     }
     const char *failure = world->format == TILE_IMPORT_TILED ? tiled_details(io, *storage, level, properties) :
         ldtk_details(io, *storage, level, properties);
+    failure = tile_import_error(io, path ? path : world->path, failure);
+    free(path);
     if (failure && storage->kind == VALUE_DICT) {
         heap_free(io->heap, *storage);
         *storage = (Value){0};
@@ -856,18 +861,18 @@ const char *tile_world_load_level(TileImport *io, const TileWorld *world, size_t
         if (!failure) {
             failure = selected_ldtk_level(io, world, level, root) ?
                 tile_import_ldtk(io, world->path, root, (Text){0}, automatic, unscaled, result) :
-                "LDtk level no longer matches the catalog; reopen the world";
+                tile_import_error(io, world->path, "LDtk level no longer matches the catalog; reopen the world");
             heap_free(io->heap, root);
         }
     } else {
         char *path;
         failure = tile_import_path(world->path, level->file, &path);
         if (failure) {
-            return failure;
+            return tile_import_error(io, world->path, failure);
         }
         if (tile_text_is(path_extension(path), "tmx")) {
             free(path);
-            return "Tiled world levels must reference maps exported as JSON";
+            return tile_import_error(io, world->path, "Tiled world levels must reference maps exported as JSON");
         }
         failure = tile_import_json(io, path, &root);
         if (!failure) {

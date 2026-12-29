@@ -309,6 +309,7 @@ const TileLevelInfo *tilemap_level_info(const Tilemap *map)
 const char *tilemap_set_level_info(Tilemap *map, TileLevelInfo info)
 {
     if (!retain_metadata_text(map, &info.identifier) || !retain_metadata_text(map, &info.iid) ||
+        !retain_metadata_text(map, &info.source_path) ||
         !retain_metadata_text(map, &info.name) || !retain_metadata_text(map, &info.external_path) ||
         !retain_metadata_text(map, &info.background_path) || !retain_metadata_text(map, &info.background_mode)) {
         return "out of memory retaining imported level information";

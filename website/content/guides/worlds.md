@@ -399,6 +399,12 @@ end
 
 ## Tilemaps / Map imports
 
+When a level fails to load, check the filename in the error. If a map uses
+an external tileset, a bad tile definition can point to `terrain.tsj` and
+a damaged sheet can point to `tiles.png`. Blit 0.4 includes that filename
+in the message you receive in `catch` too. If you compare error strings,
+allow for the path before the reason. Very long paths start with `...`.
+
 ### Inspect a level
 
 Extract the [Arena project](/source/actors.zip) and save this script beside the `maps` folder. The first pair of numbers tells you how many cells fit across and down the level. The second pair gives you the size of the same level in pixels.

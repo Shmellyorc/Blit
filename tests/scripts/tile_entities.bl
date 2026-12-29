@@ -1,5 +1,6 @@
 import fs
 import json
+import text
 import tile_import_assets
 import tilemap
 
@@ -81,7 +82,8 @@ try
     free(failed)
     assert(false)
 catch message
-    assert(message == "tilemap.entities: entity field 'Depth': invalid entity field color")
+    assert(text.starts_with(message, "tilemap.entities: ") and
+        text.ends_with(message, "maps/malformed-entities.tmj: entity field 'Depth': invalid entity field color"))
 end
 raw := tilemap.objects(map, "Objects")
 assert(raw[1].properties[0].value == 2)

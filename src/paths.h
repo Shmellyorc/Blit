@@ -13,6 +13,7 @@ const char *path_normalize(Text input, char **result);
 const char *path_join(Text base, Text tail, char **result);
 const char *path_project(const char *root, Text input, char **result);
 size_t path_root_length(const char *normalized);
+Text path_diagnostic_suffix(Text path, size_t limit);
 Text path_basename(const char *normalized);
 Text path_dirname(const char *normalized);
 Text path_extension(const char *normalized);

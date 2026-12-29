@@ -2,6 +2,7 @@ import archive
 import binary
 import fs
 import image
+import text
 import tile_import_assets
 import tilemap
 
@@ -213,7 +214,8 @@ try
     free(failed)
     assert(false)
 catch message
-    assert(message == "tilemap.load: invalid or oversized Tiled zlib cell data")
+    assert(text.starts_with(message, "tilemap.load: ") and
+        text.ends_with(message, "maps/invalid-compression.tmj: invalid or oversized Tiled zlib cell data"))
 end
 try
     failed := tilemap.load("maps/game.ldtk", level = "missing")

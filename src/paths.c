@@ -413,3 +413,16 @@ Text path_extension(const char *path)
     const char *dot = strrchr(name.data, '.');
     return dot && dot != name.data && !dot_component(name.data, name.length) ? text_from_cstr(dot + 1) : (Text){0};
 }
+
+// Keep the filename and leave room for the reason in the VM diagnostic.
+Text path_diagnostic_suffix(Text path, size_t limit)
+{
+    if (path.length > limit) {
+        size_t start = path.length - limit;
+        while (start < path.length && ((unsigned char)path.data[start] & 0xc0) == 0x80) {
+            ++start;
+        }
+        return (Text){path.data + start, path.length - start};
+    }
+    return path;
+}

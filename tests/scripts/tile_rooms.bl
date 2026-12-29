@@ -5,6 +5,7 @@ import image
 import json
 import pathfinding
 import physics
+import text
 import tile_import_assets
 import tilemap
 
@@ -154,7 +155,8 @@ try
     free(failed)
     assert(false)
 catch message
-    assert(message == "tilemap.load_adjacent: tilemap file needs a JSON object at its root")
+    assert(text.starts_with(message, "tilemap.load_adjacent: ") and
+        text.ends_with(message, "maps/retry.tmj: tilemap file needs a JSON object at its root"))
 end
 assert(tilemap.loaded_room(stream, 2) == nil and tilemap.loaded_room(stream, 3) == nil)
 assert(tilemap.loaded_room(stream, "tiled.tmj") == west and west.data.marker == 9)

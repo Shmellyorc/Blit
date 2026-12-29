@@ -112,20 +112,47 @@ bool tile_import_color(Text text, uint32_t *color)
     return true;
 }
 
-static const char *read_bytes(TileImport *importer, const char *path, size_t limit, FileBytes *bytes)
+static const char *path_error(TileImport *io, Text path, const char *prefix, const char *location, const char *reason)
 {
-    FileStream stream;
-    int status = vfs_open(importer->vfs, path, FILE_MODE_READ, &stream);
-    if (!status) {
-        status = file_read(&stream, limit, true, bytes);
-        int close_status = file_close(&stream);
-        status = status ? status : close_status;
+    // Reserve space for the VM operation, punctuation and the entire reason.
+    size_t used = 40 + strlen(prefix) + strlen(location) + strlen(reason);
+    size_t limit = used < sizeof io->error ? sizeof io->error - used : 0;
+    Text name = path_diagnostic_suffix(path, limit);
+    snprintf(io->error, sizeof io->error, "%s%s%.*s%s: %s", prefix, name.length == path.length ? "" : "...",
+             (int)name.length, name.data, location, reason);
+    return io->error;
+}
+
+const char *tile_import_detail(TileImport *io, Text path, const char *reason)
+{
+    return path_error(io, path, "", "", reason);
+}
+
+const char *tile_import_error(TileImport *io, const char *path, const char *failure)
+{
+    // A nested dependency has already supplied the more specific path.
+    if (!failure || failure == io->error) {
+        return failure;
     }
-    if (status) {
-        snprintf(importer->error, sizeof importer->error, "cannot read %s: %s", path, strerror(status));
-        return importer->error;
-    }
-    return NULL;
+    return tile_import_detail(io, text_from_cstr(path), failure);
+}
+
+static const char *json_error(TileImport *io, const char *path, size_t offset, const char *reason)
+{
+    char location[40];
+    snprintf(location, sizeof location, " at byte %zu", offset);
+    return path_error(io, text_from_cstr(path), "", location, reason);
+}
+
+static const char *read_error(TileImport *io, const char *path, int status)
+{
+    return path_error(io, text_from_cstr(path), "cannot read ", "", strerror(status));
+}
+
+static const char *read_bytes(TileImport *io, const char *path, size_t limit, FileBytes *bytes)
+{
+    int status = vfs_read_file(io->vfs, path, limit, bytes);
+    return status ? read_error(io, path, status) : NULL;
 }
 
 const char *tile_import_json(TileImport *importer, const char *path, Value *result)
@@ -140,8 +167,7 @@ const char *tile_import_json(TileImport *importer, const char *path, Value *resu
         }
         failure = json_parse(importer->heap, text, importer->frame, importer->site, result, &offset);
         if (failure) {
-            snprintf(importer->error, sizeof importer->error, "%s at byte %zu: %s", path, offset, failure);
-            failure = importer->error;
+            failure = json_error(importer, path, offset, failure);
         } else if (result->kind != VALUE_DICT) {
             if (value_is_managed(*result)) {
                 heap_free(importer->heap, *result);
@@ -149,7 +175,7 @@ const char *tile_import_json(TileImport *importer, const char *path, Value *resu
                 value_release(*result);
             }
             *result = (Value){0};
-            failure = "tilemap file needs a JSON object at its root";
+            failure = tile_import_error(importer, path, "tilemap file needs a JSON object at its root");
         }
     }
     free(bytes.data);
@@ -162,16 +188,14 @@ const char *tile_import_projected_json(TileImport *importer, const char *path, J
     FileStream stream;
     int status = vfs_open(importer->vfs, path, FILE_MODE_READ, &stream);
     if (status) {
-        snprintf(importer->error, sizeof importer->error, "cannot read %s: %s", path, strerror(status));
-        return importer->error;
+        return read_error(importer, path, status);
     }
     size_t offset = 0;
     const char *failure = json_read_projected(importer->heap, &stream, importer->frame, importer->site,
                                               project, context, result, &offset);
     status = file_close(&stream);
     if (failure) {
-        snprintf(importer->error, sizeof importer->error, "%s at byte %zu: %s", path, offset, failure);
-        return importer->error;
+        return json_error(importer, path, offset, failure);
     }
     if (status || result->kind != VALUE_DICT) {
         if (value_is_managed(*result)) {
@@ -180,7 +204,8 @@ const char *tile_import_projected_json(TileImport *importer, const char *path, J
             value_release(*result);
         }
         *result = (Value){0};
-        return status ? strerror(status) : "tilemap file needs a JSON object at its root";
+        return status ? read_error(importer, path, status) :
+            tile_import_error(importer, path, "tilemap file needs a JSON object at its root");
     }
     return NULL;
 }
@@ -209,11 +234,7 @@ const char *tile_import_image(TileImport *importer, const char *referrer, Text r
         FileBytes bytes = {0};
         failure = read_bytes(importer, path, IMAGE_FILE_LIMIT, &bytes);
         if (!failure) {
-            failure = image_load(importer->images, bytes, result);
-            if (failure) {
-                snprintf(importer->error, sizeof importer->error, "%s: %s", path, failure);
-                failure = importer->error;
-            }
+            failure = tile_import_error(importer, path, image_load(importer->images, bytes, result));
         }
         free(bytes.data);
         free(path);

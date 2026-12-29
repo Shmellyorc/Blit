@@ -1558,6 +1558,16 @@ or `tilemap.format.LDTK` to select the importer explicitly. Images and external 
 resolve relative to the map, tileset, or project that references them.
 The map retains its tileset pixels after the archive is unmounted.
 
+In 0.4, caught and uncaught tilemap content errors name the file that supplied
+the invalid data when known. For example, a bad external tileset names its
+`.tsj` file, and invalid layers in an external LDtk level name the `.ldtkl`.
+A bad inherited project setting still names the `.ldtk`. The same rule applies
+to world entries and entity fields read later. Long paths may start with
+`...` to keep the filename, JSON byte offset when present, and reason visible.
+The runtime error code remains `BL5001`. Update any exact comparisons of
+caught content messages to allow for the path. Argument errors such as an
+unknown level keep their previous wording.
+
 - Tiled `.tmj` and JSON maps accept embedded or external JSON tilesets,
   sheet or individual tile images, finite or chunked storage, and numeric
   arrays or base64 data with optional zlib, gzip or Zstandard compression.

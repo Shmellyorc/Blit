@@ -49,6 +49,7 @@ typedef struct {
     Text iid;
     Text name;
     Text external_path;
+    Text source_path;
     Text background_path;
     Text background_mode;
     Vec2 pixel_size;

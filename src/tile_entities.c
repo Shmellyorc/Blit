@@ -273,6 +273,9 @@ static const char *entity_fields(TileImport *io, Value raw, bool ldtk, Value fie
         if (failure) {
             Text label = value_string_text(name);
             int length = (int)(label.length < 128 ? label.length : 128);
+            while (length && (size_t)length < label.length && ((unsigned char)label.data[length] & 0xc0) == 0x80) {
+                --length;
+            }
             snprintf(io->error, sizeof io->error, "entity field '%.*s': %s",
                      length, label.data, failure);
             return io->error;
@@ -544,6 +547,21 @@ static const char *normalize_entity(TileImport *io, const Tilemap *map, Value ra
     return failure;
 }
 
+static const char *entity_error(TileImport *io, const Tilemap *map, const char *failure)
+{
+    Text path = tilemap_level_info(map)->source_path;
+    if (!path.length) {
+        return failure;
+    }
+    // Field validation may have used the same buffer to include a field name.
+    char detail[sizeof io->error];
+    if (failure == io->error) {
+        memcpy(detail, failure, strlen(failure) + 1);
+        failure = detail;
+    }
+    return tile_import_detail(io, path, failure);
+}
+
 const char *tile_import_entities(TileImport *io, const Tilemap *map, int64_t index, bool include_raw, Value *out)
 {
     TileLayerInfo layer;
@@ -559,11 +577,11 @@ const char *tile_import_entities(TileImport *io, const Tilemap *map, int64_t ind
     size_t offset, count;
     failure = json_parse(io->heap, json, io->frame, io->site, &records, &offset);
     if (failure) {
-        return failure;
+        return entity_error(io, map, failure);
     }
     if (!tile_json_count(io, records, TILE_IMPORT_CELL_LIMIT, &count)) {
         heap_free(io->heap, records);
-        return "invalid entity layer";
+        return entity_error(io, map, "invalid entity layer");
     }
     failure = make_list(io, TYPE_DICT, count, out);
     if (failure) {
@@ -580,6 +598,7 @@ const char *tile_import_entities(TileImport *io, const Tilemap *map, int64_t ind
     heap_free(io->heap, records);
     if (failure) {
         heap_free(io->heap, *out);
+        return entity_error(io, map, failure);
     }
-    return failure;
+    return NULL;
 }

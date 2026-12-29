@@ -1,6 +1,7 @@
 import archive
 import fs
 import image
+import text
 import tile_import_assets
 import tilemap
 
@@ -34,7 +35,7 @@ try
     free(missing_art)
     assert(false)
 catch message
-    assert(count(message) > 26)
+    assert(text.starts_with(message, "tilemap.load_level: cannot read ") and count(text.split(message, "maps/art/blue.png: ")) == 2)
 end
 
 tiled := tilemap.load_world("maps/rooms.world")
@@ -88,14 +89,15 @@ try
     free(broken)
     assert(false)
 catch message
-    assert(count(message) > 26)
+    assert(count(text.split(message, "maps/broken-world.ldtk at byte ")) == 2)
 end
 try
     broken := tilemap.load_world("maps/broken-pattern.world")
     free(broken)
     assert(false)
 catch message
-    assert(message == "tilemap.load_world: Tiled world filename patterns need two coordinate captures")
+    assert(text.starts_with(message, "tilemap.load_world: ") and
+        text.ends_with(message, "maps/broken-pattern.world: Tiled world filename patterns need two coordinate captures"))
 end
 
 tile_import_assets.write()

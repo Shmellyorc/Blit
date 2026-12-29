@@ -17,6 +17,7 @@ typedef struct {
 typedef struct {
     TileImport *io;
     const char *path;
+    const char *level_path;
     Tilemap *map;
     Value definitions;
     LdtkSet *sets;
@@ -34,19 +35,19 @@ static bool level_matches(TileImport *io, Value level, Text selector)
         text_equal(tile_json_text(io, level, "iid"), selector);
 }
 
-static const char *find_level(TileImport *io, Value levels, Text selector, Value *result)
+static const char *find_level(TileImport *io, const char *path, Value levels, Text selector, Value *result)
 {
     if (levels.kind == VALUE_NIL) {
         return NULL;
     }
     size_t count;
     if (!tile_json_count(io, levels, 65535, &count)) {
-        return "invalid LDtk levels array";
+        return tile_import_error(io, path, "invalid LDtk levels array");
     }
     for (size_t i = 0; i < count; ++i) {
         Value level = tile_json_at(io, levels, i);
         if (level.kind != VALUE_DICT) {
-            return "invalid LDtk level entry";
+            return tile_import_error(io, path, "invalid LDtk level entry");
         }
         if (level_matches(io, level, selector)) {
             if (result->kind != VALUE_NIL) {
@@ -61,30 +62,31 @@ static const char *find_level(TileImport *io, Value levels, Text selector, Value
     return NULL;
 }
 
-static const char *choose_level(TileImport *io, Value root, Text selector, Value *result)
+static const char *choose_level(TileImport *io, const char *path, Value root, Text selector, Value *result)
 {
     *result = (Value){.kind = VALUE_NIL};
     if (tile_json_get(io, root, "layerInstances").kind != VALUE_NIL && level_matches(io, root, selector)) {
         *result = root;
         return NULL;
     }
-    const char *failure = find_level(io, tile_json_get(io, root, "levels"), selector, result);
+    const char *failure = find_level(io, path, tile_json_get(io, root, "levels"), selector, result);
     if (!failure && (!value_is_managed(*result) || selector.length)) {
         Value worlds = tile_json_get(io, root, "worlds");
         size_t count = 0;
         if (worlds.kind != VALUE_NIL && !tile_json_count(io, worlds, 65535, &count)) {
-            return "invalid LDtk worlds array";
+            return tile_import_error(io, path, "invalid LDtk worlds array");
         }
         for (size_t i = 0; i < count && !failure; ++i) {
             Value world = tile_json_at(io, worlds, i);
-            failure = find_level(io, tile_json_get(io, world, "levels"), selector, result);
+            failure = find_level(io, path, tile_json_get(io, world, "levels"), selector, result);
             if (!selector.length && result->kind != VALUE_NIL) {
                 break;
             }
         }
     }
     if (!failure && result->kind == VALUE_NIL) {
-        failure = selector.length ? "selected LDtk level was not found" : "LDtk project contains no levels";
+        failure = selector.length ? "selected LDtk level was not found" :
+            tile_import_error(io, path, "LDtk project contains no levels");
     }
     return failure;
 }
@@ -93,6 +95,17 @@ static Value level_field(TileImport *io, Value level, Value header, const char *
 {
     Value field = tile_json_get(io, level, name);
     return field.kind == VALUE_NIL ? tile_json_get(io, header, name) : field;
+}
+
+// External levels can inherit individual fields from the project header.
+static const char *level_error(LdtkMap *context, Value level, const char *name, const char *failure)
+{
+    if (!failure || failure == context->io->error) {
+        return failure;
+    }
+    const char *path = name && tile_json_get(context->io, level, name).kind != VALUE_NIL ?
+        context->level_path : context->path;
+    return tile_import_error(context->io, path, failure);
 }
 
 static Text level_text(TileImport *io, Value level, Value header, const char *name)
@@ -167,19 +180,23 @@ static const char *ldtk_neighbors(TileImport *io, Tilemap *map, Value neighbors)
     return NULL;
 }
 
-static const char *ldtk_background(TileImport *io, const char *path, Value root, Value level, Value header,
+static const char *ldtk_background(LdtkMap *context, Value root, Value level, Value header,
                                    TileLevelInfo *info)
 {
-    Text color = level_text(io, level, header, "__bgColor");
+    TileImport *io = context->io;
+    const char *field = "__bgColor";
+    Text color = level_text(io, level, header, field);
     if (!color.length) {
-        color = level_text(io, level, header, "bgColor");
+        field = "bgColor";
+        color = level_text(io, level, header, field);
     }
     if (!color.length) {
+        field = NULL;
         color = tile_json_text(io, root, "defaultLevelBgColor");
     }
     if (color.length) {
         if (color.length != 7 || !tile_import_color(color, &info->background_color)) {
-            return "invalid LDtk level background color";
+            return level_error(context, level, field, "invalid LDtk level background color");
         }
         info->has_background_color = true;
     }
@@ -189,9 +206,11 @@ static const char *ldtk_background(TileImport *io, const char *path, Value root,
         return NULL;
     }
     Vec2 pivot;
-    if (!level_number(io, level, header, "bgPivotX", 0.5, &pivot.x) ||
-        !level_number(io, level, header, "bgPivotY", 0.5, &pivot.y)) {
-        return "invalid LDtk background pivot";
+    if (!level_number(io, level, header, "bgPivotX", 0.5, &pivot.x)) {
+        return level_error(context, level, "bgPivotX", "invalid LDtk background pivot");
+    }
+    if (!level_number(io, level, header, "bgPivotY", 0.5, &pivot.y)) {
+        return level_error(context, level, "bgPivotY", "invalid LDtk background pivot");
     }
     info->background_pivot = (Vec2){fmax(0, fmin(1, pivot.x)), fmax(0, fmin(1, pivot.y))};
     Value placement = level_field(io, level, header, "__bgPos");
@@ -202,13 +221,13 @@ static const char *ldtk_background(TileImport *io, const char *path, Value root,
          !tile_json_rect(io, tile_json_get(io, placement, "cropRect"), &info->background_crop) ||
          info->background_scale.x <= 0 || info->background_scale.y <= 0 ||
          info->background_crop.width <= 0 || info->background_crop.height <= 0)) {
-        return "invalid LDtk level background placement";
+        return level_error(context, level, "__bgPos", "invalid LDtk level background placement");
     }
-    const char *failure = tile_import_image(io, path, info->background_path, &info->background_image);
+    const char *failure = tile_import_image(io, context->path, info->background_path, &info->background_image);
     if (!failure && placement.kind == VALUE_NIL) {
         ldtk_default_background_placement(info);
     }
-    return failure;
+    return level_error(context, level, "bgRelPath", failure);
 }
 
 static const char *ldtk_level_info(LdtkMap *context, Value root, Value level, Value header,
@@ -217,17 +236,26 @@ static const char *ldtk_level_info(LdtkMap *context, Value root, Value level, Va
     TileImport *io = context->io;
     TileLevelInfo info = {
         .identifier = level_text(io, level, header, "identifier"), .iid = level_text(io, level, header, "iid"),
+        .source_path = text_from_cstr(context->level_path),
         .external_path = external, .pixel_size = {(double)width, (double)height}, .format = TILE_IMPORT_LDTK,
     };
     info.name = info.identifier;
     int64_t x, y;
-    if (!level_integer(io, level, header, "uid", -1, &info.uid) || info.uid < -1 ||
-        !level_integer(io, level, header, "worldX", 0, &x) || !level_integer(io, level, header, "worldY", 0, &y) ||
-        !level_integer(io, level, header, "worldDepth", 0, &info.world_depth)) {
-        return "invalid LDtk level UID or world position";
+    const char *invalid = "invalid LDtk level UID or world position";
+    if (!level_integer(io, level, header, "uid", -1, &info.uid) || info.uid < -1) {
+        return level_error(context, level, "uid", invalid);
+    }
+    if (!level_integer(io, level, header, "worldX", 0, &x)) {
+        return level_error(context, level, "worldX", invalid);
+    }
+    if (!level_integer(io, level, header, "worldY", 0, &y)) {
+        return level_error(context, level, "worldY", invalid);
+    }
+    if (!level_integer(io, level, header, "worldDepth", 0, &info.world_depth)) {
+        return level_error(context, level, "worldDepth", invalid);
     }
     info.world_position = (Vec2){(double)x, (double)y};
-    const char *failure = ldtk_background(io, context->path, root, level, header, &info);
+    const char *failure = ldtk_background(context, root, level, header, &info);
     if (!failure) {
         failure = tilemap_set_level_info(context->map, info);
     }
@@ -235,7 +263,8 @@ static const char *ldtk_level_info(LdtkMap *context, Value root, Value level, Va
         image_destroy(info.background_image);
         return failure;
     }
-    return ldtk_neighbors(io, context->map, level_field(io, level, header, "__neighbours"));
+    failure = ldtk_neighbors(io, context->map, level_field(io, level, header, "__neighbours"));
+    return level_error(context, level, "__neighbours", failure);
 }
 
 static int64_t greatest_divisor(int64_t first, int64_t second)
@@ -306,7 +335,8 @@ static const char *ldtk_make_set(LdtkMap *context, Value source, Value layer, in
 {
     TileImport *io = context->io;
     Text filename = tile_json_text(io, source, "relPath");
-    if (!filename.length) {
+    bool layer_path = !filename.length;
+    if (layer_path) {
         filename = tile_json_text(io, layer, "__tilesetRelPath");
     }
     if (!filename.length && tile_json_text(io, source, "embedAtlas").length) {
@@ -314,8 +344,10 @@ static const char *ldtk_make_set(LdtkMap *context, Value source, Value layer, in
     }
     int64_t layer_grid;
     *set = (LdtkSet){.uid = uid};
-    if (!tile_json_int(io, layer, "__gridSize", context->grid, 1, 16384, &layer_grid) ||
-        !tile_json_int(io, source, "tileGridSize", layer_grid, 1, 16384, &set->grid) ||
+    if (!tile_json_int(io, layer, "__gridSize", context->grid, 1, 16384, &layer_grid)) {
+        return tile_import_error(io, context->level_path, "invalid LDtk tileset dimensions");
+    }
+    if (!tile_json_int(io, source, "tileGridSize", layer_grid, 1, 16384, &set->grid) ||
         !tile_json_int(io, source, "padding", 0, 0, 16384, &set->margin) ||
         !tile_json_int(io, source, "spacing", 0, 0, 16384, &set->spacing)) {
         return "invalid LDtk tileset dimensions";
@@ -323,7 +355,7 @@ static const char *ldtk_make_set(LdtkMap *context, Value source, Value layer, in
     Image *image;
     const char *failure = tile_import_image(io, context->path, filename, &image);
     if (failure) {
-        return failure;
+        return tile_import_error(io, layer_path ? context->level_path : context->path, failure);
     }
     ImageView size = image_view(image);
     set->columns = (size.width - 2 * set->margin + set->spacing) / (set->grid + set->spacing);
@@ -360,13 +392,13 @@ static const char *ldtk_tileset(LdtkMap *context, Value layer, const LdtkSet **r
     Value definitions = tile_json_get(io, context->definitions, "tilesets"), definition = {0};
     size_t count = 0;
     if (definitions.kind != VALUE_NIL && !tile_json_count(io, definitions, 65535, &count)) {
-        return "invalid LDtk tileset definitions";
+        return tile_import_error(io, context->path, "invalid LDtk tileset definitions");
     }
     for (size_t i = 0; i < count && uid >= 0; ++i) {
         Value candidate = tile_json_at(io, definitions, i);
         int64_t candidate_uid;
         if (!tile_json_int(io, candidate, "uid", -1, 0, INT32_MAX, &candidate_uid)) {
-            return "invalid LDtk tileset UID";
+            return tile_import_error(io, context->path, "invalid LDtk tileset UID");
         }
         if (uid == candidate_uid) {
             definition = candidate;
@@ -378,11 +410,12 @@ static const char *ldtk_tileset(LdtkMap *context, Value layer, const LdtkSet **r
     }
     LdtkSet *set = context->sets + context->set_count;
     const char *failure = ldtk_make_set(context, definition, layer, uid, set);
-    if (!failure) {
-        ++context->set_count;
-        *result = set;
+    if (failure) {
+        return definition.kind == VALUE_DICT ? tile_import_error(io, context->path, failure) : failure;
     }
-    return failure;
+    ++context->set_count;
+    *result = set;
+    return NULL;
 }
 
 static const char *ldtk_tile_id(TileImport *io, Value entry, const LdtkSet *set, int64_t *result, uint8_t *opacity)
@@ -613,7 +646,7 @@ static const char *ldtk_layer(LdtkMap *context, Value source)
     }
     bool visual = grid_count || auto_count;
     if (visual) {
-        const LdtkSet *set;
+        const LdtkSet *set = NULL;
         failure = ldtk_tileset(context, source, &set);
         if (!failure) {
             failure = ldtk_visual_tiles(context, grid, grid_count, set, base);
@@ -633,7 +666,7 @@ const char *tile_import_ldtk(TileImport *io, const char *path, Value root, Text 
                              bool automatic, bool unscaled, Tilemap **result)
 {
     Value level;
-    const char *failure = choose_level(io, root, selector, &level);
+    const char *failure = choose_level(io, path, root, selector, &level);
     if (failure) {
         return failure;
     }
@@ -646,27 +679,29 @@ const char *tile_import_ldtk(TileImport *io, const char *path, Value root, Text 
         if (!failure) {
             failure = tile_import_json(io, external_path, &external);
         }
-        free(external_path);
         if (failure) {
-            return failure;
+            free(external_path);
+            return tile_import_error(io, path, failure);
         }
         level = external;
     }
-    LdtkMap context = {.io = io, .path = path, .definitions = tile_json_get(io, root, "defs")};
+    LdtkMap context = {.io = io, .path = path, .level_path = external_path ? external_path : path,
+                       .definitions = tile_json_get(io, root, "defs")};
     Value layers = tile_json_get(io, level, "layerInstances");
     int64_t width, height, fallback;
     size_t count;
     if (!tile_json_count(io, layers, 256, &count) ||
         !tile_json_int(io, level, "pxWid", -1, 1, INT32_MAX, &width) ||
-        !tile_json_int(io, level, "pxHei", -1, 1, INT32_MAX, &height) ||
-        !tile_json_int(io, root, "defaultGridSize", count ? 0 : 1, 0, 16384, &fallback)) {
+        !tile_json_int(io, level, "pxHei", -1, 1, INT32_MAX, &height)) {
         failure = "invalid LDtk level layers or pixel dimensions";
+    } else if (!tile_json_int(io, root, "defaultGridSize", count ? 0 : 1, 0, 16384, &fallback)) {
+        failure = tile_import_error(io, path, "invalid LDtk level layers or pixel dimensions");
     }
     if (!failure) {
         failure = common_grid(io, layers, count, fallback, &context.grid);
     }
     if (!failure && !context.grid) {
-        failure = "LDtk level needs a positive layer or project grid size";
+        failure = tile_import_error(io, path, "LDtk level needs a positive layer or project grid size");
     }
     if (!failure) {
         int64_t columns = (width + context.grid - 1) / context.grid;
@@ -679,10 +714,13 @@ const char *tile_import_ldtk(TileImport *io, const char *path, Value root, Text 
     if (!failure) {
         failure = tile_import_properties(io, context.map, -1, 0, level_field(io, level, header, "fieldInstances"),
                                          "__identifier", "__value");
+        failure = level_error(&context, level, "fieldInstances", failure);
     }
     for (size_t i = !failure ? count : 0; i > 0 && !failure; --i) {
         failure = ldtk_layer(&context, tile_json_at(io, layers, i - 1));
     }
+    failure = tile_import_error(io, context.level_path, failure);
+    free(external_path);
     free(context.sets);
     if (external.kind == VALUE_DICT) {
         heap_free(io->heap, external);

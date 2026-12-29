@@ -378,6 +378,7 @@ static const char *tiled_sets(TiledMap *context, const char *path, Value list)
                 failure = tile_import_json(io, external, &root);
                 if (!failure) {
                     failure = tiled_tileset(context, external, source, set, root);
+                    failure = tile_import_error(io, external, failure);
                     heap_free(io->heap, root);
                 }
                 free(external);
@@ -714,7 +715,7 @@ static const char *tiled_layers(TiledMap *context, const char *path, Value list,
     return NULL;
 }
 
-const char *tile_import_tiled(TileImport *io, const char *path, Value root,
+static const char *import_tiled(TileImport *io, const char *path, Value root,
                               bool automatic, bool unscaled, Tilemap **result)
 {
     int64_t width, height, tile_width, tile_height;
@@ -758,7 +759,8 @@ const char *tile_import_tiled(TileImport *io, const char *path, Value root,
         if (extension.length && extension.length < identifier.length) {
             identifier.length -= extension.length + 1;
         }
-        TileLevelInfo info = {.identifier = identifier, .name = identifier, .uid = -1, .format = TILE_IMPORT_TILED};
+        TileLevelInfo info = {.identifier = identifier, .name = identifier, .uid = -1, .format = TILE_IMPORT_TILED,
+                              .source_path = text_from_cstr(path)};
         Text background = tile_json_text(io, root, "backgroundcolor");
         info.has_background_color = background.length != 0;
         if (info.has_background_color && !tile_import_color(background, &info.background_color)) {
@@ -793,4 +795,11 @@ const char *tile_import_tiled(TileImport *io, const char *path, Value root,
         *result = context.map;
     }
     return failure;
+}
+
+const char *tile_import_tiled(TileImport *io, const char *path, Value root,
+                              bool automatic, bool unscaled, Tilemap **result)
+{
+    const char *failure = import_tiled(io, path, root, automatic, unscaled, result);
+    return tile_import_error(io, path, failure);
 }

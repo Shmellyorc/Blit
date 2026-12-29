@@ -18,6 +18,8 @@ bool tile_json_rect(TileImport *importer, Value array, Rect *result);
 Text tile_json_text(TileImport *importer, Value object, const char *name);
 bool tile_text_is(Text text, const char *expected);
 bool tile_import_color(Text text, uint32_t *color);
+const char *tile_import_error(TileImport *io, const char *path, const char *failure);
+const char *tile_import_detail(TileImport *io, Text path, const char *reason);
 const char *tile_import_json(TileImport *importer, const char *path, Value *result);
 const char *tile_import_projected_json(TileImport *importer, const char *path, JsonProjection project,
                                        void *context, Value *result);

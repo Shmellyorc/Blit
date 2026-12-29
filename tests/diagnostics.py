@@ -65,6 +65,72 @@ end
             assert caught.strip() == event["message"], event
             assert event["message"].startswith(f"{loader} '") and event["message"].endswith(f"{asset}': {reason}"), event
 
+    def tile_error(call, suffix, setup=""):
+        source = "import tilemap\nimport fs\nimport archive\n" + setup
+        entry = fixture(root, "map.bl", source + f"""try
+    free({call})
+catch message
+    print(message)
+end
+free({call})
+""")
+        caught, [event] = run(entry)
+        operation = call.partition("(")[0]
+        assert event["code"] == "BL5001" and event["nativeOperation"] == operation.split(".")[1], event
+        assert event["location"]["start"]["line"] == source.count("\n") + 6, event
+        message = event["message"]
+        assert caught.rstrip("\r\n") == message and message.startswith(operation + ": "), event
+        assert message.endswith(suffix) and "\ufffd" not in message, event
+        return message
+
+    def map_file(name, data):
+        fixture(root, name, json.dumps(data, ensure_ascii=False))
+
+    tiled = dict(orientation="orthogonal", width=1, height=1, tilewidth=8, tileheight=8)
+    map_file("街.tmj", dict(tiled, tilesets=[dict(firstgid=1, source="灯.tsj")]))
+    map_file("灯.tsj", dict(tilewidth=-1))
+    map_file("港.world", dict(type="world", maps=[dict(fileName="街.tmj", x=0, y=0, width=8, height=8)]))
+    world = 'world := tilemap.load_world("港.world")\n'
+    message = tile_error("tilemap.load_level(world, 0)", "/灯.tsj: invalid Tiled tileset dimensions or offset", world)
+    assert "街.tmj" not in message and "港.world" not in message, message
+    map_file("街.tmj", dict(tiled, orientation="other"))
+    tile_error("tilemap.world_level(world, 0)", "/街.tmj: Tiled world map orientation must be orthogonal or isometric", world)
+    for data, reason in (
+        (dict(data=[-1]), "Tiled global tile ID needs an unsigned 32-bit integer"),
+        (dict(data="AA==", encoding="base64", compression="zlib"), "invalid or oversized Tiled zlib cell data"),
+    ):
+        map_file("街.tmj", dict(tiled, layers=[dict(type="tilelayer", name="Ground", **data)]))
+        tile_error('tilemap.load("街.tmj")', "/街.tmj: " + reason)
+    map_file("港.world", dict(type="world", patterns=[dict(regexp="[")]))
+    tile_error('tilemap.load_world("港.world")', "/港.world: invalid Tiled world pattern at byte 1: missing terminating ] for character class")
+
+    header = dict(identifier="Dock", pxWid=8, pxHei=8, externalRelPath="岸.ldtkl")
+    level = dict(pxWid=8, pxHei=8, layerInstances=[])
+    map_file("海.ldtk", dict(levels=[header]))
+    map_file("岸.ldtkl", dict(level, pxWid=-1))
+    tile_error('tilemap.load("海.ldtk")', "/岸.ldtkl: invalid LDtk level layers or pixel dimensions")
+    map_file("岸.ldtkl", level)
+    map_file("海.ldtk", dict(levels=[dict(header, bgColor="invalid")]))
+    tile_error('tilemap.load("海.ldtk")', "/海.ldtk: invalid LDtk level background color")
+    map_file("海.ldtk", dict(levels=[header, header]))
+    tile_error('tilemap.load("海.ldtk", level = "Dock")',
+               "tilemap.load: multiple LDtk levels share that identifier; select the level IID")
+
+    # Exercise a long virtual path without requiring long host filesystem paths.
+    member = ("灯🌱" * 24 + "/") * 4 + "岸.ldtkl"
+    fixture(root, "broken.data", "[!!")
+    setup = f"""pack := archive.create("maps.pack")
+source := fs.open("broken.data")
+archive.add_file(pack, "{member}", source)
+free(source)
+archive.finish(pack)
+mount := archive.mount(pack, "庭")
+free(pack)
+"""
+    for operation in ("load", "load_world"):
+        message = tile_error(f'tilemap.{operation}("庭/{member}")', "/岸.ldtkl at byte 1: expected a JSON value", setup)
+        assert message.startswith(f"tilemap.{operation}: ...") and len(message.encode()) < 512, message
+
     for expression, code, message in (
         ("tween.value(alpha, 1, 1)", "BL2002", "use await tween.value"),
         ("await tween.value(limit, 0, 1)", "BL2002", "cannot animate a constant"),
