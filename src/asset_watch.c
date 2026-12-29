@@ -90,7 +90,15 @@ static void remove_watch(AssetWatches *watches, size_t index)
         discard_batch(watches);
     }
     free(watch->path);
+    // Keep the same next live ticket when the array shifts. If we
+    // remove that ticket, its successor moves into the vacated slot.
     --watches->count;
+    if (index < watches->next_item) {
+        --watches->next_item;
+    }
+    if (watches->next_item == watches->count) {
+        watches->next_item = 0;
+    }
     memmove(watch, watch + 1, (watches->count - index) * sizeof *watch);
     watches->next_scan = 0;
 }
@@ -251,13 +259,12 @@ void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCa
     watches->next_scan = now > UINT64_MAX - WATCH_INTERVAL ? UINT64_MAX : now + WATCH_INTERVAL;
     // Removing an expired entry must not shorten the rest of this scan.
     for (size_t left = watches->count; left; --left) {
-        size_t index = watches->next_item % watches->count;
-        watches->next_item = index + 1;
+        size_t index = watches->next_item;
+        watches->next_item = index + 1 == watches->count ? 0 : index + 1;
         AssetWatch *watch = watches->items + index;
         WatchedAsset asset;
         if (!watch_target(heap, watch->target, &asset)) {
             remove_watch(watches, index);
-            watches->next_item = index;
             continue;
         }
         SDL_PathInfo current;
