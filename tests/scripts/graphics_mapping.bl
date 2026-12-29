@@ -131,16 +131,10 @@ end
 free(comparison)
 free(mapped)
 
-fn compare_repeat(tile, board, scale, a, b, floor_view = false)
+fn compare_repeat(tile, board, scale, a, b)
     draw.target(board)
-    if floor_view then
-        draw.clear(#112233)
-        blit.mode7(tile, rect(0, 0, 68, 12), a, 4.25, 13, 0.25, 28)
-        blit.mode7(tile, rect(0, 12, 68, 12), height = 4.25, origin = b, angle = 13, horizon = 0.25, focal = 28)
-    else
-        blit.repeat(tile, rect(0, 0, 68, 12), scale, a)
-        blit.repeat(tile, rect(0, 12, 68, 12), offset = b, scale = scale)
-    end
+    blit.repeat(tile, rect(0, 0, 68, 12), scale, a)
+    blit.repeat(tile, rect(0, 12, 68, 12), offset = b, scale = scale)
     draw.target(nil)
     pixels := canvas.to_image(board)
     for y in 12 then
@@ -149,6 +143,27 @@ fn compare_repeat(tile, board, scale, a, b, floor_view = false)
         end
     end
     free(pixels)
+end
+
+// Keep the same destination for both projections. Moving the horizon can
+// change interpolated texture coordinates at a sampling boundary.
+fn compare_floor(tile, board, a, b)
+    area := rect(0, 0, 68, 12)
+    draw.target(board)
+    draw.clear(#112233)
+    blit.mode7(tile, area, a, 4.25, 13, 0.25, 28)
+    first := canvas.to_image(board)
+    draw.clear(#112233)
+    blit.mode7(tile, area, height = 4.25, origin = b, angle = 13, horizon = 0.25, focal = 28)
+    second := canvas.to_image(board)
+    draw.target(nil)
+    for y in 12 then
+        for x in 68 then
+            assert(image.get_pixel(first, x, y) == image.get_pixel(second, x, y))
+        end
+    end
+    free(first)
+    free(second)
 end
 
 fn check_repeat_offsets()
@@ -172,9 +187,9 @@ fn check_repeat_offsets()
         compare_repeat(copy, board, vec2(-3.5, 2), vec2(0.125, 0), vec2(-835583.875, 12000000))
         compare_repeat(strip, board, vec2(1.5, -2), vec2(-1, -2), vec2(1e308, -1e308))
         compare_repeat(copy, board, vec2(2, 2), vec2(8.5, -3), vec2(-8.5, 3))
-        compare_repeat(strip, board, nil, vec2(0.234375, -0.125), vec2(835584.234375, -786432.125), true)
-        compare_repeat(copy, board, nil, vec2(-0.25, 0.125), vec2(-17825792.25, 12582912.125), true)
-        compare_repeat(strip, board, nil, vec2(-1, -2), vec2(1e308, -1e308), true)
+        compare_floor(strip, board, vec2(0.234375, -0.125), vec2(835584.234375, -786432.125))
+        compare_floor(copy, board, vec2(-0.25, 0.125), vec2(-17825792.25, 12582912.125))
+        compare_floor(strip, board, vec2(-1, -2), vec2(1e308, -1e308))
     end
     draw.target(board)
     blit.repeat(strip, rect(0, 0, 1, 1), scale = vec2(-0.000001, 1000000))
