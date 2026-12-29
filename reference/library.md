@@ -2650,6 +2650,12 @@ dictionaries after the lookup.
 even when the stored value is `nil`. These methods are available in direct
 dot calls when the dictionary has no field with that method's name.
 
+In a loop source, Blit keeps temporary owners of borrowed entries alive
+through the loop. This covers direct `get` calls, including temporary
+fallbacks, and chained calls such as `rewards().values().slice(0, 2)`.
+If you store the result for later, keep the original collection alive
+until you finish using its entries.
+
 Array methods `sort(comparator)`, `contains(value)`, `reverse()`, `slice(start, length)`, and
 `resize(size)` preserve the array's element type. See the language reference
 for array lifetimes and bounds.

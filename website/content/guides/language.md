@@ -359,9 +359,31 @@ free(inventory)
 
 Forward and reverse loops both clean up temporary sources on early exit.
 A literal such as `[sprite]` can take ownership of its entries. Use a
-borrowed reference for a sprite you need to keep. To visit the values of
-a freshly created dictionary, loop over it directly. Calling `.values()`
-on an unnamed dictionary can leave you without a way to free the dictionary.
+borrowed reference for a sprite you need to keep.
+
+### Read a temporary reward table
+
+Use a direct `get` call to select a row. The table owns the row, so Blit
+keeps the table alive while the loop reads it. When the loop finishes,
+Blit releases the table and the temporary fallback, even on a hit.
+
+```blit
+fn rewards() -> dict
+    return { cave := [3, 5], tower := [7] }
+end
+
+coins := 0
+for amount in get(rewards(), "cave", [1]) then
+    coins += amount
+end
+assert(coins == 8)
+```
+
+You can also use `rewards().cave`, `rewards()["cave"]` or a chain such
+as `rewards().values().slice(0, 1)` directly in the loop. To keep a row
+afterward, give the table a name and free it after the last use of the
+row, or keep a deep copy. Use a named table for an indirect call through
+a variable such as `lookup := get`.
 
 ### Mix fields and keys
 

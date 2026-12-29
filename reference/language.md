@@ -495,7 +495,8 @@ a collection held by an owning binding or borrowed from another owner
 keeps its original lifetime. Array `contains` and dictionary `contains`
 and `keys` also release a temporary they are called directly on. Keep an
 owner alive when using operations that can return borrowed children,
-such as `get`, array `slice` and dictionary `values`.
+such as `get`, array `slice` and dictionary `values`. A loop can keep these
+owners alive for you when the lookup is part of its source expression.
 
 ### Dictionaries
 
@@ -840,6 +841,15 @@ Blit evaluates the loop source once. Forward and reverse loops release a
 temporary collection when the loop finishes, including on `break` or
 `return`. This covers literals and owned results such as `inventory.keys()`.
 A named source or a borrowed source keeps its existing owner.
+
+This also covers temporary arrays and dictionaries used in the source
+through indexing, field access, direct method calls and direct calls to
+`get`. For example, in `for n in [[1, 2], [3]][0]` the outer array owns
+the row. It stays alive through the loop, including across `await`.
+A temporary fallback passed to `get` is evaluated even on a hit and
+cleaned up as well. Ordinary function arguments still borrow. Keep a
+named owner when calling through a function variable such as `lookup := get`.
+The rule applies to a single loop source, not to explicit range bounds.
 
 ```blit
 inventory := { wood := 4, stone := 2 }
