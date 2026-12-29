@@ -183,6 +183,47 @@ tilemap.draw(terrain)
 assert(tilemap.drawn(terrain) == 16)
 free(terrain)
 free(surface)
+// The left chunk's second row covers the right chunk's first row.
+// In the same row the right tile wins. Both passes must follow edits.
+fn check_row_order()
+    field := tilemap.create(0, 0, 2, 2)
+    art := image.create(4, 4, #ff8080)
+    first := tilemap.add_tileset(field, art, 4, 4)
+    tilemap.set_normals(field, first, art)
+    image.fill(art, #80ff80)
+    second := tilemap.add_tileset(field, art, 4, 4)
+    tilemap.set_normals(field, second, art)
+    free(art)
+    panel := canvas.create(8, 8)
+    draw.target(panel)
+    tilemap.set(field, 0, 0, first)
+    tilemap.set(field, -1, 0, second)
+    for pass in 2 then
+        tilemap.set(field, -1, 1, second)
+        for edit in 2 then
+            draw.clear(#00000000)
+            if pass == 0 then
+                tilemap.draw(field, vec2(4, 4))
+            else
+                tilemap.draw_normals(field, vec2(4, 4))
+            end
+            pixels := canvas.to_image(panel)
+            assert(image.get_pixel(pixels, 4, 3) == #ff8080)
+            if edit == 0 then
+                assert(image.get_pixel(pixels, 4, 4) == #80ff80)
+            else
+                assert(image.get_pixel(pixels, 4, 4) == #ff8080)
+            end
+            free(pixels)
+            tilemap.set(field, -1, 1, 0)
+        end
+    end
+    draw.target(nil)
+    free(panel)
+    free(field)
+end
+check_row_order()
+
 fn check_normals()
     // Two sheets share the same artwork. Only the first has a normal map.
     // Include a gutter, a transparent corner and a reflected middle tile.

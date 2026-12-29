@@ -33,6 +33,7 @@ typedef struct {
     size_t overlay_count;
     size_t overlay_capacity;
     uint16_t count;
+    uint16_t draw_cursor;
     bool dirty;
 } TileChunk;
 
@@ -1774,10 +1775,35 @@ static bool append_draw(Tilemap *map, const TileLayer *layer, const TileChunk *c
     return true;
 }
 
+// Chunks and their occupied offsets are both in row-major order. Interleave
+// neighboring chunks one cell row at a time to keep oversized tiles in order.
+static bool gather_rows(Tilemap *map, const TileLayer *layer, const int range[4], size_t first, size_t end)
+{
+    for (size_t i = first; i < end; ++i) {
+        TileChunk *chunk = layer->chunks[i];
+        refresh_chunk(chunk);
+        chunk->draw_cursor = 0;
+    }
+    for (int limit = CHUNK_SIDE; limit <= CHUNK_AREA; limit += CHUNK_SIDE) {
+        for (size_t i = first; i < end; ++i) {
+            TileChunk *chunk = layer->chunks[i];
+            while (chunk->draw_cursor < chunk->count && chunk->occupied[chunk->draw_cursor] < limit) {
+                int offset = chunk->occupied[chunk->draw_cursor++];
+                if (!append_draw(map, layer, chunk, range, offset, chunk->cells[offset], (TilePlacement){0})) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int range[4], bool visual)
 {
     int left = chunk_coordinate(range[0]), top = chunk_coordinate(range[1]);
     int right = chunk_coordinate(range[2]), bottom = chunk_coordinate(range[3]);
+    bool rows = visual && map->projection == TILEMAP_ORTHOGONAL && !layer->ordered &&
+                !map->leftward && !map->upward;
     map->visible_count = 0;
     for (size_t i = find_chunk(layer, left, top); i < layer->count && layer->chunks[i]->y <= bottom;) {
         TileChunk *chunk = layer->chunks[i];
@@ -1785,7 +1811,18 @@ static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int 
             i = find_chunk(layer, left, chunk->y + (chunk->x > right));
             continue;
         }
-        ++i;
+        size_t first = i++;
+        if (rows) {
+            while (i < layer->count && layer->chunks[i]->y == chunk->y && layer->chunks[i]->x <= right) {
+                ++i;
+            }
+        }
+        if (i - first > 1) {
+            if (!gather_rows(map, layer, range, first, i)) {
+                return "visible tile capacity exceeded";
+            }
+            continue;
+        }
         refresh_chunk(chunk);
         for (size_t j = 0; j < chunk->count; ++j) {
             int offset = chunk->occupied[j];
@@ -1801,7 +1838,7 @@ static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int 
             }
         }
     }
-    if (visual && map->visible_count > 1) {
+    if (visual && !rows && map->visible_count > 1) {
         qsort(map->visible, map->visible_count, sizeof *map->visible, compare_draw_cells);
     }
     return NULL;
