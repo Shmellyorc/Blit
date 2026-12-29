@@ -706,6 +706,126 @@ Each pass bends the previous result, so changing the order can change
 where the rings cross. Reuse both canvases across frames. Sampling the
 active drawing target raises an error.
 
+### Animate the water below a boat
+
+Watch the coins and columns bend as the boat rides the waves. The sky
+and sails stay sharp because only the underwater scenery goes through
+`blit.displace`.
+
+Build the seabed and two seamless noise images once. Each frame, slide
+the images in different directions across a small canvas. The red
+channel controls horizontal motion and green controls vertical motion.
+`SCREEN` combines them without losing either channel.
+
+```blit
+import blit
+import canvas
+import draw
+import math
+import noise
+import window
+
+window.create(960, 540, "Sunken ruins", 320, 180, filter = window.filter.NEAREST)
+bounds := rect(0, 0, 320, 180)
+bed := canvas.create(320, 180, canvas.resolution.FIXED)
+water := canvas.create(320, 180, canvas.resolution.FIXED)
+field := canvas.create(80, 45, canvas.resolution.FIXED, window.filter.LINEAR)
+horizontal := noise.texture(80, 45, vec2(9, 3), noise.kind.SIMPLEX,
+    seed = 37, high = #ff0000, seamless = true)
+vertical := noise.texture(80, 45, vec2(7, 5), noise.kind.SIMPLEX,
+    seed = 81, high = #00ff00, seamless = true)
+phase := 0.0
+
+draw.target(bed)
+blit.gradient(bounds, #51efdb, #102852, vec2(0, 0.35), vec2(0, 1))
+for i in 8 then
+    x := i * 44
+    y := 94 + (i * 37) % 46
+    draw.triangle(vec2(x, 65), vec2(x + 25, 65), vec2(x - 42, 170), #fffbc62a)
+    draw.rect(rect(x, y, 13, 90), #15456b)
+    draw.rect(rect(x + 2, y, 3, 90), #297395)
+    draw.rect(rect(x - 3, y, 19, 6), #11385e)
+    draw.rect(rect(x - 3, y, 19, 2), #88e6cb)
+    draw.circle(vec2(x + 6, y - 10), 4, #ffc049)
+end
+draw.target(nil)
+
+fn update(dt : number)
+    phase += dt / 10
+    phase -= math.floor(phase)
+end
+
+fn surface(x : number) -> number
+    return 68 + math.round(3 * math.sin(x * 5 + phase * 720))
+end
+
+fn draw()
+    draw.target(field)
+    area := rect(0, 0, 80, 45)
+    blit.repeat(horizontal, area, offset = vec2(80 * phase, 0))
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.repeat(vertical, area, offset = vec2(0, -45 * phase))
+    blit.blend(blit.blend_mode.ALPHA)
+
+    draw.target(water)
+    draw.blit(bed, vec2.ZERO)
+    blit.displace(bed, field, bounds, vec2(8, 4))
+    blit.blend(blit.blend_mode.ERASE)
+    for x in 0..320 step 4 then
+        draw.rect(rect(x, 0, 4, surface(x)), #ffffff)
+    end
+    blit.blend(blit.blend_mode.ALPHA)
+
+    draw.target(nil)
+    blit.gradient(bounds, #c35482, #ffca77, vec2.ZERO, vec2(0, 0.4))
+    draw.circle(vec2(230, 52), 23, #fff4bc)
+    for i in 6 then
+        x := i * 49
+        draw.triangle(vec2(x - 60, 76), vec2(x, 42 + i * 19 % 24), vec2(x + 48, 76), #ae5173)
+    end
+    draw.blit(water, vec2.ZERO)
+    for x in 0..320 step 4 then
+        draw.rect(rect(x, surface(x), 4, 1), #caffee)
+    end
+    y := surface(104)
+    draw.triangle(vec2(104, y - 30), vec2(104, y - 5), vec2(85, y - 5), #fff6de)
+    draw.triangle(vec2(107, y - 21), vec2(107, y - 5), vec2(120, y - 5), #ed5246)
+    draw.rounded_rect(rect(82, y - 3, 40, 7), #2b2246, 3)
+end
+
+fn exit()
+    free(horizontal)
+    free(vertical)
+    free(field)
+    free(water)
+    free(bed)
+end
+```
+
+Try changing `vec2(8, 4)` to `vec2(12, 0)` to bend the columns sideways
+only. The two numbers limit the offset in **source pixels**. The map
+covers the entire destination even though it is a quarter of the width
+and height. Linear filtering on `field` smooths the scrolling tiles.
+The default `map_linear = true` smooths the map when it is enlarged.
+
+The order of the draws matters.
+
+1. Draw the opaque seabed underneath the displaced view. It fills any
+   gaps where a sample falls outside the image and covers the previous
+   frame. For a translucent bed, clear the layer first and avoid drawing
+   translucent objects twice.
+2. Erase the dry part of the finished layer. The strips and the bright
+   waterline use the same coordinates. If the water fills a resizable
+   panel, draw the strips at the panel’s size. Scaling a smaller mask
+   can move the edge or soften it.
+3. Restore `ALPHA` before leaving each canvas. Each target remembers its
+   own blend mode. Draw the water once over the sky, then add the boat.
+
+For a soft edge, use a partly transparent eraser along the waterline.
+Erasing half of the finished layer leaves half coverage. Clipping each
+of two overlapping opaque draws to half coverage leaves three quarters
+where they overlap.
+
 ### Draw a tiled panel
 
 Select a region of the source image and keep the corners at their original size. The edge tiles stop at the border of the next corner. The center stays transparent.

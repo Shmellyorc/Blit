@@ -600,6 +600,20 @@ reclaims space in small batches.
 | `blit.perspective(source, corners, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
 | `blit.mesh(source, positions, uv, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
 
+For `blit.displace`, both inputs fill `bounds`. With positive strength,
+more red samples farther right and more green samples farther down.
+Each channel ranges from the negative offset at zero to the positive
+offset at 255. Map alpha scales both offsets. Use a transparent pixel
+for exactly zero displacement. Opaque 127 and 128 fall just to either
+side of neutral. Set `map_linear = false` to sample the nearest map
+pixel. The active target’s filter still controls the source.
+
+Out-of-range samples are transparent. With `ALPHA` blending, draw an
+opaque source at the same bounds first to keep its edges filled.
+To fade both draws together, use `ERASE` once on the completed canvas
+and restore `ALPHA` before drawing on it again. Use a separate target
+for the output. Sampling the active target as either input raises an error.
+
 Inside the radius, light coverage is `intensity * (1 - distance / radius)^falloff`,
 clamped to 0 through 1 after applying any beam taper. The color's alpha
 scales that coverage. Falloff 0 gives a flat disc and 1 a linear fade.
