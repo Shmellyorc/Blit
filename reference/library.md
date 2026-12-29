@@ -2020,7 +2020,9 @@ Use `find` for cell movement with those settings.
 The search considers a direct crossing and connects each endpoint to
 visible centers in the three-by-three area around its nearest center.
 Halfway ties use the greater index. It searches between centers using
-eight directions. On uniform ground it also takes clear shortcuts.
+eight directions. It then looks ahead up to eight turns for clear shortcuts.
+On weighted terrain, a shortcut must cost less than the section it replaces.
+A single leg can cross several cells with different weights.
 A narrow winding passage with no usable centers may still be missed.
 
 Each segment costs the distance traveled by the actor’s center in each

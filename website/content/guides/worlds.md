@@ -700,9 +700,14 @@ free(points)
 free(board)
 ```
 
-Follow the returned waypoints in order. Skipping a stop just because you
-can see the destination may send the character straight through the mud.
-The route chooses where to go. Your movement code sets the actual speed.
+The boat makes one turn around the mud. On weighted terrain, `route` skips
+a turn only when the shortcut is clear and costs less. Follow the points
+in order. Skipping the last turn yourself would take the boat through the
+mud even though `line_clear` returns true.
+
+Weights guide the route. Your movement code still sets the actual speed.
+If you slow down in mud, check the cell under the boat as it moves. A
+single leg can cross several tiles between waypoints.
 
 ## Geometry
 
