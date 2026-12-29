@@ -315,6 +315,11 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
     bool ready;
     if (graphics->device) {
         ready = gpu_draw_init(&graphics->drawing, graphics->device);
+        // SDL 3.4.22 WebGPU binds a 32 KiB range at each 256-byte-aligned
+        // offset in a 1 MiB uniform buffer. The last range must fit in full.
+        _Static_assert((1 + GPU_EFFECT_VECTORS) * 4 * sizeof(float) <= 256,
+                       "recalculate the WebGPU uniform stride");
+        graphics->command_draw_limit = 1 + (1024 * 1024 - 32 * 1024) / 256;
     } else {
         graphics->drawing.webgl = webgl_create();
         ready = graphics->drawing.webgl != NULL;

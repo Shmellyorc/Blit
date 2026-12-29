@@ -62,6 +62,27 @@ fn enter()
     image.set_pixel(texture, 2, 3, #e72a65)
     window.create(114, 74, "Browser runtime", resizable = false)
     density = canvas.create(114, 74)
+    // Alternate grades so each pixel needs distinct draw settings. A single
+    // WebGPU uniform buffer cannot hold this entire sequence.
+    strip := canvas.create(64, 64, canvas.resolution.FIXED, window.filter.NEAREST)
+    gray := image.create(1, 1, #808080)
+    draw.target(strip)
+    draw.clear(#00000000)
+    for i in 4096 then
+        blit.grade(gray, rect(i % 64, i >> 6, 1, 1), temperature = 1 - 2 * (i % 2))
+    end
+    draw.target(nil)
+    result := canvas.to_image(strip)
+    for y in 64 then
+        for x in 32 then
+            assert(image.get_pixel(result, 2 * x, y) == #a08060)
+            assert(image.get_pixel(result, 2 * x + 1, y) == #6080a0)
+        end
+    end
+    free(result)
+    free(gray)
+    free(strip)
+
     red := image.create(4, 4, #d56877)
     green := image.create(6, 6, #58c699)
     sequence := animation.sequence()
