@@ -2258,9 +2258,9 @@ static Entry make_entry(Heap *heap, ManagedObject *owner, Value value, bool adop
     return entry;
 }
 
-static bool guarded_adoption(const Heap *heap, Value value, bool adopt)
+bool heap_adoption_blocked(const Heap *heap, Value value)
 {
-    return adopt && value_is_managed(value) &&
+    return value_is_managed(value) &&
            has_claim(&heap->objects[value.as.object.handle.index], value) &&
            (heap_mutation_blocked(heap, value) || lifecycle_release_blocked(heap, value.as.object.handle));
 }
@@ -2328,7 +2328,7 @@ static HeapStatus array_insert(Heap *heap, Value value, const size_t *position, 
     if (status != HEAP_OK) {
         return status;
     }
-    if (guarded_adoption(heap, cast, adopt)) {
+    if (adopt && heap_adoption_blocked(heap, cast)) {
         return HEAP_MUTATION_GUARDED;
     }
     if (array->count >= INT64_MAX) {
@@ -2439,7 +2439,7 @@ HeapStatus heap_borrow_temporary_arguments(Heap *heap, Value arguments, uint64_t
 
 static HeapStatus replace_entry(Heap *heap, ManagedObject *object, size_t index, Value cast, bool adopt)
 {
-    if (guarded_adoption(heap, cast, adopt)) {
+    if (adopt && heap_adoption_blocked(heap, cast)) {
         return HEAP_MUTATION_GUARDED;
     }
     Entry *entries = object->array.data;
@@ -3114,7 +3114,7 @@ static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Valu
     if (heap_coerce(heap, cast, array->element, &cast)) {
         return HEAP_ELEMENT_TYPE;
     }
-    if (guarded_adoption(heap, cast, adopt)) {
+    if (adopt && heap_adoption_blocked(heap, cast)) {
         return HEAP_MUTATION_GUARDED;
     }
     status = heap_dict_reserve(heap, dictionary, array->count + 1);
@@ -3276,6 +3276,7 @@ HeapStatus heap_make_record(Heap *heap, Type type, const Value *fields, size_t c
         if (heap_coerce(heap, fields[i], shape->fields[i].type, &cast)) {
             return HEAP_ELEMENT_TYPE;
         }
+        if (heap_adoption_blocked(heap, cast)) return HEAP_MUTATION_GUARDED;
     }
     HeapStatus status = allocate_record(heap, type, count, frame, site, result);
     if (status != HEAP_OK) {

@@ -172,6 +172,7 @@ typedef struct {
 
 const char *heap_status_message(HeapStatus status);
 HeapStatus heap_check(Heap *heap, Value value);
+bool heap_adoption_blocked(const Heap *heap, Value value);
 bool heap_mutation_blocked(const Heap *heap, Value value);
 bool heap_signal_disconnect_blocked(const Heap *heap, Value value);
 bool heap_canvas_mutation_blocked(const Heap *heap, const Canvas *canvas);

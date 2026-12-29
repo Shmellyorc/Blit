@@ -12922,6 +12922,9 @@ static bool execute_array(Vm *vm, const Frame *frame, Instruction ins)
         if (failure) {
             return runtime_error(vm, frame, failure);
         }
+        if ((vm->heap.mutation_guards || vm->heap.lifecycle_guards) && heap_adoption_blocked(&vm->heap, cast)) {
+            return check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
+        }
     }
     Value array;
     if (!make_array(vm, frame, element, 0, &array)) {
@@ -13007,6 +13010,9 @@ static bool execute_dictionary(Vm *vm, const Frame *frame, Instruction ins)
             if (failure) {
                 return runtime_error(vm, frame, failure);
             }
+        }
+        if ((vm->heap.mutation_guards || vm->heap.lifecycle_guards) && heap_adoption_blocked(&vm->heap, cast)) {
+            return check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
         }
     }
     Value dictionary;

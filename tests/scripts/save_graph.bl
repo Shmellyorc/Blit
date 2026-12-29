@@ -104,4 +104,28 @@ catch message
 end
 free(holders)
 free(outside)
+// Reject the entire container before an earlier field can lose its owner.
+bundle := dict { item : any = nil, locked : any = nil }
+guarded_values := [2, 1]
+guarded_item := [42]
+for kind in 3 then
+    try
+        guarded_values.sort(fn(a : number, b : number) -> bool
+            if kind == 0 then
+                binary.save("guard.bls", [guarded_item, guarded_values])
+            else if kind == 1 then
+                binary.save("guard.bls", { item := guarded_item, locked := guarded_values })
+            else
+                binary.save("guard.bls", bundle(item = guarded_item, locked = guarded_values))
+            end
+            return a < b
+        end)
+        assert(false)
+    catch reason
+        assert(reason == "cannot mutate a collection or its owned values during a collection callback")
+    end
+    assert(guarded_item[0] == 42 and guarded_values[0] == 2)
+end
+free(guarded_item)
+free(guarded_values)
 print("save verified")
