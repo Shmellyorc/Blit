@@ -355,4 +355,55 @@ fn check_large_samples()
     assert(state == tween.state.FINISHED and big == 1.7e308)
 end
 await check_large_samples()
+
+// Linear halfway cases use elapsed time, including fractional nanoseconds.
+fn check_counter_samples()
+    values : array[int] = [0, 0, 9223372036854775806, 9223372036854775807]
+    last := 0
+    fn report(n : int)
+        last = n
+    end
+    fade := tween.parallel([
+        tween.property(values, 0, 255, 1),
+        tween.property(values, 1, -5, 1),
+        tween.callback(5, 0, 1, report)
+    ], automatic = false)
+    tween.play(fade)
+    tween.update(fade, 0.3)
+    assert(values[0] == 77 and values[1] == -2 and last == 4)
+    free(fade)
+
+    climb := tween.property(values, 2, 9223372036854775807, 1, automatic = false)
+    tween.play(climb)
+    for i in 64 then
+        tween.update(climb, 0.015625)
+        if i < 31 then
+            assert(values[2] == 9223372036854775806)
+        else
+            assert(values[2] == 9223372036854775807)
+        end
+    end
+    free(climb)
+
+    across := tween.property(values, 3, -9223372036854775808, 1,
+                             ease = easing.curve.IN_QUAD, automatic = false)
+    tween.play(across)
+    tween.update(across, 0.5)
+    assert(values[3] == 4611686018427387903)
+    free(across)
+    free(values)
+
+    time.set_scale(0.5)
+    x := 0
+    seen := 0
+    fn watch_x()
+        await time.wait(0.065234375, unscaled = true)
+        seen = x
+    end
+    watch_x()
+    await tween.value(x, 320, 0.125)
+    time.set_scale(1)
+    assert(seen == 84 and x == 320)
+end
+await check_counter_samples()
 print("tween timing and ownership verified")

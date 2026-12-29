@@ -1,6 +1,7 @@
 #include "tween.h"
 #include "easing.h"
 #include "game_value.h"
+#include "integer_math.h"
 
 #include <float.h>
 #include <math.h>
@@ -90,14 +91,129 @@ static double mix_decimal(long double from, long double to, double ratio)
     return (double)mix(from, to, ratio);
 }
 
-static bool mix_value(Value from, Value to, double ratio, Value *result)
+// An integer track can span the entire unsigned 64-bit range. Keep its
+// displacement separate from the signed start until the final rounding.
+typedef struct {
+    uint64_t high, low;
+} WideProduct;
+
+static WideProduct wide_product(uint64_t a, uint64_t b)
 {
+#if defined(__SIZEOF_INT128__)
+    __uint128_t product = (__uint128_t)a * b;
+    return (WideProduct){(uint64_t)(product >> 64), (uint64_t)product};
+#else
+    uint64_t left = (a >> 32) * (uint32_t)b;
+    uint64_t right = (uint32_t)a * (b >> 32);
+    uint64_t middle = ((uint64_t)(uint32_t)a * (uint32_t)b >> 32) + (uint32_t)left + (uint32_t)right;
+    return (WideProduct){(a >> 32) * (b >> 32) + (left >> 32) + (right >> 32) + (middle >> 32), a * b};
+#endif
+}
+
+// Multiply by an amount in [0, 1). Return the whole and fractional
+// parts, keeping the last bit set for any discarded nonzero fraction.
+static WideProduct fractional_distance(uint64_t distance, long double amount)
+{
+    int exponent;
+    long double fraction = frexpl(amount, &exponent);
+    if (exponent < -64) return (WideProduct){0, 1};
+    WideProduct p = wide_product(distance, (uint64_t)(fraction * 0x1p64L));
+    if (!exponent) return p;
+    if (exponent == -64) return (WideProduct){0, p.high | (p.low != 0)};
+    unsigned shift = (unsigned)-exponent;
+    uint64_t low = (p.high << (64 - shift)) | (p.low >> shift);
+    return (WideProduct){p.high >> shift, low | ((p.low << (64 - shift)) != 0)};
+}
+
+// The numerator is smaller than duration * 2^64, so the quotient fits.
+static uint64_t divide_time(WideProduct p, uint64_t duration, uint64_t *rest)
+{
+    if (!p.high) {
+        *rest = p.low % duration;
+        return p.low / duration;
+    }
+#if defined(__SIZEOF_INT128__)
+    __uint128_t numerator = ((__uint128_t)p.high << 64) | p.low;
+    *rest = (uint64_t)(numerator % duration);
+    return (uint64_t)(numerator / duration);
+#else
+    for (int i = 0; i < 64; ++i) {
+        bool carry = (p.high >> 63) != 0;
+        p.high = (p.high << 1) | (p.low >> 63);
+        p.low <<= 1;
+        if (carry || p.high >= duration) {
+            p.high -= duration;
+            ++p.low;
+        }
+    }
+    *rest = p.high;
+    return p.low;
+#endif
+}
+
+static int64_t mix_integer(int64_t from, int64_t to, double ratio, long double elapsed, const TweenSpec *spec)
+{
+    if (from == to) return from;
+    bool rising = to > from;
+    uint64_t distance = rising ? (uint64_t)to - (uint64_t)from : (uint64_t)from - (uint64_t)to;
+    int64_t base = from;
+    uint64_t whole, fraction;
+    if (spec->ease == NATIVE_EASE_LINEAR) {
+        uint64_t duration = spec->duration;
+        // Linear playback uses the clock directly. Rounding 300 ms of 1 s
+        // to binary64 first would give 76 instead of 77 in a 0..255 fade.
+        uint64_t ticks = (uint64_t)elapsed;
+        WideProduct p = wide_product(distance, ticks);
+        fraction = 0;
+        if (elapsed != (long double)ticks) {
+            WideProduct extra = fractional_distance(distance, elapsed - (long double)ticks);
+            p.low += extra.high;
+            p.high += p.low < extra.high;
+            fraction = extra.low;
+        }
+        uint64_t rest;
+        whole = divide_time(p, duration, &rest);
+        // Compare rest + fraction to half the duration. Only an odd
+        // duration with rest == floor(duration/2) needs all fraction bits.
+        if (rest != duration / 2) {
+            fraction = rest < duration / 2 ? 0 : UINT64_MAX;
+        } else if (!(duration & 1)) {
+            fraction = (UINT64_C(1) << 63) | (fraction != 0);
+        }
+    } else {
+        // Measure overshoot from the nearer endpoint.
+        if (ratio < 0) {
+            rising = !rising;
+            ratio = -ratio;
+        } else if (ratio >= 1) {
+            base = to;
+            ratio -= 1;
+        }
+        WideProduct p = fractional_distance(distance, ratio);
+        whole = p.high;
+        fraction = p.low;
+    }
+    uint64_t room = rising ? (uint64_t)INT64_MAX - (uint64_t)base : (uint64_t)base - (uint64_t)INT64_MIN;
+    if (whole >= room) return rising ? INT64_MAX : INT64_MIN;
+    int64_t value = signed_word(rising ? (uint64_t)base + whole : (uint64_t)base - whole);
+    const uint64_t half = UINT64_C(1) << 63;
+    if (fraction > half || (fraction == half && (rising ? value >= 0 : value <= 0))) {
+        value += rising ? 1 : -1;
+    }
+    return value;
+}
+
+static bool mix_value(const TweenTrack *track, long double elapsed, Value *result)
+{
+    const TweenSpec *spec = &track->spec;
+    Value from = track->beginning, to = spec->to;
+    double ratio = easing_sample(spec->ease, (double)(elapsed / (long double)spec->duration));
     switch (value_type(from)) {
     case TYPE_NUMBER: {
         if (from.kind != VALUE_FLOAT && to.kind != VALUE_FLOAT) {
-            long double rounded = roundl(mix(number_value(from), number_value(to), ratio));
-            int64_t integer = rounded >= 0x1p63L ? INT64_MAX : rounded <= -0x1p63L ? INT64_MIN : (int64_t)rounded;
-            *result = value_integer(integer);
+            int64_t start, finish;
+            if (!value_as_integer(from, &start) || !value_as_integer(to, &finish)) return false;
+            *result = value_integer(mix_integer(start, finish, ratio, elapsed, spec));
             return true;
         }
         double decimal = mix_decimal(number_value(from), number_value(to), ratio);
@@ -392,12 +508,9 @@ static bool sample_track(Tween *tween, const TweenHost *host, TweenTrack *track,
         mixed = track->spec.to;
     } else if (elapsed <= 0) {
         mixed = track->beginning;
-    } else {
-        double ratio = (double)(elapsed / (long double)track->spec.duration);
-        if (!mix_value(track->beginning, track->spec.to, easing_sample(track->spec.ease, ratio), &mixed)) {
-            *failure = "tween produced a value outside the supported range";
-            return false;
-        }
+    } else if (!mix_value(track, elapsed, &mixed)) {
+        *failure = "tween produced a value outside the supported range";
+        return false;
     }
     // Easing may overshoot even when both endpoints fit a narrow variable.
     if (track->spec.storage == TYPE_BYTE || track->spec.storage == TYPE_SHORT) {
