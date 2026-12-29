@@ -1088,6 +1088,13 @@ error. Offline output uses the same mixer and returns actual PCM samples.
 | `audio.spatial(voice, position, near = 32, far = 512)`, `audio.listener(position)` | Position a voice and the listener in two dimensions. Distance attenuation is linear between the specified near and far distances. |
 | `audio.render(frames) -> array[float]` | Renders 1 through 480,000 frames in offline mode. The owned array interleaves left and right samples. |
 
+Pass world coordinates to both `audio.listener` and `audio.spatial`.
+Moving the listener updates positioned voices, including paused voices.
+Blit subtracts the listener position before converting to the mixer's
+precision. This keeps distant scenes in balance and can change rounding
+near attenuation boundaries compared with earlier versions. Fractions
+already lost in the supplied coordinates cannot be restored.
+
 A sound is the clip you load. A voice is one playback of that clip.
 For example, playing the same bell twice gives you two voices you can
 pause or stop separately.

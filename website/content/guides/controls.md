@@ -89,14 +89,22 @@ import audio
 audio.start(offline = true)
 coin := audio.load("coin.wav")
 voice := audio.play(coin, loop = true)
-audio.listener(vec2(32, 32))
-audio.spatial(voice, vec2(64, 32), near = 8, far = 96)
+player := vec2(900000000, 32)
+audio.listener(player)
+audio.spatial(voice, player + vec2(48, 0), near = 8, far = 96)
+audio.listener(player + vec2(24, 0))
 audio.fade(voice, 0, 0.1)
 samples := audio.render(480)
 free(samples)
 audio.stop(voice)
 free(coin)
 ```
+
+The coin stays in place while the player moves closer. Only update the
+coin with `audio.spatial` when its position or distances change. Blit
+computes the difference before passing the position to the mixer. Keep
+track of small movements while the coordinates still have enough precision
+to represent them.
 
 ## Audio playback / Audio buses
 

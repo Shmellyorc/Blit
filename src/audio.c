@@ -71,6 +71,8 @@ typedef struct {
     AudioBus *bus;
     Value finished;
     ma_uint64 stop_at;
+    Vec2 position;
+    bool spatial;
     bool stopped;
 } Voice;
 
@@ -89,6 +91,8 @@ struct Audio {
     size_t count;
     size_t capacity;
     size_t stream_count;
+    size_t spatial_count;
+    Vec2 listener;
     uint32_t first_free;
     bool offline;
     bool prime_streams;
@@ -744,6 +748,7 @@ static void release_voice(Audio *audio, uint32_t index)
     if (voice->backing->source.name) {
         --audio->stream_count;
     }
+    if (voice->spatial) --audio->spatial_count;
     release_backing(voice->backing);
     free(voice);
     slot->voice = NULL;
@@ -1270,6 +1275,14 @@ static bool audio_position(Vec2 position)
     return fabs(position.x) <= 1e9 && fabs(position.y) <= 1e9;
 }
 
+// World coordinates stay on the control thread. The mixer listener stays at
+// the origin and receives only the relative vector via miniaudio's atomic setter.
+static void place_voice(Voice *voice, Vec2 listener)
+{
+    ma_sound_set_position(&voice->sound, (float)(voice->position.x - listener.x), 0,
+                          (float)(listener.y - voice->position.y));
+}
+
 const char *audio_voice_spatial(Audio *audio, ObjectHandle handle, Vec2 position, double minimum, double maximum)
 {
     Voice *voice = find_voice(audio, handle);
@@ -1282,8 +1295,13 @@ const char *audio_voice_spatial(Audio *audio, ObjectHandle handle, Vec2 position
     ma_sound_set_attenuation_model(&voice->sound, ma_attenuation_model_linear);
     ma_sound_set_min_distance(&voice->sound, (float)minimum);
     ma_sound_set_max_distance(&voice->sound, (float)maximum);
-    ma_sound_set_position(&voice->sound, (float)position.x, 0, (float)-position.y);
-    ma_sound_set_spatialization_enabled(&voice->sound, MA_TRUE);
+    voice->position = position;
+    place_voice(voice, audio->listener);
+    if (!voice->spatial) {
+        voice->spatial = true;
+        ++audio->spatial_count;
+        ma_sound_set_spatialization_enabled(&voice->sound, MA_TRUE);
+    }
     return NULL;
 }
 
@@ -1292,7 +1310,16 @@ const char *audio_listener(Audio *audio, Vec2 position)
     if (!audio_position(position)) {
         return "invalid listener position";
     }
-    ma_engine_listener_set_position(&audio->engine, 0, (float)position.x, 0, (float)-position.y);
+    if (position.x == audio->listener.x && position.y == audio->listener.y) return NULL;
+    audio->listener = position;
+    size_t remaining = audio->spatial_count;
+    for (size_t i = 0; remaining && i < audio->count; ++i) {
+        Voice *voice = audio->slots[i].voice;
+        if (voice && voice->spatial) {
+            place_voice(voice, position);
+            --remaining;
+        }
+    }
     return NULL;
 }
 
