@@ -2621,7 +2621,9 @@ Streaming still follows the usual rules for streamed sounds.
 watched file before the reason. A missing or invalid file leaves the
 previous data usable. The next file change triggers another attempt. Use
 `resource.unwatch(asset)` to remove a watch. Freeing the asset retires the
-watch without keeping the asset alive. Manual graphical games service watches
+watch without keeping the asset alive. You can reuse its slot immediately,
+even before the next poll. The limit applies to 64 live watches.
+Manual graphical games service watches
 after `window.present()`. Headless games can service them with `input.poll()`.
 
 ## Layered scenes

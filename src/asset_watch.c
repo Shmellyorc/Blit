@@ -134,6 +134,16 @@ const char *asset_watch_add(AssetWatches *watches, const Vfs *vfs, Heap *heap, V
     if (watches->last_ticket == UINT64_MAX) {
         return "asset watch ticket limit exceeded";
     }
+    // A level may free and replace its assets before the next watch poll.
+    // Reuse a dead ticket through the same path as a live watch retarget.
+    if (index == ASSET_WATCH_LIMIT) {
+        for (size_t i = 0; i < watches->count; ++i) {
+            if (!watch_target(heap, watches->items[i].target, &asset)) {
+                index = i;
+                break;
+            }
+        }
+    }
     if (index == watches->count) {
         if (index == ASSET_WATCH_LIMIT || !reserve(&watches->items, &watches->capacity, index + 1, sizeof *watches->items)) {
             return "cannot add another asset watch";
@@ -215,8 +225,8 @@ void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCa
         return;
     }
     watches->next_scan = now > UINT64_MAX - WATCH_INTERVAL ? UINT64_MAX : now + WATCH_INTERVAL;
-    size_t checked = 0;
-    while (checked++ < watches->count) {
+    // Removing an expired entry must not shorten the rest of this scan.
+    for (size_t left = watches->count; left; --left) {
         size_t index = watches->next_item % watches->count;
         watches->next_item = index + 1;
         AssetWatch *watch = watches->items + index;

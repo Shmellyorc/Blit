@@ -203,6 +203,8 @@ fn exit()
 end
 ```
 
+When changing levels, freeing a watched image or decoded sound makes its slot available immediately. You can keep up to 64 watches active. Use `resource.unwatch()` to stop updates while keeping an asset alive.
+
 ## Paths
 
 ### Build an asset path

@@ -20,8 +20,39 @@ fn wait_for(asset : any, state : string, reloads : int)
     assert(false, "asset watch did not reach {state} after {reloads} reloads")
 end
 
+// Keep 63 watches live while recycling the last slot without polling.
+fn watch_group(left : int)
+    held := image.load("watched.png")
+    resource.watch(held, "watched.png")
+    if left > 1 then
+        watch_group(left - 1)
+    else
+        clip := audio.load("first.wav")
+        resource.watch(clip, "first.wav")
+        resource.watch(held, "same-size.bmp")
+        extra := image.load("watched.png")
+        try
+            resource.watch(extra, "watched.png")
+            assert(false)
+        catch message
+            assert(message == "cannot add another asset watch")
+        end
+        free(clip)
+        resource.watch(extra, "watched.png")
+        free(extra)
+        for i in 70 then
+            next := audio.load("first.wav")
+            resource.watch(next, "first.wav")
+            free(next)
+        end
+    end
+    assert(resource.unwatch(held))
+    free(held)
+end
+
 start := image.create(2, 2, #112233)
 image.save(start, "watched.png")
+watch_group(63)
 asset := image.load("watched.png")
 alias : any = asset
 copy_handle := image.copy(asset)
@@ -36,6 +67,11 @@ end
 resource.watch(asset, "watched.png")
 
 fs.write_text("watched.png", "invalid image")
+// Removing a dead watch during this scan must still visit the live one.
+input.poll()
+pending := resource.info(asset)
+assert(pending.reload_state == "pending")
+free(pending)
 await wait_for(asset, "failed", 0)
 failed := resource.info(asset)
 assert(text.ends_with(failed.reload_error, "/watched.png: invalid or unsupported PNG, JPEG, BMP, WebP, or SVG image"))
