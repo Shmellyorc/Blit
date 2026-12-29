@@ -255,6 +255,45 @@ done:
     return ok;
 }
 
+static bool label_directions(Font *font)
+{
+    bool ok = false;
+    TextLayout display = {0}, editor = {0};
+    TextCaretMap carets = {0};
+    const char *labels[] = {"  +1,024.75% ", "[7] (0:42) -> ~", "office AV 123 / ffi",
+                            "   ", "A\tB\r\n42", "code 42 אב (3)"};
+    TextLayoutOptions options = {.size = 16, .spacing = 0.5, .line_spacing = 2,
+                                 .align = TEXT_ALIGN_CENTER_RIGHT, .width = 45, .height = 120};
+    for (size_t i = 0; i < sizeof labels / sizeof *labels; ++i) {
+        Text input = text_from_cstr(labels[i]);
+        for (int dir = 0; dir < TEXT_DIRECTION_COUNT; ++dir) {
+            options.direction = (TextDirection)dir;
+            for (int wrap = 0; wrap < 2; ++wrap) {
+                options.bounded = wrap != 0;
+                CHECK(!text_layout(font, input, &options, &display));
+                CHECK(!text_edit_layout(font, input, &options, &editor, &carets));
+                CHECK(display.width == editor.width && display.height == editor.height &&
+                      display.offset_y == editor.offset_y && display.count == editor.count);
+                for (size_t j = 0; j < display.count; ++j) {
+                    TextGlyph a = display.glyphs[j], b = editor.glyphs[j];
+                    CHECK(a.face == b.face && a.index == b.index && a.cluster == b.cluster &&
+                          a.through == b.through && a.rtl == b.rtl && a.x == b.x && a.y == b.y &&
+                          a.advance == b.advance);
+                }
+                text_layout_destroy(&display);
+                text_layout_destroy(&editor);
+                text_caret_map_destroy(&carets);
+            }
+        }
+    }
+    ok = true;
+done:
+    text_layout_destroy(&display);
+    text_layout_destroy(&editor);
+    text_caret_map_destroy(&carets);
+    return ok;
+}
+
 int main(void)
 {
     int status = 1;
@@ -289,6 +328,7 @@ int main(void)
     CHECK(!text_layout(font, text_from_cstr("hello hello"), &options, &layout));
     CHECK(layout.count == 10 && fabs(layout.height - height * 2) < 0.001);
     CHECK(layout.glyphs[0].x == 3 && layout.glyphs[5].x == 3);
+    CHECK(label_directions(font));
     CHECK(display_layout_reuse());
     CHECK(texture_font_reuse());
     CHECK(editing_carets(font));

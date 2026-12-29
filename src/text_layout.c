@@ -586,12 +586,13 @@ static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size
     if (first == end) {
         return !state->carets || blank_carets(state, first, logical_end, 0, rtl) ? NULL : memory;
     }
-    SBLineRef line = SBParagraphCreateLine(paragraph, first, end - first);
-    if (!line) {
+    SBRun forward = {.offset = first, .length = end - first, .level = 0};
+    SBLineRef line = paragraph ? SBParagraphCreateLine(paragraph, first, end - first) : NULL;
+    if (paragraph && !line) {
         return "cannot allocate bidirectional text line";
     }
-    const SBRun *runs = SBLineGetRunsPtr(line);
-    size_t count = SBLineGetRunCount(line);
+    const SBRun *runs = line ? SBLineGetRunsPtr(line) : &forward;
+    size_t count = line ? SBLineGetRunCount(line) : 1;
     const char *failure = NULL;
     size_t before = state->layout->count;
     for (size_t i = 0; i < count && !failure; ++i) {
@@ -602,7 +603,7 @@ static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size
     }
     if (!failure && state->carets && (!wrap_check || *width <= state->options->width) &&
         !shaped_carets(state, runs, count, before, end, logical_end, *width, rtl)) failure = memory;
-    SBLineRelease(line);
+    if (line) SBLineRelease(line);
     return failure;
 }
 
@@ -753,8 +754,8 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
     }
     SBLevel level = state->options->direction == TEXT_DIRECTION_RTL ? 1 :
                     state->options->direction == TEXT_DIRECTION_LTR ? 0 : SBLevelDefaultLTR;
-    SBParagraphRef paragraph = SBAlgorithmCreateParagraph(algorithm, first, end - first, level);
-    if (!paragraph) {
+    SBParagraphRef paragraph = algorithm ? SBAlgorithmCreateParagraph(algorithm, first, end - first, level) : NULL;
+    if (algorithm && !paragraph) {
         return "cannot allocate bidirectional paragraph";
     }
     double width;
@@ -763,7 +764,7 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
         if (!failure) {
             finish_line(state, start, caret_start, width);
         }
-        SBParagraphRelease(paragraph);
+        if (paragraph) SBParagraphRelease(paragraph);
         return failure;
     }
     failure = prepare_boundaries(state, NULL);
@@ -781,8 +782,19 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
             free(advances);
         }
     }
-    SBParagraphRelease(paragraph);
+    if (paragraph) SBParagraphRelease(paragraph);
     return failure;
+}
+
+// Printable ASCII in a left-to-right paragraph always forms one level-zero run.
+// Keep direction resolution for controls, explicit RTL and all other scripts.
+static bool single_forward_run(Text input)
+{
+    for (size_t i = 0; i < input.length; ++i) {
+        unsigned char byte = (unsigned char)input.data[i];
+        if (byte < 0x20 || byte > 0x7e) return false;
+    }
+    return true;
 }
 
 static const char *layout_text(const Font *font, Text input, const TextLayoutOptions *options,
@@ -833,9 +845,11 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
             state.coverage = coverage;
         }
         SBCodepointSequence sequence = {SBStringEncodingUTF32, state.points, state.length};
-        SBAlgorithmRef algorithm = SBAlgorithmCreate(&sequence);
+        bool forward = !carets && !visible && options->direction != TEXT_DIRECTION_RTL &&
+                       input.length == state.length && single_forward_run(input);
+        SBAlgorithmRef algorithm = forward ? NULL : SBAlgorithmCreate(&sequence);
         state.buffer = hb_buffer_create();
-        if (!algorithm || !hb_buffer_allocation_successful(state.buffer)) {
+        if ((!forward && !algorithm) || !hb_buffer_allocation_successful(state.buffer)) {
             failure = "out of memory initializing text layout";
         } else {
             size_t paragraph = 0;
