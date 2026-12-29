@@ -2596,6 +2596,19 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         *error = "position must identify a UTF-16 boundary in this document";
         return true;
     }
+    // At a bare dot in an argument, repair the missing member directly.
+    // The original call cannot resolve this receiver before parsing it.
+    bool bare_member = is_completion && doc->syntax_error != SIZE_MAX && offset < source.length &&
+                       source.data[offset] == ')' && after_member_dot(&source, offset);
+    if (bare_member) {
+        Program member = {.discover_members = true};
+        OmittedLocals hidden = {.original = source};
+        if (repair_member(server, &source, offset, &member, &hidden)) {
+            completion(server, &member, &source, offset, true, NULL, &hidden, out);
+            program_destroy(&member);
+            return true;
+        }
+    }
     char *closed = NULL;
     size_t comma = SIZE_MAX;
     size_t syntax_error = doc->syntax_error;
@@ -2621,8 +2634,12 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     }
     if (is_completion) {
         if (comma != SIZE_MAX) (repaired ? repaired : closed)[comma] = ',';
-        bool member = !closed && repair_member(server, &source, offset, &program, &omitted);
-        if (!closed && !member && !ref) {
+        bool unresolved = !repaired && (omitted.names[0].end || omitted.names[1].end) &&
+                          after_member_dot(&source, word_at(&source, offset).start);
+        // Retry the same bare member only if statement recovery changed its context.
+        bool member = !closed && !unresolved && (!bare_member || repaired) &&
+                      repair_member(server, &source, offset, &program, &omitted);
+        if (!closed && !unresolved && !member && !ref) {
             repair_completion(server, &source, offset, &program);
         }
         completion(server, &program, &source, offset, !compiled || syntax_error != SIZE_MAX, member ? NULL : ref, &omitted, out);
