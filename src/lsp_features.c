@@ -64,7 +64,7 @@ static const SemanticReference *symbol_at(const Program *program, const Source *
     const SemanticReference *best = NULL;
     for (size_t i = 0; i < program->references.count; ++i) {
         const SemanticReference *ref = &program->references.data[i];
-        if (!same_file(ref->source, source) || offset < ref->span.start || offset > ref->span.end) {
+        if (offset < ref->span.start || offset > ref->span.end || !same_file(ref->source, source)) {
             continue;
         }
         if (!best || (offset < ref->span.end && offset == best->span.end) ||
@@ -644,7 +644,7 @@ static Type static_receiver(const Program *program, const Source *source, Span r
     return !ref || ref->kind == SEMANTIC_TYPE || ref->callable == native_type_constructor(type) ? type : TYPE_INFER;
 }
 
-static void complete_members(Completion *list, const Program *program, const Module *module)
+static void complete_members(Completion *list, const Program *program, const Module *module, const Node *body)
 {
     size_t operator = list->prefix.start - 1;
     Span receiver = word_at(list->source, operator);
@@ -734,6 +734,11 @@ static void complete_members(Completion *list, const Program *program, const Mod
     }
     const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
     const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);
+    if (!qualified && !ref && symbol && symbol->global != NO_INDEX) {
+        for (const Node *node = body; node && node->span.end < receiver.start; node = node->next) {
+            if (node->kind == AST_DECLARATION && text_equal(node->as.declaration.name, name)) return;
+        }
+    }
     if (symbol && symbol->global == NO_INDEX && symbol->function == NO_INDEX &&
         (!ref || ref->kind == SEMANTIC_TYPE) && (!qualified || symbol->exported) && type_base(symbol->type) == TYPE_ENUM) {
         size_t count;
@@ -1030,8 +1035,20 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
 static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
                                    const Module *module, size_t offset);
 
+// Failed analysis can leave a function's local declarations untyped.
+// They still hide module values after their initializers. Use only direct
+// statements in the enclosing function, never declarations in sibling blocks.
+static const Node *function_body(const Module *module, size_t offset)
+{
+    for (const Node *node = module ? module->statements : NULL; node; node = node->next) {
+        if (node->span.start > offset) break;
+        if (node->kind == AST_FN && offset < node->span.end) return node->as.function.body;
+    }
+    return NULL;
+}
+
 static void completion(LanguageServer *server, const Program *program, const Source *source,
-                       size_t offset, WireOutput *out)
+                       size_t offset, bool incomplete, WireOutput *out)
 {
     wire_raw(out, "[");
     Completion list = {.out = out, .source = source, .prefix = word_at(source, offset),
@@ -1042,14 +1059,23 @@ static void completion(LanguageServer *server, const Program *program, const Sou
     const Module *module = find_module(program, source->path);
     if (!complete_import(&list, server, offset) &&
         !complete_call_argument(&list, server, program, module, offset)) {
+        const Node *body = incomplete ? function_body(module, offset) : NULL;
         if (list.prefix.start && source->data[list.prefix.start - 1] == '.') {
-            complete_members(&list, program, module);
+            complete_members(&list, program, module, body);
         } else {
             for (size_t i = program->references.count; i; --i) {
                 const SemanticReference *ref = &program->references.data[i - 1];
-                if (ref->declaration && ref->visible_until && same_file(ref->source, source) &&
-                    ref->span.end <= offset && ref->visible_until >= offset) {
+                if (ref->declaration && ref->visible_until && ref->span.end <= offset &&
+                    ref->visible_until >= offset && same_file(ref->source, source)) {
                     complete(&list, ref->name, completion_kind(ref->kind), types_name(&program->types, ref->type));
+                }
+            }
+            // Keep resolved locals above, then reserve unresolved names before module fallback.
+            for (const Node *node = body; node && node->span.end < offset; node = node->next) {
+                if (node->kind == AST_DECLARATION && completion_prefix(&list, node->as.declaration.name) &&
+                    !VECTOR_PUSH(&list.names, node->as.declaration.name)) {
+                    out->failed = true;
+                    break;
                 }
             }
             complete_module(&list, program, module, false);
@@ -2299,7 +2325,7 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         if (!closed && !repair_member(server, &source, offset, &program) && !ref) {
             repair_completion(server, &source, offset, &program);
         }
-        completion(server, &program, &source, offset, out);
+        completion(server, &program, &source, offset, !compiled || syntax_error != SIZE_MAX, out);
     } else if (is_signature) {
         signature_help(&program, &source, offset, out);
     } else if (is_hover) {

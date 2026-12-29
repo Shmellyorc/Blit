@@ -1621,6 +1621,28 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             use = choose(source_uri, code, code.splitlines().index("    measure(fuel)"), "fuel")
             assert client.query("textDocument/definition", use) is None, code
             assert client.query("textDocument/hover", use) is None, code
+            items = client.query("textDocument/completion", use)
+            assert "fuel" not in {i["label"] for i in items}, code
+
+    # A failed local initializer must not suggest fields from a hidden global.
+    for local, member in (("rocket := engine(temperature = missing)", None),
+                          ("rocket := engine(temperature = 42)", "temperature"),
+                          ("if true then rocket := engine(temperature = missing) end", "thrust")):
+        code = ('legacy := dict { thrust : number }\nengine := dict { temperature : number }\n'
+                'rocket := legacy(thrust = 72)\nfn play()\n    ' + local +
+                '\n    print(rocket.temperature)\nend\nplay()\nfree(rocket)\n')
+        issues = replace(code, revision)
+        revision += 1
+        if "missing" in local:
+            assert issues
+        before, after = code.split("rocket.temperature")
+        for n in range(2):
+            use = choose(source_uri, code, 5, "rocket." + "t"[:n], True)
+            items = client.query("textDocument/completion", use)
+            fields = {i["label"] for i in items} & {"thrust", "temperature"}
+            assert fields == ({member} if member else set()), (code, fields)
+            for item in items:
+                check_edit(code, item, before + "rocket.", after, item["label"])
 
     # Two independent errors must leave valid locals and calls usable.
     for first, second, expected in (("print(unknown)", "print(other)", "BL2002"),
