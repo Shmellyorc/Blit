@@ -29,7 +29,45 @@ fn frame_event(name : string, frame : int)
     seen = name
 end
 
+fn first_drop() -> int
+    for row in [[2, 4], [3, 5]] then
+        for amount in row then return amount end
+    end
+    return 0
+end
+
+fn check_drop_tables()
+    for amount in [] then assert(false) end
+    drops := { ore := [11], fuel := [13] }
+    total := 0
+    for index, key in drops.keys() then
+        if index == 0 then continue end
+        total += drops[key][0]
+    end
+    for amounts in drops.values() then
+        total += amounts[0]
+        break
+    end
+    assert(total == 24 and first_drop() == 2)
+    for key, value in { gear := 3, rod := 7 } then total += value end
+    assert(total == 34)
+    try
+        for row in [[9]] then
+            assert(row[0] == 9)
+            throw "skip drop"
+        end
+    catch message
+        assert(message == "skip drop")
+    end
+    borrowed := drops.ore
+    for row in [borrowed] then assert(row[0] == 11) end
+    assert(drops.ore[0] == 11)
+    free(drops)
+end
+
 initial := live_allocations()
+check_drop_tables()
+assert(live_allocations() == initial)
 board := pathfinding.grid(4, 3)
 cells := [vec2(2, 0), vec2(2, 1)]
 prices := [2, 3]

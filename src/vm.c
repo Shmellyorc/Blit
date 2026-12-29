@@ -808,7 +808,8 @@ static bool pop_scope(Vm *vm, Frame frame, bool unwinding)
         for (size_t i = frame.iteration_base; i < vm->fiber->iteration_count; ++i) {
             Iteration *iterator = &vm->fiber->iterations[i];
             if (iterator->scope == scope.id) {
-                bool release = iterator->reverse && iterator->token && !unwinding;
+                // Error unwinding releases abandoned roots after deferred calls.
+                bool release = iterator->token && !unwinding;
                 if (iterator->token) {
                     heap_iterator_close(&vm->heap, iterator->token);
                 }
@@ -13017,7 +13018,7 @@ static bool execute_iteration(Vm *vm, Frame *frame, Instruction ins)
         if (iterator->token && !check_heap(vm, frame, span, heap_iterator_close(&vm->heap, iterator->token))) {
             return false;
         }
-        bool release = iterator->reverse && iterator->token;
+        bool release = iterator->token != 0;
         --scope->iterators;
         *iterator = (Iteration){0};
         if (release) {
