@@ -516,6 +516,17 @@ noise.texture.low Color at the bottom of the sample range. Defaults to opaque bl
 noise.texture.high Color at the top of the sample range. Defaults to opaque white.
 noise.texture.offset Finite pixel offset added before scaling. Defaults to vec2(0, 0).
 noise.texture.seamless Blend translated fields to make a repeating tile. Defaults to false.
+noise.texture_weight.position Finite pixel position, including fractions. Stay inside the image unless seamless wrapping is enabled.
+noise.texture_weight.width Image width in pixels from 1 to 16384. The image can contain up to 16777216 pixels.
+noise.texture_weight.height Image height in pixels from 1 to 16384.
+noise.texture_weight.scale Positive, finite pixels per noise unit on each axis. Defaults to vec2(32, 32).
+noise.texture_weight.kind Noise basis. Defaults to noise.kind.PERLIN.
+noise.texture_weight.seed Integer pattern seed independent of random. Defaults to 0.
+noise.texture_weight.octaves Number of layers from 1 to 32. Defaults to 4.
+noise.texture_weight.lacunarity Frequency multiplier of at least 1 between layers. Defaults to 2.
+noise.texture_weight.gain Amplitude multiplier from 0 to 1 between layers. Defaults to 0.5.
+noise.texture_weight.offset Finite pixel offset added before scaling. Defaults to vec2(0, 0).
+noise.texture_weight.seamless Wrap positive and negative positions and blend the four translated fields. Defaults to false.
 particles.area Area where new particles appear.
 particles.blend How to combine particles with the background.
 particles.colors Colors along a particle’s lifetime.

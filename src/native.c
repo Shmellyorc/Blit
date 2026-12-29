@@ -312,6 +312,12 @@ static const ParameterInfo noise_texture_parameters[] = {
     GAME_PARAMETER("low", TYPE_COLOR), GAME_PARAMETER("high", TYPE_COLOR),
     GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("seamless", TYPE_BOOL),
 };
+static const ParameterInfo noise_texture_weight_parameters[] = {
+    GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
+    GAME_PARAMETER("scale", TYPE_VEC2), GAME_PARAMETER("kind", TYPE_NOISE_KIND), GAME_PARAMETER("seed", TYPE_INT),
+    GAME_PARAMETER("octaves", TYPE_INT), GAME_PARAMETER("lacunarity", TYPE_FLOAT), GAME_PARAMETER("gain", TYPE_FLOAT),
+    GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("seamless", TYPE_BOOL),
+};
 static const ParameterInfo ease_parameters[] = {GAME_PARAMETER("amount", TYPE_FLOAT)};
 static const ParameterInfo path_parameters[] = {GAME_PARAMETER("path", TYPE_STRING)};
 static const ParameterInfo path_join_parameters[] = {
@@ -1822,6 +1828,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_NOISE_CELLULAR] = {TEXT("cellular"), noise_parameters, 2, 3, TYPE_NUMBER},
     [NATIVE_NOISE_VALUE] = {TEXT("value"), noise_parameters, 2, 3, TYPE_NUMBER},
     [NATIVE_NOISE_TEXTURE] = {TEXT("texture"), noise_texture_parameters, 2, 12, TYPE_IMAGE},
+    [NATIVE_NOISE_TEXTURE_WEIGHT] = {TEXT("texture_weight"), noise_texture_weight_parameters, 3, 11, TYPE_NUMBER},
     [NATIVE_NOISE_FRACTAL] = {TEXT("fractal"), fractal_parameters, 2, 7, TYPE_NUMBER},
     [NATIVE_EASE_LINEAR] = {TEXT("linear"), ease_parameters, 1, 1, TYPE_NUMBER},
     EASE_FAMILIES(EASE_FUNCTIONS),
@@ -2712,6 +2719,7 @@ static const struct { NativeId library, first, last; } additions[] = {
     {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_GLOW, NATIVE_BLIT_SUN},
     {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_RIPPLE, NATIVE_BLIT_RIPPLE},
     {NATIVE_NOISE_PERLIN, NATIVE_NOISE_TEXTURE, NATIVE_NOISE_TEXTURE},
+    {NATIVE_NOISE_PERLIN, NATIVE_NOISE_TEXTURE_WEIGHT, NATIVE_NOISE_TEXTURE_WEIGHT},
     {NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_NEXT_STEP, NATIVE_PATHFINDING_NEXT_STEP},
     {NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_LINE_CLEAR, NATIVE_PATHFINDING_ROUTE},
     {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},

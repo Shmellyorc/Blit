@@ -11472,24 +11472,37 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         const char *failure = text_apply(&vm->heap, id, arguments, frame->id, site, result);
         return !failure || runtime_error(vm, frame, failure);
     }
-    if (id == NATIVE_NOISE_TEXTURE) {
+    if (id == NATIVE_NOISE_TEXTURE || id == NATIVE_NOISE_TEXTURE_WEIGHT) {
+        bool sample = id == NATIVE_NOISE_TEXTURE_WEIGHT;
+        const Slot *texture = sample ? args + 1 : args;
+        const Slot *tail = texture + (sample ? 8 : 10);
         int width, height;
-        if (!nonnegative_int_pair(args, &width, &height)) {
-            return runtime_error(vm, frame, "noise.texture: image dimensions exceed the supported range");
+        if (!nonnegative_int_pair(texture, &width, &height)) {
+            return runtime_error(vm, frame, sample ? "noise.texture_weight: image dimensions exceed the supported range"
+                                                   : "noise.texture: image dimensions exceed the supported range");
         }
         NoiseTexture options = {
-            .scale = args[2].bound ? args[2].value.as.vec2 : (Vec2){32, 32},
-            .kind = args[3].bound ? (NativeId)(NATIVE_NOISE_PERLIN + args[3].value.as.enumeration.integer)
-                                  : NATIVE_NOISE_PERLIN,
-            .seed = args[4].bound ? (uint64_t)args[4].value.as.integer : 0,
-            .octaves = args[5].bound ? args[5].value.as.integer : 4,
-            .lacunarity = args[6].bound ? args[6].value.as.decimal : 2,
-            .gain = args[7].bound ? args[7].value.as.decimal : 0.5,
-            .low = args[8].bound ? args[8].value.as.color : 0x000000ff,
-            .high = args[9].bound ? args[9].value.as.color : 0xffffffff,
-            .offset = args[10].bound ? args[10].value.as.vec2 : (Vec2){0, 0},
-            .seamless = args[11].bound && args[11].value.as.boolean,
+            .scale = texture[2].bound ? texture[2].value.as.vec2 : (Vec2){32, 32},
+            .kind = texture[3].bound ? (NativeId)(NATIVE_NOISE_PERLIN + texture[3].value.as.enumeration.integer)
+                                     : NATIVE_NOISE_PERLIN,
+            .seed = texture[4].bound ? (uint64_t)texture[4].value.as.integer : 0,
+            .octaves = texture[5].bound ? texture[5].value.as.integer : 4,
+            .lacunarity = texture[6].bound ? texture[6].value.as.decimal : 2,
+            .gain = texture[7].bound ? texture[7].value.as.decimal : 0.5,
+            .offset = tail[0].bound ? tail[0].value.as.vec2 : (Vec2){0, 0},
+            .seamless = tail[1].bound && tail[1].value.as.boolean,
         };
+        if (sample) {
+            double weight;
+            const char *failure = noise_texture_weight(args[0].value.as.vec2, width, height, &options, &weight);
+            if (failure) {
+                return vm_error(vm, frame, active_span(frame), "BL5001", "noise.texture_weight: %s", failure);
+            }
+            *result = (Value){VALUE_FLOAT, {.decimal = weight}};
+            return true;
+        }
+        options.low = args[8].bound ? args[8].value.as.color : 0x000000ff;
+        options.high = args[9].bound ? args[9].value.as.color : 0xffffffff;
         Image *image = NULL;
         const char *failure = noise_texture(width, height, &options, &image);
         if (failure) {

@@ -3276,6 +3276,43 @@ stone := noise.texture(64, 64, vec2(12, 12), kind = noise.kind.CELLULAR,
 free(stone)
 ```
 
+### Sample a texture without creating it
+
+`noise.texture_weight(position : vec2, width : int, height : int,
+scale = vec2(32, 32), kind = noise.kind.PERLIN, seed = 0, octaves = 4,
+lacunarity = 2, gain = 0.5, offset = vec2.ZERO, seamless = false) -> number`
+
+Returns the blend weight from 0 to 1 that `noise.texture` uses before it
+mixes colors and rounds the channels to bytes. This call allocates no image
+and returns a number you can use directly. Use the same dimensions, scale,
+basis, seed, octave settings, offset and seamless setting as the texture.
+At an integer pixel, `color.lerp(low, high, weight)` gives the stored color.
+At a fractional position Blit samples the continuous field directly.
+Near a seam, both calls clamp tiny rounding errors to the 0 to 1 range.
+
+* Use finite pixel coordinates. With the default settings, both components
+  must be at least zero, with `x < width` and `y < height`. Positions outside
+  these bounds raise an error even if the offset would move them inside.
+* With `seamless = true`, positions repeat every width and height, including
+  negative positions. For a width of 64, x = -0.25 selects 63.75 and x = 64
+  selects 0. Blit then applies the offset and blends the same four fields
+  as the generated image.
+* Both calls accept dimensions from 1 to 16,384 and at most 16,777,216 pixels
+  in total. The same scale and fractal limits apply. The offset can move
+  the sampled field in either direction.
+
+Use the weight for game rules that need more precision than a color channel.
+For example, this crystal lies just to the left of the repeated tile.
+
+```blit
+import math
+import noise
+
+weight := noise.texture_weight(vec2(-0.25, 5), 64, 32,
+    kind = noise.kind.CELLULAR, seed = 17, seamless = true)
+print(math.round((1 - weight) * 10))
+```
+
 ## Easing
 
 `import easing`

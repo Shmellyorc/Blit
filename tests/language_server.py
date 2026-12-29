@@ -1326,6 +1326,7 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         ('import tilemap\nfn bind(m : tilemap, s : image) tilemap.', 'set_normals', '(m, 1, s) end'),
         ('import blit\nfn face(img : image)\n    blit.', 'normal', '(img, vec2.ZERO, rotation = 90)\nend'),
         ('import noise as field\ncloud := field.', 'texture', '(8, 8, seamless = true)\nfree(cloud)'),
+        ('import noise as n\nw := n.texture_weight(vec2.ZERO, 4, 4, kind = n.kind.', 'CELLULAR', ')'),
         ('import noise\ncloud := noise.texture(4, 4, kind = noise.kind.', 'SIMPLEX', ')\nfree(cloud)'),
         ('import blit\nfn lake(img : image)\n    blit.', 'ripple', '(img, rect(0, 0, 1, 1), vec2.ZERO, 2)\nend'),
         ('import blit\nfn lit(img : image)\n    blit.', 'lightmap', '(img, img, rect(0, 0, 1, 1))\nend'),
@@ -1443,6 +1444,15 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                                    "low", "high", "offset", "seamless"), 2):
         hint = client.query("textDocument/signatureHelp", choose(source_uri, cloud, 1, param + " = ", True))
         assert hint["activeParameter"] == index and "image" in hint["signatures"][0]["label"], hint
+    sample = ('import noise\nweight : number = noise.texture_weight(position = vec2.ZERO, height = 16, width = 32, '
+              'seamless = true, scale = vec2(2, 3), seed = 3, kind = noise.kind.VALUE, octaves = 2, '
+              'gain = 0.4, lacunarity = 1.5, offset = vec2.ZERO)')
+    assert replace(sample, revision) == []
+    revision += 1
+    for index, param in enumerate(("position", "width", "height", "scale", "kind", "seed", "octaves",
+                                   "lacunarity", "gain", "offset", "seamless")):
+        hint = client.query("textDocument/signatureHelp", choose(source_uri, sample, 1, param + " = ", True))
+        assert hint["activeParameter"] == index and "-> number" in hint["signatures"][0]["label"], hint
     bad = cloud.replace("noise.kind.VALUE", "123")
     [diagnostic] = replace(bad, revision)
     revision += 1

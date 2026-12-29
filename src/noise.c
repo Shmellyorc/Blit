@@ -156,7 +156,7 @@ const char *noise_sample(NativeId kind, double x, double y, uint64_t seed, doubl
     case NATIVE_NOISE_CELLULAR: sample = cellular(x, y, seed); break;
     default: return "unknown noise basis";
     }
-    *result = fmax(-1.0, fmin(1.0, sample));
+    *result = sample < -1.0 ? -1.0 : sample > 1.0 ? 1.0 : sample;
     return NULL;
 }
 
@@ -211,7 +211,7 @@ static const char *tile_sample(const NoiseTexture *options, double x, double y, 
     return NULL;
 }
 
-const char *noise_texture(int width, int height, const NoiseTexture *options, Image **result)
+static const char *texture_offset(int width, int height, const NoiseTexture *options, Vec2 *result)
 {
     if (!image_dimensions(width, height)) {
         return "image dimensions exceed the supported range";
@@ -228,23 +228,80 @@ const char *noise_texture(int width, int height, const NoiseTexture *options, Im
         offset.x = wrap_pixel(offset.x, width);
         offset.y = wrap_pixel(offset.y, height);
     }
+    *result = offset;
+    return NULL;
+}
+
+static double wrap_position(double position, int size)
+{
+    if (position >= 0 && position < size) {
+        return position;
+    }
+    double wrapped = wrap_pixel(position, size);
+    // A tiny negative remainder plus size can round up to the endpoint.
+    return wrapped == size ? 0 : wrapped;
+}
+
+static double texture_coordinate(double position, double offset, int size, bool seamless)
+{
+    double coordinate = position + offset;
+    return seamless && coordinate >= size ? coordinate - size : coordinate;
+}
+
+static const char *pixel_weight(const NoiseTexture *options, double x, double y, int width, int height, double *weight)
+{
+    double value;
+    const char *failure = options->seamless ? tile_sample(options, x, y, width, height, &value)
+                                            : texture_sample(options, x, y, &value);
+    if (!failure) {
+        // Interpolation can overshoot by a rounding error near a seam.
+        double normalized = options->kind == NATIVE_NOISE_CELLULAR ? value : (value + 1) * 0.5;
+        *weight = normalized < 0 ? 0 : normalized > 1 ? 1 : normalized;
+    }
+    return failure;
+}
+
+const char *noise_texture_weight(Vec2 position, int width, int height, const NoiseTexture *options, double *result)
+{
+    Vec2 offset;
+    const char *failure = texture_offset(width, height, options, &offset);
+    if (failure) {
+        return failure;
+    }
+    if (!isfinite(position.x) || !isfinite(position.y)) {
+        return "position components must be finite";
+    }
+    if (options->seamless) {
+        position.x = wrap_position(position.x, width);
+        position.y = wrap_position(position.y, height);
+    } else if (position.x < 0 || position.x >= width || position.y < 0 || position.y >= height) {
+        return "position must be inside the texture when seamless is false";
+    }
+    double x = texture_coordinate(position.x, offset.x, width, options->seamless);
+    double y = texture_coordinate(position.y, offset.y, height, options->seamless);
+    return pixel_weight(options, x, y, width, height, result);
+}
+
+const char *noise_texture(int width, int height, const NoiseTexture *options, Image **result)
+{
+    Vec2 offset;
+    const char *failure = texture_offset(width, height, options, &offset);
+    if (failure) {
+        return failure;
+    }
     uint8_t *pixels = malloc((size_t)width * (size_t)height * 4);
     if (!pixels) return "out of memory allocating image pixels";
     uint8_t *out = pixels;
     for (int row = 0; row < height; ++row) {
-        double y = row + offset.y;
-        if (options->seamless && y >= height) y -= height;
+        double y = texture_coordinate(row, offset.y, height, options->seamless);
         for (int column = 0; column < width; ++column) {
-            double x = column + offset.x;
-            if (options->seamless && x >= width) x -= width;
-            double value;
-            const char *failure = options->seamless ? tile_sample(options, x, y, width, height, &value)
-                                                    : texture_sample(options, x, y, &value);
+            double x = texture_coordinate(column, offset.x, width, options->seamless);
+            double weight;
+            failure = pixel_weight(options, x, y, width, height, &weight);
             if (failure) {
                 free(pixels);
                 return failure;
             }
-            double weight = options->kind == NATIVE_NOISE_CELLULAR ? value : (value + 1) * 0.5;
             uint32_t color = color_lerp(options->low, options->high, weight);
             *out++ = (uint8_t)(color >> 24);
             *out++ = (uint8_t)(color >> 16);

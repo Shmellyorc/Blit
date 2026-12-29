@@ -1,6 +1,7 @@
 import image
 import noise
 import random
+import runtime
 
 fn near(a : number, b : number, tolerance : number) -> bool
     return b - tolerance <= a and a <= b + tolerance
@@ -126,4 +127,79 @@ fn check_noise_texture()
     free(recovered)
 end
 check_noise_texture()
+
+fn check_field(kind, loop)
+    scale := vec2(4.25, 2.75)
+    offset := vec2(-17.75, 8.125)
+    low := #fa110521
+    high := #04fac7fd
+    pic := noise.texture(13, 9, scale, kind, -439, 5, 1.75, 0.35, low, high, offset, loop)
+    sample := noise.texture_weight
+    for y in 9 then
+        for x in 13 then
+            pos := vec2(x, y)
+            weight := sample(pos, 13, 9, scale, kind, -439, 5, 1.75, 0.35, offset, loop)
+            assert(weight >= 0 and weight <= 1)
+            assert(image.get_pixel(pic, x, y) == color.lerp(low, high, weight))
+            if loop then
+                assert(weight == sample(pos + vec2(-26, 27), 13, 9, scale, kind, -439, 5, 1.75, 0.35, offset, true))
+            else
+                value := noise.fractal((x + offset.x) / scale.x, (y + offset.y) / scale.y, kind, -439, 5, 1.75, 0.35)
+                if kind != noise.kind.CELLULAR then value = (value + 1) * 0.5 end
+                assert(value == weight)
+            end
+        end
+    end
+    free(pic)
+end
+
+for basis in [noise.kind.PERLIN, noise.kind.SIMPLEX, noise.kind.VALUE, noise.kind.CELLULAR] then
+    check_field(basis, true)
+    check_field(basis, false)
+end
+assert(noise.texture_weight(vec2.ZERO, 1, 1) == 0.5)
+assert(noise.texture_weight(vec2(0.5, 0.125), 1, 1) == (noise.fractal(0.5 / 32.0, 0.125 / 32.0) + 1) * 0.5)
+a := noise.texture_weight(vec2(-0.25, -2.5), 3, 2, seamless = true, seed = 71)
+b := noise.texture_weight(vec2(2.75, 1.5), 3, 2, seed = 71, seamless = true)
+assert(a == b)
+assert(noise.texture_weight(vec2(3, 2), 3, 2, seamless = true) == 0.5)
+assert(noise.texture_weight(vec2(-1e-20, -1e-20), 3, 2, seamless = true) == 0.5)
+assert(noise.texture_weight(vec2.ZERO, 1, 1, vec2(1, 1), noise.kind.VALUE, 0, 1,
+    offset = vec2(0.9999999979, 0), seamless = true) >= 0)
+
+for outside in [vec2(-0.25, 0), vec2(3, 0), vec2(0, -0.01), vec2(0, 2)] then
+    try
+        noise.texture_weight(outside, 3, 2)
+        assert(false)
+    catch message
+        assert(message == "noise.texture_weight: position must be inside the texture when seamless is false")
+    end
+end
+try
+    noise.texture_weight(vec2.ZERO, 16384, 1025)
+    assert(false)
+catch message
+    assert(message == "noise.texture_weight: image dimensions exceed the supported range")
+end
+try
+    noise.texture_weight(vec2.ZERO, 4, 4, scale = vec2(0, 1))
+    assert(false)
+catch message
+    assert(message == "noise.texture_weight: scale components must be finite and positive")
+end
+try
+    noise.texture_weight(vec2.ZERO, 4, 4, octaves = 0)
+    assert(false)
+catch message
+    assert(message == "noise.texture_weight: fractal noise needs 1 to 32 octaves, lacunarity >= 1 and gain in [0, 1]")
+end
+
+runtime.measure()
+for x in 1024 then
+    noise.texture_weight(vec2(x, 1023), 16384, 1024, seed = x, seamless = true)
+end
+counts := runtime.stats()
+assert(counts.allocations == 0 and counts.releases == 0)
+free(counts)
+runtime.measure(false)
 print("noise verified")

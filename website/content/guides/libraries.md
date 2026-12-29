@@ -226,6 +226,33 @@ it has one octave and no seamless blending. For several octaves, use
 `noise.fractal` with the same settings. A seamless texture blends four
 translated samples, so wrapping the coordinates alone gives different values.
 
+### Score crystals on a repeating map
+
+Use `noise.texture_weight` for the exact value that drives the rock color.
+A dig at x = -80 falls on pixel 16 of the preceding 96-pixel tile. Both
+positions give the same reward even with a fractional offset. Keep the
+settings together so generation and scoring stay in sync.
+
+```blit
+import image
+import math
+import noise
+
+scale := vec2(10.25, 8.75)
+origin := vec2(-64.25, 45.75)
+rock := noise.texture(96, 70, scale, noise.kind.CELLULAR, seed = -460,
+    octaves = 1, low = #ffda80, high = #16123b, offset = origin, seamless = true)
+value := noise.texture_weight(vec2(-80, 5), 96, 70, scale, noise.kind.CELLULAR,
+    seed = -460, octaves = 1, offset = origin, seamless = true)
+assert(image.get_pixel(rock, 16, 5) == color.lerp(#ffda80, #16123b, value))
+print(math.round((1 - value) * 10))
+free(rock)
+```
+
+The query also works before you create the image. Fractional positions sample
+the field between pixels. Leave `seamless` off for a single chunk and keep
+positions inside it. Use `offset` to place the chunk in the world.
+
 ## Easing
 
 ### Compare the halfway point

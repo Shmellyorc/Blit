@@ -18,6 +18,7 @@ const char *noise_sample(NativeId kind, double x, double y, uint64_t seed, doubl
 const char *noise_fractal(NativeId kind, double x, double y, uint64_t seed, int64_t octaves,
                           double lacunarity, double gain, double *result);
 
+const char *noise_texture_weight(Vec2 position, int width, int height, const NoiseTexture *options, double *result);
 const char *noise_texture(int width, int height, const NoiseTexture *options, Image **result);
 
 #endif

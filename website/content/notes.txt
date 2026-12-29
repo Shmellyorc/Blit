@@ -41,6 +41,7 @@ noise.simplex Sample simplex noise at a position.
 noise.cellular Sample a cellular pattern useful for regions and stone textures.
 noise.value Sample noise interpolated from lattice values.
 noise.texture Create an owned image from a noise field. Reuse it across frames and free it when finished.
+noise.texture_weight Sample a texture’s blend weight from 0 to 1 at a pixel position without creating an image. Seamless positions repeat.
 noise.fractal Combine noise at several scales using the selected noise kind.
 fs.open Open a file stream using the requested mode. Release the owned handle with free.
 fs.read Read bytes from the current stream position into an owned packed array.
