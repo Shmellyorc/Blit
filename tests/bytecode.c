@@ -160,5 +160,16 @@ int main(void)
         discard[1].operation = 2;
         REQUIRE(!bytecode_validate(&fn, limits, &diag) && strstr(diag.message, "invalid opcode"));
     }
+    size_t library_count;
+    const NativeLibrary *libraries = native_libraries(&library_count);
+    for (size_t i = 0; i < library_count; ++i) {
+        for (size_t j = 0;; ++j) {
+            NativeLibraryFunction item = native_library_function_at(&libraries[i], j);
+            if (item.id == NATIVE_COUNT) break;
+            REQUIRE(native_function_library(item.id) == &libraries[i]);
+            REQUIRE(native_library_function(&libraries[i], item.name) == item.id);
+        }
+    }
+    REQUIRE(!native_function_library(NATIVE_COUNT));
     return 0;
 }

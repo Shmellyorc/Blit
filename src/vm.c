@@ -1715,19 +1715,8 @@ static const char *file_operation_module(NativeId operation)
     if (operation == NATIVE_CHECKED_SAVE) {
         return "binary";
     }
-    size_t count;
-    const NativeLibrary *libraries = native_libraries(&count);
-    for (size_t i = 0; i < count; ++i) {
-        if (operation >= libraries[i].first && operation <= libraries[i].last) {
-            return libraries[i].name.data;
-        }
-    }
-    for (size_t i = 0; i < count; ++i) {
-        if (native_library_function(&libraries[i], natives[operation].name) == operation) {
-            return libraries[i].name.data;
-        }
-    }
-    return "file";
+    const NativeLibrary *library = native_function_library(operation);
+    return library ? library->name.data : "file";
 }
 
 static bool file_failure_at(Vm *vm, const Frame *frame, NativeId operation, Text path,
