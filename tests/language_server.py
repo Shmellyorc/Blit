@@ -1723,6 +1723,41 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                 check_edit(code, item, before + "player.", after, item["label"])
         client.query("textDocument/rename", dict(use, newName="actor"), error=-32602)
 
+    # Reusing a local name in a different function cannot expose a hidden value.
+    for bad, expected in (("player := missing", "BL2002"), ('player : number = "bad"', "BL2001"),
+                          ("player :=", "BL1003"), ("player := 1)", "BL1003")):
+        for count in (1, 2):
+            prefix = "".join(f'fn bench{i}()\n    {bad}\nend\n' for i in range(count))
+            code = gameplay.replace("fn play", prefix + "fn play").replace("\n", "\r\n")
+            [issue] = replace(code, revision)
+            revision += 1
+            assert issue["code"] == expected, issue
+            row = 4 + 3 * count
+            use = choose(source_uri, code, row, "player")
+            assert client.query("textDocument/hover", use)["contents"]["value"] == "player : totals"
+            assert client.query("textDocument/definition", use)["range"]["start"] == position(code, row - 2, "player")
+            arg = choose(source_uri, code, row, "amount, ", True)
+            assert client.query("textDocument/signatureHelp", arg)["activeParameter"] == 1
+            before, after = code.split("player.amount")
+            for n in range(len("amount") + 1):
+                point = choose(source_uri, code, row, "player." + "amount"[:n], True)
+                offers = client.query("textDocument/completion", point)
+                assert "amount" in {i["label"] for i in offers}
+                for item in offers:
+                    check_edit(code, item, before + "player.", after, item["label"])
+            client.query("textDocument/rename", dict(use, newName="actor"), error=-32602)
+
+    # An inner block ending does not end the local's lifetime.
+    for broken in ("score := missing", "score := 1)"):
+        code = f'score := "old"\nfn play()\n    {broken}\n    if true then print(1) end\n    print(score)\nend\n'
+        assert replace(code, revision)
+        revision += 1
+        use = choose(source_uri, code, 4, "print(sc", True)
+        assert client.query("textDocument/hover", use) is None
+        assert client.query("textDocument/definition", use) is None
+        if "missing" in broken:
+            assert "score" not in {i["label"] for i in client.query("textDocument/completion", use)}
+
     # Local names shadow globals even if analysis stopped before their declaration.
     for bad in ("", "print(a)\n", "print(a)\nprint(b)\n", "print(1))\nprint(b)\n"):
         code = ('impulse := "old"\nfn run()\n' + bad +

@@ -1989,9 +1989,25 @@ static void references(LanguageServer *server, const Program *program, const Sem
     path_set_destroy(&directories);
 }
 
+typedef struct {
+    Span line;
+    size_t reuse;
+} StatementRepair;
+
+// A later use can only be ignored if the parsed function containing
+// the skipped declaration ends before that use. An inner 'end' or a
+// partial function is insufficient.
+static bool separate_binding(const Program *program, const Source *source, StatementRepair repair)
+{
+    if (repair.reuse == SIZE_MAX) return true;
+    const Module *module = find_module(program, source->path);
+    const Node *fn = module ? statement_at(module->statements, repair.line.start) : NULL;
+    return fn && fn->kind == AST_FN && fn->span.end > repair.line.end && fn->span.end <= repair.reuse;
+}
+
 // Isolate a broken statement only when the rest of the overlay can
 // keep the same bindings, byte offsets and line endings.
-static bool statement_span(const Source *source, size_t offset, size_t at, bool syntax, Span *span)
+static bool statement_span(const Source *source, size_t offset, size_t at, bool syntax, StatementRepair *repair)
 {
     if (at > source->length) return false;
     size_t start = at, end = at;
@@ -2048,21 +2064,27 @@ static bool statement_span(const Source *source, size_t offset, size_t at, bool 
              token.kind != TOK_TRUE && token.kind != TOK_FALSE && token.kind != TOK_NIL &&
              token.kind != TOK_AND && token.kind != TOK_OR && token.kind != TOK_NOT)) return false;
     }
+    size_t reuse = SIZE_MAX;
     if (declaration) {
         // Never expose an outer binding by hiding a broken local declaration.
         Text identifier = token_text(source, name);
         lexer = (Lexer){.source = source, .diag = &diag, .cursor = end};
         TokenKind prior = TOK_EOF;
+        bool saw_end = false;
         for (;;) {
             Token token = lexer_next(&lexer);
             if (token.kind == TOK_EOF) break;
-            if (token.kind == TOK_ERROR) return false;
-            if (token.kind == TOK_NAME && prior != TOK_DOT &&
-                text_equal(token_text(source, token), identifier)) return false;
+            if (token.kind == TOK_ERROR || (token.kind == TOK_NAME && prior != TOK_DOT &&
+                                            text_equal(token_text(source, token), identifier))) {
+                if (!saw_end) return false;
+                reuse = token.span.start;
+                break;
+            }
+            if (token.kind == TOK_END) saw_end = true;
             prior = token.kind;
         }
     }
-    *span = (Span){start, end};
+    *repair = (StatementRepair){{start, end}, reuse};
     return true;
 }
 
@@ -2076,19 +2098,20 @@ static size_t semantic_error(const Diagnostic *failure, const Source *source)
 static char *repair_statement(LanguageServer *server, Source *source, size_t offset, Program *program,
                               const Diagnostic *failure, size_t syntax_error)
 {
-    Span line;
+    StatementRepair first;
     // Call recovery can report a syntax error on the next valid line.
     // Prefer an earlier semantic failure in that case.
     size_t semantic = semantic_error(failure, source);
     bool syntax = syntax_error < offset || semantic == SIZE_MAX;
-    if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &line)) {
+    if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &first)) {
         syntax = !syntax;
-        if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &line)) return NULL;
+        if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &first)) return NULL;
     }
 
     char *copy = malloc(source->length);
     if (!copy) return NULL;
     memcpy(copy, source->data, source->length);
+    Span line = first.line;
     memset(copy + line.start, ' ', line.end - line.start);
     Source view = {.path = source->path, .data = copy, .length = source->length};
     // A strict parse after a syntax error can identify a second bad line.
@@ -2101,22 +2124,29 @@ static char *repair_statement(LanguageServer *server, Source *source, size_t off
     if (!ok && retry.code && !symbol_at(&alternative, &view, offset)) {
         bool parse = syntax && same_file(retry.source, &view) && !strncmp(retry.code, "BL1", 3);
         size_t at = parse ? retry.span.start : semantic_error(&retry, &view);
-        bool omit = statement_span(&view, offset, at, parse, &line);
+        StatementRepair second;
+        bool omit = statement_span(&view, offset, at, parse, &second);
         if (parse || omit) {
-            if (omit) memset(copy + line.start, ' ', line.end - line.start);
+            if (omit) memset(copy + second.line.start, ' ', second.line.end - second.line.start);
             Program next = {.recover_syntax = true, .discover_members = true};
             Diagnostic last = {0};
             ok = lsp_compile_override(server, &view, &next, &last);
-            if (ok || parse || next.references.count > alternative.references.count) {
+            if ((!omit || separate_binding(&next, &view, second)) &&
+                (ok || parse || next.references.count > alternative.references.count)) {
                 program_destroy(&alternative);
                 alternative = next;
             } else {
                 program_destroy(&next);
-                memcpy(copy + line.start, source->data + line.start, line.end - line.start);
+                ok = false;
+                if (omit) {
+                    Span restore = second.line;
+                    memcpy(copy + restore.start, source->data + restore.start, restore.end - restore.start);
+                }
             }
         }
     }
-    if (!ok && alternative.references.count <= program->references.count) {
+    if ((!ok && alternative.references.count <= program->references.count) ||
+        !separate_binding(&alternative, &view, first)) {
         program_destroy(&alternative);
         free(copy);
         return NULL;
