@@ -15,6 +15,14 @@ assert(noise.perlin(0, 0) == 0 and noise.perlin(-3, 8, 18) == 0)
 assert(noise.simplex(0, 0) == 0)
 assert(noise.value(0.37, -0.68, 81) != noise.value(0.37, -0.68, 82))
 
+// The nearest point can be two cells away in any direction. These
+// distances use the full neighborhood, including a diagonal offset.
+assert(near(noise.cellular(0.984375, 0, 3829), 0.7127001707479662, tolerance))
+assert(near(noise.cellular(0, 0.984375, 4733), 0.745531870056284, tolerance))
+assert(near(noise.cellular(0.984375, 0.984375, 15971), 0.7532031405382675, tolerance))
+assert(near(noise.cellular(0.984375, 0.984375, 43496), 0.7587756602294832, tolerance))
+assert(near(noise.cellular(4, 3, -1), 0.7242665922210672, tolerance))
+
 random.seed(971)
 recorded := noise.simplex(0.3, -4.7, -91)
 random.int(0, 100000)
@@ -68,6 +76,10 @@ fn check_noise_texture()
     cells := noise.texture(3, 2, octaves = 1, kind = noise.kind.CELLULAR)
     assert(image.get_pixel(cells, 2, 1) == color.lerp(#000000, #ffffff, noise.cellular(2 / 32.0, 1 / 32.0)))
     free(cells)
+    // A far feature must also reach the texture and fractal paths.
+    edge := noise.texture(2, 2, vec2(64, 64), noise.kind.CELLULAR, 15971, 1, offset = vec2(62, 62))
+    assert(image.get_pixel(edge, 1, 1) == color.lerp(#000000, #ffffff, 0.7532031405382675))
+    free(edge)
     plain := noise.texture(1, 1)
     assert(image.get_pixel(plain, 0, 0) == #808080)
     free(plain)

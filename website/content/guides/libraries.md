@@ -199,6 +199,33 @@ For adjacent terrain chunks, leave `seamless` off and set the generator's
 scale fixed. Each chunk then samples its part of the same field.
 Use positive scale components. A zero scale raises an error.
 
+### Find ore in a rock texture
+
+A cellular sample measures the distance to the nearest feature point.
+Make the rock gold near those points and dark farther away. A game can
+use the same distance to score a dig before rounding the color to bytes.
+
+```blit
+import image
+import noise
+
+scale := vec2(12, 8)
+origin := vec2(96, -32)
+rock := noise.texture(96, 64, scale, noise.kind.CELLULAR, seed = 17,
+    octaves = 1, low = #ffda80, high = #16123b, offset = origin)
+position := vec2(16, 5) + origin
+distance := noise.cellular(position.x / scale.x, position.y / scale.y, 17)
+assert(image.get_pixel(rock, 16, 5) == color.lerp(#ffda80, #16123b, distance))
+print(distance)
+free(rock)
+```
+
+Here the dig is at pixel (16, 5) inside the chunk. Add the chunk origin
+before dividing by the scale. This single sample matches the image because
+it has one octave and no seamless blending. For several octaves, use
+`noise.fractal` with the same settings. A seamless texture blends four
+translated samples, so wrapping the coordinates alone gives different values.
+
 ## Easing
 
 ### Compare the halfway point

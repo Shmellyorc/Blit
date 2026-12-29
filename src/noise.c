@@ -90,21 +90,52 @@ static double simplex(double x, double y, uint64_t seed)
     return 70.0 * (first + second + third);
 }
 
+// Search the containing cell first. Even its farthest point is within
+// sqrt(2), and cells two steps away cannot win at unit distance or less.
+static const int cellular_offsets[] = {0, -1, 1, -2, 2};
+
+static void cellular_bounds(double fraction, double bounds[5])
+{
+    // Distance to each cell interval in search order. Keep the same
+    // subtraction order as the point calculation on the negative side.
+    bounds[0] = 0;
+    bounds[1] = (1 + fraction) - 1;
+    bounds[2] = 1 - fraction;
+    bounds[3] = (2 + fraction) - 1;
+    bounds[4] = 2 - fraction;
+}
+
 static double cellular(double x, double y, uint64_t seed)
 {
     int64_t i = (int64_t)floor(x), j = (int64_t)floor(y);
     double fraction_x = x - (double)i, fraction_y = y - (double)j;
     double nearest = 2.0;
-    /* The containing cell has a point within sqrt(2), so offsets beyond two cannot win. */
-    for (int v = -2; v <= 2; ++v) {
-        double low_y = fmax(0.0, fmax(v - fraction_y, fraction_y - v - 1));
-        for (int u = -2; u <= 2; ++u) {
-            double low_x = fmax(0.0, fmax(u - fraction_x, fraction_x - u - 1));
-            if (low_x * low_x + low_y * low_y < nearest) {
-                uint64_t hash = lattice(i + u, j + v, seed);
-                double dx = u - fraction_x + unit_fraction(hash);
-                double dy = v - fraction_y + unit_fraction(random_mix(hash ^ UINT64_C(0xe7037ed1a0b428db)));
-                nearest = fmin(nearest, dx * dx + dy * dy);
+    double low_x[5], low_y[5];
+    cellular_bounds(fraction_x, low_x);
+    cellular_bounds(fraction_y, low_y);
+    for (int row = 0; row < 5; ++row) {
+        if (row == 3 && nearest <= 1.0) {
+            break;
+        }
+        double y_bound = low_y[row] * low_y[row];
+        if (y_bound >= nearest) {
+            continue;
+        }
+        int v = cellular_offsets[row];
+        for (int column = 0; column < 5; ++column) {
+            if (column == 3 && nearest <= 1.0) {
+                break;
+            }
+            if (low_x[column] * low_x[column] + y_bound >= nearest) {
+                continue;
+            }
+            int u = cellular_offsets[column];
+            uint64_t hash = lattice(i + u, j + v, seed);
+            double dx = u - fraction_x + unit_fraction(hash);
+            double dy = v - fraction_y + unit_fraction(random_mix(hash ^ UINT64_C(0xe7037ed1a0b428db)));
+            double distance = dx * dx + dy * dy;
+            if (distance < nearest) {
+                nearest = distance;
             }
         }
     }
