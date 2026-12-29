@@ -394,6 +394,7 @@ image	rotate	function	image	image : image	degrees : float	?linear : bool
 image	flip	function	image	image : image	?horizontal : bool	?vertical : bool
 image	palette	function	array	image : image	?limit : int
 image	alpha_bounds	function	rect	image : image
+image	with_alpha	function	image	image : image	source : image
 canvas	create	function	canvas	width : int	height : int	?resolution : canvas_resolution	?filter : window_filter
 canvas	size	function	vec2	canvas : canvas
 canvas	resize	function	void	canvas : canvas	width : int	height : int

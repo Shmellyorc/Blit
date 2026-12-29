@@ -1487,6 +1487,13 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         hint = client.query("textDocument/signatureHelp", choose(source_uri, palette, 2, "preserve_alpha = ", True))
         assert hint["activeParameter"] == 3 and "preserve_alpha" in hint["signatures"][0]["label"], hint
 
+    alpha = ('import image as art\nfn prepare(normals : image, paint : image) -> image\n'
+             '    return art.with_alpha(source = paint, image = normals)\nend')
+    assert replace(alpha, revision) == []
+    revision += 1
+    hint = client.query("textDocument/signatureHelp", choose(source_uri, alpha, 2, "source = ", True))
+    assert hint["activeParameter"] == 1 and "with_alpha(image : image, source : image) -> image" in hint["signatures"][0]["label"], hint
+
     bad_grade = grade.replace("grade(img,", "grade(123,")
     [diagnostic] = replace(bad_grade, revision)
     revision += 1

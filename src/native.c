@@ -526,6 +526,9 @@ static const ParameterInfo image_from_pixels_parameters[] = {
 };
 static const ParameterInfo image_decode_parameters[] = {GAME_PARAMETER("bytes", TYPE_ARRAY)};
 static const ParameterInfo image_object_parameters[] = {GAME_PARAMETER("image", TYPE_IMAGE)};
+static const ParameterInfo image_with_alpha_parameters[] = {
+    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("source", TYPE_IMAGE),
+};
 static const ParameterInfo image_save_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("path", TYPE_STRING),
     GAME_PARAMETER("quality", TYPE_INT), GAME_PARAMETER("lossless", TYPE_BOOL),
@@ -1991,6 +1994,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_IMAGE_FROM_PIXELS] = {TEXT("from_pixels"), image_from_pixels_parameters, 3, 3, TYPE_IMAGE},
     [NATIVE_IMAGE_SAVE] = {TEXT("save"), image_save_parameters, 2, 4, TYPE_VOID},
     [NATIVE_IMAGE_ENCODE] = {TEXT("encode"), image_encode_parameters, 2, 4, TYPE_ARRAY},
+    [NATIVE_IMAGE_WITH_ALPHA] = {TEXT("with_alpha"), image_with_alpha_parameters, 2, 2, TYPE_IMAGE},
     [NATIVE_IMAGE_COPY] = {TEXT("copy"), image_object_parameters, 1, 1, TYPE_IMAGE},
     [NATIVE_IMAGE_SIZE] = {TEXT("size"), image_object_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_IMAGE_PIXELS] = {TEXT("pixels"), image_object_parameters, 1, 1, TYPE_ARRAY},
@@ -2660,6 +2664,7 @@ static const struct { NativeId library, first, last; } additions[] = {
     {NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_NEXT_STEP, NATIVE_PATHFINDING_NEXT_STEP},
     {NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_LINE_CLEAR, NATIVE_PATHFINDING_ROUTE},
     {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},
+    {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_WITH_ALPHA, NATIVE_IMAGE_WITH_ALPHA},
     {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
     {NATIVE_CAMERA_CREATE, NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS},
     {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},

@@ -173,6 +173,41 @@ free(copy_rgba)
 archive.unmount(mount)
 free(packed)
 free(raster)
+// Alpha comes from matching pixels, even on overlapping strided views.
+// Hidden RGB survives zero coverage. Each handle can be edited or freed.
+fn check_alpha_copy()
+    sheet := image.create(5, 4, #22446600)
+    image.set_pixel(sheet, 1, 1, #789abc80)
+    image.set_pixel(sheet, 2, 1, #abcdef)
+    image.set_pixel(sheet, 3, 1, #11223301)
+    paint := image.slice(sheet, 0, 1, 3, 2)
+    mask := image.slice(sheet, 1, 1, 3, 2)
+    copy_alpha := image.with_alpha
+    try
+        free(copy_alpha(paint, sheet))
+        assert(false)
+    catch message
+        assert(message == "image.with_alpha: image dimensions must match when copying alpha")
+    end
+    merged := copy_alpha(source = mask, image = paint)
+    assert(image.get_pixel(paint, 0, 0) == #22446600)
+    assert(image.get_pixel(mask, 0, 0) == #789abc80)
+    assert(image.get_pixel(merged, 0, 0) == #22446680)
+    assert(image.get_pixel(merged, 1, 0) == #789abc)
+    assert(image.get_pixel(merged, 2, 0) == #abcdef01)
+    assert(image.get_pixel(merged, 2, 1) == #22446600)
+    same := image.with_alpha(paint, paint)
+    image.fill(same, #ffffff)
+    assert(image.get_pixel(paint, 0, 0) == #22446600)
+    free(same)
+    free(mask)
+    free(paint)
+    free(sheet)
+    assert(image.get_pixel(merged, 1, 0) == #789abc)
+    free(merged)
+end
+check_alpha_copy()
+
 report := runtime.stats()
 assert(report.managed_allocations == 0 and report.managed_bytes == 0)
 free(report)

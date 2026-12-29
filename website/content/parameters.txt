@@ -471,6 +471,8 @@ image.from Exact color to find, including alpha.
 image.horizontal Mirror the image from left to right.
 image.to Replacement color.
 image.vertical Mirror the image from top to bottom.
+image.with_alpha.image Image supplying the red, green and blue channels.
+image.with_alpha.source Image supplying opacity at each pixel. Both images must have the same dimensions.
 input.area Rectangle where input takes place.
 input.axis Gamepad axis to read.
 input.axis_threshold How far to move an axis to capture it.

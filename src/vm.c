@@ -4187,6 +4187,14 @@ static bool native_image(Vm *vm, const Frame *frame, NativeId operation, const S
     switch (operation) {
     case NATIVE_IMAGE_SAVE: case NATIVE_IMAGE_ENCODE: return image_emit(vm, frame, operation, image, args, result);
     case NATIVE_IMAGE_COPY: failure = image_clone(image, &transformed); break;
+    case NATIVE_IMAGE_WITH_ALPHA: {
+        Image *source;
+        if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[1].value, &source))) {
+            return false;
+        }
+        failure = image_clone_with_alpha(image, source, &transformed);
+        break;
+    }
     case NATIVE_IMAGE_SIZE: {
         ImageView view = image_view(image);
         *result = value_vec2(view.width, view.height);
@@ -11551,7 +11559,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         id == NATIVE_DRAW_POLYGON || id == NATIVE_DRAW_ROUNDED_RECT || id == NATIVE_BLIT_NORMAL) {
         return native_draw(vm, frame, id, args);
     }
-    if ((id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) || id == NATIVE_IMAGE_ALPHA_BOUNDS) {
+    if ((id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) ||
+        id == NATIVE_IMAGE_ALPHA_BOUNDS || id == NATIVE_IMAGE_WITH_ALPHA) {
         return native_image(vm, frame, id, args, result);
     }
     if ((id >= NATIVE_CANVAS_CREATE && id <= NATIVE_CANVAS_TO_IMAGE) || id == NATIVE_CANVAS_PIXEL_SIZE) {

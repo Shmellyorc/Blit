@@ -1429,6 +1429,30 @@ and blue toward you. Flip the green channel when exporting artwork that
 uses upward green. A sun at 0 degrees sits to the right. The direction
 of a cone instead describes where its beam shines.
 
+If your normal sheet has opaque padding, copy the artwork’s alpha once
+before creating the animation. Otherwise that padding can cover the
+surface directions of sprites behind it. Here the two pixels stand in
+for an antialiased edge and a transparent gap.
+
+```blit
+import image
+
+paint := image.create(2, 1, #cfdeec80)
+image.set_pixel(paint, 1, 0, #00000000)
+relief := image.create(2, 1, #da80da)
+matched := image.with_alpha(relief, paint)
+free(relief)
+assert(image.get_pixel(matched, 0, 0) == #da80da80)
+assert(image.get_pixel(matched, 1, 0) == #da80da00)
+free(matched)
+free(paint)
+```
+
+Both sheets must have matching dimensions. You own the result and both
+originals. This copies the stored RGB, including colors under zero alpha.
+It cannot recover color lost in an earlier canvas readback. If the
+lighting uses its own mask, pass that sheet directly to `blit.normal`.
+
 Start the normal canvas with opaque flat `#8080ff` for a solid world.
 Use the same blue for flat areas of a normal sheet, especially with
 linear filtering. Blit treats an exact neutral gray (`#808080`) as flat
