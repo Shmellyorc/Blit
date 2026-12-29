@@ -826,7 +826,13 @@ window.set_viewport(320, 180, window.scale.FIT, filter = window.filter.NEAREST)
         'layer_type : tilemap.layer_type = info.type\n'
         'layer_kind : tilemap.layer_kind = info.kind\n'
     )
+    named_layers += 'shapes := tilemap.collision_shapes(map, layer, cells = rect(0, 0, 3, 2))\nfree(shapes)\n'
     assert replace(named_layers, version + 77) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, named_layers, 7, "cells ="))
+    label = hints["signatures"][0]["label"]
+    assert "cells : rect" in label and "position : vec2" in label and "-> array" in label, hints
+    choices = client.query("textDocument/completion", choose(source_uri, named_layers, 7, "tilemap.coll", True))
+    assert "collision_shapes" in {item["label"] for item in choices}, choices
     hints = client.query("textDocument/signatureHelp", choose(source_uri, named_layers, 2, "name ="))
     assert "layer(map : tilemap, name : string)" in hints["signatures"][0]["label"], hints
     hints = client.query("textDocument/signatureHelp", choose(source_uri, named_layers, 3, "name ="))

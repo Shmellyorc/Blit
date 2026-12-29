@@ -157,4 +157,66 @@ free(rules)
 free(ground)
 free(physics_world)
 free(map)
+// A captured polygon is a value snapshot, independent of other layers and later edits.
+slopes := tilemap.create(0, 0, 8, 4, automatic = false)
+tiles := image.create(16, 4, #ffffff)
+slope := tilemap.add_tileset(slopes, tiles)
+free(tiles)
+tilemap.set_collision(slopes, slope, [vec2.ZERO, vec2(1, 0), vec2(0, 1)])
+tilemap.set_layer(slopes, 0, offset = vec2(0.5, -0.25))
+hidden := tilemap.add_layer(slopes, "Hidden", visible = false)
+tilemap.set(slopes, -32, 1, slope, flip_x = true, rotation = 90)
+tilemap.set(slopes, -32, 1, slope, hidden)
+tilemap.set(slopes, -33, 1, slope)
+tilemap.set(slopes, -31, 1, slope + 1)
+area := rect(-32, 1, 2, 1)
+snapshot := tilemap.collision_shapes(layer = "Ground", map = slopes, cells = area, position = vec2(2, 1))
+assert(count(snapshot) == 1 and count(snapshot[0]) == 3)
+assert(snapshot[0][0] == vec2(-245.5, 8.75))
+assert(snapshot[0][1] == vec2(-245.5, 4.75))
+assert(snapshot[0][2] == vec2(-253.5, 8.75))
+capture := tilemap.collision_shapes
+both := capture(slopes, -1, area)
+assert(count(both) == 2 and both[1][0] == vec2(-256, 4))
+both[0][0] = vec2.ZERO
+free(both)
+assert(tilemap.hit(slopes, vec2(-249, 7), "Ground"))
+tilemap.set(slopes, -32, 1, 0)
+empty := capture(slopes, "Ground", area)
+assert(count(empty) == 0)
+free(empty)
+bad_regions := [rect(0, 0, 0, 1), rect(0, 0, 1.5, 1), rect(0.25, 0, 1, 1), rect(1048575, 0, 2, 1)]
+for region in bad_regions then
+    try
+        capture(slopes, 0, region)
+        assert(false)
+    catch message
+        assert(message == "tilemap.collision_shapes: cells must be an in-bounds rectangle of whole cells with positive width and height")
+    end
+end
+free(bad_regions)
+try
+    capture(slopes, "Missing", area)
+    assert(false)
+catch message
+    assert(message == "tilemap.collision_shapes: tilemap layer name was not found")
+end
+try
+    capture(slopes, 2, area)
+    assert(false)
+catch message
+    assert(message == "tilemap.collision_shapes: tilemap layer does not exist")
+end
+// A malformed second shape must release both the partial snapshot and its first polygon.
+tilemap.set(slopes, -32, 1, slope)
+tilemap.set_collision(slopes, slope + 1, [vec2.ZERO, vec2(1, 1), vec2(0, 1), vec2(0.25, 0)])
+try
+    capture(slopes, 0, area)
+    assert(false)
+catch message
+    assert(message == "tilemap.collision_shapes: tile collision must form a simple polygon with nonzero area in world coordinates")
+end
+free(slopes)
+assert(snapshot[0][0] == vec2(-245.5, 8.75))
+free(snapshot)
 print("tilemap edits verified")

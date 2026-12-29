@@ -116,6 +116,7 @@ tilemap.register_entity Save a function for an entity identifier. This does not 
 tilemap.instantiate Call the registered function with the entity record and any extra arguments, in order. If no function matches the identifier, return `nil`.
 tilemap.build_collision Generate collision geometry for a layer in the chosen physics world.
 tilemap.update_collision Rebuild generated collision after a map edit. Supply a cell to limit the update.
+tilemap.collision_shapes Capture tile collision polygons in world coordinates. Free the returned array and capture again after changes.
 tilemap.set_collision Copy collision bounds for a tile. A temporary polygon array is released after the call.
 tilemap.set_properties Copy JSON-compatible properties into a map, layer or tile. A temporary dictionary is released after the call.
 tilemap.build_navigation Create an independent pathfinding grid from map layers and rules. A temporary rules array is released after the call.

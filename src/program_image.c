@@ -1121,6 +1121,7 @@ static bool image_body(ImageCodec *codec)
         {NATIVE_PATHFINDING_ROUTE, TYPE_BUILTIN_COUNT},
         {NATIVE_BLIT_GRADE, TYPE_BUILTIN_COUNT},
         {NATIVE_IMAGE_WITH_ALPHA, TYPE_BUILTIN_COUNT},
+        {NATIVE_TILEMAP_COLLISION_SHAPES, TYPE_BUILTIN_COUNT},
     };
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
         native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT;

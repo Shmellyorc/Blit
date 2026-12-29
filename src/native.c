@@ -1269,6 +1269,10 @@ static const ParameterInfo tilemap_from_world_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("world", TYPE_VEC2),
     GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
 };
+static const ParameterInfo tilemap_collision_shapes_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_ANY),
+    GAME_PARAMETER("cells", TYPE_RECT), GAME_PARAMETER("position", TYPE_VEC2),
+};
 static const ParameterInfo tilemap_hit_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("world", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
 };
@@ -2332,6 +2336,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_ADVANCE] = {TEXT("advance"), tilemap_advance_parameters, 2, 2, TYPE_VOID},
     [NATIVE_TILEMAP_SET_COLLISION] = {TEXT("set_collision"), tilemap_collision_parameters, 2, 3, TYPE_VOID},
     [NATIVE_TILEMAP_SOLID] = {TEXT("solid"), tilemap_get_parameters, 3, 4, TYPE_BOOL},
+    [NATIVE_TILEMAP_COLLISION_SHAPES] = {TEXT("collision_shapes"), tilemap_collision_shapes_parameters, 3, 4, TYPE_ARRAY},
     [NATIVE_TILEMAP_HIT] = {TEXT("hit"), tilemap_hit_parameters, 2, 3, TYPE_BOOL},
     [NATIVE_TILEMAP_PROPERTIES] = {TEXT("properties"), tilemap_properties_parameters, 1, 3, TYPE_DICT},
     [NATIVE_TILEMAP_SET_PROPERTIES] = {TEXT("set_properties"), tilemap_set_properties_parameters, 2, 4, TYPE_VOID},
@@ -2674,6 +2679,7 @@ static const struct { NativeId library, first, last; } additions[] = {
     {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
     {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
     {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_SET_NORMALS, NATIVE_TILEMAP_FROM_GID},
+    {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_COLLISION_SHAPES, NATIVE_TILEMAP_COLLISION_SHAPES},
     {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
     {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
     {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},

@@ -2141,6 +2141,73 @@ size_t tilemap_drawn(const Tilemap *map)
     return map->drawn;
 }
 
+static const char *visit_layer_collision(Tilemap *map, const TileLayer *item, const int range[4], Vec2 origin,
+                                         TilePolygonVisitor visit, void *context)
+{
+    const char *failure = gather_cells(map, item, range, false);
+    if (failure) {
+        return failure;
+    }
+    for (size_t j = 0; j < map->visible_count; ++j) {
+        const TileDraw *cell = map->visible + j;
+        const Vec2 *polygon;
+        size_t count;
+        for (size_t k = 0; (count = tilemap_collision_polygon(map, cell->cell, k, &polygon)) != 0; ++k) {
+            Vec2 points[TILEMAP_COLLISION_POINTS];
+            for (size_t p = 0; p < count; ++p) {
+                Vec2 point = tilemap_transform_cell_point(cell->cell, polygon[p]);
+                Vec2 world = tilemap_to_world(map, (Vec2){cell->x + point.x, cell->y + point.y}, false);
+                points[p] = (Vec2){world.x + origin.x, world.y + origin.y};
+            }
+            failure = visit(context, points, count);
+            if (failure) {
+                return failure;
+            }
+        }
+    }
+    return NULL;
+}
+
+const char *tilemap_visit_collision(Tilemap *map, int64_t layer, Rect cells, Vec2 position,
+                                    TilePolygonVisitor visit, void *context)
+{
+    size_t begin, end;
+    CellRect area;
+    if (!layer_selection(map, layer, &begin, &end)) {
+        return "tilemap layer does not exist";
+    }
+    if (!cell_rect(map, cells, &area)) {
+        return "cells must be an in-bounds rectangle of whole cells with positive width and height";
+    }
+    if (!isfinite(position.x) || !isfinite(position.y)) {
+        return "position must be finite";
+    }
+    int range[] = {area.left, area.top, area.right - 1, area.bottom - 1};
+    for (size_t i = begin; i < end; ++i) {
+        const TileLayer *item = map->layers + i;
+        Vec2 origin = layer_origin(map, item, position, NULL);
+        if (!isfinite(origin.x) || !isfinite(origin.y)) {
+            return "tilemap layer position is outside the supported range";
+        }
+        const char *failure = visit_layer_collision(map, item, range, origin, visit, context);
+        if (failure) {
+            return failure;
+        }
+    }
+    return NULL;
+}
+
+typedef struct {
+    Graphics *graphics;
+    uint32_t color;
+} CollisionOutline;
+
+static const char *draw_collision_outline(void *context, const Vec2 *points, size_t count)
+{
+    CollisionOutline *outline = context;
+    return draw_outline(outline->graphics, points, count, outline->color);
+}
+
 const char *tilemap_draw_collision(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position,
                                    int64_t layer, uint32_t color)
 {
@@ -2161,26 +2228,10 @@ const char *tilemap_draw_collision(Tilemap *map, Graphics *graphics, const Camer
         }
         int range[4];
         cell_range(map, visible, origin, range);
-        const char *failure = gather_cells(map, item, range, false);
+        CollisionOutline outline = {graphics, color};
+        const char *failure = visit_layer_collision(map, item, range, origin, draw_collision_outline, &outline);
         if (failure) {
             return failure;
-        }
-        for (size_t j = 0; j < map->visible_count; ++j) {
-            const TileDraw *cell = map->visible + j;
-            const Vec2 *polygon;
-            size_t count;
-            for (size_t k = 0; (count = tilemap_collision_polygon(map, cell->cell, k, &polygon)) != 0; ++k) {
-                Vec2 points[TILEMAP_COLLISION_POINTS];
-                for (size_t p = 0; p < count; ++p) {
-                    Vec2 point = tilemap_transform_cell_point(cell->cell, polygon[p]);
-                    Vec2 world = tilemap_to_world(map, (Vec2){cell->x + point.x, cell->y + point.y}, false);
-                    points[p] = (Vec2){world.x + origin.x, world.y + origin.y};
-                }
-                failure = draw_outline(graphics, points, count, color);
-                if (failure) {
-                    return failure;
-                }
-            }
         }
     }
     return NULL;

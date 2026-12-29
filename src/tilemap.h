@@ -195,6 +195,9 @@ const char *tilemap_advance(Tilemap *map, double seconds);
 const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position, int64_t layer,
                          bool background, bool normals, const GameClock *clock);
 const char *tilemap_draw_background(const Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position);
+typedef const char *(*TilePolygonVisitor)(void *context, const Vec2 *points, size_t count);
+const char *tilemap_visit_collision(Tilemap *map, int64_t layer, Rect cells, Vec2 position,
+                                    TilePolygonVisitor visit, void *context);
 const char *tilemap_draw_collision(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position,
                                    int64_t layer, uint32_t color);
 size_t tilemap_drawn(const Tilemap *map);

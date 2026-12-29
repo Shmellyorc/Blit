@@ -8842,6 +8842,7 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     }
     switch (operation) {
     case NATIVE_TILEMAP_INFO: return native_tilemap_info(vm, frame, map, result);
+    case NATIVE_TILEMAP_COLLISION_SHAPES:
     case NATIVE_TILEMAP_BUILD_COLLISION: {
         int64_t layer;
         if (!tilemap_resolve_layer(vm, frame, operation, map, args + 1, 0, &layer)) {
@@ -8849,6 +8850,10 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         }
         TileImport io = {.heap = &vm->heap, .frame = frame->id, .site = {&frame->fn->module->source, active_span(frame)}};
         Vec2 position = args[3].bound ? args[3].value.as.vec2 : (Vec2){0};
+        if (operation == NATIVE_TILEMAP_COLLISION_SHAPES) {
+            return tilemap_failure(vm, frame, operation,
+                tile_collision_shapes(&io, map, layer, args[2].value.as.rect, position, result));
+        }
         Value nil = {.kind = VALUE_NIL};
         const char *failure = tile_collision_create(&io, args[0].value, args[2].value, tilemap_layer_id(map, layer), position,
             args[4].bound ? args[4].value : nil, args[5].bound ? args[5].value : nil, result);
@@ -11677,7 +11682,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_tween(vm, frame, id, args, result, awaited);
     }
     if ((id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) ||
-        id == NATIVE_TILEMAP_RAYCAST || (id >= NATIVE_TILEMAP_SET_NORMALS && id <= NATIVE_TILEMAP_FROM_GID)) {
+        id == NATIVE_TILEMAP_RAYCAST || id == NATIVE_TILEMAP_COLLISION_SHAPES ||
+        (id >= NATIVE_TILEMAP_SET_NORMALS && id <= NATIVE_TILEMAP_FROM_GID)) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id == NATIVE_GRID_LINE || (id >= NATIVE_GRID_CELL_TO_WORLD && id <= NATIVE_GRID_OCCUPIED_CELLS)) {

@@ -1549,6 +1549,7 @@ free(map)
 | `tilemap.animate(map, tile, frames, durations)`, `tilemap.advance(map, seconds)` | Copies parallel arrays of frame tile IDs and positive durations in seconds. Both arrays may be temporaries. Animation repeats on the game clock. Manual maps start at time zero and advance explicitly. Automatic maps use scaled time unless `unscaled` is enabled. |
 | `tilemap.set_collision(map, tile, bounds = rect(0, 0, 1, 1))` | Defines a rectangle or polygon of `vec2` points in normalized logical cell coordinates. Pass `nil` to clear it. A temporary polygon array is released after the call. |
 | `tilemap.solid(map, x, y, layer = -1)`, `tilemap.hit(map, world, layer = -1)` | Query whether a cell has a collision shape or whether a local world point intersects one. Point queries apply the cell transform and layer offset. Layer visibility and animation frames leave collision unchanged. |
+| `tilemap.collision_shapes(map, layer, cells, position = vec2.ZERO) -> array` | Returns an owned array of world-space polygons, one array of `vec2` vertices per collision shape. Use a layer name, index or `-1` for all layers. |
 | `tilemap.raycast(map, start, finish, layer = 0)` | Finds the first occupied cell in the selected layer, including corner and boundary contacts. Uses map-world coordinates with the layer offset. Returns an owned dictionary with `cell`, `tile`, `layer`, `position` and segment `fraction`, or `nil`. |
 | `tilemap.properties(map, tile = 0, layer = -1)`, `tilemap.set_properties(map, properties, tile = 0, layer = -1)` | Read an owned dictionary snapshot or replace metadata. Use the defaults for map data, or select a tile or layer. Values must be JSON-compatible. The map copies the data and Blit releases a temporary properties dictionary after the call. |
 
@@ -1557,7 +1558,7 @@ nonempty 32-by-32 chunks. Sparse coordinates range from −1,048,576 through
 1,048,575 per axis. Finite maps are zero-based and support dimensions up
 to 1,048,576 cells. Cell sizes range from 1 to 16,384 pixels. Invalid cell
 edits, missing layers, invalid tile IDs, and invalid shapes raise errors.
-Outside cells are empty for collision queries. A returned pick may be
+Outside cells are empty for point and cell queries. A returned pick may be
 outside the map. Free the map and any owned dictionaries with `free`.
 Deep copies of owners containing a map are unsupported.
 
@@ -1567,6 +1568,69 @@ A missing name raises an error when used in an operation. Resolve a name
 once with `tilemap.layer` and reuse the index for repeated cell
 queries. Drawing, collision and properties keep their numeric `-1`
 conventions as listed above.
+
+### Casting shadows from tile collision
+
+Use `tilemap.collision_shapes` to capture the slopes and other solid shapes
+in a rectangle of cells. Here two lights borrow the same polygons each
+frame. The map supplies geometry and the game draws the walls itself.
+
+```blit
+import blit
+import draw
+import image
+import tilemap
+import window
+
+window.create(640, 360, "Slope shadows", 160, 90)
+map := tilemap.create(10, 5, 16, 16)
+sheet := image.create(16, 16, #ffffff)
+slope := tilemap.add_tileset(map, sheet)
+free(sheet)
+tilemap.set_collision(map, slope, [vec2.ZERO, vec2(1, 0), vec2(0, 1)])
+tilemap.set(map, 4, 2, slope)
+tilemap.set(map, 6, 1, slope, flip_x = true)
+
+cells := rect(0, 0, 10, 5)
+walls := tilemap.collision_shapes(map, "Ground", cells, position = vec2(0, 5))
+for window.poll() then
+    draw.clear(#121524)
+    blit.blend(blit.blend_mode.SCREEN)
+    blit.light(vec2(24, 56), 140, #ffa060, blockers = walls)
+    blit.light(vec2(136, 12), 104, #50aaff, blockers = walls)
+    blit.blend(blit.blend_mode.ALPHA)
+    for polygon in walls then
+        draw.polygon(polygon, #485268)
+    end
+    window.present()
+end
+free(walls)
+free(map)
+window.close()
+```
+
+Use whole cell coordinates and positive dimensions entirely inside the
+map. Negative coordinates work on sparse maps. Include offscreen cells
+that can cast shadows into view. A region without collision returns an
+empty array. Invalid bounds, missing layers and polygons that cross
+themselves or collapse in world coordinates raise errors.
+
+Each polygon follows the cell flips, rotation, projection, layer offset
+and supplied map position. Coordinates exclude the camera and visual
+parallax. Like `tilemap.hit`, the query uses collision definitions even
+on hidden layers. This includes Tiled tile collision polygons and LDtk
+IntGrid cells. Select the companion layer such as `"Terrain [IntGrid]"`
+when present. Decorative tiles without collision, visual overlays,
+objects and generated physics bodies contribute no shapes. Adjacent
+cells stay separate. A layer selection of `-1` includes overlapping
+polygons from different layers.
+
+Keep the snapshot in a variable when indexing it. Free the outer array
+once to release all its polygons. It survives edits and even `free(map)`.
+Capture again after relevant edits, layer movement or a change to the
+map position. The old vertices stay unchanged. For large maps, keep the
+query local. Each layer can supply up to 1,048,576 occupied cells in a
+query. Lights also apply their own geometry and coordinate limits.
 
 ### Editing maps
 

@@ -742,6 +742,7 @@ tilemap	raycast	function	any	map : tilemap	start : vec2	finish : vec2	?layer : a
 tilemap	set_normals	function	void	map : tilemap	first_tile : int	?sheet : image
 tilemap	draw_normals	function	void	map : tilemap	?position : vec2	?layer : any
 tilemap	from_gid	function	any	map : tilemap	gid : int
+tilemap	collision_shapes	function	array	map : tilemap	layer : any	cells : rect	?position : vec2
 tilemap	layer_index	function	any	map : tilemap	name : string
 pathfinding	grid	function	path_grid	width : int	height : int	?diagonals : bool	?corners : path_corners
 pathfinding	size	function	vec2	grid : path_grid

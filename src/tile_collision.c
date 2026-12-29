@@ -1,9 +1,11 @@
 #include "tile_collision.h"
 #include "tile_import_internal.h"
+#include "game_value.h"
 #include "json.h"
 #include "physics.h"
 #include "polygon.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,6 +66,53 @@ static const Value nil = {.kind = VALUE_NIL};
 static const char *heap_error(HeapStatus status)
 {
     return status == HEAP_OK ? NULL : heap_status_message(status);
+}
+
+typedef struct {
+    TileImport *io;
+    Value shapes;
+} ShapeSnapshot;
+
+static const char *append_shape(void *context, const Vec2 *points, size_t count)
+{
+    ShapeSnapshot *snapshot = context;
+    TileImport *io = snapshot->io;
+    PolygonContour contour;
+    if (polygon_contour(points, count, DBL_MAX, &contour) != POLYGON_OK) {
+        return "tile collision must form a simple polygon with nonzero area in world coordinates";
+    }
+    Value polygon;
+    HeapStatus status = heap_make_array(io->heap, TYPE_VEC2, 0, io->frame, io->site, &polygon);
+    if (status != HEAP_OK) {
+        return heap_error(status);
+    }
+    status = heap_array_reserve(io->heap, polygon, count);
+    for (size_t i = 0; i < count && status == HEAP_OK; ++i) {
+        status = heap_array_add(io->heap, polygon, value_vec2(points[i].x, points[i].y), false);
+    }
+    if (status == HEAP_OK) {
+        status = heap_array_add(io->heap, snapshot->shapes, polygon, true);
+    }
+    if (status != HEAP_OK) {
+        heap_free(io->heap, polygon);
+    }
+    return heap_error(status);
+}
+
+const char *tile_collision_shapes(TileImport *io, Tilemap *map, int64_t layer, Rect cells, Vec2 position, Value *result)
+{
+    ShapeSnapshot snapshot = {.io = io};
+    HeapStatus status = heap_make_array(io->heap, TYPE_ARRAY, 0, io->frame, io->site, &snapshot.shapes);
+    if (status != HEAP_OK) {
+        return heap_error(status);
+    }
+    const char *failure = tilemap_visit_collision(map, layer, cells, position, append_shape, &snapshot);
+    if (failure) {
+        heap_free(io->heap, snapshot.shapes);
+    } else {
+        *result = snapshot.shapes;
+    }
+    return failure;
 }
 
 static Vec2 plus(Vec2 a, Vec2 b)
