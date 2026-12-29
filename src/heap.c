@@ -1869,6 +1869,25 @@ void heap_unwind(Heap *heap, uint64_t frame)
 
 bool heap_root_iterating(const Heap *heap, uint64_t frame)
 {
+    // Scene removal usually has few readers, even in a large world. Follow
+    // their current owners, since a collection can move during iteration.
+    // Guards also pin collections. Keep the full scan for those and bound
+    // the walk when many readers share a deep tree.
+    if (!heap->mutation_guards && heap->iterator_count < heap->count) {
+        size_t remaining = heap->count;
+        for (size_t i = 0; i < heap->iterator_count; ++i) {
+            const ManagedObject *object = get_object(heap, heap->iterators[i].object);
+            if (!object) continue;
+            while (object->owner.generation) {
+                if (!remaining) goto scan;
+                --remaining;
+                object = &heap->objects[object->owner.index];
+            }
+            if (object->root.frame == frame) return true;
+        }
+        return false;
+    }
+scan:
     for (size_t i = 0; i < heap->count; ++i) {
         const ManagedObject *object = &heap->objects[i];
         if (object->live && !object->owner.generation && object->root.frame == frame && object->active_iterators) {

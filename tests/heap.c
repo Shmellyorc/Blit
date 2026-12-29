@@ -124,6 +124,60 @@ static void unwinding(void)
     heap_destroy(&heap);
 }
 
+static void scene_readers(void)
+{
+    Heap heap = {0};
+    Value first = array(&heap, 1);
+    Value second = array(&heap, 2);
+    Value child = array(&heap, 3);
+    Value leaf = array(&heap, 4);
+    OK(heap_array_add(&heap, child, leaf, true));
+    OK(heap_array_add(&heap, first, child, true));
+    uint32_t forward, reverse;
+    OK(heap_iterator_open(&heap, leaf, false, &forward));
+    REQUIRE(heap_root_iterating(&heap, 1));
+    REQUIRE(!heap_root_iterating(&heap, 4));
+    OK(heap_iterator_open(&heap, leaf, true, &reverse));
+    OK(heap_iterator_close(&heap, forward));
+    REQUIRE(heap_root_iterating(&heap, 1));
+
+    // A reader follows its collection through removal and adoption.
+    Value detached;
+    OK(heap_array_remove(&heap, first, 0, 5, &detached));
+    REQUIRE(!heap_root_iterating(&heap, 1));
+    REQUIRE(heap_root_iterating(&heap, 5));
+    OK(heap_array_add(&heap, second, detached, true));
+    REQUIRE(!heap_root_iterating(&heap, 5));
+    REQUIRE(heap_root_iterating(&heap, 2));
+    OK(heap_iterator_close(&heap, reverse));
+    REQUIRE(!heap_root_iterating(&heap, 2));
+
+    HeapMutationGuard guard;
+    OK(heap_guard_collection(&heap, leaf, &guard));
+    REQUIRE(heap_root_iterating(&heap, 2));
+    REQUIRE(!heap_root_iterating(&heap, 1));
+    heap_unguard_collection(&heap, &guard);
+    REQUIRE(!heap_root_iterating(&heap, 2));
+
+    // More simultaneous readers than heap objects, then reuse a closed token.
+    uint32_t tokens[8];
+    for (size_t i = 0; i < 8; ++i) {
+        OK(heap_iterator_open(&heap, leaf, false, &tokens[i]));
+        REQUIRE(!heap_root_iterating(&heap, 1));
+    }
+    REQUIRE(heap_root_iterating(&heap, 2));
+    REQUIRE(!heap_root_iterating(&heap, 1));
+    for (size_t i = 0; i < 8; ++i) OK(heap_iterator_close(&heap, tokens[i]));
+    OK(heap_free(&heap, second));
+    OK(heap_iterator_open(&heap, first, true, &reverse));
+    REQUIRE(heap_root_iterating(&heap, 1));
+    REQUIRE(!heap_root_iterating(&heap, 2));
+    OK(heap_iterator_close(&heap, reverse));
+    OK(heap_free(&heap, first));
+    REQUIRE(heap.live == 0);
+    heap_destroy(&heap);
+}
+
 static void journal_unwinding(void)
 {
     Heap heap = {0};
@@ -259,6 +313,7 @@ int main(void)
     replacements();
     packed();
     unwinding();
+    scene_readers();
     journal_unwinding();
     sparse_usage(false);
     sparse_usage(true);
