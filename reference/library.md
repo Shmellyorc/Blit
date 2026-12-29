@@ -531,6 +531,12 @@ sample using the active target filter. Set opacity to a value from zero through
 one to scale coverage. Canvas snapshots include all drawing submitted before
 the push. Both kinds of snapshot survive changes to or release of the source.
 
+For a panel with nested clips, push its enclosing rectangle first.
+Blit uses the overlapping bounds to reduce mask calculations and uploads.
+A subtractive clip on its own can cover the whole target. Inside a spotlight
+it only needs to affect the spotlight. The GPU texture still has the target's
+dimensions, and a mask source still needs its own snapshot.
+
 ## Palette operations
 
 `import blit`

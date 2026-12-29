@@ -38,7 +38,7 @@ EM_JS(int, browser_webgpu_support, (int no_api, int no_adapter, int has_adapter)
 
 typedef struct ClipLayer {
     GpuTexture *texture;
-    uint8_t *pixels;
+    ClipMask raster;
     SDL_Rect coverage;
     ClipSpec spec;
     void *geometry;
@@ -93,7 +93,7 @@ struct Graphics {
     SDL_GPUCommandBuffer *commands;
     uint64_t first_command_draw;
     unsigned command_draw_limit;
-    bool even_effect_scissor;
+    ClipAlignment clip_alignment;
     GpuDraw drawing;
     Atlas atlas;
     GpuVertex *vertices;
@@ -144,7 +144,7 @@ static void free_clips(ClipLayer *clip)
     while (clip) {
         ClipLayer *next = clip->next;
         gpu_texture_release(clip->texture);
-        free(clip->pixels);
+        free(clip->raster.pixels);
         free(clip->geometry);
         free(clip);
         clip = next;
@@ -316,6 +316,7 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
     bool ready;
     if (graphics->device) {
         ready = gpu_draw_init(&graphics->drawing, graphics->device);
+        graphics->clip_alignment = CLIP_WEBGPU_ROWS;
         // SDL 3.4.22 WebGPU binds a 32 KiB range at each 256-byte-aligned
         // offset in a 1 MiB uniform buffer. The last range must fit in full.
         _Static_assert((1 + GPU_EFFECT_VECTORS) * 4 * sizeof(float) <= 256,
@@ -349,7 +350,7 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
         return false;
     }
     if (graphics->device && strcmp(SDL_GetGPUDeviceDriver(graphics->device), "direct3d12") == 0) {
-        graphics->even_effect_scissor = true;
+        graphics->clip_alignment = CLIP_EVEN_EDGES;
         // SDL 3.4.22 can overrun the sampler heap when only part of a draw's table fits.
         graphics->command_draw_limit = D3D12_SAMPLER_HEAP_SIZE / GPU_DRAW_SAMPLERS;
     }
@@ -894,7 +895,7 @@ static const char *flush_effect(Graphics *graphics, const float *effect, GpuText
     GpuTarget target = {.texture = surface->texture, .width = surface->width, .height = surface->height};
     // D3D12 software rasterization can drop odd-edge effect fragments
     // with a tight scissor. The mask still defines the precise coverage.
-    if (effect && surface->clips && !surface->scissor_enabled && graphics->even_effect_scissor) {
+    if (effect && surface->clips && !surface->scissor_enabled && graphics->clip_alignment == CLIP_EVEN_EDGES) {
         int right = (scissor.x + scissor.w + 1) & ~1;
         int bottom = (scissor.y + scissor.h + 1) & ~1;
         scissor.x &= ~1;
@@ -2299,28 +2300,31 @@ static const char *make_clip_layer(Graphics *graphics, RenderSurface *surface, c
         return "out of memory allocating clip layer";
     }
     Rect coverage;
+    SDL_Rect parent = surface->clips ? surface->clips->coverage : (SDL_Rect){0, 0, surface->width, surface->height};
     ClipLayer *prior = surface->clips ? surface->clips->mask : NULL;
     const char *failure = clip_rasterize(spec, surface->width, surface->height, origin, scale,
-                                        prior ? prior->pixels : NULL, graphics->even_effect_scissor,
-                                        &layer->pixels, &coverage);
+                                        (Rect){parent.x, parent.y, parent.w, parent.h},
+                                        prior ? &prior->raster : NULL, graphics->clip_alignment,
+                                        &layer->raster, &coverage);
     if (!failure && retain_geometry && !save_clip_geometry(layer, spec)) {
         failure = "out of memory storing clip geometry";
     }
     if (!failure) {
         layer->coverage = (SDL_Rect){(int)coverage.x, (int)coverage.y, (int)coverage.width, (int)coverage.height};
-        if (surface->clips) {
-            layer->coverage = intersect_clip(layer->coverage, surface->clips->coverage);
-        }
     }
-    if (!failure && layer->pixels) {
+    ClipMask mask = layer->raster;
+    if (!failure && mask.pixels) {
+        // Keep target-relative texture coordinates for drawing and shadows.
+        // Only pixels reachable by the clip stack need to be uploaded.
         SDL_GPUTextureCreateInfo info = {
             .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)surface->width, .height = (Uint32)surface->height,
             .layer_count_or_depth = 1, .num_levels = 1,
         };
         layer->texture = gpu_texture_create(&graphics->drawing, &info);
-        ImageView view = {layer->pixels, (size_t)surface->width * 4, surface->width, surface->height};
-        if (!layer->texture || !gpu_texture_upload(&graphics->drawing, layer->texture, view, (GpuUploadRegion){0}, NULL)) {
+        ImageView view = {mask.pixels, (size_t)mask.width * 4, mask.width, mask.height};
+        GpuUploadRegion region = {.x = mask.x, .y = mask.y};
+        if (!layer->texture || !gpu_texture_upload(&graphics->drawing, layer->texture, view, region, NULL)) {
             failure = gpu_error(graphics);
         }
     }
@@ -2328,7 +2332,7 @@ static const char *make_clip_layer(Graphics *graphics, RenderSurface *surface, c
         free_clips(layer);
         return failure;
     }
-    layer->mask = layer->pixels ? layer : prior;
+    layer->mask = mask.pixels ? layer : prior;
     layer->next = surface->clips;
     surface->clips = layer;
     return NULL;

@@ -427,6 +427,38 @@ fn draw()
 end
 ```
 
+### Cut a post out of a moving spotlight
+
+Push the circle first to limit the work of the subtractive clip to the
+spotlight. The first pop restores the circle so the post catches a thin
+highlight. The second pop lets you draw the entire outline.
+
+```blit
+import blit
+import draw
+import math
+import window
+
+window.create(320, 180, "Night crossing")
+seconds := 0.0
+
+fn update(dt : number)
+    seconds += dt
+end
+
+fn draw()
+    draw.clear(#142039)
+    beam := vec2(160 + 104 * math.sin(seconds * 60), 90)
+    blit.push_circle(beam, 42, feather = 12)
+    blit.push_rect(rect(152, 28, 16, 124), subtract = true)
+    blit.gradient(rect(0, 0, 320, 180), #ffffbd, #ee914b, finish = vec2(0, 1))
+    blit.pop_clip()
+    draw.rect(rect(152, 28, 3, 124), #f3c899)
+    blit.pop_clip()
+    draw.rect(rect(152, 28, 16, 124), #8190a4, filled = false)
+end
+```
+
 ### Sweep a triangular beam
 
 Move the two lower corners of a triangle to sweep a searchlight across

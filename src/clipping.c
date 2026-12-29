@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct {
     Rect extent;
@@ -194,7 +195,11 @@ static void write_pixel(uint8_t *pixel, uint8_t alpha)
 
 static void fill_outside(uint8_t *mask, const uint8_t *prior, size_t start, size_t end, double amount)
 {
-    if (!prior || amount == 0) {
+    if (amount == 1) {
+        // A hole preserves the entire parent outside its own bounds.
+        if (prior) memcpy(mask + start, prior + start, end - start);
+        else memset(mask + start, 255, end - start);
+    } else if (!prior || amount == 0) {
         uint8_t alpha = (uint8_t)lround(255 * amount);
         for (size_t offset = start; offset < end; offset += 4) {
             write_pixel(mask + offset, alpha);
@@ -207,7 +212,8 @@ static void fill_outside(uint8_t *mask, const uint8_t *prior, size_t start, size
 }
 
 const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 origin, Vec2 scale,
-                           const uint8_t *prior, bool even_scissor, uint8_t **rgba, Rect *coverage_bounds)
+                           Rect parent, const ClipMask *prior, ClipAlignment alignment,
+                           ClipMask *mask, Rect *coverage_bounds)
 {
     ClipGeometry shape = {0};
     if (!image_dimensions(width, height) || !(spec->feather >= 0 && spec->feather <= 1024) ||
@@ -223,44 +229,82 @@ const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 ori
     if (spec->subtract) {
         outside = 1 - outside;
     }
-    *coverage_bounds = outside == 0 ? (Rect){left, top, right - left, bottom - top} :
-                       (Rect){0, 0, width, height};
+    int x0 = (int)parent.x, y0 = (int)parent.y;
+    int x1 = x0 + (int)parent.width, y1 = y0 + (int)parent.height;
+    if (outside == 0) {
+        if (x0 < left) x0 = left;
+        if (x1 > right) x1 = right;
+        if (y0 < top) y0 = top;
+        if (y1 > bottom) y1 = bottom;
+    }
+    *mask = (ClipMask){0};
+    if (x0 >= x1 || y0 >= y1) {
+        *coverage_bounds = (Rect){0};
+        return NULL;
+    }
+    *coverage_bounds = (Rect){x0, y0, x1 - x0, y1 - y0};
     // An intersection with a hard rectangle only tightens the scissor.
     // Check the extreme pixel centers in logical coordinates too, since
     // fractional transforms can round differently on the way back.
     if (spec->kind == CLIP_RECTANGLE && spec->feather == 0 && !spec->subtract &&
-        (!even_scissor || ((left | top | right | bottom) & 1) == 0)) {
+        (alignment != CLIP_EVEN_EDGES || ((left | top | right | bottom) & 1) == 0)) {
         Vec2 first = {(left + 0.5 - origin.x) / scale.x, (top + 0.5 - origin.y) / scale.y};
         Vec2 last = {(right - 0.5 - origin.x) / scale.x, (bottom - 0.5 - origin.y) / scale.y};
-        if (left == right || top == bottom ||
-            (rectangle_distance(extent, first) <= 0 && rectangle_distance(extent, last) <= 0)) {
-            *rgba = NULL;
+        if (rectangle_distance(extent, first) <= 0 && rectangle_distance(extent, last) <= 0) {
             return NULL;
         }
     }
-    size_t stride = (size_t)width * 4;
-    size_t bytes = stride * (size_t)height;
-    uint8_t *mask = malloc(bytes);
-    if (!mask) {
+
+    // Effects on D3D12 can expand the scissor by a pixel. Keep the extra
+    // texels transparent, even when the clip is inverse or subtractive.
+    int x = x0, y = y0, end_x = x1, end_y = y1;
+    if (alignment == CLIP_EVEN_EDGES) {
+        x &= ~1;
+        y &= ~1;
+        if (x1 < width) end_x += x1 & 1;
+        if (y1 < height) end_y += y1 & 1;
+    } else if (alignment == CLIP_WEBGPU_ROWS) {
+        // SDL WebGPU otherwise allocates an extra buffer and copies each
+        // row separately. A 256-byte RGBA row spans 64 pixels.
+        int aligned = (x1 - x0 + 63) & ~63;
+        if (aligned <= width) {
+            if (x + aligned > width) x = width - aligned;
+            end_x = x + aligned;
+        }
+    }
+    int w = end_x - x, h = end_y - y;
+    size_t stride = (size_t)w * 4;
+    bool padded = w != x1 - x0 || h != y1 - y0;
+    uint8_t *pixels = padded ? calloc((size_t)h, stride) : malloc((size_t)h * stride);
+    if (!pixels) {
         return "out of memory composing clip mask";
     }
-    fill_outside(mask, prior, 0, (size_t)top * stride, outside);
-    for (int y = top; y < bottom; ++y) {
-        size_t row = (size_t)y * stride;
-        size_t offset = row + (size_t)left * 4;
-        fill_outside(mask, prior, row, offset, outside);
-        for (int x = left; x < right; ++x, offset += 4) {
-            Vec2 point = {(x + 0.5 - origin.x) / scale.x, (y + 0.5 - origin.y) / scale.y};
+    *mask = (ClipMask){x, y, w, h, pixels};
+    // Only the stack limits a new layer. A separate draw scissor can
+    // change before the first draw, or between draws under the same clip.
+    int first = left > x0 ? left : x0;
+    int last = right < x1 ? right : x1;
+    size_t row_bytes = (size_t)(x1 - x0) * 4;
+    for (int row = y0; row < y1; ++row) {
+        uint8_t *out = pixels + (size_t)(row - y) * stride + (size_t)(x0 - x) * 4;
+        const uint8_t *in = prior ? prior->pixels +
+            ((size_t)(row - prior->y) * (size_t)prior->width + (size_t)(x0 - prior->x)) * 4 : NULL;
+        if (row < top || row >= bottom || first >= last) {
+            fill_outside(out, in, 0, row_bytes, outside);
+            continue;
+        }
+        size_t offset = (size_t)(first - x0) * 4;
+        if (offset) fill_outside(out, in, 0, offset, outside);
+        for (int column = first; column < last; ++column, offset += 4) {
+            Vec2 point = {(column + 0.5 - origin.x) / scale.x, (row + 0.5 - origin.y) / scale.y};
             double amount = coverage(spec, shape, point);
-            unsigned alpha = prior ? prior[offset + 3] : 255;
+            unsigned alpha = in ? in[offset + 3] : 255;
             if (spec->subtract) {
                 amount = 1 - amount;
             }
-            write_pixel(mask + offset, (uint8_t)lround(alpha * amount));
+            write_pixel(out + offset, (uint8_t)lround(alpha * amount));
         }
-        fill_outside(mask, prior, offset, row + stride, outside);
+        if (offset < row_bytes) fill_outside(out, in, offset, row_bytes, outside);
     }
-    fill_outside(mask, prior, (size_t)bottom * stride, bytes, outside);
-    *rgba = mask;
     return NULL;
 }

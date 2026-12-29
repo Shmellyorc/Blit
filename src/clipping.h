@@ -30,8 +30,19 @@ typedef struct {
     bool linear;
 } ClipSpec;
 
-// A null mask on success means the bounds alone clip the prior mask.
+typedef struct {
+    int x, y, width, height;
+    uint8_t *pixels;
+} ClipMask;
+
+typedef enum {
+    CLIP_TIGHT, CLIP_EVEN_EDGES, CLIP_WEBGPU_ROWS,
+} ClipAlignment;
+
+// Parent bounds are the intersected clip stack in target pixels. A null
+// pixel buffer on success means the scissor alone clips the prior mask.
 const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 origin, Vec2 scale,
-                           const uint8_t *prior, bool even_scissor, uint8_t **rgba, Rect *coverage_bounds);
+                           Rect parent, const ClipMask *prior, ClipAlignment alignment,
+                           ClipMask *mask, Rect *coverage_bounds);
 
 #endif

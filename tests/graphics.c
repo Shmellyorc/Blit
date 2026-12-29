@@ -274,6 +274,43 @@ done:
     return passed;
 }
 
+static bool clip_regions(void)
+{
+    bool passed = false;
+    ClipMask mask = {0}, inner = {0};
+    Rect parent = {0, 0, 128, 15}, coverage;
+    Vec2 origin = {0}, scale = {1, 1};
+    ClipSpec frame = {.kind = CLIP_RECTANGLE, .bounds = {65, 1, 62, 12}, .feather = 0.25};
+    ClipSpec hole = {.kind = CLIP_RECTANGLE, .bounds = {99, 3, 2, 4}, .subtract = true};
+    for (int mode = CLIP_TIGHT; mode <= CLIP_WEBGPU_ROWS; ++mode) {
+        ClipAlignment alignment = (ClipAlignment)mode;
+        OK(clip_rasterize(&frame, 128, 15, origin, scale, parent, NULL, alignment, &mask, &coverage));
+        CHECK(coverage.x == 65 && coverage.y == 1 && coverage.width == 62 && coverage.height == 12);
+        OK(clip_rasterize(&hole, 128, 15, origin, scale, coverage, &mask, alignment, &inner, &coverage));
+        CHECK(mask.pixels && inner.pixels);
+        CHECK(inner.x == (alignment == CLIP_TIGHT ? 65 : 64));
+        CHECK(inner.width == (alignment == CLIP_TIGHT ? 62 : 64));
+        CHECK(inner.y == (alignment == CLIP_EVEN_EDGES ? 0 : 1));
+        CHECK(inner.height == (alignment == CLIP_EVEN_EDGES ? 14 : 12));
+        for (int y = 0; y < inner.height; ++y) {
+            for (int x = 0; x < inner.width; ++x) {
+                int px = x + inner.x, py = y + inner.y;
+                bool inside = px >= 65 && px < 127 && py >= 1 && py < 13;
+                bool removed = px >= 99 && px < 101 && py >= 3 && py < 7;
+                CHECK(inner.pixels[4 * (y * inner.width + x) + 3] == (inside && !removed ? 255 : 0));
+            }
+        }
+        free(mask.pixels);
+        free(inner.pixels);
+        mask = inner = (ClipMask){0};
+    }
+    passed = true;
+done:
+    free(mask.pixels);
+    free(inner.pixels);
+    return passed;
+}
+
 static bool rectangle_clips(Graphics **graphics)
 {
     Canvas *target = NULL;
@@ -318,6 +355,35 @@ static bool rectangle_clips(Graphics **graphics)
     CHECK(patch_pixel(raster, 8, 8, 0));
     CHECK(patch_pixel(raster, 16, 8, 0xff8800ff));
     CHECK(patch_pixel(raster, 22, 8, 0));
+    image_destroy(raster);
+    raster = NULL;
+
+    // A moving mask only uploads the part inside its parent. A scissor
+    // may change independently after the push, so must not trim the mask.
+    ClipSpec spot = {.kind = CLIP_CIRCLE, .center = {16, 10}, .radius = 5, .feather = 2};
+    ClipSpec panel = {.kind = CLIP_RECTANGLE, .bounds = {14, 4, 10, 10}};
+    Rect scissor = {18, 6, 2, 2};
+    OK(graphics_clear(*graphics, 0));
+    OK(graphics_set_scissor(*graphics, &scissor));
+    metrics = (RenderMetrics){0};
+    OK(graphics_push_clip(*graphics, &panel));
+    OK(graphics_push_clip(*graphics, &spot));
+    CHECK(metrics.texture_uploads == 1 && metrics.upload_bytes == 8 * 10 * 4);
+    spot.center = (Vec2){4, 10};
+    OK(graphics_push_clip(*graphics, &spot));
+    CHECK(metrics.texture_uploads == 1);
+    OK(graphics_set_scissor(*graphics, NULL));
+    OK(graphics_triangles(*graphics, face, 3, 0xff8800ff));
+    OK(graphics_pop_clip(*graphics));
+    OK(graphics_triangles(*graphics, face, 3, UINT32_MAX));
+    OK(graphics_pop_clip(*graphics));
+    OK(graphics_pop_clip(*graphics));
+    OK(canvas_to_image(target, &raster));
+    CHECK(patch_pixel(raster, 13, 10, 0));
+    CHECK(patch_pixel(raster, 14, 10, UINT32_MAX));
+    CHECK(patch_pixel(raster, 19, 10, UINT32_MAX));
+    CHECK(patch_pixel(raster, 22, 10, 0));
+    CHECK(patch_pixel(raster, 16, 14, 0));
     passed = true;
 done:
     graphics_render_metrics(*graphics, NULL);
@@ -1074,6 +1140,7 @@ int main(int argc, char **argv)
     CHECK(ninepatch_rendering(&graphics));
     CHECK(sprite_visibility(&graphics));
     CHECK(mixed_filter_sizes(&graphics));
+    CHECK(clip_regions());
     CHECK(rectangle_clips(&graphics));
     CHECK(paired_mappings(&graphics));
     status = 0;
