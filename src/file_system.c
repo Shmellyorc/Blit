@@ -1023,29 +1023,15 @@ void file_discard(StagedFile *staged)
     }
 }
 
-int file_copy(FileStream *input, const char *to)
-{
-    StagedFile staged;
-    int failure = file_stage(to, &staged);
-    if (failure) {
-        file_close(input);
-        return failure;
-    }
-    failure = file_transfer(input, &staged.file);
-    int close_error = file_close(input);
-    if (!failure) {
-        failure = close_error ? close_error : file_commit(&staged, to);
-    }
-    file_discard(&staged);
-    return failure;
-}
-
-int file_transfer(FileStream *input, FileStream *output)
+static int transfer(FileStream *input, FileStream *output, bool *source_error)
 {
     uint8_t block[32768];
     for (;;) {
         size_t count;
         int error = file_read_into(input, block, sizeof block, &count);
+        if (error && source_error) {
+            *source_error = true;
+        }
         if (error || !count) {
             return error;
         }
@@ -1054,6 +1040,36 @@ int file_transfer(FileStream *input, FileStream *output)
             return error;
         }
     }
+}
+
+int file_transfer(FileStream *input, FileStream *output)
+{
+    return transfer(input, output, NULL);
+}
+
+int file_copy(FileStream *input, const char *to, bool *source_error)
+{
+    if (source_error) {
+        *source_error = false;
+    }
+    StagedFile staged;
+    int failure = file_stage(to, &staged);
+    if (failure) {
+        file_close(input);
+        return failure;
+    }
+    failure = transfer(input, &staged.file, source_error);
+    int close_error = file_close(input);
+    if (!failure && close_error) {
+        if (source_error) {
+            *source_error = true;
+        }
+        failure = close_error;
+    } else if (!failure) {
+        failure = file_commit(&staged, to);
+    }
+    file_discard(&staged);
+    return failure;
 }
 
 int file_make_executable(FileStream *file)

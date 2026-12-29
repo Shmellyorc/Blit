@@ -1731,10 +1731,10 @@ static const char *file_operation_module(NativeId operation)
 }
 
 // Keep the filename and leave room for the reason in the VM diagnostic.
-static Text diagnostic_path(Text path)
+static Text diagnostic_path(Text path, size_t limit)
 {
-    if (path.length > 320) {
-        size_t start = path.length - 320;
+    if (path.length > limit) {
+        size_t start = path.length - limit;
         while (start < path.length && ((unsigned char)path.data[start] & 0xc0) == 0x80) {
             ++start;
         }
@@ -1747,7 +1747,7 @@ static bool file_failure(Vm *vm, const Frame *frame, NativeId operation, const c
 {
     const char *module = file_operation_module(operation);
     if (path) {
-        Text name = diagnostic_path(text_from_cstr(path));
+        Text name = diagnostic_path(text_from_cstr(path), 320);
         return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s '%s%s': %s",
                         module, natives[operation].name.data, name.data == path ? "" : "...", name.data, message);
     }
@@ -2080,7 +2080,7 @@ static bool prepare_preload_sources(Vm *vm, const Frame *frame, PreloadSource *s
         sources[i].error = vfs_pin_file(&vm->vfs, path, &sources[i].file);
         free(path);
         Text original = value_string_text(name);
-        Text label = diagnostic_path(original);
+        Text label = diagnostic_path(original, 320);
         size_t prefix = original.length == label.length ? 0 : 3;
         sources[i].label = malloc(prefix + label.length + 1);
         if (!sources[i].label) {
@@ -2222,6 +2222,59 @@ static bool native_string_list(Vm *vm, const Frame *frame, const FileNames *name
     return check_heap(vm, frame, span, status);
 }
 
+// A host rename reports one error for the pair. If both shortened paths
+// would look identical, retain the differing part as well as the filename.
+static bool move_failure(Vm *vm, const Frame *frame, Text from, Text to, int failure)
+{
+    Text a = diagnostic_path(from, 160);
+    Text b = diagnostic_path(to, 160);
+    if (text_equal(a, b) && !text_equal(from, to)) {
+        size_t shared = a.length;
+        while (shared < from.length && shared < to.length &&
+               from.data[from.length - shared - 1] == to.data[to.length - shared - 1]) {
+            ++shared;
+        }
+        while (shared && ((unsigned char)from.data[from.length - shared] & 0xc0) == 0x80) {
+            --shared;
+        }
+        Text left = diagnostic_path((Text){from.data, from.length - shared}, 80);
+        Text right = diagnostic_path((Text){to.data, to.length - shared}, 80);
+        Text tail = diagnostic_path(a, 80);
+        return vm_error(vm, frame, active_span(frame), "BL5001", "fs.move '...%.*s...%s' to '...%.*s...%s': %s",
+                        (int)left.length, left.data, tail.data, (int)right.length, right.data, tail.data, strerror(failure));
+    }
+    return vm_error(vm, frame, active_span(frame), "BL5001", "fs.move '%s%s' to '%s%s': %s",
+                    a.data == from.data ? "" : "...", a.data, b.data == to.data ? "" : "...", b.data, strerror(failure));
+}
+
+static bool native_file_transfer(Vm *vm, const Frame *frame, NativeId operation, const char *path,
+                                 const char *destination)
+{
+    if (!vfs_writable(&vm->vfs, destination)) {
+        return file_operation_error(vm, frame, operation, destination, EROFS);
+    }
+    if (operation == NATIVE_FS_MOVE) {
+        if (!vfs_writable(&vm->vfs, path)) {
+            return file_operation_error(vm, frame, operation, path, EROFS);
+        }
+        int failure = file_move(path, destination);
+        return !failure || move_failure(vm, frame, text_from_cstr(path), text_from_cstr(destination), failure);
+    }
+
+    FileStream source;
+    int failure = vfs_open(&vm->vfs, path, FILE_MODE_READ, &source);
+    if (failure) {
+        return file_operation_error(vm, frame, operation, path, failure);
+    }
+    bool source_error;
+    failure = file_copy(&source, destination, &source_error);
+    const char *failed_path = source_error ? path : destination;
+    if (failure == EROFS) {
+        return file_failure(vm, frame, operation, failed_path, strerror(failure));
+    }
+    return !failure || file_operation_error(vm, frame, operation, failed_path, failure);
+}
+
 static bool native_file_path(Vm *vm, const Frame *frame, NativeId operation, const Slot *args,
                              const char *path, Value *result)
 {
@@ -2336,22 +2389,9 @@ static bool native_file_path(Vm *vm, const Frame *frame, NativeId operation, con
         if (error) {
             return runtime_error(vm, frame, error);
         }
-        if (!vfs_writable(&vm->vfs, destination)) {
-            bool ok = file_operation_error(vm, frame, operation, destination, EROFS);
-            free(destination);
-            return ok;
-        }
-        if (operation == NATIVE_FS_MOVE) {
-            failure = vfs_writable(&vm->vfs, path) ? file_move(path, destination) : EROFS;
-        } else {
-            FileStream source;
-            failure = vfs_open(&vm->vfs, path, FILE_MODE_READ, &source);
-            if (!failure) {
-                failure = file_copy(&source, destination);
-            }
-        }
+        bool ok = native_file_transfer(vm, frame, operation, path, destination);
         free(destination);
-        break;
+        return ok;
     }
     default: return runtime_error(vm, frame, "invalid filesystem operation");
     }

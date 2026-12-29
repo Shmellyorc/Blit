@@ -1,4 +1,5 @@
 """Check the shared save and archive commit rules using real filesystem entries."""
+import json
 import os
 from pathlib import Path
 import stat
@@ -65,3 +66,25 @@ end
 free(pack)
 """)
         assert (root / "slot").read_bytes() == b"other writer"
+
+# Failed copies name the failing side. Host renames can implicate either path.
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    (root / "save.dat").write_bytes(b"current")
+    (root / "backup.dat").write_bytes(b"old")
+    suffix = "level/" * 30 + "checkpoint.dat"
+    for call, expected, omitted in (
+        ('fs.copy("missing.dat", "backup.dat")', ["missing.dat"], "backup.dat"),
+        ('fs.copy(to = "absent/backup.dat", from = "save.dat")', ["backup.dat"], "save.dat"),
+        ('fs.move("save.dat", "absent/backup.dat")', ["save.dat", "backup.dat"], None),
+        (f'fs.move("player-one/{suffix}", "player-two/{suffix}")', ["player-one", "player-two", "checkpoint.dat"], None),
+    ):
+        (root / "main.bl").write_text(f"import fs\n{call}\n", encoding="utf-8")
+        result = subprocess.run([blit, "--diagnostics=json", "main.bl"], cwd=root, capture_output=True, timeout=15)
+        assert result.returncode != 0
+        error = json.loads(result.stderr)
+        assert error["code"] == "BL5001" and error["location"]["start"]["line"] == 2
+        assert all(name in error["message"] for name in expected), error
+        assert not omitted or omitted not in error["message"], error
+        assert (root / "save.dat").read_bytes() == b"current" and (root / "backup.dat").read_bytes() == b"old"
+        assert not list(root.glob(".blit-write-*"))

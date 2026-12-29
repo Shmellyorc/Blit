@@ -69,7 +69,8 @@ int file_stage(const char *path, StagedFile *staged);
 int file_commit(StagedFile *staged, const char *destination);
 int file_commit_new(StagedFile *staged, const char *destination);
 void file_discard(StagedFile *staged);
-int file_copy(FileStream *input, const char *destination);
+// Closes input. On failure, source_error distinguishes input errors from destination errors.
+int file_copy(FileStream *input, const char *destination, bool *source_error);
 int file_replace_bytes(const char *path, const uint8_t *data, size_t size);
 char *file_project_asset_path(const char *root, Text name);
 int file_userdata(Text game, char **path);

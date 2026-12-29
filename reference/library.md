@@ -3124,8 +3124,8 @@ Filesystem paths use `path.resolve` rules. Relative paths are rooted at the proj
 | `list(path)` | Returns an owned `array[string]` of names in UTF-8 byte order. |
 | `mkdir(path, parents = false)` | Creates a directory. Pass `parents = true` to create missing parents. An existing directory is accepted. |
 | `remove(path)` | Removes a file or empty directory. |
-| `copy(from, to)` | Stages a copy of a regular file in the destination directory and replaces the destination after the copy succeeds. |
-| `move(from, to)` | Renames through the host filesystem and replaces an existing file where the host supports that rename. |
+| `copy(from, to)` | Stages a copy of a regular file in the destination directory and replaces the destination after the copy succeeds. Errors identify the failed source or destination. |
+| `move(from, to)` | Renames through the host filesystem and replaces an existing file where the host supports that rename. Host rename errors show both paths. |
 | `userdata(game_id)` | Creates and returns an absolute per-user data directory. IDs contain ASCII letters, digits, `_`, `-` and interior dots. |
 
 `open(path, mode = fs.mode.READ) -> file` returns an owned binary-safe stream. Select a typed `file_mode` value from `fs.mode`.

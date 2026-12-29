@@ -445,7 +445,7 @@ static bool ship_libraries(Build *build, const RuntimeBundle *runtime, const cha
         FileStream input;
         error = from && to ? file_open(from, FILE_MODE_READ, &input) : ENOMEM;
         if (!error) {
-            error = file_copy(&input, to);
+            error = file_copy(&input, to, NULL);
         }
         free(from);
         free(to);
@@ -568,7 +568,7 @@ static bool deliver_browser(Build *build, PublishTarget target, const RuntimeBun
             FileStream input = {0};
             error = source ? file_open(source, FILE_MODE_READ, &input) : ENOMEM;
             if (!error) {
-                error = file_copy(&input, paths[i]);
+                error = file_copy(&input, paths[i], NULL);
             }
             free(source);
         }
