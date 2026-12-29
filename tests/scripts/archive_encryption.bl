@@ -2,6 +2,7 @@ import archive
 import binary
 import compress
 import fs
+import text
 
 key := binary.create(32)
 key[5] = 52
@@ -40,7 +41,8 @@ try
     free(archive.read(damaged, "media/data"))
     assert(false)
 catch message
-    assert(message == "archive chunk authentication failed")
+    assert(text.starts_with(message, "archive.read '") and
+        text.ends_with(message, "media/data': archive chunk authentication failed"))
 end
 free(damaged)
 

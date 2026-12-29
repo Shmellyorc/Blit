@@ -15,6 +15,7 @@ const char *archive_create(const char *path, CompressionFormat format, int64_t l
 ArchiveCompressionCache *archive_compression_cache_create(void);
 void archive_compression_cache_destroy(ArchiveCompressionCache *cache);
 void archive_use_compression_cache(Archive *archive, ArchiveCompressionCache *cache);
+bool archive_key_error(const char *error);
 const char *archive_open(FileStream *source, const uint8_t *key, Archive **result);
 const char *archive_open_region(FileStream *source, uint64_t start, uint64_t length,
                                 const uint8_t *key, Archive **result);

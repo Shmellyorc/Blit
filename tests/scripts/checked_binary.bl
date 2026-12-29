@@ -3,6 +3,7 @@ import compress
 import runtime
 import fs
 import resource
+import text
 
 data : checked_binary = binary.checked(65536)
 data.write_u16(0, 1000)
@@ -113,7 +114,8 @@ try
     free(bad)
     assert(false)
 catch reason
-    assert(reason == "checked binary checksum mismatch")
+    assert(text.starts_with(reason, "binary.load_checked '") and
+        text.ends_with(reason, "checked-compressed.blcb': checked binary checksum mismatch"))
 end
 fs.remove("checked-compressed.blcb")
 
@@ -130,7 +132,8 @@ try
     free(bad)
     assert(false)
 catch reason
-    assert(reason == "invalid checked binary run count")
+    assert(text.starts_with(reason, "binary.load_checked '") and
+        text.ends_with(reason, "checked-raw.blcb': invalid checked binary run count"))
 end
 stored[25] = 3
 stored[24] = 63
@@ -140,7 +143,8 @@ try
     free(bad)
     assert(false)
 catch reason
-    assert(reason == "unknown checked binary field type")
+    assert(text.starts_with(reason, "binary.load_checked '") and
+        text.ends_with(reason, "checked-raw.blcb': unknown checked binary field type"))
 end
 free(stored)
 fs.remove("checked-raw.blcb")

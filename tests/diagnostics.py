@@ -65,6 +65,57 @@ end
             assert caught.strip() == event["message"], event
             assert event["message"].startswith(f"{loader} '") and event["message"].endswith(f"{asset}': {reason}"), event
 
+    # Only path-based loaders gain context. Decode failures on byte arrays
+    # and unsuccessful argument validation keep their previous messages.
+    fixture(root, "坏.dat", "[!!")
+    for loader, detail in (
+        ("archive.open", ": invalid archive signature"),
+        ("xpack.inspect", ": invalid archive signature"),
+        ("xpack.mount", ": invalid archive signature"),
+        ("binary.load", " at byte 0: invalid native save signature"),
+        ("binary.load_checked", ": invalid checked binary file header"),
+        ("input.load_bindings", ": JSON byte 1: expected a JSON value"),
+        ("locale.load", ": JSON byte 1: expected a JSON value"),
+    ):
+        module, operation = loader.split(".")
+        for packed in (False, True):
+            setup = "import fs\nimport archive\n"
+            if module != "archive":
+                setup += f"import {module}\n"
+            name = "坏.dat"
+            if packed:
+                name = ("灯🌱" * 24 + "/") * 4 + name
+                setup += f"""pack := archive.create("content.pack")
+source := fs.open("坏.dat")
+archive.add_file(pack, "{name}", source)
+free(source)
+archive.finish(pack)
+mount := archive.mount(pack, "庭")
+free(pack)
+"""
+                name = "庭/" + name
+            call = f'{loader}("{name}")'
+            entry = fixture(root, "content.bl", setup + f"""try
+    {call}
+catch message
+    print(message)
+end
+{call}
+""")
+            caught, [event] = run(entry)
+            message = event["message"]
+            assert event["code"] == "BL5001" and event["nativeOperation"] == operation, event
+            assert caught.rstrip("\r\n") == message and message.count("坏.dat") == 1, event
+            prefix = loader + " '"
+            assert message.startswith(prefix) and message.endswith("/坏.dat'" + detail), event
+            assert "\ufffd" not in message and len(message.encode()) < 512, event
+            if packed:
+                assert message.startswith(prefix + "...") and "content.pack" not in message, event
+
+    entry = fixture(root, "decode.bl", 'import binary\nimport fs\nb := fs.read_bytes("坏.dat")\nbinary.decode(b)\n')
+    _, [event] = run(entry)
+    assert event["message"] == "binary.decode at byte 0: invalid native save signature", event
+
     def tile_error(call, suffix, setup=""):
         source = "import tilemap\nimport fs\nimport archive\n" + setup
         entry = fixture(root, "map.bl", source + f"""try

@@ -52,6 +52,18 @@ free(room)
 free(builder)
 
 pack := archive.open("test.pack")
+try
+    free(archive.read(pack, "a.txt", offset = 100))
+    assert(false)
+catch message
+    assert(message == "archive read offset is outside the entry")
+end
+try
+    free(archive.stream(pack, "missing.txt"))
+    assert(false)
+catch message
+    assert(message == "archive.stream 'missing.txt': archive entry does not exist")
+end
 seam := archive.read(pack, "rooms/森/tiles.bin", offset = 65534, size = 4)
 assert(count(seam) == 4 and seam[0] == 25 and seam[1] == 26 and seam[2] == 27 and seam[3] == 28)
 free(seam)

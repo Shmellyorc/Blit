@@ -172,14 +172,17 @@ const char *xpack_open(const Vfs *vfs, const char *path, const uint8_t *key, XPa
 }
 
 const char *xpack_mount(XPacks *packs, Vfs *vfs, const Program *game, Archive *base_archive,
-                        const char *path, const uint8_t *key, bool overlay, bool allow_scripts, int64_t *id)
+                        const char *path, const uint8_t *key, bool overlay, bool allow_scripts, int64_t *id,
+                        bool *file_error)
 {
+    *file_error = false;
     if (packs->count >= XPACK_LIMIT) {
         return "active XPack limit reached";
     }
     XPack *pack;
     const char *error = xpack_open(vfs, path, key, &pack);
     if (error) {
+        *file_error = !archive_key_error(error);
         return error;
     }
     error = verify_pack(packs, game, base_archive, &pack->manifest);

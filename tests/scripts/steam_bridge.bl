@@ -2,6 +2,7 @@ import fs
 import input
 import steam
 import xpack
+import text
 
 steam.init()
 steam.init()
@@ -64,6 +65,13 @@ free(loaded)
 items := steam.workshop_items()
 assert(count(items) == 1 and items[0] == leaderboard.id)
 assert(steam.mount_workshop("1", "content.xpack") == nil)
+try
+    steam.mount_workshop(items[0], "broken.xpack")
+    assert(false)
+catch message
+    assert(text.starts_with(message, "steam.mount_workshop '") and
+        text.ends_with(message, "broken.xpack': invalid archive signature"), message)
+end
 mount := steam.mount_workshop(items[0], "content.xpack")
 assert(fs.read_text("xpacks/org.blit.workshop/proof.txt") == "Valve transport fixture")
 xpack.unmount(mount)

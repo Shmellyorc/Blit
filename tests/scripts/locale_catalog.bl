@@ -76,20 +76,23 @@ try
     locale.load("invalid-direction.json")
     assert(false)
 catch message
-    assert(message == "locale.load: catalog direction must be auto, ltr or rtl")
+    assert(text.starts_with(message, "locale.load '") and
+        text.ends_with(message, "invalid-direction.json': catalog direction must be auto, ltr or rtl"))
 end
 fs.remove("invalid-direction.json")
 try
     locale.load("locales/invalid.json")
     assert(false)
 catch message
-    assert(message == "locale.load: plural translation needs an other form")
+    assert(text.starts_with(message, "locale.load '") and
+        text.ends_with(message, "locales/invalid.json': plural translation needs an other form"))
 end
 try
     locale.load("locales/invalid_braces.json")
     assert(false)
 catch message
-    assert(message == "locale.load: translation contains a malformed parameter")
+    assert(text.starts_with(message, "locale.load '") and
+        text.ends_with(message, "locales/invalid_braces.json': translation contains a malformed parameter"))
 end
 assert(locale.text("welcome", labels) == "Welcome, Mélanie.")
 try

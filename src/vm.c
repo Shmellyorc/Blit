@@ -1730,16 +1730,33 @@ static const char *file_operation_module(NativeId operation)
     return "file";
 }
 
-static bool file_failure(Vm *vm, const Frame *frame, NativeId operation, const char *path, const char *message)
+static bool file_failure_at(Vm *vm, const Frame *frame, NativeId operation, Text path,
+                            const char *location, const char *message)
 {
     const char *module = file_operation_module(operation);
-    if (path) {
-        Text name = path_diagnostic_suffix(text_from_cstr(path), 320);
-        return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s '%s%s': %s",
-                        module, natives[operation].name.data, name.data == path ? "" : "...", name.data, message);
+    const char *name = natives[operation].name.data;
+    if (path.length) {
+        // Leave room for punctuation, an ellipsis, the location and the reason.
+        size_t used = strlen(module) + strlen(name) + strlen(location) + strlen(message) + 10;
+        size_t capacity = sizeof vm->fiber->diag.message;
+        Text suffix = path_diagnostic_suffix(path, used < capacity ? capacity - used : 0);
+        return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s '%s%.*s'%s: %s", module, name,
+                        suffix.length == path.length ? "" : "...", (int)suffix.length, suffix.data, location, message);
     }
-    return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s: %s",
-                    module, natives[operation].name.data, message);
+    return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s%s: %s", module, name, location, message);
+}
+
+static bool file_failure(Vm *vm, const Frame *frame, NativeId operation, const char *path, const char *message)
+{
+    return file_failure_at(vm, frame, operation, path ? text_from_cstr(path) : (Text){0}, "", message);
+}
+
+static bool file_json_failure(Vm *vm, const Frame *frame, NativeId operation, const char *path,
+                              size_t offset, const char *reason)
+{
+    char location[40];
+    snprintf(location, sizeof location, ": JSON byte %zu", offset);
+    return file_failure_at(vm, frame, operation, text_from_cstr(path), location, reason);
 }
 
 static const char *file_error_reason(const Vfs *vfs, const char *path, int error)
@@ -2441,15 +2458,19 @@ static bool native_binary(Vm *vm, const Frame *frame, NativeId operation, const 
     return !failure || runtime_error(vm, frame, failure);
 }
 
-static bool decode_save(Vm *vm, const Frame *frame, NativeId operation, const uint8_t *data,
+static bool decode_save(Vm *vm, const Frame *frame, NativeId operation, const char *path, const uint8_t *data,
                         size_t size, bool plain_dicts, Value *result)
 {
     Span span = active_span(frame);
     AllocationSite site = {&frame->fn->module->source, span};
     size_t offset;
     const char *failure = save_decode(vm->program, &vm->heap, data, size, plain_dicts, frame->id, site, result, &offset);
-    return !failure || vm_error(vm, frame, span, "BL5001", "binary.%s at byte %zu: %s",
-                                natives[operation].name.data, offset, failure);
+    if (!failure) {
+        return true;
+    }
+    char location[40];
+    snprintf(location, sizeof location, " at byte %zu", offset);
+    return file_failure_at(vm, frame, operation, path ? text_from_cstr(path) : (Text){0}, location, failure);
 }
 
 static bool native_save(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
@@ -2458,7 +2479,7 @@ static bool native_save(Vm *vm, const Frame *frame, NativeId operation, const Sl
         uint8_t *data;
         size_t size;
         return check_heap(vm, frame, active_span(frame), heap_bytes(&vm->heap, args[0].value, &data, &size)) &&
-               decode_save(vm, frame, operation, data, size, args[1].bound && args[1].value.as.boolean, result);
+               decode_save(vm, frame, operation, NULL, data, size, args[1].bound && args[1].value.as.boolean, result);
     }
     if (operation == NATIVE_BINARY_ENCODE) {
         FileBytes bytes;
@@ -2487,17 +2508,9 @@ static bool native_save(Vm *vm, const Frame *frame, NativeId operation, const Sl
             }
         }
     } else {
-        FileStream file;
-        file_error = vfs_open(&vm->vfs, path, FILE_MODE_READ, &file);
+        file_error = vfs_read_file(&vm->vfs, path, SAVE_SIZE_LIMIT, &bytes);
         if (!file_error) {
-            file_error = file_read(&file, SAVE_SIZE_LIMIT, true, &bytes);
-            int close_error = file_close(&file);
-            if (!file_error) {
-                file_error = close_error;
-            }
-        }
-        if (!file_error) {
-            ok = decode_save(vm, frame, operation, bytes.data, bytes.count,
+            ok = decode_save(vm, frame, operation, path, bytes.data, bytes.count,
                              args[1].bound && args[1].value.as.boolean, result);
         }
     }
@@ -2542,22 +2555,15 @@ static bool native_checked_file(Vm *vm, const Frame *frame, NativeId operation, 
             }
         }
     } else {
-        FileStream stream;
-        failure = vfs_open(&vm->vfs, path, FILE_MODE_READ, &stream);
-        if (!failure) {
-            failure = file_read(&stream, CHECKED_BINARY_FILE_LIMIT, true, &bytes);
-            int closed = file_close(&stream);
-            if (!failure) {
-                failure = closed;
-            }
-        }
+        failure = vfs_read_file(&vm->vfs, path, CHECKED_BINARY_FILE_LIMIT, &bytes);
         if (!failure) {
             error = checked_binary_decode(&bytes, &buffer);
         }
     }
     free(bytes.data);
     bool ok = failure ? file_operation_error(vm, frame, operation, path, failure) :
-              error ? runtime_error(vm, frame, error) : saving || own_checked_binary(vm, frame, buffer, result);
+              error ? (saving ? runtime_error(vm, frame, error) : file_failure(vm, frame, operation, path, error)) :
+              saving || own_checked_binary(vm, frame, buffer, result);
     free(path);
     return ok;
 }
@@ -2793,10 +2799,13 @@ static bool native_archive_open(Vm *vm, const Frame *frame, NativeId operation, 
         }
         failure = archive_open(&source, key, &archive);
     }
-    free(path);
     if (failure) {
-        return runtime_error(vm, frame, failure);
+        bool ok = writing || archive_key_error(failure) ? runtime_error(vm, frame, failure) :
+                  file_failure(vm, frame, operation, path, failure);
+        free(path);
+        return ok;
     }
+    free(path);
     AllocationSite site = {&frame->fn->module->source, span};
     HeapStatus status = heap_make_archive(&vm->heap, archive, frame->id, site, result);
     if (status != HEAP_OK) {
@@ -2910,6 +2919,10 @@ static bool native_archive(Vm *vm, const Frame *frame, NativeId operation, const
         if (!failure) {
             return native_bytes(vm, frame, bytes, result);
         }
+        FileInfo info;
+        if (offset && archive_info(archive, name, &info) && offset > info.size) {
+            return runtime_error(vm, frame, failure);
+        }
         break;
     }
     case NATIVE_ARCHIVE_STREAM: {
@@ -2927,6 +2940,9 @@ static bool native_archive(Vm *vm, const Frame *frame, NativeId operation, const
         break;
     }
     default: return runtime_error(vm, frame, "invalid archive operation");
+    }
+    if (failure && (operation == NATIVE_ARCHIVE_READ || operation == NATIVE_ARCHIVE_STREAM) && archive_path_valid(name)) {
+        return file_failure_at(vm, frame, operation, name, "", failure);
     }
     return !failure || runtime_error(vm, frame, failure);
 }
@@ -6439,7 +6455,7 @@ static bool load_input_profile(Vm *vm, const Frame *frame, const char *path, Val
     const char *failure = json_parse(&vm->heap, json, frame->id, site, &document, &offset);
     free(bytes.data);
     if (failure) {
-        return vm_error(vm, frame, span, "BL5001", "input.load_bindings: JSON byte %zu: %s", offset, failure);
+        return file_json_failure(vm, frame, NATIVE_INPUT_LOAD_BINDINGS, path, offset, failure);
     }
     failure = input_config_apply(vm->input, &vm->heap, document);
     if (value_is_managed(document)) {
@@ -6448,7 +6464,7 @@ static bool load_input_profile(Vm *vm, const Frame *frame, const char *path, Val
         value_release(document);
     }
     *result = value_bool(true);
-    return input_failure(vm, frame, NATIVE_INPUT_LOAD_BINDINGS, failure);
+    return !failure || file_failure(vm, frame, NATIVE_INPUT_LOAD_BINDINGS, path, failure);
 }
 
 static bool native_input_profile(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
@@ -9572,8 +9588,8 @@ static bool load_localization(Vm *vm, const Frame *frame, Localization *store, T
     }
     FileBytes bytes = {0};
     bool ok = read_resource(vm, frame, NATIVE_LOCALE_LOAD, path, 4 * 1024 * 1024, &bytes);
-    free(path);
     if (!ok) {
+        free(path);
         return false;
     }
     Span span = active_span(frame);
@@ -9583,7 +9599,9 @@ static bool load_localization(Vm *vm, const Frame *frame, Localization *store, T
     failure = json_parse(&vm->heap, (Text){(const char *)bytes.data, bytes.count}, frame->id, site, &root, &offset);
     free(bytes.data);
     if (failure) {
-        return vm_error(vm, frame, span, "BL5001", "locale.load: JSON byte %zu: %s", offset, failure);
+        file_json_failure(vm, frame, NATIVE_LOCALE_LOAD, path, offset, failure);
+        free(path);
+        return false;
     }
     LocaleTag loaded;
     failure = localization_load(store, &vm->heap, root, &loaded);
@@ -9592,8 +9610,10 @@ static bool load_localization(Vm *vm, const Frame *frame, Localization *store, T
     } else {
         value_release(root);
     }
-    return failure ? locale_error(vm, frame, NATIVE_LOCALE_LOAD, failure) :
-                     owned_string(vm, frame, text_from_cstr(loaded.tag), result);
+    ok = failure ? file_failure(vm, frame, NATIVE_LOCALE_LOAD, path, failure) :
+                   owned_string(vm, frame, text_from_cstr(loaded.tag), result);
+    free(path);
+    return ok;
 }
 
 static void warn_missing_translation(Vm *vm, const Frame *frame, const LocaleTag *language, Text key)
@@ -14175,22 +14195,28 @@ static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const S
     if (inspect) {
         XPack *pack;
         error = xpack_open(&vm->vfs, path, key, &pack);
-        free(path);
         if (error) {
-            return runtime_error(vm, frame, error);
+            bool ok = archive_key_error(error) ? runtime_error(vm, frame, error) :
+                      file_failure(vm, frame, operation, path, error);
+            free(path);
+            return ok;
         }
+        free(path);
         bool ok = xpack_metadata(vm, frame, pack, result);
         xpack_close(pack);
         return ok;
     }
     int64_t id;
+    bool file_error;
     error = xpack_mount(&vm->xpacks, &vm->vfs, vm->program, vm->options->base_archive, path, key,
                         args[1].bound && args[1].value.as.boolean,
-                        args[2].bound && args[2].value.as.boolean, &id);
-    free(path);
+                        args[2].bound && args[2].value.as.boolean, &id, &file_error);
     if (error) {
-        return runtime_error(vm, frame, error);
+        bool ok = file_error ? file_failure(vm, frame, operation, path, error) : runtime_error(vm, frame, error);
+        free(path);
+        return ok;
     }
+    free(path);
     *result = value_integer(id);
     return true;
 }
@@ -14347,17 +14373,19 @@ static bool steam_mount_workshop(Vm *vm, const Frame *frame, const Slot *args, c
     char *joined = base ? path_combine(base, name) : NULL;
     char *path = joined ? path_real(joined, false) : NULL;
     int64_t mounted;
+    bool file_error = false;
     const char *failure = !path || !path_contains(base, path) ? "XPack is unavailable inside the Workshop item directory" :
         xpack_mount(&vm->xpacks, &vm->vfs, vm->program, vm->options->base_archive, path, key,
-                    args[2].bound && args[2].value.as.boolean, args[3].bound && args[3].value.as.boolean, &mounted);
+                    args[2].bound && args[2].value.as.boolean, args[3].bound && args[3].value.as.boolean, &mounted,
+                    &file_error);
+    bool ok = file_error ? file_failure(vm, frame, op, path, failure) : steam_error(vm, frame, op, failure);
     free(path);
     free(joined);
     free(base);
-    if (failure) {
-        return steam_error(vm, frame, op, failure);
+    if (ok) {
+        *result = value_integer(mounted);
     }
-    *result = value_integer(mounted);
-    return true;
+    return ok;
 }
 
 static InputActionKey steam_input_key(const SteamInputMap *map)

@@ -728,6 +728,16 @@ static const char *directory_names(Archive *archive)
     return NULL;
 }
 
+// Keep key and authentication diagnostics independent of file-content errors.
+static const char missing_key[] = "encrypted archive requires a 32-byte key";
+static const char unexpected_key[] = "key supplied for an unencrypted archive";
+static const char directory_auth_failed[] = "archive directory authentication failed";
+
+bool archive_key_error(const char *error)
+{
+    return error == missing_key || error == unexpected_key || error == directory_auth_failed;
+}
+
 static const char *decode_directory(Archive *archive, FileBytes *bytes, const uint8_t header[ARCHIVE_HEADER],
                                     size_t count)
 {
@@ -736,7 +746,7 @@ static const char *decode_directory(Archive *archive, FileBytes *bytes, const ui
         archive_nonce(archive, 0, nonce);
         uint8_t *data = bytes->count ? bytes->data : &empty;
         if (crypto_aead_unlock(data, header + 56, archive->key, nonce, header, 56, data, bytes->count) != 0) {
-            return "archive directory authentication failed";
+            return directory_auth_failed;
         }
     } else if (crc32(0, bytes->data, (uInt)bytes->count) != binary_load_word(header + 36, 4, true)) {
         return "archive directory checksum failed";
@@ -810,7 +820,7 @@ static const char *open_archive(FileStream *source, uint64_t start, uint64_t siz
         if (version != ARCHIVE_VERSION || flags > 1) {
             failure = "unsupported archive version or flags";
         } else if ((flags == 1) != archive->encrypted) {
-            failure = flags ? "encrypted archive requires a 32-byte key" : "key supplied for an unencrypted archive";
+            failure = flags ? missing_key : unexpected_key;
         } else if (archive->data_end < ARCHIVE_HEADER || archive->data_end > length ||
                    directory_size != length - archive->data_end || directory_size > ARCHIVE_DIRECTORY_LIMIT ||
                    count > ARCHIVE_ENTRY_LIMIT || count > directory_size / 17) {

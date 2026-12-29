@@ -3127,6 +3127,19 @@ Path transformations are lexical. They operate on nonexisting paths and do not r
 
 Filesystem paths use `path.resolve` rules. Relative paths are rooted at the project directory. Absolute paths and parent segments can address files the host process has access to. I/O is synchronous.
 
+**File diagnostics in 0.4.** When file contents are invalid, the caught message
+and the uncaught error identify the failing file. This includes `archive.open`,
+`xpack.mount`, `xpack.inspect`, Workshop pack loading, `binary.load`,
+`binary.load_checked`, `input.load_bindings` and `locale.load`. Archive
+reads and streams identify the member. A path inside a mount uses the virtual
+filename. Very long paths can start with `...` so the filename and reason fit.
+
+Exact message comparisons may need updating. For example, a damaged save can
+now report `binary.load '/games/flight/slot.bls' at byte 0: invalid native save signature`.
+The error code, reason and byte offset are unchanged. Argument errors,
+pack compatibility checks and in-memory operations such as `binary.decode`
+keep their existing wording. Missing input profiles still return `false`.
+
 | Function | Behavior |
 | --- | --- |
 | `read_text(path)` | Reads and validates UTF-8. Preserves line endings and embedded zero bytes. |

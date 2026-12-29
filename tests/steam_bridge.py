@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory(prefix="blit-steam-") as temporary:
     (workshop / "proof.txt").write_text("Valve transport fixture")
     archive = Path(run(blit, "build", "--xpack", cwd=workshop).stdout.strip())
     archive.replace(workshop / "content.xpack")
+    (workshop / "broken.xpack").write_bytes(b"bad")
 
     entry = game / "main.bl"
     entry.write_text("import steam\nassert(1 + 1 == 2)\n")

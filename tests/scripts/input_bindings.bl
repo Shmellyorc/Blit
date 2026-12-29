@@ -1,6 +1,7 @@
 import fs
 import input
 import json
+import text
 
 fn expect_dash(first : string, second : string, entries : int)
     names := input.bindings("dash")
@@ -77,7 +78,8 @@ try
     input.load_bindings("invalid-controls.json")
     assert(false)
 catch message
-    assert(message == "input.load_bindings: axis binding must end in + or -")
+    assert(text.starts_with(message, "input.load_bindings '") and
+        text.ends_with(message, "invalid-controls.json': axis binding must end in + or -"))
 end
 expect_dash("key:Space", "mouse:back", 3)
 profile.actions[1].bindings[1] = "pad:east"
@@ -87,7 +89,8 @@ try
     input.load_bindings("invalid-controls.json")
     assert(false)
 catch message
-    assert(message == "input.load_bindings: duplicate action, context and player in input profile")
+    assert(text.starts_with(message, "input.load_bindings '") and
+        text.ends_with(message, "invalid-controls.json': duplicate action, context and player in input profile"))
 end
 expect_dash("key:Space", "mouse:back", 3)
 free(profile)
@@ -98,7 +101,8 @@ try
     input.load_bindings("invalid-controls.json")
     assert(false)
 catch message
-    assert(message == "input.load_bindings: expected a version 1 input binding profile")
+    assert(text.starts_with(message, "input.load_bindings '") and
+        text.ends_with(message, "invalid-controls.json': expected a version 1 input binding profile"))
 end
 expect_dash("key:Space", "mouse:back", 3)
 
