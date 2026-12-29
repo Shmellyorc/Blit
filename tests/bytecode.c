@@ -150,14 +150,14 @@ int main(void)
     CallSite call = {0};
     Instruction discard[] = {
         {.op = OP_NATIVE, .a = 0, .b = NATIVE_BINARY_ENCODE},
-        {.op = OP_CALL, .a = 1, .b = 0, .operation = CALL_DISCARD_BYTES},
+        {.op = OP_CALL, .a = 1, .b = 0, .operation = CALL_DISCARD_RESULT},
         {.op = OP_RETURN, .a = NO_INDEX},
     };
     fn = (Function){.module = &module, .register_count = 2, .result = TYPE_VOID,
                     .instructions = {discard, 3, 3}, .spans = {spans, 3, 3}, .calls = {&call, 1, 1}};
     for (int i = 0; i < 2; ++i) {
         discard[1].op = i ? OP_AWAIT_CALL : OP_CALL;
-        discard[1].operation = CALL_DISCARD_BYTES;
+        discard[1].operation = CALL_DISCARD_RESULT;
         discard[2].a = NO_INDEX;
         diag = (Diagnostic){0};
         REQUIRE(bytecode_validate(&fn, limits, &diag));

@@ -106,6 +106,31 @@ computes the difference before passing the position to the mixer. Keep
 track of small movements while the coordinates still have enough precision
 to represent them.
 
+### Read an offline stereo pair
+
+Advance past the first 800 frames and keep the next block to inspect
+both channels. A direct indexed read works for one sample and advances
+the clock again.
+
+```blit
+import audio
+
+audio.start(offline = true)
+coin := audio.load("coin.wav")
+voice := audio.play(coin, loop = true)
+audio.render(800)
+block := audio.render(800)
+print(block[0], block[1])
+free(block)
+left := audio.render(800)[0]
+print(left)
+audio.stop(voice)
+free(coin)
+```
+
+Blit releases the two anonymous blocks. The stored block belongs to
+the caller until it is freed.
+
 ## Audio playback / Audio buses
 
 ### Route a sound

@@ -21,7 +21,8 @@ typedef enum {
 
 enum { SWITCH_TABLE_LIMIT = 4096 };
 enum { LOAD_FOR_INSPECTION = 1 };
-enum { CALL_DISCARD_BYTES = 1 };
+enum { CALL_DISCARD_RESULT = 1 };
+enum { INDEX_CALL_RESULT = 1 };
 enum { RETURN_COLLECTION_POSSIBLE = 1, RETURN_NON_COLLECTION = 2 };
 
 typedef struct {
@@ -545,6 +546,12 @@ extern const NativeBytes native_byte_results[NATIVE_COUNT];
 static inline const NativeBytes *native_byte_result(NativeId id)
 {
     return (unsigned)id < NATIVE_COUNT && native_byte_results[id].name ? &native_byte_results[id] : NULL;
+}
+
+// The VM checks the resolved native even for calls through mutable aliases.
+static inline bool native_release_discarded(NativeId id)
+{
+    return id == NATIVE_AUDIO_RENDER || native_byte_result(id) != NULL;
 }
 
 extern const Native native_tween_value_call;

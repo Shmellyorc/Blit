@@ -79,6 +79,7 @@ typedef struct {
     bool bound;
     bool pending_children;
     bool pending_nested;
+    bool rendered_block;
     uint64_t scope;
     Cell *cell;
 } Slot;
@@ -12226,7 +12227,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         }
         heap_release_temporary_collection(&vm->heap, caller->id, extra);
         if ((saving && (!ok || vm->fiber->diag.code)) ||
-            (destination == NO_INDEX && result.kind == VALUE_ARRAY && native_byte_result((NativeId)native_id))) {
+            (destination == NO_INDEX && result.kind == VALUE_ARRAY && native_release_discarded((NativeId)native_id))) {
             heap_release_temporary_collection(&vm->heap, caller->id, result);
             result = (Value){.kind = VALUE_VOID};
             ok = ok && !vm->fiber->diag.code;
@@ -12260,7 +12261,12 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
     heap_root_scope(&vm->heap, result, active_scope(vm)->id);
     bool completed = caller->fn->constructs_result ||
                      check_heap(vm, caller, active_span(caller), heap_lifecycle_complete(&vm->heap, result));
-    if (completed && destination != NO_INDEX) write_value(vm, caller, destination, result);
+    if (completed && destination != NO_INDEX) {
+        write_value(vm, caller, destination, result);
+        // Record the actual producer before the index expression can change
+        // an alias. Moving or binding the value does not copy this marker.
+        if (native_id == NATIVE_AUDIO_RENDER) get_register(vm, caller, destination)->rendered_block = true;
+    }
     value_release(result);
     return completed;
 }
@@ -13438,6 +13444,10 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
                              NULL, &result)) {
                 return false;
             }
+            if (ins.operation == INDEX_CALL_RESULT && get_register(vm, frame, ins.b)->rendered_block) {
+                // The sample is a scalar. Failed reads use normal scope unwinding.
+                heap_release_temporary_collection(&vm->heap, frame->id, read_value(vm, frame, ins.b));
+            }
             write_value(vm, frame, ins.a, result);
             value_release(result);
             break;
@@ -13689,11 +13699,11 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
         case OP_CALL: case OP_AWAIT_CALL: {
             Value callee = read_value(vm, frame, ins.b);
             uint32_t destination = ins.a;
-            if (ins.operation == CALL_DISCARD_BYTES) {
+            if (ins.operation == CALL_DISCARD_RESULT) {
                 // Resolve aliases at the call. A script can return an existing borrow.
                 NativeId id = callee.kind == VALUE_NATIVE ? (NativeId)callee.as.function :
                     callee.kind == VALUE_OBJECT_METHOD ? (NativeId)callee.as.object_method.native : NATIVE_COUNT;
-                if (native_byte_result(id)) destination = NO_INDEX;
+                if (native_release_discarded(id)) destination = NO_INDEX;
             }
             if (!invoke(vm, *frame, callee, frame->fn->calls.data[ins.c],
                         destination, NULL, ins.op == OP_AWAIT_CALL)) {

@@ -143,6 +143,57 @@ free(clip)
 stream := audio.stream("bands.wav")
 spatial_trip(vec2(-900000000, 900000000), stream)
 free(stream)
+// A direct scalar read and a discarded call both advance playback.
+read := audio.render
+kept := read(4)
+kept[3] = 12.5
+fn borrow(frames : int) -> array[float]
+    return kept
+end
+fn switch_reader(use_cache : bool) -> int
+    if use_cache then read = borrow else read = audio.render end
+    return 3
+end
+fn delayed()
+    defer read(2)
+end
+fn bad_index() -> int
+    throw "bad sample"
+end
+track := audio.load("bands.wav")
+playing := audio.play(track)
+free(track)
+before := runtime.stats()
+blocks := before.managed_allocations
+bytes := before.managed_bytes
+free(before)
+audio.render(10)
+read(frames = 10)
+delayed()
+for turn in 8 then
+    assert(read(4)[switch_reader(true)] == 0.5)
+    read(4)
+    assert(read(4)[switch_reader(false)] == 12.5)
+    try
+        _outside := audio.render(1)[2]
+        assert(false)
+    catch reason
+        assert(reason != "")
+    end
+    try
+        _invalid := read(2)[bad_index()]
+        assert(false)
+    catch reason
+        assert(reason == "bad sample")
+    end
+end
+assert(audio.cursor(playing) == 78.0 / 48000)
+after := runtime.stats()
+assert(after.managed_allocations == blocks and after.managed_bytes == bytes)
+free(after)
+assert(kept[3] == 12.5)
+free(kept)
+audio.stop(playing)
 print("offline audio verified")
 """
 

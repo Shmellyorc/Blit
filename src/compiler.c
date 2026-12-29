@@ -1540,8 +1540,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         instruction(c, node->span, OP_DEFER_CALL, callee, index, 0);
     } else {
         uint32_t ip = instruction(c, node->span, mode == CALL_AWAITED ? OP_AWAIT_CALL : OP_CALL, dst, callee, index);
-        if (ip != NO_INDEX && discarded && (bytes || target.callable == NO_INDEX)) {
-            c->fn->instructions.data[ip].operation = CALL_DISCARD_BYTES;
+        if (ip != NO_INDEX && discarded && (native_release_discarded(operation) || target.callable == NO_INDEX)) {
+            c->fn->instructions.data[ip].operation = CALL_DISCARD_RESULT;
         }
     }
     // Like loop receivers, place saved roots past the expression scratch
@@ -1870,7 +1870,10 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
     if (!member && !record_key_reference(c, object.type, node->as.index.index)) {
         return expression_type(TYPE_INFER);
     }
-    instruction(c, node->span, OP_INDEX, dst, dst, index);
+    uint32_t ip = instruction(c, node->span, OP_INDEX, dst, dst, index);
+    if (ip != NO_INDEX && !member && source->kind == AST_CALL) {
+        c->fn->instructions.data[ip].operation = INDEX_CALL_RESULT;
+    }
     Type element = base == TYPE_ARRAY ? types_element(&c->program->types, object.type) :
         base == TYPE_DICT ? TYPE_ANY : base == TYPE_SIGNAL || base == TYPE_RANDOM_GENERATOR ? TYPE_FN : base;
     if (base == TYPE_DICT && c->program->discover_members) {

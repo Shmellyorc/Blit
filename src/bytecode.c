@@ -65,7 +65,8 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     case OP_BINARY_INT:
         return ins.a < n && ins.b < n && ins.c < n &&
             (ins.operation == TOK_PLUS || ins.operation == TOK_MINUS || ins.operation == TOK_STAR);
-    case OP_INDEX: case OP_SET_INDEX: case OP_METHOD: return ins.a < n && ins.b < n && ins.c < n;
+    case OP_INDEX: return ins.a < n && ins.b < n && ins.c < n && ins.operation <= INDEX_CALL_RESULT;
+    case OP_SET_INDEX: case OP_METHOD: return ins.a < n && ins.b < n && ins.c < n;
     case OP_ENUM_METHOD:
         return ins.a < n && (ins.c == NATIVE_CONVERT || (ins.c >= NATIVE_ENUM_NAMES && ins.c <= NATIVE_ENUM_CONTAINS)) &&
                ((type_base(ins.b) == TYPE_ENUM && ins.b != TYPE_ENUM && types_valid(limits.types, ins.b)) ||
@@ -123,7 +124,7 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
         }
         return true;
     case OP_CALL: case OP_AWAIT_CALL:
-        return ins.a < n && ins.b < n && ins.c < fn->calls.count && ins.operation <= CALL_DISCARD_BYTES;
+        return ins.a < n && ins.b < n && ins.c < fn->calls.count && ins.operation <= CALL_DISCARD_RESULT;
     case OP_AWAIT: return ins.a < n && ins.b < end;
     case OP_SIGNAL: return ins.a < n && ins.b < fn->signals.count;
     case OP_WRITE_PATH: return ins.a < fn->writes.count && ins.b < n;
@@ -272,8 +273,8 @@ static void mark_write(const Function *fn, Instruction ins, uint64_t *bits)
         set_bit(bits, ins.a);
         break;
     case OP_CALL: case OP_AWAIT_CALL:
-        // A discarded byte result never reaches the scratch register.
-        if (ins.operation != CALL_DISCARD_BYTES) set_bit(bits, ins.a);
+        // A discarded native result never reaches the scratch register.
+        if (ins.operation != CALL_DISCARD_RESULT) set_bit(bits, ins.a);
         break;
     case OP_RANGE_START:
         set_bit(bits, fn->ranges.data[ins.a].index);
