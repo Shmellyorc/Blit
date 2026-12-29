@@ -3,6 +3,7 @@ import canvas
 import draw
 import image
 import physics
+import math
 
 world := physics.world(vec2(0, 0), automatic = false)
 rect_body := physics.create(physics.body.STATIC, vec2(12, 12), world)
@@ -28,4 +29,31 @@ free(rect_body)
 free(circle_body)
 free(capsule_body)
 free(world)
+// Check the curved ends midway between the old 15-degree vertices.
+arena := physics.world(vec2.ZERO, automatic = false)
+runner := physics.create(physics.body.STATIC, vec2.ZERO, arena)
+physics.add_capsule(runner, vec2(-50, 0), vec2(50, 0), 128)
+board := canvas.create(800, 600, canvas.resolution.FIXED)
+lens := camera.create(zoom = 2)
+draw.target(board)
+draw.clear(color.TRANSPARENT)
+draw.camera(lens)
+physics.debug_draw(arena, color = #40c0ffaa)
+draw.camera(nil)
+pixels := canvas.to_image(board)
+for i in 24 then
+    angle := i * 15 + 7.5
+    axis := vec2(math.cos(angle), math.sin(angle))
+    center := vec2(500, 300)
+    if axis.x < 0 then center.x = 300 end
+    inside := center + axis * 255.25
+    outside := center + axis * 258
+    assert(image.get_pixel(pixels, math.floor(inside.x), math.floor(inside.y)).a > 0)
+    assert(image.get_pixel(pixels, math.floor(outside.x), math.floor(outside.y)).a == 0)
+end
+free(pixels)
+free(lens)
+free(board)
+free(runner)
+free(arena)
 print("physics debug draw verified")

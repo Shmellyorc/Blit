@@ -12,6 +12,8 @@ const char *draw_rounded_rect(Graphics *graphics, Rect bounds, double radius, bo
 const char *draw_triangle(Graphics *graphics, Vec2 a, Vec2 b, Vec2 c, bool filled, double thickness, uint32_t color);
 const char *draw_polygon(Graphics *graphics, const Vec2 *points, size_t count, bool filled, double thickness,
                          uint32_t color);
+enum { DRAW_MAX_CIRCLE_SEGMENTS = 512 };
+unsigned draw_circle_segments(double pixel_radius);
 const char *draw_circle(Graphics *graphics, Vec2 center, double radius, bool filled, double thickness, uint32_t color);
 
 #endif

@@ -1004,7 +1004,7 @@ const char *physics_query(PhysicsWorld *world, const PhysicsQuery *query, Physic
     return NULL;
 }
 
-enum { DEBUG_SEMICIRCLE_SEGMENTS = 12, DEBUG_OUTLINE_POINTS = 2 * (DEBUG_SEMICIRCLE_SEGMENTS + 1) };
+enum { DEBUG_OUTLINE_POINTS = DRAW_MAX_CIRCLE_SEGMENTS + 2 };
 
 typedef struct {
     PhysicsWorld *world;
@@ -1100,14 +1100,16 @@ static void debug_capsule(b2Pos first, b2Pos second, float radius, b2HexColor co
     Vec2 a = logical_point(debug->world, first), b = logical_point(debug->world, second);
     double angle = atan2(b.y - a.y, b.x - a.x) - 90 * radians_per_degree;
     double r = radius * debug->world->pixels_per_meter;
+    unsigned full = draw_circle_segments(r * graphics_shape_scale(debug->graphics));
+    size_t segments = full < 24 ? 12 : (full + 1) / 2;
     Vec2 points[DEBUG_OUTLINE_POINTS];
-    for (size_t i = 0; i <= DEBUG_SEMICIRCLE_SEGMENTS; ++i) {
-        double turn = angle + (double)i * 180 * radians_per_degree / (double)DEBUG_SEMICIRCLE_SEGMENTS;
+    for (size_t i = 0; i <= segments; ++i) {
+        double turn = angle + (double)i * 180 * radians_per_degree / (double)segments;
         Vec2 direction = {cos(turn) * r, sin(turn) * r};
         points[i] = (Vec2){b.x + direction.x, b.y + direction.y};
-        points[i + DEBUG_SEMICIRCLE_SEGMENTS + 1] = (Vec2){a.x - direction.x, a.y - direction.y};
+        points[i + segments + 1] = (Vec2){a.x - direction.x, a.y - direction.y};
     }
-    debug_outline(debug, points, DEBUG_OUTLINE_POINTS, color, true);
+    debug_outline(debug, points, 2 * (segments + 1), color, true);
 }
 
 static void debug_line(b2Pos first, b2Pos second, b2HexColor color, void *context)

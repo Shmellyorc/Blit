@@ -307,10 +307,15 @@ const char *draw_polygon(Graphics *graphics, const Vec2 *points, size_t count, b
     return stroke_polygon(graphics, points, count, thickness, color);
 }
 
+unsigned draw_circle_segments(double pixel_radius)
+{
+    const double pi = 3.14159265358979323846;
+    return (unsigned)fmin(DRAW_MAX_CIRCLE_SEGMENTS, fmax(12, ceil(pi * sqrt(2 * pixel_radius))));
+}
+
 const char *draw_circle(Graphics *graphics, Vec2 center, double radius, bool filled, double thickness, uint32_t color)
 {
     const double pi = 3.14159265358979323846;
-    enum { MAX_SEGMENTS = 512 };
     if (!within_range(center) || !(radius >= 0 && radius <= 1e9)) {
         return "circle position or radius exceeds the supported range";
     }
@@ -321,12 +326,12 @@ const char *draw_circle(Graphics *graphics, Vec2 center, double radius, bool fil
         return graphics_triangles(graphics, NULL, 0, color);
     }
     double detail_radius = radius * fmax(1.0, graphics_shape_scale(graphics));
-    unsigned segments = (unsigned)fmin(MAX_SEGMENTS, fmax(12, ceil(pi * sqrt(2 * detail_radius))));
+    unsigned segments = draw_circle_segments(detail_radius);
     double angle = pi * 2 / segments;
     double cosine = cos(angle);
     double sine = sin(angle);
     double inset = filled ? 0.0 : fmax(0.0, radius - thickness);
-    Vec2 vertices[MAX_SEGMENTS * 6];
+    Vec2 vertices[DRAW_MAX_CIRCLE_SEGMENTS * 6];
     size_t count = 0;
     Vec2 radial = {1, 0};
     for (unsigned i = 0; i < segments; ++i) {

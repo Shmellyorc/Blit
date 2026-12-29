@@ -1004,6 +1004,13 @@ bounds = false)` draws collision shapes and joints on the active target
 through its camera. Enable contacts or bounds to show the associated solver
 geometry. Pass a color to override the default shape colors.
 
+The overlay uses more vertices for larger projected curves, including
+when you zoom in or draw to a denser canvas. Each capsule end uses 12 to
+256 straight segments. Circles use up to 512. The caps limit drawing cost,
+so extreme magnification can reveal flat edges. Only the debug drawing
+uses these approximations. Collision detection and queries use the
+original shapes.
+
 ### Joints
 
 `physics.joint(kind, first, second, anchor, second_anchor, axis = vec2(1, 0),
