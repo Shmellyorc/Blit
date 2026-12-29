@@ -5353,6 +5353,18 @@ static bool configure_tone(Vm *vm, const Frame *frame, NativeId operation, const
             options->parameters[0][setting - NATIVE_BLIT_BRIGHTNESS] = (float)amount;
         }
     }
+    if (grade) {
+        double sepia = args[7].bound ? args[7].value.as.decimal : 0;
+        double temperature = args[8].bound ? args[8].value.as.decimal : 0;
+        if (!(sepia >= 0 && sepia <= 1)) {
+            return texture_failure(vm, frame, operation, "sepia must be between 0 and 1");
+        }
+        if (!(temperature >= -1 && temperature <= 1)) {
+            return texture_failure(vm, frame, operation, "temperature must be between -1 and 1");
+        }
+        options->parameters[2][1] = (float)sepia;
+        options->parameters[2][2] = (float)(temperature * 0.25);
+    }
     return true;
 }
 

@@ -777,6 +777,7 @@ static const ParameterInfo grade_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT),
     GAME_PARAMETER("brightness", TYPE_FLOAT), GAME_PARAMETER("contrast", TYPE_FLOAT),
     GAME_PARAMETER("saturation", TYPE_FLOAT), GAME_PARAMETER("hue", TYPE_FLOAT), GAME_PARAMETER("mask", TYPE_COLOR),
+    GAME_PARAMETER("sepia", TYPE_FLOAT), GAME_PARAMETER("temperature", TYPE_FLOAT),
 };
 static const ParameterInfo tone_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("amount", TYPE_FLOAT),
@@ -2070,7 +2071,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_PIXELATE] = {TEXT("pixelate"), pixelate_parameters, 2, 3, TYPE_VOID},
     [NATIVE_BLIT_DISSOLVE] = {TEXT("dissolve"), dissolve_parameters, 3, 6, TYPE_VOID},
     [NATIVE_BLIT_DITHER] = {TEXT("dither"), dither_parameters, 2, 4, TYPE_VOID},
-    [NATIVE_BLIT_GRADE] = {TEXT("grade"), grade_parameters, 2, 7, TYPE_VOID},
+    [NATIVE_BLIT_GRADE] = {TEXT("grade"), grade_parameters, 2, 9, TYPE_VOID},
     [NATIVE_BLIT_BRIGHTNESS] = {TEXT("brightness"), tone_parameters, 3, 3, TYPE_VOID},
     [NATIVE_BLIT_CONTRAST] = {TEXT("contrast"), tone_parameters, 3, 3, TYPE_VOID},
     [NATIVE_BLIT_SATURATION] = {TEXT("saturation"), tone_parameters, 3, 3, TYPE_VOID},

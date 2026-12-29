@@ -3,7 +3,7 @@
 precision highp float;
 precision highp int;
 
-const float _122[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+const float _134[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 
 layout(std140) uniform type_ClipOptions
 {
@@ -28,841 +28,841 @@ layout(location = 0) out highp vec4 out_var_SV_Target0;
 
 void main()
 {
-    highp vec4 _1896;
+    highp vec4 _1928;
     do
     {
-        highp vec2 _148 = gl_FragCoord.xy * ClipOptions.clip_options.xy;
-        bool _153;
+        highp vec2 _160 = gl_FragCoord.xy * ClipOptions.clip_options.xy;
+        bool _165;
         if (blit_varying_2 >= 4u)
         {
-            _153 = blit_varying_2 < 16u;
+            _165 = blit_varying_2 < 16u;
         }
         else
         {
-            _153 = false;
+            _165 = false;
         }
-        highp vec4 _1798;
-        if (_153)
+        highp vec4 _1830;
+        if (_165)
         {
-            highp vec4 _1649;
+            highp vec4 _1681;
             if (blit_varying_2 >= 8u)
             {
-                highp vec4 _1648;
+                highp vec4 _1680;
                 switch (blit_varying_2 & 3u)
                 {
                     case 0u:
                     {
-                        _1648 = textureLod(texture0, _148, 0.0);
+                        _1680 = textureLod(texture0, _160, 0.0);
                         break;
                     }
                     case 1u:
                     {
-                        _1648 = textureLod(texture1, _148, 0.0);
+                        _1680 = textureLod(texture1, _160, 0.0);
                         break;
                     }
                     case 2u:
                     {
-                        _1648 = textureLod(texture2, _148, 0.0);
+                        _1680 = textureLod(texture2, _160, 0.0);
                         break;
                     }
                     default:
                     {
-                        _1648 = textureLod(texture3, _148, 0.0);
+                        _1680 = textureLod(texture3, _160, 0.0);
                         break;
                     }
                 }
-                _1649 = _1648;
+                _1681 = _1680;
             }
             else
             {
-                _1649 = vec4(0.0);
+                _1681 = vec4(0.0);
             }
-            highp float _1796;
+            highp float _1828;
             if (blit_varying_2 == 4u)
             {
-                highp float _1794;
+                highp float _1826;
                 do
                 {
-                    highp float _1753 = length(blit_varying_0);
-                    if (_1753 >= 1.0)
+                    highp float _1785 = length(blit_varying_0);
+                    if (_1785 >= 1.0)
                     {
-                        _1794 = 0.0;
+                        _1826 = 0.0;
                         break;
                     }
-                    highp float _1757 = 1.0 - _1753;
-                    highp float _1766;
+                    highp float _1789 = 1.0 - _1785;
+                    highp float _1798;
                     if (blit_varying_3.x == 2.0)
                     {
-                        _1766 = _1757 * _1757;
+                        _1798 = _1789 * _1789;
                     }
                     else
                     {
-                        _1766 = pow(_1757, blit_varying_3.x);
+                        _1798 = pow(_1789, blit_varying_3.x);
                     }
-                    bool _1773;
+                    bool _1805;
                     if (blit_varying_3.z >= (-1.0))
                     {
-                        _1773 = _1753 > 9.9999999747524270787835121154785e-07;
+                        _1805 = _1785 > 9.9999999747524270787835121154785e-07;
                     }
                     else
                     {
-                        _1773 = false;
+                        _1805 = false;
                     }
-                    highp float _1790;
-                    if (_1773)
+                    highp float _1822;
+                    if (_1805)
                     {
-                        highp float _1778 = blit_varying_0.x / _1753;
-                        highp float _1789;
+                        highp float _1810 = blit_varying_0.x / _1785;
+                        highp float _1821;
                         if (blit_varying_3.w > blit_varying_3.z)
                         {
-                            _1789 = _1766 * smoothstep(blit_varying_3.z, blit_varying_3.w, _1778);
+                            _1821 = _1798 * smoothstep(blit_varying_3.z, blit_varying_3.w, _1810);
                         }
                         else
                         {
-                            _1789 = (_1778 < blit_varying_3.z) ? 0.0 : _1766;
+                            _1821 = (_1810 < blit_varying_3.z) ? 0.0 : _1798;
                         }
-                        _1790 = _1789;
+                        _1822 = _1821;
                     }
                     else
                     {
-                        _1790 = _1766;
+                        _1822 = _1798;
                     }
-                    _1794 = _1790 * blit_varying_3.y;
+                    _1826 = _1822 * blit_varying_3.y;
                     break;
                 } while(false);
-                _1796 = clamp(_1794, 0.0, 1.0);
+                _1828 = clamp(_1826, 0.0, 1.0);
             }
             else
             {
-                highp float _1750;
+                highp float _1782;
                 if (blit_varying_2 == 5u)
                 {
-                    _1750 = clamp(blit_varying_3.z * blit_varying_3.w, 0.0, 1.0);
+                    _1782 = clamp(blit_varying_3.z * blit_varying_3.w, 0.0, 1.0);
                 }
                 else
                 {
-                    highp vec3 _1663 = (_1649.xyz * 255.0) - vec3(128.0 * _1649.w);
-                    highp vec3 _1670;
-                    if (dot(_1663, _1663) < 0.25)
+                    highp vec3 _1695 = (_1681.xyz * 255.0) - vec3(128.0 * _1681.w);
+                    highp vec3 _1702;
+                    if (dot(_1695, _1695) < 0.25)
                     {
-                        _1670 = vec3(0.0, 0.0, 1.0);
+                        _1702 = vec3(0.0, 0.0, 1.0);
                     }
                     else
                     {
-                        _1670 = normalize(_1663);
+                        _1702 = normalize(_1695);
                     }
-                    highp float _1741;
+                    highp float _1773;
                     if (blit_varying_2 < 12u)
                     {
-                        highp vec2 _1680 = -blit_varying_0;
-                        highp float _1681 = _1680.x;
-                        highp float _1685 = _1680.y;
-                        highp float _1738;
+                        highp vec2 _1712 = -blit_varying_0;
+                        highp float _1713 = _1712.x;
+                        highp float _1717 = _1712.y;
+                        highp float _1770;
                         do
                         {
-                            highp float _1697 = length(blit_varying_0);
-                            if (_1697 >= 1.0)
+                            highp float _1729 = length(blit_varying_0);
+                            if (_1729 >= 1.0)
                             {
-                                _1738 = 0.0;
+                                _1770 = 0.0;
                                 break;
                             }
-                            highp float _1701 = 1.0 - _1697;
-                            highp float _1710;
+                            highp float _1733 = 1.0 - _1729;
+                            highp float _1742;
                             if (blit_varying_3.x == 2.0)
                             {
-                                _1710 = _1701 * _1701;
+                                _1742 = _1733 * _1733;
                             }
                             else
                             {
-                                _1710 = pow(_1701, blit_varying_3.x);
+                                _1742 = pow(_1733, blit_varying_3.x);
                             }
-                            bool _1717;
+                            bool _1749;
                             if (blit_varying_3.z >= (-1.0))
                             {
-                                _1717 = _1697 > 9.9999999747524270787835121154785e-07;
+                                _1749 = _1729 > 9.9999999747524270787835121154785e-07;
                             }
                             else
                             {
-                                _1717 = false;
+                                _1749 = false;
                             }
-                            highp float _1734;
-                            if (_1717)
+                            highp float _1766;
+                            if (_1749)
                             {
-                                highp float _1722 = blit_varying_0.x / _1697;
-                                highp float _1733;
+                                highp float _1754 = blit_varying_0.x / _1729;
+                                highp float _1765;
                                 if (blit_varying_3.w > blit_varying_3.z)
                                 {
-                                    _1733 = _1710 * smoothstep(blit_varying_3.z, blit_varying_3.w, _1722);
+                                    _1765 = _1742 * smoothstep(blit_varying_3.z, blit_varying_3.w, _1754);
                                 }
                                 else
                                 {
-                                    _1733 = (_1722 < blit_varying_3.z) ? 0.0 : _1710;
+                                    _1765 = (_1754 < blit_varying_3.z) ? 0.0 : _1742;
                                 }
-                                _1734 = _1733;
+                                _1766 = _1765;
                             }
                             else
                             {
-                                _1734 = _1710;
+                                _1766 = _1742;
                             }
-                            _1738 = _1734 * blit_varying_3.y;
+                            _1770 = _1766 * blit_varying_3.y;
                             break;
                         } while(false);
-                        _1741 = _1738 * dot(_1670, normalize(vec3((_1681 * blit_varying_5.x) - (_1685 * blit_varying_5.y), (_1681 * blit_varying_5.y) + (_1685 * blit_varying_5.x), blit_varying_4)));
+                        _1773 = _1770 * dot(_1702, normalize(vec3((_1713 * blit_varying_5.x) - (_1717 * blit_varying_5.y), (_1713 * blit_varying_5.y) + (_1717 * blit_varying_5.x), blit_varying_4)));
                     }
                     else
                     {
-                        _1741 = dot(_1670, blit_varying_3.xyz) * blit_varying_3.w;
+                        _1773 = dot(_1702, blit_varying_3.xyz) * blit_varying_3.w;
                     }
-                    _1750 = clamp(_1741, 0.0, 1.0) * _1649.w;
+                    _1782 = clamp(_1773, 0.0, 1.0) * _1681.w;
                 }
-                _1796 = _1750;
+                _1828 = _1782;
             }
-            _1798 = vec4(_1796);
+            _1830 = vec4(_1828);
         }
         else
         {
-            highp vec4 _1565;
+            highp vec4 _1597;
             if ((blit_varying_2 & 32u) != 0u)
             {
-                ivec2 _1520 = ivec2(floor(blit_varying_0));
-                ivec2 _1522 = ivec2(blit_varying_3.zw);
-                ivec2 _1533;
+                ivec2 _1552 = ivec2(floor(blit_varying_0));
+                ivec2 _1554 = ivec2(blit_varying_3.zw);
+                ivec2 _1565;
                 if ((blit_varying_2 & 64u) != 0u)
                 {
-                    _1533 = ivec2((_1522.x - 1) - _1520.y, _1520.x);
+                    _1565 = ivec2((_1554.x - 1) - _1552.y, _1552.x);
                 }
                 else
                 {
-                    _1533 = _1520;
+                    _1565 = _1552;
                 }
-                ivec3 _1541 = ivec3(ivec2(blit_varying_3.xy) + clamp(_1533, ivec2(0), _1522 - ivec2(1)), 0);
-                highp vec4 _1564;
+                ivec3 _1573 = ivec3(ivec2(blit_varying_3.xy) + clamp(_1565, ivec2(0), _1554 - ivec2(1)), 0);
+                highp vec4 _1596;
                 switch (blit_varying_2 & 3u)
                 {
                     case 0u:
                     {
-                        _1564 = texelFetch(texture0, _1541.xy, 0);
+                        _1596 = texelFetch(texture0, _1573.xy, 0);
                         break;
                     }
                     case 1u:
                     {
-                        _1564 = texelFetch(texture1, _1541.xy, 0);
+                        _1596 = texelFetch(texture1, _1573.xy, 0);
                         break;
                     }
                     case 2u:
                     {
-                        _1564 = texelFetch(texture2, _1541.xy, 0);
+                        _1596 = texelFetch(texture2, _1573.xy, 0);
                         break;
                     }
                     default:
                     {
-                        _1564 = texelFetch(texture3, _1541.xy, 0);
+                        _1596 = texelFetch(texture3, _1573.xy, 0);
                         break;
                     }
                 }
-                _1565 = _1564;
+                _1597 = _1596;
             }
             else
             {
-                highp vec4 _1518;
+                highp vec4 _1550;
                 if (ClipOptions.effect[0].x > 0.0)
                 {
-                    highp vec4 _1517;
+                    highp vec4 _1549;
                     do
                     {
-                        uint _189 = uint(ClipOptions.effect[0].x);
-                        if (_189 == 16u)
+                        uint _201 = uint(ClipOptions.effect[0].x);
+                        if (_201 == 16u)
                         {
-                            highp vec2 _196 = vec2(0.5) / ClipOptions.effect[1].xy;
-                            highp vec2 _201 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(blit_varying_0, _196, vec2(1.0) - _196));
-                            highp vec4 _215;
+                            highp vec2 _208 = vec2(0.5) / ClipOptions.effect[1].xy;
+                            highp vec2 _213 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(blit_varying_0, _208, vec2(1.0) - _208));
+                            highp vec4 _227;
                             switch (blit_varying_2)
                             {
                                 case 0u:
                                 {
-                                    _215 = textureLod(texture0, _201, 0.0);
+                                    _227 = textureLod(texture0, _213, 0.0);
                                     break;
                                 }
                                 case 1u:
                                 {
-                                    _215 = textureLod(texture1, _201, 0.0);
+                                    _227 = textureLod(texture1, _213, 0.0);
                                     break;
                                 }
                                 case 2u:
                                 {
-                                    _215 = textureLod(texture2, _201, 0.0);
+                                    _227 = textureLod(texture2, _213, 0.0);
                                     break;
                                 }
                                 default:
                                 {
-                                    _215 = textureLod(texture3, _201, 0.0);
+                                    _227 = textureLod(texture3, _213, 0.0);
                                     break;
                                 }
                             }
-                            highp vec2 _222 = vec2(0.5) / ClipOptions.effect[1].zw;
-                            highp vec2 _227 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(blit_varying_0, _222, vec2(1.0) - _222));
-                            highp vec4 _241;
+                            highp vec2 _234 = vec2(0.5) / ClipOptions.effect[1].zw;
+                            highp vec2 _239 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(blit_varying_0, _234, vec2(1.0) - _234));
+                            highp vec4 _253;
                             switch (uint(ClipOptions.effect[6].x))
                             {
                                 case 0u:
                                 {
-                                    _241 = textureLod(texture0, _227, 0.0);
+                                    _253 = textureLod(texture0, _239, 0.0);
                                     break;
                                 }
                                 case 1u:
                                 {
-                                    _241 = textureLod(texture1, _227, 0.0);
+                                    _253 = textureLod(texture1, _239, 0.0);
                                     break;
                                 }
                                 case 2u:
                                 {
-                                    _241 = textureLod(texture2, _227, 0.0);
+                                    _253 = textureLod(texture2, _239, 0.0);
                                     break;
                                 }
                                 default:
                                 {
-                                    _241 = textureLod(texture3, _227, 0.0);
+                                    _253 = textureLod(texture3, _239, 0.0);
                                     break;
                                 }
                             }
-                            _1517 = vec4(_215.xyz * mix(vec3(1.0), _241.xyz, vec3(ClipOptions.effect[2].x)), _215.w);
+                            _1549 = vec4(_227.xyz * mix(vec3(1.0), _253.xyz, vec3(ClipOptions.effect[2].x)), _227.w);
                             break;
                         }
-                        if (_189 == 15u)
+                        if (_201 == 15u)
                         {
-                            highp vec4 _569;
+                            highp vec4 _581;
                             do
                             {
                                 if (ClipOptions.effect[2].x <= 0.0)
                                 {
-                                    highp vec4 _303;
+                                    highp vec4 _315;
                                     do
                                     {
-                                        bool _280;
+                                        bool _292;
                                         if (!any(lessThan(blit_varying_0, vec2(0.0))))
                                         {
-                                            _280 = any(greaterThan(blit_varying_0, vec2(1.0)));
+                                            _292 = any(greaterThan(blit_varying_0, vec2(1.0)));
                                         }
                                         else
                                         {
-                                            _280 = true;
+                                            _292 = true;
                                         }
-                                        if (_280)
+                                        if (_292)
                                         {
-                                            _303 = vec4(0.0);
+                                            _315 = vec4(0.0);
                                             break;
                                         }
-                                        highp vec2 _283 = vec2(0.5) / ClipOptions.effect[1].xy;
-                                        highp vec2 _288 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(blit_varying_0, _283, vec2(1.0) - _283));
-                                        highp vec4 _302;
+                                        highp vec2 _295 = vec2(0.5) / ClipOptions.effect[1].xy;
+                                        highp vec2 _300 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(blit_varying_0, _295, vec2(1.0) - _295));
+                                        highp vec4 _314;
                                         switch (blit_varying_2)
                                         {
                                             case 0u:
                                             {
-                                                _302 = textureLod(texture0, _288, 0.0);
+                                                _314 = textureLod(texture0, _300, 0.0);
                                                 break;
                                             }
                                             case 1u:
                                             {
-                                                _302 = textureLod(texture1, _288, 0.0);
+                                                _314 = textureLod(texture1, _300, 0.0);
                                                 break;
                                             }
                                             case 2u:
                                             {
-                                                _302 = textureLod(texture2, _288, 0.0);
+                                                _314 = textureLod(texture2, _300, 0.0);
                                                 break;
                                             }
                                             default:
                                             {
-                                                _302 = textureLod(texture3, _288, 0.0);
+                                                _314 = textureLod(texture3, _300, 0.0);
                                                 break;
                                             }
                                         }
-                                        _303 = _302;
+                                        _315 = _314;
                                         break;
                                     } while(false);
-                                    _569 = _303;
+                                    _581 = _315;
                                     break;
                                 }
                                 if (ClipOptions.effect[2].x >= 1.0)
                                 {
-                                    highp vec2 _313 = vec2(0.5) / ClipOptions.effect[1].zw;
-                                    highp vec2 _318 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(blit_varying_0, _313, vec2(1.0) - _313));
-                                    highp vec4 _332;
+                                    highp vec2 _325 = vec2(0.5) / ClipOptions.effect[1].zw;
+                                    highp vec2 _330 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(blit_varying_0, _325, vec2(1.0) - _325));
+                                    highp vec4 _344;
                                     switch (uint(ClipOptions.effect[6].x))
                                     {
                                         case 0u:
                                         {
-                                            _332 = textureLod(texture0, _318, 0.0);
+                                            _344 = textureLod(texture0, _330, 0.0);
                                             break;
                                         }
                                         case 1u:
                                         {
-                                            _332 = textureLod(texture1, _318, 0.0);
+                                            _344 = textureLod(texture1, _330, 0.0);
                                             break;
                                         }
                                         case 2u:
                                         {
-                                            _332 = textureLod(texture2, _318, 0.0);
+                                            _344 = textureLod(texture2, _330, 0.0);
                                             break;
                                         }
                                         default:
                                         {
-                                            _332 = textureLod(texture3, _318, 0.0);
+                                            _344 = textureLod(texture3, _330, 0.0);
                                             break;
                                         }
                                     }
-                                    _569 = _332;
+                                    _581 = _344;
                                     break;
                                 }
-                                uint _334 = uint(ClipOptions.effect[2].y);
-                                if (_334 == 4u)
+                                uint _346 = uint(ClipOptions.effect[2].y);
+                                if (_346 == 4u)
                                 {
-                                    highp vec2 _340 = blit_varying_0 + (ClipOptions.effect[2].zw * ClipOptions.effect[2].x);
-                                    bool _343 = !any(lessThan(_340, vec2(0.0)));
-                                    bool _348;
-                                    if (_343)
+                                    highp vec2 _352 = blit_varying_0 + (ClipOptions.effect[2].zw * ClipOptions.effect[2].x);
+                                    bool _355 = !any(lessThan(_352, vec2(0.0)));
+                                    bool _360;
+                                    if (_355)
                                     {
-                                        _348 = any(greaterThanEqual(_340, vec2(1.0)));
+                                        _360 = any(greaterThanEqual(_352, vec2(1.0)));
                                     }
                                     else
                                     {
-                                        _348 = true;
+                                        _360 = true;
                                     }
-                                    if (_348)
+                                    if (_360)
                                     {
-                                        highp vec2 _360 = vec2(0.5) / ClipOptions.effect[1].zw;
-                                        highp vec2 _365 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(blit_varying_0 - (ClipOptions.effect[2].zw * (1.0 - ClipOptions.effect[2].x)), _360, vec2(1.0) - _360));
-                                        highp vec4 _379;
+                                        highp vec2 _372 = vec2(0.5) / ClipOptions.effect[1].zw;
+                                        highp vec2 _377 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(blit_varying_0 - (ClipOptions.effect[2].zw * (1.0 - ClipOptions.effect[2].x)), _372, vec2(1.0) - _372));
+                                        highp vec4 _391;
                                         switch (uint(ClipOptions.effect[6].x))
                                         {
                                             case 0u:
                                             {
-                                                _379 = textureLod(texture0, _365, 0.0);
+                                                _391 = textureLod(texture0, _377, 0.0);
                                                 break;
                                             }
                                             case 1u:
                                             {
-                                                _379 = textureLod(texture1, _365, 0.0);
+                                                _391 = textureLod(texture1, _377, 0.0);
                                                 break;
                                             }
                                             case 2u:
                                             {
-                                                _379 = textureLod(texture2, _365, 0.0);
+                                                _391 = textureLod(texture2, _377, 0.0);
                                                 break;
                                             }
                                             default:
                                             {
-                                                _379 = textureLod(texture3, _365, 0.0);
+                                                _391 = textureLod(texture3, _377, 0.0);
                                                 break;
                                             }
                                         }
-                                        _569 = _379;
+                                        _581 = _391;
                                         break;
                                     }
-                                    highp vec4 _409;
+                                    highp vec4 _421;
                                     do
                                     {
-                                        bool _386;
-                                        if (_343)
+                                        bool _398;
+                                        if (_355)
                                         {
-                                            _386 = any(greaterThan(_340, vec2(1.0)));
+                                            _398 = any(greaterThan(_352, vec2(1.0)));
                                         }
                                         else
                                         {
-                                            _386 = true;
+                                            _398 = true;
                                         }
-                                        if (_386)
+                                        if (_398)
                                         {
-                                            _409 = vec4(0.0);
+                                            _421 = vec4(0.0);
                                             break;
                                         }
-                                        highp vec2 _389 = vec2(0.5) / ClipOptions.effect[1].xy;
-                                        highp vec2 _394 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_340, _389, vec2(1.0) - _389));
-                                        highp vec4 _408;
+                                        highp vec2 _401 = vec2(0.5) / ClipOptions.effect[1].xy;
+                                        highp vec2 _406 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_352, _401, vec2(1.0) - _401));
+                                        highp vec4 _420;
                                         switch (blit_varying_2)
                                         {
                                             case 0u:
                                             {
-                                                _408 = textureLod(texture0, _394, 0.0);
+                                                _420 = textureLod(texture0, _406, 0.0);
                                                 break;
                                             }
                                             case 1u:
                                             {
-                                                _408 = textureLod(texture1, _394, 0.0);
+                                                _420 = textureLod(texture1, _406, 0.0);
                                                 break;
                                             }
                                             case 2u:
                                             {
-                                                _408 = textureLod(texture2, _394, 0.0);
+                                                _420 = textureLod(texture2, _406, 0.0);
                                                 break;
                                             }
                                             default:
                                             {
-                                                _408 = textureLod(texture3, _394, 0.0);
+                                                _420 = textureLod(texture3, _406, 0.0);
                                                 break;
                                             }
                                         }
-                                        _409 = _408;
+                                        _421 = _420;
                                         break;
                                     } while(false);
-                                    _569 = _409;
+                                    _581 = _421;
                                     break;
                                 }
-                                highp vec2 _430;
-                                if (_334 == 5u)
+                                highp vec2 _442;
+                                if (_346 == 5u)
                                 {
-                                    highp float _418 = ClipOptions.effect[3].x * (1.0 - abs((2.0 * ClipOptions.effect[2].x) - 1.0));
-                                    highp float _419 = isnan(_418) ? 1.0 : (isnan(1.0) ? _418 : max(1.0, _418));
-                                    highp vec2 _421 = vec2(_419);
-                                    highp vec2 _424 = floor((blit_varying_0 * ClipOptions.effect[0].zw) / _421) * _419;
-                                    highp vec2 _425 = ClipOptions.effect[0].zw - _424;
-                                    bvec2 _1903 = isnan(_421);
-                                    bvec2 _1904 = isnan(_425);
-                                    highp vec2 _1905 = min(_421, _425);
-                                    highp vec2 _1906 = vec2(_1903.x ? _425.x : _1905.x, _1903.y ? _425.y : _1905.y);
-                                    _430 = (_424 + (vec2(_1904.x ? _421.x : _1906.x, _1904.y ? _421.y : _1906.y) * 0.5)) / ClipOptions.effect[0].zw;
+                                    highp float _430 = ClipOptions.effect[3].x * (1.0 - abs((2.0 * ClipOptions.effect[2].x) - 1.0));
+                                    highp float _431 = isnan(_430) ? 1.0 : (isnan(1.0) ? _430 : max(1.0, _430));
+                                    highp vec2 _433 = vec2(_431);
+                                    highp vec2 _436 = floor((blit_varying_0 * ClipOptions.effect[0].zw) / _433) * _431;
+                                    highp vec2 _437 = ClipOptions.effect[0].zw - _436;
+                                    bvec2 _1935 = isnan(_433);
+                                    bvec2 _1936 = isnan(_437);
+                                    highp vec2 _1937 = min(_433, _437);
+                                    highp vec2 _1938 = vec2(_1935.x ? _437.x : _1937.x, _1935.y ? _437.y : _1937.y);
+                                    _442 = (_436 + (vec2(_1936.x ? _433.x : _1938.x, _1936.y ? _433.y : _1938.y) * 0.5)) / ClipOptions.effect[0].zw;
                                 }
                                 else
                                 {
-                                    _430 = blit_varying_0;
+                                    _442 = blit_varying_0;
                                 }
-                                highp vec4 _463;
+                                highp vec4 _475;
                                 do
                                 {
-                                    bool _440;
-                                    if (!any(lessThan(_430, vec2(0.0))))
+                                    bool _452;
+                                    if (!any(lessThan(_442, vec2(0.0))))
                                     {
-                                        _440 = any(greaterThan(_430, vec2(1.0)));
+                                        _452 = any(greaterThan(_442, vec2(1.0)));
                                     }
                                     else
                                     {
-                                        _440 = true;
+                                        _452 = true;
                                     }
-                                    if (_440)
+                                    if (_452)
                                     {
-                                        _463 = vec4(0.0);
+                                        _475 = vec4(0.0);
                                         break;
                                     }
-                                    highp vec2 _443 = vec2(0.5) / ClipOptions.effect[1].xy;
-                                    highp vec2 _448 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_430, _443, vec2(1.0) - _443));
-                                    highp vec4 _462;
+                                    highp vec2 _455 = vec2(0.5) / ClipOptions.effect[1].xy;
+                                    highp vec2 _460 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_442, _455, vec2(1.0) - _455));
+                                    highp vec4 _474;
                                     switch (blit_varying_2)
                                     {
                                         case 0u:
                                         {
-                                            _462 = textureLod(texture0, _448, 0.0);
+                                            _474 = textureLod(texture0, _460, 0.0);
                                             break;
                                         }
                                         case 1u:
                                         {
-                                            _462 = textureLod(texture1, _448, 0.0);
+                                            _474 = textureLod(texture1, _460, 0.0);
                                             break;
                                         }
                                         case 2u:
                                         {
-                                            _462 = textureLod(texture2, _448, 0.0);
+                                            _474 = textureLod(texture2, _460, 0.0);
                                             break;
                                         }
                                         default:
                                         {
-                                            _462 = textureLod(texture3, _448, 0.0);
+                                            _474 = textureLod(texture3, _460, 0.0);
                                             break;
                                         }
                                     }
-                                    _463 = _462;
+                                    _475 = _474;
                                     break;
                                 } while(false);
-                                highp vec2 _470 = vec2(0.5) / ClipOptions.effect[1].zw;
-                                highp vec2 _475 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(_430, _470, vec2(1.0) - _470));
-                                highp vec4 _489;
+                                highp vec2 _482 = vec2(0.5) / ClipOptions.effect[1].zw;
+                                highp vec2 _487 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(_442, _482, vec2(1.0) - _482));
+                                highp vec4 _501;
                                 switch (uint(ClipOptions.effect[6].x))
                                 {
                                     case 0u:
                                     {
-                                        _489 = textureLod(texture0, _475, 0.0);
+                                        _501 = textureLod(texture0, _487, 0.0);
                                         break;
                                     }
                                     case 1u:
                                     {
-                                        _489 = textureLod(texture1, _475, 0.0);
+                                        _501 = textureLod(texture1, _487, 0.0);
                                         break;
                                     }
                                     case 2u:
                                     {
-                                        _489 = textureLod(texture2, _475, 0.0);
+                                        _501 = textureLod(texture2, _487, 0.0);
                                         break;
                                     }
                                     default:
                                     {
-                                        _489 = textureLod(texture3, _475, 0.0);
+                                        _501 = textureLod(texture3, _487, 0.0);
                                         break;
                                     }
                                 }
-                                if (_334 == 1u)
+                                if (_346 == 1u)
                                 {
-                                    highp vec4 _504;
+                                    highp vec4 _516;
                                     if (ClipOptions.effect[2].x < 0.5)
                                     {
-                                        _504 = mix(_463, ClipOptions.effect[4], vec4(ClipOptions.effect[2].x * 2.0));
+                                        _516 = mix(_475, ClipOptions.effect[4], vec4(ClipOptions.effect[2].x * 2.0));
                                     }
                                     else
                                     {
-                                        _504 = mix(ClipOptions.effect[4], _489, vec4((ClipOptions.effect[2].x * 2.0) - 1.0));
+                                        _516 = mix(ClipOptions.effect[4], _501, vec4((ClipOptions.effect[2].x * 2.0) - 1.0));
                                     }
-                                    _569 = _504;
+                                    _581 = _516;
                                     break;
                                 }
-                                highp float _566;
-                                if (_334 == 2u)
+                                highp float _578;
+                                if (_346 == 2u)
                                 {
-                                    highp float _558 = ClipOptions.effect[2].x * length(ClipOptions.effect[0].zw * 0.5);
-                                    _566 = 1.0 - smoothstep(_558 - 0.5, _558 + 0.5, length((_430 - vec2(0.5)) * ClipOptions.effect[0].zw));
+                                    highp float _570 = ClipOptions.effect[2].x * length(ClipOptions.effect[0].zw * 0.5);
+                                    _578 = 1.0 - smoothstep(_570 - 0.5, _570 + 0.5, length((_442 - vec2(0.5)) * ClipOptions.effect[0].zw));
                                 }
                                 else
                                 {
-                                    highp float _555;
-                                    if (_334 == 3u)
+                                    highp float _567;
+                                    if (_346 == 3u)
                                     {
-                                        _555 = 1.0 - smoothstep(-0.5, 0.5, ((0.5 + dot(_430 - vec2(0.5), ClipOptions.effect[2].zw)) - ClipOptions.effect[2].x) * dot(ClipOptions.effect[0].zw, abs(ClipOptions.effect[2].zw)));
+                                        _567 = 1.0 - smoothstep(-0.5, 0.5, ((0.5 + dot(_442 - vec2(0.5), ClipOptions.effect[2].zw)) - ClipOptions.effect[2].x) * dot(ClipOptions.effect[0].zw, abs(ClipOptions.effect[2].zw)));
                                     }
                                     else
                                     {
-                                        highp float _545;
-                                        if (_334 == 6u)
+                                        highp float _557;
+                                        if (_346 == 6u)
                                         {
-                                            highp vec2 _517 = floor(_430 * ClipOptions.effect[0].zw);
-                                            uint _531 = ((uint(_517.x) * 2376512323u) ^ (uint(_517.y) * 3625334849u)) ^ ((uint(ClipOptions.effect[3].z) << 16u) | uint(ClipOptions.effect[3].y));
-                                            uint _534 = (_531 ^ (_531 >> 16u)) * 2146121005u;
-                                            uint _537 = (_534 ^ (_534 >> 15u)) * 2221713035u;
-                                            _545 = float(ClipOptions.effect[2].x > (float((_537 ^ (_537 >> 16u)) >> 8u) * 5.9604644775390625e-08));
+                                            highp vec2 _529 = floor(_442 * ClipOptions.effect[0].zw);
+                                            uint _543 = ((uint(_529.x) * 2376512323u) ^ (uint(_529.y) * 3625334849u)) ^ ((uint(ClipOptions.effect[3].z) << 16u) | uint(ClipOptions.effect[3].y));
+                                            uint _546 = (_543 ^ (_543 >> 16u)) * 2146121005u;
+                                            uint _549 = (_546 ^ (_546 >> 15u)) * 2221713035u;
+                                            _557 = float(ClipOptions.effect[2].x > (float((_549 ^ (_549 >> 16u)) >> 8u) * 5.9604644775390625e-08));
                                         }
                                         else
                                         {
-                                            _545 = ClipOptions.effect[2].x;
+                                            _557 = ClipOptions.effect[2].x;
                                         }
-                                        _555 = _545;
+                                        _567 = _557;
                                     }
-                                    _566 = _555;
+                                    _578 = _567;
                                 }
-                                _569 = mix(_463, _489, vec4(_566));
+                                _581 = mix(_475, _501, vec4(_578));
                                 break;
                             } while(false);
-                            _1517 = _569;
+                            _1549 = _581;
                             break;
                         }
-                        bool _574;
-                        if (_189 >= 9u)
+                        bool _586;
+                        if (_201 >= 9u)
                         {
-                            _574 = _189 <= 14u;
+                            _586 = _201 <= 14u;
                         }
                         else
                         {
-                            _574 = false;
+                            _586 = false;
                         }
-                        if (_574)
+                        if (_586)
                         {
-                            highp vec4 _1109;
+                            highp vec4 _1141;
                             do
                             {
-                                if (_189 == 9u)
+                                if (_201 == 9u)
                                 {
-                                    highp vec2 _592 = floor((blit_varying_0 * ClipOptions.effect[1].xy) / ClipOptions.effect[2].xy) * ClipOptions.effect[2].xy;
-                                    highp vec2 _593 = ClipOptions.effect[1].xy - _592;
-                                    bvec2 _1908 = isnan(ClipOptions.effect[2].xy);
-                                    bvec2 _1909 = isnan(_593);
-                                    highp vec2 _1910 = min(ClipOptions.effect[2].xy, _593);
-                                    highp vec2 _1911 = vec2(_1908.x ? _593.x : _1910.x, _1908.y ? _593.y : _1910.y);
-                                    highp vec2 _597 = (_592 + (vec2(_1909.x ? ClipOptions.effect[2].xy.x : _1911.x, _1909.y ? ClipOptions.effect[2].xy.y : _1911.y) * 0.5)) / ClipOptions.effect[1].xy;
-                                    highp vec4 _630;
+                                    highp vec2 _604 = floor((blit_varying_0 * ClipOptions.effect[1].xy) / ClipOptions.effect[2].xy) * ClipOptions.effect[2].xy;
+                                    highp vec2 _605 = ClipOptions.effect[1].xy - _604;
+                                    bvec2 _1940 = isnan(ClipOptions.effect[2].xy);
+                                    bvec2 _1941 = isnan(_605);
+                                    highp vec2 _1942 = min(ClipOptions.effect[2].xy, _605);
+                                    highp vec2 _1943 = vec2(_1940.x ? _605.x : _1942.x, _1940.y ? _605.y : _1942.y);
+                                    highp vec2 _609 = (_604 + (vec2(_1941.x ? ClipOptions.effect[2].xy.x : _1943.x, _1941.y ? ClipOptions.effect[2].xy.y : _1943.y) * 0.5)) / ClipOptions.effect[1].xy;
+                                    highp vec4 _642;
                                     do
                                     {
-                                        bool _607;
-                                        if (!any(lessThan(_597, vec2(0.0))))
+                                        bool _619;
+                                        if (!any(lessThan(_609, vec2(0.0))))
                                         {
-                                            _607 = any(greaterThan(_597, vec2(1.0)));
+                                            _619 = any(greaterThan(_609, vec2(1.0)));
                                         }
                                         else
                                         {
-                                            _607 = true;
+                                            _619 = true;
                                         }
-                                        if (_607)
+                                        if (_619)
                                         {
-                                            _630 = vec4(0.0);
+                                            _642 = vec4(0.0);
                                             break;
                                         }
-                                        highp vec2 _610 = vec2(0.5) / ClipOptions.effect[1].xy;
-                                        highp vec2 _615 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_597, _610, vec2(1.0) - _610));
-                                        highp vec4 _629;
+                                        highp vec2 _622 = vec2(0.5) / ClipOptions.effect[1].xy;
+                                        highp vec2 _627 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_609, _622, vec2(1.0) - _622));
+                                        highp vec4 _641;
                                         switch (blit_varying_2)
                                         {
                                             case 0u:
                                             {
-                                                _629 = textureLod(texture0, _615, 0.0);
+                                                _641 = textureLod(texture0, _627, 0.0);
                                                 break;
                                             }
                                             case 1u:
                                             {
-                                                _629 = textureLod(texture1, _615, 0.0);
+                                                _641 = textureLod(texture1, _627, 0.0);
                                                 break;
                                             }
                                             case 2u:
                                             {
-                                                _629 = textureLod(texture2, _615, 0.0);
+                                                _641 = textureLod(texture2, _627, 0.0);
                                                 break;
                                             }
                                             default:
                                             {
-                                                _629 = textureLod(texture3, _615, 0.0);
+                                                _641 = textureLod(texture3, _627, 0.0);
                                                 break;
                                             }
                                         }
-                                        _630 = _629;
+                                        _642 = _641;
                                         break;
                                     } while(false);
-                                    _1109 = _630;
+                                    _1141 = _642;
                                     break;
                                 }
-                                if (_189 == 13u)
+                                if (_201 == 13u)
                                 {
-                                    highp vec2 _641 = ((blit_varying_0 * (ClipOptions.effect[1].xy + vec2(2.0 * ClipOptions.effect[2].z))) - vec2(ClipOptions.effect[2].z)) / ClipOptions.effect[1].xy;
-                                    int _643 = int(ClipOptions.effect[2].x);
-                                    highp vec4 _676;
+                                    highp vec2 _653 = ((blit_varying_0 * (ClipOptions.effect[1].xy + vec2(2.0 * ClipOptions.effect[2].z))) - vec2(ClipOptions.effect[2].z)) / ClipOptions.effect[1].xy;
+                                    int _655 = int(ClipOptions.effect[2].x);
+                                    highp vec4 _688;
                                     do
                                     {
-                                        bool _653;
-                                        if (!any(lessThan(_641, vec2(0.0))))
+                                        bool _665;
+                                        if (!any(lessThan(_653, vec2(0.0))))
                                         {
-                                            _653 = any(greaterThan(_641, vec2(1.0)));
+                                            _665 = any(greaterThan(_653, vec2(1.0)));
                                         }
                                         else
                                         {
-                                            _653 = true;
+                                            _665 = true;
                                         }
-                                        if (_653)
+                                        if (_665)
                                         {
-                                            _676 = vec4(0.0);
+                                            _688 = vec4(0.0);
                                             break;
                                         }
-                                        highp vec2 _656 = vec2(0.5) / ClipOptions.effect[1].xy;
-                                        highp vec2 _661 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_641, _656, vec2(1.0) - _656));
-                                        highp vec4 _675;
+                                        highp vec2 _668 = vec2(0.5) / ClipOptions.effect[1].xy;
+                                        highp vec2 _673 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_653, _668, vec2(1.0) - _668));
+                                        highp vec4 _687;
                                         switch (blit_varying_2)
                                         {
                                             case 0u:
                                             {
-                                                _675 = textureLod(texture0, _661, 0.0);
+                                                _687 = textureLod(texture0, _673, 0.0);
                                                 break;
                                             }
                                             case 1u:
                                             {
-                                                _675 = textureLod(texture1, _661, 0.0);
+                                                _687 = textureLod(texture1, _673, 0.0);
                                                 break;
                                             }
                                             case 2u:
                                             {
-                                                _675 = textureLod(texture2, _661, 0.0);
+                                                _687 = textureLod(texture2, _673, 0.0);
                                                 break;
                                             }
                                             default:
                                             {
-                                                _675 = textureLod(texture3, _661, 0.0);
+                                                _687 = textureLod(texture3, _673, 0.0);
                                                 break;
                                             }
                                         }
-                                        _676 = _675;
+                                        _688 = _687;
                                         break;
                                     } while(false);
-                                    bool _679 = ClipOptions.effect[2].y > 0.0;
-                                    int _680 = -_643;
-                                    highp float _682;
-                                    _682 = _676.w;
-                                    highp float _683;
-                                    int _685 = _680;
+                                    bool _691 = ClipOptions.effect[2].y > 0.0;
+                                    int _692 = -_655;
+                                    highp float _694;
+                                    _694 = _688.w;
+                                    highp float _695;
+                                    int _697 = _692;
                                     for (;;)
                                     {
-                                        bool _694;
-                                        if (_685 <= _643)
+                                        bool _706;
+                                        if (_697 <= _655)
                                         {
-                                            _694 = _682 != (_679 ? 0.0 : 1.0);
+                                            _706 = _694 != (_691 ? 0.0 : 1.0);
                                         }
                                         else
                                         {
-                                            _694 = false;
+                                            _706 = false;
                                         }
-                                        if (_694)
+                                        if (_706)
                                         {
-                                            _683 = _682;
-                                            highp float _697;
-                                            for (int _699 = _680; _699 <= _643; _683 = _697, _699++)
+                                            _695 = _694;
+                                            highp float _709;
+                                            for (int _711 = _692; _711 <= _655; _695 = _709, _711++)
                                             {
-                                                if (((_699 * _699) + (_685 * _685)) <= (_643 * _643))
+                                                if (((_711 * _711) + (_697 * _697)) <= (_655 * _655))
                                                 {
-                                                    highp vec2 _715 = _641 + (vec2(float(_699), float(_685)) / ClipOptions.effect[1].xy);
-                                                    highp vec4 _748;
+                                                    highp vec2 _727 = _653 + (vec2(float(_711), float(_697)) / ClipOptions.effect[1].xy);
+                                                    highp vec4 _760;
                                                     do
                                                     {
-                                                        bool _725;
-                                                        if (!any(lessThan(_715, vec2(0.0))))
+                                                        bool _737;
+                                                        if (!any(lessThan(_727, vec2(0.0))))
                                                         {
-                                                            _725 = any(greaterThan(_715, vec2(1.0)));
+                                                            _737 = any(greaterThan(_727, vec2(1.0)));
                                                         }
                                                         else
                                                         {
-                                                            _725 = true;
+                                                            _737 = true;
                                                         }
-                                                        if (_725)
+                                                        if (_737)
                                                         {
-                                                            _748 = vec4(0.0);
+                                                            _760 = vec4(0.0);
                                                             break;
                                                         }
-                                                        highp vec2 _728 = vec2(0.5) / ClipOptions.effect[1].xy;
-                                                        highp vec2 _733 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_715, _728, vec2(1.0) - _728));
-                                                        highp vec4 _747;
+                                                        highp vec2 _740 = vec2(0.5) / ClipOptions.effect[1].xy;
+                                                        highp vec2 _745 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_727, _740, vec2(1.0) - _740));
+                                                        highp vec4 _759;
                                                         switch (blit_varying_2)
                                                         {
                                                             case 0u:
                                                             {
-                                                                _747 = textureLod(texture0, _733, 0.0);
+                                                                _759 = textureLod(texture0, _745, 0.0);
                                                                 break;
                                                             }
                                                             case 1u:
                                                             {
-                                                                _747 = textureLod(texture1, _733, 0.0);
+                                                                _759 = textureLod(texture1, _745, 0.0);
                                                                 break;
                                                             }
                                                             case 2u:
                                                             {
-                                                                _747 = textureLod(texture2, _733, 0.0);
+                                                                _759 = textureLod(texture2, _745, 0.0);
                                                                 break;
                                                             }
                                                             default:
                                                             {
-                                                                _747 = textureLod(texture3, _733, 0.0);
+                                                                _759 = textureLod(texture3, _745, 0.0);
                                                                 break;
                                                             }
                                                         }
-                                                        _748 = _747;
+                                                        _760 = _759;
                                                         break;
                                                     } while(false);
-                                                    highp float _755;
-                                                    if (_679)
+                                                    highp float _767;
+                                                    if (_691)
                                                     {
-                                                        _755 = isnan(_748.w) ? _683 : (isnan(_683) ? _748.w : min(_683, _748.w));
+                                                        _767 = isnan(_760.w) ? _695 : (isnan(_695) ? _760.w : min(_695, _760.w));
                                                     }
                                                     else
                                                     {
-                                                        _755 = isnan(_748.w) ? _683 : (isnan(_683) ? _748.w : max(_683, _748.w));
+                                                        _767 = isnan(_760.w) ? _695 : (isnan(_695) ? _760.w : max(_695, _760.w));
                                                     }
-                                                    _697 = _755;
+                                                    _709 = _767;
                                                 }
                                                 else
                                                 {
-                                                    _697 = _683;
+                                                    _709 = _695;
                                                 }
                                             }
-                                            _682 = _683;
-                                            _685++;
+                                            _694 = _695;
+                                            _697++;
                                             continue;
                                         }
                                         else
@@ -870,842 +870,855 @@ void main()
                                             break;
                                         }
                                     }
-                                    _1109 = vec4(abs(_682 - _676.w));
+                                    _1141 = vec4(abs(_694 - _688.w));
                                     break;
                                 }
-                                if (_189 == 14u)
+                                if (_201 == 14u)
                                 {
-                                    highp vec2 _769 = ((blit_varying_0 * (ClipOptions.effect[1].xy + vec2(2.0 * ClipOptions.effect[2].w))) - vec2(ClipOptions.effect[2].w)) / ClipOptions.effect[1].xy;
-                                    int _771 = int(ClipOptions.effect[2].x);
-                                    highp float _772 = ClipOptions.effect[2].x * 0.5;
-                                    highp float _773 = isnan(0.5) ? _772 : (isnan(_772) ? 0.5 : max(_772, 0.5));
-                                    bool _780;
+                                    highp vec2 _781 = ((blit_varying_0 * (ClipOptions.effect[1].xy + vec2(2.0 * ClipOptions.effect[2].w))) - vec2(ClipOptions.effect[2].w)) / ClipOptions.effect[1].xy;
+                                    int _783 = int(ClipOptions.effect[2].x);
+                                    highp float _784 = ClipOptions.effect[2].x * 0.5;
+                                    highp float _785 = isnan(0.5) ? _784 : (isnan(_784) ? 0.5 : max(_784, 0.5));
+                                    bool _792;
                                     if (ClipOptions.effect[3].y == 0.0)
                                     {
-                                        _780 = ClipOptions.effect[3].z == 0.0;
+                                        _792 = ClipOptions.effect[3].z == 0.0;
                                     }
                                     else
                                     {
-                                        _780 = false;
+                                        _792 = false;
                                     }
-                                    highp float _918;
-                                    highp vec4 _919;
-                                    if (_780)
+                                    highp float _930;
+                                    highp vec4 _931;
+                                    if (_792)
                                     {
-                                        int _860 = -_771;
-                                        highp float _862;
-                                        highp vec4 _865;
-                                        _862 = 0.0;
-                                        _865 = vec4(0.0);
-                                        highp float _863;
-                                        highp vec4 _866;
-                                        for (int _867 = _860; _867 <= _771; _862 = _863, _865 = _866, _867++)
+                                        int _872 = -_783;
+                                        highp float _874;
+                                        highp vec4 _877;
+                                        _874 = 0.0;
+                                        _877 = vec4(0.0);
+                                        highp float _875;
+                                        highp vec4 _878;
+                                        for (int _879 = _872; _879 <= _783; _874 = _875, _877 = _878, _879++)
                                         {
-                                            highp float _878 = exp((-float(_867 * _867)) / ((2.0 * _773) * _773));
-                                            highp vec2 _883 = _769 + ((ClipOptions.effect[2].yz * float(_867)) / ClipOptions.effect[1].xy);
-                                            highp vec4 _916;
+                                            highp float _890 = exp((-float(_879 * _879)) / ((2.0 * _785) * _785));
+                                            highp vec2 _895 = _781 + ((ClipOptions.effect[2].yz * float(_879)) / ClipOptions.effect[1].xy);
+                                            highp vec4 _928;
                                             do
                                             {
-                                                bool _893;
-                                                if (!any(lessThan(_883, vec2(0.0))))
+                                                bool _905;
+                                                if (!any(lessThan(_895, vec2(0.0))))
                                                 {
-                                                    _893 = any(greaterThan(_883, vec2(1.0)));
+                                                    _905 = any(greaterThan(_895, vec2(1.0)));
                                                 }
                                                 else
                                                 {
-                                                    _893 = true;
+                                                    _905 = true;
                                                 }
-                                                if (_893)
+                                                if (_905)
                                                 {
-                                                    _916 = vec4(0.0);
+                                                    _928 = vec4(0.0);
                                                     break;
                                                 }
-                                                highp vec2 _896 = vec2(0.5) / ClipOptions.effect[1].xy;
-                                                highp vec2 _901 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_883, _896, vec2(1.0) - _896));
-                                                highp vec4 _915;
+                                                highp vec2 _908 = vec2(0.5) / ClipOptions.effect[1].xy;
+                                                highp vec2 _913 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_895, _908, vec2(1.0) - _908));
+                                                highp vec4 _927;
                                                 switch (blit_varying_2)
                                                 {
                                                     case 0u:
                                                     {
-                                                        _915 = textureLod(texture0, _901, 0.0);
+                                                        _927 = textureLod(texture0, _913, 0.0);
                                                         break;
                                                     }
                                                     case 1u:
                                                     {
-                                                        _915 = textureLod(texture1, _901, 0.0);
+                                                        _927 = textureLod(texture1, _913, 0.0);
                                                         break;
                                                     }
                                                     case 2u:
                                                     {
-                                                        _915 = textureLod(texture2, _901, 0.0);
+                                                        _927 = textureLod(texture2, _913, 0.0);
                                                         break;
                                                     }
                                                     default:
                                                     {
-                                                        _915 = textureLod(texture3, _901, 0.0);
+                                                        _927 = textureLod(texture3, _913, 0.0);
                                                         break;
                                                     }
                                                 }
-                                                _916 = _915;
+                                                _928 = _927;
                                                 break;
                                             } while(false);
-                                            _866 = _865 + (_916 * _878);
-                                            _863 = _862 + _878;
+                                            _878 = _877 + (_928 * _890);
+                                            _875 = _874 + _890;
                                         }
-                                        _918 = _862;
-                                        _919 = _865;
+                                        _930 = _874;
+                                        _931 = _877;
                                     }
                                     else
                                     {
-                                        int _784 = -_771;
-                                        highp float _786;
-                                        highp vec4 _789;
-                                        _786 = 0.0;
-                                        _789 = vec4(0.0);
-                                        highp float _787;
-                                        highp vec4 _790;
-                                        for (int _791 = _784; _791 <= _771; _786 = _787, _789 = _790, _791++)
+                                        int _796 = -_783;
+                                        highp float _798;
+                                        highp vec4 _801;
+                                        _798 = 0.0;
+                                        _801 = vec4(0.0);
+                                        highp float _799;
+                                        highp vec4 _802;
+                                        for (int _803 = _796; _803 <= _783; _798 = _799, _801 = _802, _803++)
                                         {
-                                            highp float _802 = exp((-float(_791 * _791)) / ((2.0 * _773) * _773));
-                                            highp vec2 _807 = _769 + ((ClipOptions.effect[2].yz * float(_791)) / ClipOptions.effect[1].xy);
-                                            highp vec4 _840;
+                                            highp float _814 = exp((-float(_803 * _803)) / ((2.0 * _785) * _785));
+                                            highp vec2 _819 = _781 + ((ClipOptions.effect[2].yz * float(_803)) / ClipOptions.effect[1].xy);
+                                            highp vec4 _852;
                                             do
                                             {
-                                                bool _817;
-                                                if (!any(lessThan(_807, vec2(0.0))))
+                                                bool _829;
+                                                if (!any(lessThan(_819, vec2(0.0))))
                                                 {
-                                                    _817 = any(greaterThan(_807, vec2(1.0)));
+                                                    _829 = any(greaterThan(_819, vec2(1.0)));
                                                 }
                                                 else
                                                 {
-                                                    _817 = true;
+                                                    _829 = true;
                                                 }
-                                                if (_817)
+                                                if (_829)
                                                 {
-                                                    _840 = vec4(0.0);
+                                                    _852 = vec4(0.0);
                                                     break;
                                                 }
-                                                highp vec2 _820 = vec2(0.5) / ClipOptions.effect[1].xy;
-                                                highp vec2 _825 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_807, _820, vec2(1.0) - _820));
-                                                highp vec4 _839;
+                                                highp vec2 _832 = vec2(0.5) / ClipOptions.effect[1].xy;
+                                                highp vec2 _837 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_819, _832, vec2(1.0) - _832));
+                                                highp vec4 _851;
                                                 switch (blit_varying_2)
                                                 {
                                                     case 0u:
                                                     {
-                                                        _839 = textureLod(texture0, _825, 0.0);
+                                                        _851 = textureLod(texture0, _837, 0.0);
                                                         break;
                                                     }
                                                     case 1u:
                                                     {
-                                                        _839 = textureLod(texture1, _825, 0.0);
+                                                        _851 = textureLod(texture1, _837, 0.0);
                                                         break;
                                                     }
                                                     case 2u:
                                                     {
-                                                        _839 = textureLod(texture2, _825, 0.0);
+                                                        _851 = textureLod(texture2, _837, 0.0);
                                                         break;
                                                     }
                                                     default:
                                                     {
-                                                        _839 = textureLod(texture3, _825, 0.0);
+                                                        _851 = textureLod(texture3, _837, 0.0);
                                                         break;
                                                     }
                                                 }
-                                                _840 = _839;
+                                                _852 = _851;
                                                 break;
                                             } while(false);
-                                            highp float _846 = dot(_840.xyz - vec3(_840.w * ClipOptions.effect[3].y), vec3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875));
-                                            highp float _857;
+                                            highp float _858 = dot(_852.xyz - vec3(_852.w * ClipOptions.effect[3].y), vec3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875));
+                                            highp float _869;
                                             if (ClipOptions.effect[3].z > 0.0)
                                             {
-                                                highp float _853 = _840.w * ClipOptions.effect[3].z;
-                                                _857 = clamp(_846 / (isnan(1.0000000031710768509710513471353e-30) ? _853 : (isnan(_853) ? 1.0000000031710768509710513471353e-30 : max(_853, 1.0000000031710768509710513471353e-30))), 0.0, 1.0);
+                                                highp float _865 = _852.w * ClipOptions.effect[3].z;
+                                                _869 = clamp(_858 / (isnan(1.0000000031710768509710513471353e-30) ? _865 : (isnan(_865) ? 1.0000000031710768509710513471353e-30 : max(_865, 1.0000000031710768509710513471353e-30))), 0.0, 1.0);
                                             }
                                             else
                                             {
-                                                _857 = step(0.0, _846);
+                                                _869 = step(0.0, _858);
                                             }
-                                            _790 = _789 + ((_840 * _857) * _802);
-                                            _787 = _786 + _802;
+                                            _802 = _801 + ((_852 * _869) * _814);
+                                            _799 = _798 + _814;
                                         }
-                                        _918 = _786;
-                                        _919 = _789;
+                                        _930 = _798;
+                                        _931 = _801;
                                     }
-                                    highp vec4 _924 = clamp((_919 / vec4(_918)) * ClipOptions.effect[3].w, vec4(0.0), vec4(1.0));
-                                    highp vec4 _931;
+                                    highp vec4 _936 = clamp((_931 / vec4(_930)) * ClipOptions.effect[3].w, vec4(0.0), vec4(1.0));
+                                    highp vec4 _943;
                                     if (ClipOptions.effect[3].x > 0.0)
                                     {
-                                        _931 = _924.wwww;
+                                        _943 = _936.wwww;
                                     }
                                     else
                                     {
-                                        _931 = _924;
+                                        _943 = _936;
                                     }
-                                    _1109 = _931;
+                                    _1141 = _943;
                                     break;
                                 }
-                                highp vec4 _964;
+                                highp vec4 _976;
                                 do
                                 {
-                                    bool _941;
+                                    bool _953;
                                     if (!any(lessThan(blit_varying_0, vec2(0.0))))
                                     {
-                                        _941 = any(greaterThan(blit_varying_0, vec2(1.0)));
+                                        _953 = any(greaterThan(blit_varying_0, vec2(1.0)));
                                     }
                                     else
                                     {
-                                        _941 = true;
+                                        _953 = true;
                                     }
-                                    if (_941)
+                                    if (_953)
                                     {
-                                        _964 = vec4(0.0);
+                                        _976 = vec4(0.0);
                                         break;
                                     }
-                                    highp vec2 _944 = vec2(0.5) / ClipOptions.effect[1].xy;
-                                    highp vec2 _949 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(blit_varying_0, _944, vec2(1.0) - _944));
-                                    highp vec4 _963;
+                                    highp vec2 _956 = vec2(0.5) / ClipOptions.effect[1].xy;
+                                    highp vec2 _961 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(blit_varying_0, _956, vec2(1.0) - _956));
+                                    highp vec4 _975;
                                     switch (blit_varying_2)
                                     {
                                         case 0u:
                                         {
-                                            _963 = textureLod(texture0, _949, 0.0);
+                                            _975 = textureLod(texture0, _961, 0.0);
                                             break;
                                         }
                                         case 1u:
                                         {
-                                            _963 = textureLod(texture1, _949, 0.0);
+                                            _975 = textureLod(texture1, _961, 0.0);
                                             break;
                                         }
                                         case 2u:
                                         {
-                                            _963 = textureLod(texture2, _949, 0.0);
+                                            _975 = textureLod(texture2, _961, 0.0);
                                             break;
                                         }
                                         default:
                                         {
-                                            _963 = textureLod(texture3, _949, 0.0);
+                                            _975 = textureLod(texture3, _961, 0.0);
                                             break;
                                         }
                                     }
-                                    _964 = _963;
+                                    _976 = _975;
                                     break;
                                 } while(false);
-                                highp vec2 _966 = floor(blit_varying_0 * ClipOptions.effect[1].xy);
-                                highp vec2 _967 = ClipOptions.effect[1].xy - vec2(1.0);
-                                bvec2 _1933 = isnan(_966);
-                                bvec2 _1934 = isnan(_967);
-                                highp vec2 _1935 = min(_966, _967);
-                                highp vec2 _1936 = vec2(_1933.x ? _967.x : _1935.x, _1933.y ? _967.y : _1935.y);
-                                highp vec2 _968 = vec2(_1934.x ? _966.x : _1936.x, _1934.y ? _966.y : _1936.y);
-                                if (_189 == 10u)
+                                highp vec2 _978 = floor(blit_varying_0 * ClipOptions.effect[1].xy);
+                                highp vec2 _979 = ClipOptions.effect[1].xy - vec2(1.0);
+                                bvec2 _1965 = isnan(_978);
+                                bvec2 _1966 = isnan(_979);
+                                highp vec2 _1967 = min(_978, _979);
+                                highp vec2 _1968 = vec2(_1965.x ? _979.x : _1967.x, _1965.y ? _979.y : _1967.y);
+                                highp vec2 _980 = vec2(_1966.x ? _978.x : _1968.x, _1966.y ? _978.y : _1968.y);
+                                if (_201 == 10u)
                                 {
-                                    uint _985 = ((uint(_968.x) * 2376512323u) ^ (uint(_968.y) * 3625334849u)) ^ ((uint(ClipOptions.effect[2].w) << 16u) | uint(ClipOptions.effect[2].z));
-                                    uint _988 = (_985 ^ (_985 >> 16u)) * 2146121005u;
-                                    uint _991 = (_988 ^ (_988 >> 15u)) * 2221713035u;
-                                    highp float _996 = float((_991 ^ (_991 >> 16u)) >> 8u) * 5.9604644775390625e-08;
-                                    if (_996 < ClipOptions.effect[2].x)
+                                    uint _997 = ((uint(_980.x) * 2376512323u) ^ (uint(_980.y) * 3625334849u)) ^ ((uint(ClipOptions.effect[2].w) << 16u) | uint(ClipOptions.effect[2].z));
+                                    uint _1000 = (_997 ^ (_997 >> 16u)) * 2146121005u;
+                                    uint _1003 = (_1000 ^ (_1000 >> 15u)) * 2221713035u;
+                                    highp float _1008 = float((_1003 ^ (_1003 >> 16u)) >> 8u) * 5.9604644775390625e-08;
+                                    if (_1008 < ClipOptions.effect[2].x)
                                     {
-                                        _1109 = vec4(0.0);
+                                        _1141 = vec4(0.0);
                                         break;
                                     }
-                                    bool _1006;
+                                    bool _1018;
                                     if (ClipOptions.effect[2].y > 0.0)
                                     {
-                                        _1006 = ClipOptions.effect[2].x > 0.0;
+                                        _1018 = ClipOptions.effect[2].x > 0.0;
                                     }
                                     else
                                     {
-                                        _1006 = false;
+                                        _1018 = false;
                                     }
-                                    highp float _1014;
-                                    if (_1006)
+                                    highp float _1026;
+                                    if (_1018)
                                     {
-                                        _1014 = clamp(1.0 - ((_996 - ClipOptions.effect[2].x) / ClipOptions.effect[2].y), 0.0, 1.0);
+                                        _1026 = clamp(1.0 - ((_1008 - ClipOptions.effect[2].x) / ClipOptions.effect[2].y), 0.0, 1.0);
                                     }
                                     else
                                     {
-                                        _1014 = 0.0;
+                                        _1026 = 0.0;
                                     }
-                                    _1109 = vec4(mix(_964.xyz, ClipOptions.effect[3].xyz * _964.w, vec3(_1014 * ClipOptions.effect[3].w)), _964.w);
+                                    _1141 = vec4(mix(_976.xyz, ClipOptions.effect[3].xyz * _976.w, vec3(_1026 * ClipOptions.effect[3].w)), _976.w);
                                     break;
                                 }
-                                if (_189 == 11u)
+                                if (_201 == 11u)
                                 {
-                                    _1109 = vec4(floor((clamp((_964.xyz / vec3(isnan(9.9999999747524270787835121154785e-07) ? _964.w : (isnan(_964.w) ? 9.9999999747524270787835121154785e-07 : max(_964.w, 9.9999999747524270787835121154785e-07)))) + vec3(((((_122[(uint(_968.x) & 3u) + (4u * (uint(_968.y) & 3u))] + 0.5) * 0.0625) - 0.5) * ClipOptions.effect[2].y) / ClipOptions.effect[2].x), vec3(0.0), vec3(1.0)) * ClipOptions.effect[2].x) + vec3(0.5)) * (_964.w / ClipOptions.effect[2].x), _964.w);
+                                    _1141 = vec4(floor((clamp((_976.xyz / vec3(isnan(9.9999999747524270787835121154785e-07) ? _976.w : (isnan(_976.w) ? 9.9999999747524270787835121154785e-07 : max(_976.w, 9.9999999747524270787835121154785e-07)))) + vec3(((((_134[(uint(_980.x) & 3u) + (4u * (uint(_980.y) & 3u))] + 0.5) * 0.0625) - 0.5) * ClipOptions.effect[2].y) / ClipOptions.effect[2].x), vec3(0.0), vec3(1.0)) * ClipOptions.effect[2].x) + vec3(0.5)) * (_976.w / ClipOptions.effect[2].x), _976.w);
                                     break;
                                 }
-                                highp vec3 _1075 = ((((_964.xyz / vec3(isnan(9.9999999747524270787835121154785e-07) ? _964.w : (isnan(_964.w) ? 9.9999999747524270787835121154785e-07 : max(_964.w, 9.9999999747524270787835121154785e-07)))) * ClipOptions.effect[2].x) - vec3(0.5)) * ClipOptions.effect[2].y) + vec3(0.5);
-                                highp vec3 _1080 = mix(vec3(dot(_1075, vec3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875))), _1075, vec3(ClipOptions.effect[2].z));
-                                highp float _1100 = _964.w * ClipOptions.effect[3].w;
-                                _1109 = vec4((clamp(((_1080 * ClipOptions.effect[2].w) + ((_1080.zxy - _1080.yzx) * (ClipOptions.effect[4].x * 0.57735025882720947265625))) + vec3((1.0 - ClipOptions.effect[2].w) * (((_1080.x + _1080.y) + _1080.z) * 0.3333333432674407958984375)), vec3(0.0), vec3(1.0)) * ClipOptions.effect[3].xyz) * _1100, _1100);
+                                highp vec3 _1086 = ((((_976.xyz / vec3(isnan(9.9999999747524270787835121154785e-07) ? _976.w : (isnan(_976.w) ? 9.9999999747524270787835121154785e-07 : max(_976.w, 9.9999999747524270787835121154785e-07)))) * ClipOptions.effect[2].x) - vec3(0.5)) * ClipOptions.effect[2].y) + vec3(0.5);
+                                highp vec3 _1091 = mix(vec3(dot(_1086, vec3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875))), _1086, vec3(ClipOptions.effect[2].z));
+                                highp vec3 _1110 = ((_1091 * ClipOptions.effect[2].w) + ((_1091.zxy - _1091.yzx) * (ClipOptions.effect[4].x * 0.57735025882720947265625))) + vec3((1.0 - ClipOptions.effect[2].w) * (((_1091.x + _1091.y) + _1091.z) * 0.3333333432674407958984375));
+                                highp vec3 _1121;
+                                if (ClipOptions.effect[4].y > 0.0)
+                                {
+                                    _1121 = mix(_1110, vec3(dot(_1110, vec3(0.39300000667572021484375, 0.768999993801116943359375, 0.18899999558925628662109375)), dot(_1110, vec3(0.3490000069141387939453125, 0.68599998950958251953125, 0.16799999773502349853515625)), dot(_1110, vec3(0.272000014781951904296875, 0.533999979496002197265625, 0.13099999725818634033203125))), vec3(ClipOptions.effect[4].y));
+                                }
+                                else
+                                {
+                                    _1121 = _1110;
+                                }
+                                highp vec3 _1126 = _1121;
+                                _1126.x = _1121.x * (1.0 + ClipOptions.effect[4].z);
+                                _1126.z = _1121.z * (1.0 - ClipOptions.effect[4].z);
+                                highp float _1132 = _976.w * ClipOptions.effect[3].w;
+                                _1141 = vec4((clamp(_1126, vec3(0.0), vec3(1.0)) * ClipOptions.effect[3].xyz) * _1132, _1132);
                                 break;
                             } while(false);
-                            _1517 = _1109;
+                            _1549 = _1141;
                             break;
                         }
-                        if (_189 == 8u)
+                        if (_201 == 8u)
                         {
-                            _1517 = mix(ClipOptions.effect[3], ClipOptions.effect[4], vec4(clamp(dot(blit_varying_0 - ClipOptions.effect[2].xy, ClipOptions.effect[2].zw) / dot(ClipOptions.effect[2].zw, ClipOptions.effect[2].zw), 0.0, 1.0)));
+                            _1549 = mix(ClipOptions.effect[3], ClipOptions.effect[4], vec4(clamp(dot(blit_varying_0 - ClipOptions.effect[2].xy, ClipOptions.effect[2].zw) / dot(ClipOptions.effect[2].zw, ClipOptions.effect[2].zw), 0.0, 1.0)));
                             break;
                         }
-                        bool _1128 = _189 == 7u;
-                        bool _1135;
-                        if (_1128)
+                        bool _1160 = _201 == 7u;
+                        bool _1167;
+                        if (_1160)
                         {
-                            _1135 = blit_varying_0.y <= ClipOptions.effect[2].w;
+                            _1167 = blit_varying_0.y <= ClipOptions.effect[2].w;
                         }
                         else
                         {
-                            _1135 = false;
+                            _1167 = false;
                         }
-                        if (_1135)
+                        if (_1167)
                         {
-                            _1517 = vec4(0.0);
+                            _1549 = vec4(0.0);
                             break;
                         }
-                        highp vec2 _1366;
-                        if (_189 == 6u)
+                        highp vec2 _1398;
+                        if (_201 == 6u)
                         {
-                            highp vec2 _1328 = vec2(0.5) / ClipOptions.effect[1].zw;
-                            highp vec2 _1333 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(blit_varying_0, _1328, vec2(1.0) - _1328));
-                            highp vec4 _1347;
+                            highp vec2 _1360 = vec2(0.5) / ClipOptions.effect[1].zw;
+                            highp vec2 _1365 = mix(ClipOptions.effect[5].xy, ClipOptions.effect[5].zw, clamp(blit_varying_0, _1360, vec2(1.0) - _1360));
+                            highp vec4 _1379;
                             switch (uint(ClipOptions.effect[6].x))
                             {
                                 case 0u:
                                 {
-                                    _1347 = textureLod(texture0, _1333, 0.0);
+                                    _1379 = textureLod(texture0, _1365, 0.0);
                                     break;
                                 }
                                 case 1u:
                                 {
-                                    _1347 = textureLod(texture1, _1333, 0.0);
+                                    _1379 = textureLod(texture1, _1365, 0.0);
                                     break;
                                 }
                                 case 2u:
                                 {
-                                    _1347 = textureLod(texture2, _1333, 0.0);
+                                    _1379 = textureLod(texture2, _1365, 0.0);
                                     break;
                                 }
                                 default:
                                 {
-                                    _1347 = textureLod(texture3, _1333, 0.0);
+                                    _1379 = textureLod(texture3, _1365, 0.0);
                                     break;
                                 }
                             }
-                            highp vec2 _1359;
-                            if (_1347.w > 0.0)
+                            highp vec2 _1391;
+                            if (_1379.w > 0.0)
                             {
-                                _1359 = (((_1347.xy * 2.0) / vec2(_1347.w)) - vec2(1.0)) * _1347.w;
+                                _1391 = (((_1379.xy * 2.0) / vec2(_1379.w)) - vec2(1.0)) * _1379.w;
                             }
                             else
                             {
-                                _1359 = vec2(0.0);
+                                _1391 = vec2(0.0);
                             }
-                            _1366 = blit_varying_0 + ((_1359 * ClipOptions.effect[2].xy) / ClipOptions.effect[1].xy);
+                            _1398 = blit_varying_0 + ((_1391 * ClipOptions.effect[2].xy) / ClipOptions.effect[1].xy);
                         }
                         else
                         {
-                            highp vec2 _1321;
-                            switch (_189)
+                            highp vec2 _1353;
+                            switch (_201)
                             {
                                 case 2u:
                                 {
-                                    _1321 = ((blit_varying_0 * ClipOptions.effect[0].zw) / (ClipOptions.effect[1].xy * ClipOptions.effect[2].xy)) + (ClipOptions.effect[2].zw / ClipOptions.effect[1].xy);
+                                    _1353 = ((blit_varying_0 * ClipOptions.effect[0].zw) / (ClipOptions.effect[1].xy * ClipOptions.effect[2].xy)) + (ClipOptions.effect[2].zw / ClipOptions.effect[1].xy);
                                     break;
                                 }
                                 case 3u:
                                 {
-                                    highp float _1272;
+                                    highp float _1304;
                                     do
                                     {
-                                        highp float _1240 = ClipOptions.effect[2].x + ClipOptions.effect[2].z;
-                                        highp float _1246;
-                                        if (_1240 > ClipOptions.effect[0].z)
+                                        highp float _1272 = ClipOptions.effect[2].x + ClipOptions.effect[2].z;
+                                        highp float _1278;
+                                        if (_1272 > ClipOptions.effect[0].z)
                                         {
-                                            _1246 = ClipOptions.effect[0].z / _1240;
+                                            _1278 = ClipOptions.effect[0].z / _1272;
                                         }
                                         else
                                         {
-                                            _1246 = 1.0;
+                                            _1278 = 1.0;
                                         }
-                                        highp float _1247 = ClipOptions.effect[2].x * _1246;
-                                        highp float _1248 = ClipOptions.effect[2].z * _1246;
-                                        highp float _1249 = blit_varying_0.x * ClipOptions.effect[0].z;
-                                        if (_1249 < _1247)
+                                        highp float _1279 = ClipOptions.effect[2].x * _1278;
+                                        highp float _1280 = ClipOptions.effect[2].z * _1278;
+                                        highp float _1281 = blit_varying_0.x * ClipOptions.effect[0].z;
+                                        if (_1281 < _1279)
                                         {
-                                            _1272 = (_1249 / _1246) / ClipOptions.effect[1].x;
+                                            _1304 = (_1281 / _1278) / ClipOptions.effect[1].x;
                                             break;
                                         }
-                                        if (_1249 >= (ClipOptions.effect[0].z - _1248))
+                                        if (_1281 >= (ClipOptions.effect[0].z - _1280))
                                         {
-                                            _1272 = (ClipOptions.effect[1].x - ((ClipOptions.effect[0].z - _1249) / _1246)) / ClipOptions.effect[1].x;
+                                            _1304 = (ClipOptions.effect[1].x - ((ClipOptions.effect[0].z - _1281) / _1278)) / ClipOptions.effect[1].x;
                                             break;
                                         }
-                                        highp float _1264 = (ClipOptions.effect[0].z - _1247) - _1248;
-                                        _1272 = (ClipOptions.effect[2].x + (((_1249 - _1247) * (ClipOptions.effect[1].x - _1240)) / (isnan(9.9999999747524270787835121154785e-07) ? _1264 : (isnan(_1264) ? 9.9999999747524270787835121154785e-07 : max(_1264, 9.9999999747524270787835121154785e-07))))) / ClipOptions.effect[1].x;
+                                        highp float _1296 = (ClipOptions.effect[0].z - _1279) - _1280;
+                                        _1304 = (ClipOptions.effect[2].x + (((_1281 - _1279) * (ClipOptions.effect[1].x - _1272)) / (isnan(9.9999999747524270787835121154785e-07) ? _1296 : (isnan(_1296) ? 9.9999999747524270787835121154785e-07 : max(_1296, 9.9999999747524270787835121154785e-07))))) / ClipOptions.effect[1].x;
                                         break;
                                     } while(false);
-                                    highp float _1312;
+                                    highp float _1344;
                                     do
                                     {
-                                        highp float _1280 = ClipOptions.effect[2].y + ClipOptions.effect[2].w;
-                                        highp float _1286;
-                                        if (_1280 > ClipOptions.effect[0].w)
+                                        highp float _1312 = ClipOptions.effect[2].y + ClipOptions.effect[2].w;
+                                        highp float _1318;
+                                        if (_1312 > ClipOptions.effect[0].w)
                                         {
-                                            _1286 = ClipOptions.effect[0].w / _1280;
+                                            _1318 = ClipOptions.effect[0].w / _1312;
                                         }
                                         else
                                         {
-                                            _1286 = 1.0;
+                                            _1318 = 1.0;
                                         }
-                                        highp float _1287 = ClipOptions.effect[2].y * _1286;
-                                        highp float _1288 = ClipOptions.effect[2].w * _1286;
-                                        highp float _1289 = blit_varying_0.y * ClipOptions.effect[0].w;
-                                        if (_1289 < _1287)
+                                        highp float _1319 = ClipOptions.effect[2].y * _1318;
+                                        highp float _1320 = ClipOptions.effect[2].w * _1318;
+                                        highp float _1321 = blit_varying_0.y * ClipOptions.effect[0].w;
+                                        if (_1321 < _1319)
                                         {
-                                            _1312 = (_1289 / _1286) / ClipOptions.effect[1].y;
+                                            _1344 = (_1321 / _1318) / ClipOptions.effect[1].y;
                                             break;
                                         }
-                                        if (_1289 >= (ClipOptions.effect[0].w - _1288))
+                                        if (_1321 >= (ClipOptions.effect[0].w - _1320))
                                         {
-                                            _1312 = (ClipOptions.effect[1].y - ((ClipOptions.effect[0].w - _1289) / _1286)) / ClipOptions.effect[1].y;
+                                            _1344 = (ClipOptions.effect[1].y - ((ClipOptions.effect[0].w - _1321) / _1318)) / ClipOptions.effect[1].y;
                                             break;
                                         }
-                                        highp float _1304 = (ClipOptions.effect[0].w - _1287) - _1288;
-                                        _1312 = (ClipOptions.effect[2].y + (((_1289 - _1287) * (ClipOptions.effect[1].y - _1280)) / (isnan(9.9999999747524270787835121154785e-07) ? _1304 : (isnan(_1304) ? 9.9999999747524270787835121154785e-07 : max(_1304, 9.9999999747524270787835121154785e-07))))) / ClipOptions.effect[1].y;
+                                        highp float _1336 = (ClipOptions.effect[0].w - _1319) - _1320;
+                                        _1344 = (ClipOptions.effect[2].y + (((_1321 - _1319) * (ClipOptions.effect[1].y - _1312)) / (isnan(9.9999999747524270787835121154785e-07) ? _1336 : (isnan(_1336) ? 9.9999999747524270787835121154785e-07 : max(_1336, 9.9999999747524270787835121154785e-07))))) / ClipOptions.effect[1].y;
                                         break;
                                     } while(false);
-                                    _1321 = vec2(_1272, _1312);
+                                    _1353 = vec2(_1304, _1344);
                                     break;
                                 }
                                 case 4u:
                                 {
-                                    _1321 = blit_varying_0 - ((ClipOptions.effect[2].xy / ClipOptions.effect[1].xy) * sin((((blit_varying_0.yx * ClipOptions.effect[0].wz) / vec2(ClipOptions.effect[2].z)) + vec2(ClipOptions.effect[2].w)) * 6.283185482025146484375));
+                                    _1353 = blit_varying_0 - ((ClipOptions.effect[2].xy / ClipOptions.effect[1].xy) * sin((((blit_varying_0.yx * ClipOptions.effect[0].wz) / vec2(ClipOptions.effect[2].z)) + vec2(ClipOptions.effect[2].w)) * 6.283185482025146484375));
                                     break;
                                 }
                                 case 5u:
                                 {
-                                    highp vec2 _1211 = (blit_varying_0 - vec2(0.5)) * 2.0;
-                                    _1321 = blit_varying_0 + (((_1211 * 0.5) * dot(_1211, _1211)) * ClipOptions.effect[2].xy);
+                                    highp vec2 _1243 = (blit_varying_0 - vec2(0.5)) * 2.0;
+                                    _1353 = blit_varying_0 + (((_1243 * 0.5) * dot(_1243, _1243)) * ClipOptions.effect[2].xy);
                                     break;
                                 }
                                 case 7u:
                                 {
-                                    highp float _1191 = (blit_varying_0.y - ClipOptions.effect[2].w) * ClipOptions.effect[0].w;
-                                    highp float _1198 = ((blit_varying_0.x - 0.5) * ClipOptions.effect[0].z) / ClipOptions.effect[3].x;
-                                    _1321 = (ClipOptions.effect[2].xy + (vec2((_1198 * ClipOptions.effect[3].y) - ClipOptions.effect[3].z, (_1198 * ClipOptions.effect[3].z) + ClipOptions.effect[3].y) * ((ClipOptions.effect[2].z * ClipOptions.effect[3].x) / (isnan(9.9999999747524270787835121154785e-07) ? _1191 : (isnan(_1191) ? 9.9999999747524270787835121154785e-07 : max(_1191, 9.9999999747524270787835121154785e-07)))))) / ClipOptions.effect[1].xy;
+                                    highp float _1223 = (blit_varying_0.y - ClipOptions.effect[2].w) * ClipOptions.effect[0].w;
+                                    highp float _1230 = ((blit_varying_0.x - 0.5) * ClipOptions.effect[0].z) / ClipOptions.effect[3].x;
+                                    _1353 = (ClipOptions.effect[2].xy + (vec2((_1230 * ClipOptions.effect[3].y) - ClipOptions.effect[3].z, (_1230 * ClipOptions.effect[3].z) + ClipOptions.effect[3].y) * ((ClipOptions.effect[2].z * ClipOptions.effect[3].x) / (isnan(9.9999999747524270787835121154785e-07) ? _1223 : (isnan(_1223) ? 9.9999999747524270787835121154785e-07 : max(_1223, 9.9999999747524270787835121154785e-07)))))) / ClipOptions.effect[1].xy;
                                     break;
                                 }
                                 case 17u:
                                 {
-                                    highp vec2 _1158 = (blit_varying_0 * ClipOptions.effect[0].zw) - ClipOptions.effect[2].xy;
-                                    highp float _1159 = length(_1158);
-                                    highp float _1161 = _1159 - ClipOptions.effect[2].z;
-                                    highp float _1162 = abs(_1161);
-                                    if (_1162 >= ClipOptions.effect[3].y)
+                                    highp vec2 _1190 = (blit_varying_0 * ClipOptions.effect[0].zw) - ClipOptions.effect[2].xy;
+                                    highp float _1191 = length(_1190);
+                                    highp float _1193 = _1191 - ClipOptions.effect[2].z;
+                                    highp float _1194 = abs(_1193);
+                                    if (_1194 >= ClipOptions.effect[3].y)
                                     {
-                                        _1321 = blit_varying_0;
+                                        _1353 = blit_varying_0;
                                         break;
                                     }
-                                    highp float _1176 = 0.25 * ClipOptions.effect[3].x;
-                                    _1321 = clamp(blit_varying_0 - (((_1158 / vec2(isnan(_1176) ? _1159 : (isnan(_1159) ? _1176 : max(_1159, _1176)))) * ((ClipOptions.effect[2].w * (1.0 - smoothstep(0.0, ClipOptions.effect[3].y, _1162))) * sin(6.283185482025146484375 * (_1161 / ClipOptions.effect[3].x)))) / ClipOptions.effect[0].zw), vec2(0.0), vec2(1.0));
+                                    highp float _1208 = 0.25 * ClipOptions.effect[3].x;
+                                    _1353 = clamp(blit_varying_0 - (((_1190 / vec2(isnan(_1208) ? _1191 : (isnan(_1191) ? _1208 : max(_1191, _1208)))) * ((ClipOptions.effect[2].w * (1.0 - smoothstep(0.0, ClipOptions.effect[3].y, _1194))) * sin(6.283185482025146484375 * (_1193 / ClipOptions.effect[3].x)))) / ClipOptions.effect[0].zw), vec2(0.0), vec2(1.0));
                                     break;
                                 }
                                 default:
                                 {
-                                    _1321 = blit_varying_0;
+                                    _1353 = blit_varying_0;
                                     break;
                                 }
                             }
-                            _1366 = _1321;
+                            _1398 = _1353;
                         }
-                        if ((!(_189 == 2u)) ? _1128 : true)
+                        if ((!(_201 == 2u)) ? _1160 : true)
                         {
-                            highp vec4 _1486;
+                            highp vec4 _1518;
                             do
                             {
-                                highp vec2 _1375 = fract(_1366) * ClipOptions.effect[1].xy;
+                                highp vec2 _1407 = fract(_1398) * ClipOptions.effect[1].xy;
                                 if (ClipOptions.effect[0].y == 0.0)
                                 {
-                                    highp vec2 _1387 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((floor(_1375) + vec2(0.5)) / ClipOptions.effect[1].xy));
-                                    highp vec4 _1401;
+                                    highp vec2 _1419 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((floor(_1407) + vec2(0.5)) / ClipOptions.effect[1].xy));
+                                    highp vec4 _1433;
                                     switch (blit_varying_2)
                                     {
                                         case 0u:
                                         {
-                                            _1401 = textureLod(texture0, _1387, 0.0);
+                                            _1433 = textureLod(texture0, _1419, 0.0);
                                             break;
                                         }
                                         case 1u:
                                         {
-                                            _1401 = textureLod(texture1, _1387, 0.0);
+                                            _1433 = textureLod(texture1, _1419, 0.0);
                                             break;
                                         }
                                         case 2u:
                                         {
-                                            _1401 = textureLod(texture2, _1387, 0.0);
+                                            _1433 = textureLod(texture2, _1419, 0.0);
                                             break;
                                         }
                                         default:
                                         {
-                                            _1401 = textureLod(texture3, _1387, 0.0);
+                                            _1433 = textureLod(texture3, _1419, 0.0);
                                             break;
                                         }
                                     }
-                                    _1486 = _1401;
+                                    _1518 = _1433;
                                     break;
                                 }
-                                highp vec2 _1402 = _1375 - vec2(0.5);
-                                highp vec2 _1403 = floor(_1402);
-                                highp vec2 _1404 = fract(_1402);
-                                highp vec2 _1410 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((_1403 + vec2(0.5)) / ClipOptions.effect[1].xy));
-                                highp vec4 _1424;
+                                highp vec2 _1434 = _1407 - vec2(0.5);
+                                highp vec2 _1435 = floor(_1434);
+                                highp vec2 _1436 = fract(_1434);
+                                highp vec2 _1442 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((_1435 + vec2(0.5)) / ClipOptions.effect[1].xy));
+                                highp vec4 _1456;
                                 switch (blit_varying_2)
                                 {
                                     case 0u:
                                     {
-                                        _1424 = textureLod(texture0, _1410, 0.0);
+                                        _1456 = textureLod(texture0, _1442, 0.0);
                                         break;
                                     }
                                     case 1u:
                                     {
-                                        _1424 = textureLod(texture1, _1410, 0.0);
+                                        _1456 = textureLod(texture1, _1442, 0.0);
                                         break;
                                     }
                                     case 2u:
                                     {
-                                        _1424 = textureLod(texture2, _1410, 0.0);
+                                        _1456 = textureLod(texture2, _1442, 0.0);
                                         break;
                                     }
                                     default:
                                     {
-                                        _1424 = textureLod(texture3, _1410, 0.0);
+                                        _1456 = textureLod(texture3, _1442, 0.0);
                                         break;
                                     }
                                 }
-                                highp vec2 _1428 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((_1403 + vec2(1.5, 0.5)) / ClipOptions.effect[1].xy));
-                                highp vec4 _1442;
+                                highp vec2 _1460 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((_1435 + vec2(1.5, 0.5)) / ClipOptions.effect[1].xy));
+                                highp vec4 _1474;
                                 switch (blit_varying_2)
                                 {
                                     case 0u:
                                     {
-                                        _1442 = textureLod(texture0, _1428, 0.0);
+                                        _1474 = textureLod(texture0, _1460, 0.0);
                                         break;
                                     }
                                     case 1u:
                                     {
-                                        _1442 = textureLod(texture1, _1428, 0.0);
+                                        _1474 = textureLod(texture1, _1460, 0.0);
                                         break;
                                     }
                                     case 2u:
                                     {
-                                        _1442 = textureLod(texture2, _1428, 0.0);
+                                        _1474 = textureLod(texture2, _1460, 0.0);
                                         break;
                                     }
                                     default:
                                     {
-                                        _1442 = textureLod(texture3, _1428, 0.0);
+                                        _1474 = textureLod(texture3, _1460, 0.0);
                                         break;
                                     }
                                 }
-                                highp vec2 _1446 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((_1403 + vec2(0.5, 1.5)) / ClipOptions.effect[1].xy));
-                                highp vec4 _1460;
+                                highp vec2 _1478 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((_1435 + vec2(0.5, 1.5)) / ClipOptions.effect[1].xy));
+                                highp vec4 _1492;
                                 switch (blit_varying_2)
                                 {
                                     case 0u:
                                     {
-                                        _1460 = textureLod(texture0, _1446, 0.0);
+                                        _1492 = textureLod(texture0, _1478, 0.0);
                                         break;
                                     }
                                     case 1u:
                                     {
-                                        _1460 = textureLod(texture1, _1446, 0.0);
+                                        _1492 = textureLod(texture1, _1478, 0.0);
                                         break;
                                     }
                                     case 2u:
                                     {
-                                        _1460 = textureLod(texture2, _1446, 0.0);
+                                        _1492 = textureLod(texture2, _1478, 0.0);
                                         break;
                                     }
                                     default:
                                     {
-                                        _1460 = textureLod(texture3, _1446, 0.0);
+                                        _1492 = textureLod(texture3, _1478, 0.0);
                                         break;
                                     }
                                 }
-                                highp vec2 _1464 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((_1403 + vec2(1.5)) / ClipOptions.effect[1].xy));
-                                highp vec4 _1478;
+                                highp vec2 _1496 = mix(blit_varying_3.xy, blit_varying_3.zw, fract((_1435 + vec2(1.5)) / ClipOptions.effect[1].xy));
+                                highp vec4 _1510;
                                 switch (blit_varying_2)
                                 {
                                     case 0u:
                                     {
-                                        _1478 = textureLod(texture0, _1464, 0.0);
+                                        _1510 = textureLod(texture0, _1496, 0.0);
                                         break;
                                     }
                                     case 1u:
                                     {
-                                        _1478 = textureLod(texture1, _1464, 0.0);
+                                        _1510 = textureLod(texture1, _1496, 0.0);
                                         break;
                                     }
                                     case 2u:
                                     {
-                                        _1478 = textureLod(texture2, _1464, 0.0);
+                                        _1510 = textureLod(texture2, _1496, 0.0);
                                         break;
                                     }
                                     default:
                                     {
-                                        _1478 = textureLod(texture3, _1464, 0.0);
+                                        _1510 = textureLod(texture3, _1496, 0.0);
                                         break;
                                     }
                                 }
-                                highp vec4 _1480 = vec4(_1404.x);
-                                _1486 = mix(mix(_1424, _1442, _1480), mix(_1460, _1478, _1480), vec4(_1404.y));
+                                highp vec4 _1512 = vec4(_1436.x);
+                                _1518 = mix(mix(_1456, _1474, _1512), mix(_1492, _1510, _1512), vec4(_1436.y));
                                 break;
                             } while(false);
-                            _1517 = _1486;
+                            _1549 = _1518;
                             break;
                         }
-                        bool _1494;
-                        if (!any(lessThan(_1366, vec2(0.0))))
+                        bool _1526;
+                        if (!any(lessThan(_1398, vec2(0.0))))
                         {
-                            _1494 = any(greaterThan(_1366, vec2(1.0)));
+                            _1526 = any(greaterThan(_1398, vec2(1.0)));
                         }
                         else
                         {
-                            _1494 = true;
+                            _1526 = true;
                         }
-                        if (_1494)
+                        if (_1526)
                         {
-                            _1517 = vec4(0.0);
+                            _1549 = vec4(0.0);
                             break;
                         }
-                        highp vec2 _1497 = vec2(0.5) / ClipOptions.effect[1].xy;
-                        highp vec2 _1502 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_1366, _1497, vec2(1.0) - _1497));
-                        highp vec4 _1516;
+                        highp vec2 _1529 = vec2(0.5) / ClipOptions.effect[1].xy;
+                        highp vec2 _1534 = mix(blit_varying_3.xy, blit_varying_3.zw, clamp(_1398, _1529, vec2(1.0) - _1529));
+                        highp vec4 _1548;
                         switch (blit_varying_2)
                         {
                             case 0u:
                             {
-                                _1516 = textureLod(texture0, _1502, 0.0);
+                                _1548 = textureLod(texture0, _1534, 0.0);
                                 break;
                             }
                             case 1u:
                             {
-                                _1516 = textureLod(texture1, _1502, 0.0);
+                                _1548 = textureLod(texture1, _1534, 0.0);
                                 break;
                             }
                             case 2u:
                             {
-                                _1516 = textureLod(texture2, _1502, 0.0);
+                                _1548 = textureLod(texture2, _1534, 0.0);
                                 break;
                             }
                             default:
                             {
-                                _1516 = textureLod(texture3, _1502, 0.0);
+                                _1548 = textureLod(texture3, _1534, 0.0);
                                 break;
                             }
                         }
-                        _1517 = _1516;
+                        _1549 = _1548;
                         break;
                     } while(false);
-                    _1518 = _1517;
+                    _1550 = _1549;
                 }
                 else
                 {
-                    highp vec2 _172 = clamp(blit_varying_0, blit_varying_3.xy, blit_varying_3.zw);
-                    highp vec4 _186;
+                    highp vec2 _184 = clamp(blit_varying_0, blit_varying_3.xy, blit_varying_3.zw);
+                    highp vec4 _198;
                     switch (blit_varying_2 & 3u)
                     {
                         case 0u:
                         {
-                            _186 = textureLod(texture0, _172, 0.0);
+                            _198 = textureLod(texture0, _184, 0.0);
                             break;
                         }
                         case 1u:
                         {
-                            _186 = textureLod(texture1, _172, 0.0);
+                            _198 = textureLod(texture1, _184, 0.0);
                             break;
                         }
                         case 2u:
                         {
-                            _186 = textureLod(texture2, _172, 0.0);
+                            _198 = textureLod(texture2, _184, 0.0);
                             break;
                         }
                         default:
                         {
-                            _186 = textureLod(texture3, _172, 0.0);
+                            _198 = textureLod(texture3, _184, 0.0);
                             break;
                         }
                     }
-                    _1518 = _186;
+                    _1550 = _198;
                 }
-                _1565 = _1518;
+                _1597 = _1550;
             }
-            highp vec4 _1630;
+            highp vec4 _1662;
             if ((blit_varying_2 & 16u) != 0u)
             {
-                highp vec4 _1629;
+                highp vec4 _1661;
                 do
                 {
                     if ((blit_varying_2 & 128u) != 0u)
                     {
-                        _1629 = vec4(0.501960813999176025390625, 0.501960813999176025390625, 1.0, 1.0) * _1565.w;
+                        _1661 = vec4(0.501960813999176025390625, 0.501960813999176025390625, 1.0, 1.0) * _1597.w;
                         break;
                     }
-                    highp vec3 _1583 = (_1565.xyz * 255.0) - vec3(128.0 * _1565.w);
-                    highp vec3 _1590;
-                    if (dot(_1583, _1583) < 0.25)
+                    highp vec3 _1615 = (_1597.xyz * 255.0) - vec3(128.0 * _1597.w);
+                    highp vec3 _1622;
+                    if (dot(_1615, _1615) < 0.25)
                     {
-                        _1590 = vec3(0.0, 0.0, 1.0);
+                        _1622 = vec3(0.0, 0.0, 1.0);
                     }
                     else
                     {
-                        _1590 = normalize(_1583);
+                        _1622 = normalize(_1615);
                     }
-                    highp vec3 _1598;
+                    highp vec3 _1630;
                     if ((blit_varying_2 & 4u) != 0u)
                     {
-                        highp vec3 _1597 = _1590;
-                        _1597.x = -_1590.x;
-                        _1598 = _1597;
+                        highp vec3 _1629 = _1622;
+                        _1629.x = -_1622.x;
+                        _1630 = _1629;
                     }
                     else
                     {
-                        _1598 = _1590;
+                        _1630 = _1622;
                     }
-                    highp vec3 _1606;
+                    highp vec3 _1638;
                     if ((blit_varying_2 & 8u) != 0u)
                     {
-                        highp vec3 _1605 = _1598;
-                        _1605.y = -_1598.y;
-                        _1606 = _1605;
+                        highp vec3 _1637 = _1630;
+                        _1637.y = -_1630.y;
+                        _1638 = _1637;
                     }
                     else
                     {
-                        _1606 = _1598;
+                        _1638 = _1630;
                     }
-                    highp vec2 _1619 = vec2((_1606.x * blit_varying_5.x) - (_1606.y * blit_varying_5.y), (_1606.x * blit_varying_5.y) + (_1606.y * blit_varying_5.x));
-                    _1629 = vec4(((vec3(_1619.x, _1619.y, _1606.z) * 127.0) + vec3(128.0)) * (_1565.w * 0.0039215688593685626983642578125), _1565.w);
+                    highp vec2 _1651 = vec2((_1638.x * blit_varying_5.x) - (_1638.y * blit_varying_5.y), (_1638.x * blit_varying_5.y) + (_1638.y * blit_varying_5.x));
+                    _1661 = vec4(((vec3(_1651.x, _1651.y, _1638.z) * 127.0) + vec3(128.0)) * (_1597.w * 0.0039215688593685626983642578125), _1597.w);
                     break;
                 } while(false);
-                _1630 = _1629;
+                _1662 = _1661;
             }
             else
             {
-                _1630 = _1565;
+                _1662 = _1597;
             }
-            _1798 = _1630;
+            _1830 = _1662;
         }
-        bool _1803;
-        if (!_153)
+        bool _1835;
+        if (!_165)
         {
-            _1803 = blit_varying_4 > 0.0;
+            _1835 = blit_varying_4 > 0.0;
         }
         else
         {
-            _1803 = false;
+            _1835 = false;
         }
-        highp vec4 _1811;
-        if (_1803)
+        highp vec4 _1843;
+        if (_1835)
         {
-            _1811 = vec4(smoothstep(0.501960813999176025390625 - blit_varying_4, 0.501960813999176025390625 + blit_varying_4, _1798.w));
+            _1843 = vec4(smoothstep(0.501960813999176025390625 - blit_varying_4, 0.501960813999176025390625 + blit_varying_4, _1830.w));
         }
         else
         {
-            _1811 = _1798;
+            _1843 = _1830;
         }
-        highp float _1821;
+        highp float _1853;
         if (ClipOptions.clip_options.z > 0.0)
         {
-            _1821 = textureLod(clip_texture, _148, 0.0).w;
+            _1853 = textureLod(clip_texture, _160, 0.0).w;
         }
         else
         {
-            _1821 = 1.0;
+            _1853 = 1.0;
         }
-        highp vec4 _1823 = (_1811 * blit_varying_1) * _1821;
-        uint _1826 = uint(ClipOptions.clip_options.w);
-        if (_1826 < 3u)
+        highp vec4 _1855 = (_1843 * blit_varying_1) * _1853;
+        uint _1858 = uint(ClipOptions.clip_options.w);
+        if (_1858 < 3u)
         {
-            _1896 = _1823;
+            _1928 = _1855;
             break;
         }
-        highp vec4 _1831 = textureLod(backdrop_texture, _148, 0.0);
-        if (_1826 == 3u)
+        highp vec4 _1863 = textureLod(backdrop_texture, _160, 0.0);
+        if (_1858 == 3u)
         {
-            bool _1839;
-            if (_153)
+            bool _1871;
+            if (_165)
             {
-                _1839 = _1811.w == 0.0;
+                _1871 = _1843.w == 0.0;
             }
             else
             {
-                _1839 = false;
+                _1871 = false;
             }
-            if (_1839)
+            if (_1871)
             {
-                _1896 = _1831;
+                _1928 = _1863;
                 break;
             }
-            _1896 = _1823 + (_1831 * (1.0 - _1821));
+            _1928 = _1855 + (_1863 * (1.0 - _1853));
             break;
         }
-        highp vec3 _1845 = _1831.xyz;
-        highp float _1846 = _1831.w;
-        highp vec3 _1849 = _1845 / vec3(isnan(9.9999999747524270787835121154785e-07) ? _1846 : (isnan(_1846) ? 9.9999999747524270787835121154785e-07 : max(_1846, 9.9999999747524270787835121154785e-07)));
-        highp vec3 _1850 = _1823.xyz;
-        highp float _1851 = _1823.w;
-        highp vec3 _1854 = _1850 / vec3(isnan(9.9999999747524270787835121154785e-07) ? _1851 : (isnan(_1851) ? 9.9999999747524270787835121154785e-07 : max(_1851, 9.9999999747524270787835121154785e-07)));
-        highp vec3 _1881;
-        switch (_1826)
+        highp vec3 _1877 = _1863.xyz;
+        highp float _1878 = _1863.w;
+        highp vec3 _1881 = _1877 / vec3(isnan(9.9999999747524270787835121154785e-07) ? _1878 : (isnan(_1878) ? 9.9999999747524270787835121154785e-07 : max(_1878, 9.9999999747524270787835121154785e-07)));
+        highp vec3 _1882 = _1855.xyz;
+        highp float _1883 = _1855.w;
+        highp vec3 _1886 = _1882 / vec3(isnan(9.9999999747524270787835121154785e-07) ? _1883 : (isnan(_1883) ? 9.9999999747524270787835121154785e-07 : max(_1883, 9.9999999747524270787835121154785e-07)));
+        highp vec3 _1913;
+        switch (_1858)
         {
             case 4u:
             {
-                _1881 = _1849 * _1854;
+                _1913 = _1881 * _1886;
                 break;
             }
             case 5u:
             {
-                _1881 = clamp(_1849 + _1854, vec3(0.0), vec3(1.0));
+                _1913 = clamp(_1881 + _1886, vec3(0.0), vec3(1.0));
                 break;
             }
             case 6u:
             {
-                _1881 = clamp(_1849 - _1854, vec3(0.0), vec3(1.0));
+                _1913 = clamp(_1881 - _1886, vec3(0.0), vec3(1.0));
                 break;
             }
             case 7u:
             {
-                bvec3 _1978 = isnan(_1849);
-                bvec3 _1979 = isnan(_1854);
-                highp vec3 _1980 = min(_1849, _1854);
-                highp vec3 _1981 = vec3(_1978.x ? _1854.x : _1980.x, _1978.y ? _1854.y : _1980.y, _1978.z ? _1854.z : _1980.z);
-                _1881 = vec3(_1979.x ? _1849.x : _1981.x, _1979.y ? _1849.y : _1981.y, _1979.z ? _1849.z : _1981.z);
+                bvec3 _2010 = isnan(_1881);
+                bvec3 _2011 = isnan(_1886);
+                highp vec3 _2012 = min(_1881, _1886);
+                highp vec3 _2013 = vec3(_2010.x ? _1886.x : _2012.x, _2010.y ? _1886.y : _2012.y, _2010.z ? _1886.z : _2012.z);
+                _1913 = vec3(_2011.x ? _1881.x : _2013.x, _2011.y ? _1881.y : _2013.y, _2011.z ? _1881.z : _2013.z);
                 break;
             }
             case 8u:
             {
-                bvec3 _1983 = isnan(_1849);
-                bvec3 _1984 = isnan(_1854);
-                highp vec3 _1985 = max(_1849, _1854);
-                highp vec3 _1986 = vec3(_1983.x ? _1854.x : _1985.x, _1983.y ? _1854.y : _1985.y, _1983.z ? _1854.z : _1985.z);
-                _1881 = vec3(_1984.x ? _1849.x : _1986.x, _1984.y ? _1849.y : _1986.y, _1984.z ? _1849.z : _1986.z);
+                bvec3 _2015 = isnan(_1881);
+                bvec3 _2016 = isnan(_1886);
+                highp vec3 _2017 = max(_1881, _1886);
+                highp vec3 _2018 = vec3(_2015.x ? _1886.x : _2017.x, _2015.y ? _1886.y : _2017.y, _2015.z ? _1886.z : _2017.z);
+                _1913 = vec3(_2016.x ? _1881.x : _2018.x, _2016.y ? _1881.y : _2018.y, _2016.z ? _1881.z : _2018.z);
                 break;
             }
             case 9u:
             {
-                _1881 = abs(_1849 - _1854);
+                _1913 = abs(_1881 - _1886);
                 break;
             }
             default:
             {
-                _1881 = mix((_1849 * 2.0) * _1854, vec3(1.0) - (((vec3(1.0) - _1849) * 2.0) * (vec3(1.0) - _1854)), step(vec3(0.5), _1849));
+                _1913 = mix((_1881 * 2.0) * _1886, vec3(1.0) - (((vec3(1.0) - _1881) * 2.0) * (vec3(1.0) - _1886)), step(vec3(0.5), _1881));
                 break;
             }
         }
-        highp float _1882 = 1.0 - _1851;
-        _1896 = vec4(((_1850 * (1.0 - _1846)) + (_1845 * _1882)) + ((_1881 * _1851) * _1846), _1851 + (_1846 * _1882));
+        highp float _1914 = 1.0 - _1883;
+        _1928 = vec4(((_1882 * (1.0 - _1878)) + (_1877 * _1914)) + ((_1913 * _1883) * _1878), _1883 + (_1878 * _1914));
         break;
     } while(false);
-    out_var_SV_Target0 = _1896;
+    out_var_SV_Target0 = _1928;
 }

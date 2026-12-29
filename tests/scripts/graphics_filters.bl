@@ -180,6 +180,72 @@ fn clipped_grades()
 end
 clipped_grades()
 
+fn check_grade_tints()
+    strip := image.create(5, 1, #808080)
+    image.set_pixel(strip, 1, 0, #ff0000)
+    image.set_pixel(strip, 2, 0, #ffffff)
+    image.set_pixel(strip, 3, 0, #ff000080)
+    image.set_pixel(strip, 4, 0, #ffffff00)
+    scene := canvas.create(5, 1, canvas.resolution.FIXED)
+    draw.target(scene)
+    draw.clear(#00000000)
+    draw.blit(strip, vec2.ZERO)
+    sheet := canvas.create(5, 8, canvas.resolution.FIXED)
+    draw.target(sheet)
+    draw.clear(#00000000)
+    blit.grade(strip, rect(0, 0, 5, 1), temperature = 1)
+    blit.grade(scene, rect(0, 1, 5, 1), temperature = -1)
+    blit.grade(strip, rect(0, 2, 5, 1), sepia = 1)
+    blit.grade(scene, rect(0, 3, 5, 1), temperature = -1, sepia = 1, hue = 120)
+    blit.grade(strip, rect(0, 4, 5, 1), 1.2, 0.8, 0.5, 120, #80ffff80, 0.6, -0.5)
+    blit.grade(strip, rect(0, 5, 5, 1), mask = #80ffff80, temperature = -0.5, hue = 120,
+        contrast = 0.8, saturation = 0.5, brightness = 1.2, sepia = 0.6)
+    blit.grade(strip, rect(0, 6, 5, 1), 1.2, 0.8, 0.5, 120, #80ffff80)
+    blit.grade(strip, rect(0, 7, 5, 1), 1.2, 0.8, 0.5, 120, #80ffff80, 0, 0)
+    pixels := canvas.to_image(sheet)
+    assert(image.get_pixel(pixels, 0, 0) == #a08060)
+    assert(image.get_pixel(pixels, 0, 1) == #6080a0)
+    assert(image.get_pixel(pixels, 1, 2) == #645945)
+    // Hue turns red into green before sepia. Cooling white after an early
+    // clamp would give red 191 here instead of 255.
+    assert(image.get_pixel(pixels, 1, 3) == #93afaa)
+    assert(image.get_pixel(pixels, 2, 3) == #ffffff)
+    for x in 5 then
+        assert(image.get_pixel(pixels, x, 4) == image.get_pixel(pixels, x, 5))
+        assert(image.get_pixel(pixels, x, 6) == image.get_pixel(pixels, x, 7))
+    end
+    for row in 8 then
+        assert(image.get_pixel(pixels, 4, row) == #00000000)
+        if row < 4 then
+            assert(image.get_pixel(pixels, 3, row).a == 128)
+        else
+            assert(image.get_pixel(pixels, 3, row).a == 64)
+        end
+    end
+    assert(image.get_pixel(strip, 0, 0) == #808080)
+    for amount in [-0.01, 1.01] then
+        try
+            blit.grade(strip, rect(0, 0, 5, 1), sepia = amount)
+            assert(false)
+        catch message
+            assert(message == "blit.grade: sepia must be between 0 and 1")
+        end
+    end
+    for amount in [-1.01, 1.01] then
+        try
+            blit.grade(strip, rect(0, 0, 5, 1), temperature = amount)
+            assert(false)
+        catch message
+            assert(message == "blit.grade: temperature must be between -1 and 1")
+        end
+    end
+    free(pixels)
+    free(sheet)
+    free(scene)
+    free(strip)
+end
+check_grade_tints()
+
 // Three grades sample the same moving field. Fade their combined result once.
 fn check_heat_bands()
     strip := image.create(4, 1, #000000)

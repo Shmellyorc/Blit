@@ -957,8 +957,70 @@ end
 The call borrows the canvas, so you can reuse it next frame. Always switch
 targets before sampling it. You can also pass an image or animator to
 grade a single sprite. The controls run in a fixed order. Brightness,
-contrast, saturation and hue share one clamp before the RGBA mask, so
-bright areas can retain detail that separate passes would lose.
+contrast, saturation, hue, sepia and temperature share one clamp before
+the RGBA mask. This lets bright areas retain detail that separate passes
+would lose.
+
+### Fade into a memory
+
+Hold Space to fade a moving harbor into a sepia photograph. Release it
+to bring back the changing light. The red recording dot stays the same
+color because it is drawn after the grade.
+
+```blit
+import blit
+import canvas
+import draw
+import input
+import math
+import window
+
+window.create(320, 180, "Harbor memories")
+view := rect(0, 0, 320, 180)
+harbor := canvas.create(320, 180, canvas.resolution.FIXED)
+clock := 0.0
+memory := 0.0
+
+fn update(dt : number)
+    clock += dt
+    if input.key_down("Space") then
+        memory = math.min(1, memory + 2 * dt)
+    else
+        memory = math.max(0, memory - 2 * dt)
+    end
+end
+
+fn draw()
+    warmth := math.sin(clock * 0.5)
+    draw.target(harbor)
+    blit.gradient(view, #466792, #ffd599, vec2.ZERO, vec2(0, 0.65))
+    draw.circle(vec2(220, 87), 22, #ffeeba)
+    draw.rect(rect(0, 111, 320, 69), #407c91)
+    for i in 10 then
+        x := 201 + 6 * math.sin(clock * 2 + i)
+        draw.rect(rect(x + i, 114 + i * 6, 38 - i * 3, 2), #ffd599aa)
+    end
+    draw.rect(rect(60, 72, 17, 47), #273453)
+    draw.rect(rect(57, 69, 23, 5), #192742)
+    draw.rect(rect(64, 78, 9, 7), #ffe29b)
+    draw.target(nil)
+    blit.grade(harbor, view, sepia = memory, temperature = warmth * (1 - memory))
+    draw.circle(vec2(12, 12), 4, #ff4254)
+end
+
+fn exit()
+    free(harbor)
+end
+```
+
+`sepia` runs from 0 for the original colors to 1 for full sepia.
+`temperature` runs from −1 for cool light to 1 for warm light. At full
+warmth, red rises by 25% and blue falls by 25%. Cooling reverses the
+change. Both settings default to zero and leave transparency intact.
+
+The factor `1 - memory` fades the temperature adjustment out as the
+memory takes over. Leave it out to let the light change even in the
+photograph. Both effects share one draw and need no extra canvas.
 
 ### Animate a lava river
 

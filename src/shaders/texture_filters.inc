@@ -10,15 +10,24 @@ float dissolve_threshold(float2 texel, float2 seed_parts)
     return float(hash >> 8) / 16777216.0f;
 }
 
-float4 adjust_color(float4 color, float4 amount, float4 mask, float sine)
+float4 adjust_color(float4 color, float4 amount, float4 mask, float3 tone)
 {
     float3 straight = color.rgb / max(color.a, 1e-6f);
     straight = (straight * amount.x - 0.5f) * amount.y + 0.5f;
     float gray = dot(straight, float3(0.2126f, 0.7152f, 0.0722f));
     straight = MIX(float3(gray, gray, gray), straight, amount.z);
     float mean = (straight.r + straight.g + straight.b) / 3.0f;
-    straight = straight * amount.w + (straight.zxy - straight.yzx) * (sine * 0.57735026919f) +
+    straight = straight * amount.w + (straight.zxy - straight.yzx) * (tone.x * 0.57735026919f) +
                (1.0f - amount.w) * mean;
+    // Finish in straight RGB before the single gamut clamp and mask.
+    if (tone.y > 0.0f) {
+        float3 sepia = float3(dot(straight, float3(0.393f, 0.769f, 0.189f)),
+                              dot(straight, float3(0.349f, 0.686f, 0.168f)),
+                              dot(straight, float3(0.272f, 0.534f, 0.131f)));
+        straight = MIX(straight, sepia, tone.y);
+    }
+    straight.r *= 1.0f + tone.z;
+    straight.b *= 1.0f - tone.z;
     float alpha = color.a * mask.a;
     return float4(saturate(straight) * mask.rgb * alpha, alpha);
 }
@@ -92,7 +101,7 @@ float4 filter_texture(FILTER_SOURCE, uint mode, float2 uv, float2 dimensions, fl
         float3 biased = saturate(straight + noise * a.y / a.x);
         return float4(floor(biased * a.x + 0.5f) * (color.a / a.x), color.a);
     }
-    return adjust_color(color, a, b, c.x);
+    return adjust_color(color, a, b, c.xyz);
 }
 
 float4 transition_color(TRANSITION_SOURCES, float2 uv, float2 size, float4 options, float4 limits, float4 fade)

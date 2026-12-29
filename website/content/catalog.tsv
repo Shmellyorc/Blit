@@ -472,7 +472,7 @@ blit	blur	function	void	source : image or canvas or animator	bounds : rect	?radi
 blit	shadow	function	void	source : image or canvas or animator	bounds : rect	?offset : vec2	?radius : int	?color : color
 blit	trail	function	void	?retention : float
 blit	patch	function	void	source : image or canvas or animator	patch : ninepatch	bounds : rect	?tint : color	?origin : vec2	?rotation : float
-blit	grade	function	void	source : image or canvas or animator	bounds : rect	?brightness : float	?contrast : float	?saturation : float	?hue : float	?mask : color
+blit	grade	function	void	source : image or canvas or animator	bounds : rect	?brightness : float	?contrast : float	?saturation : float	?hue : float	?mask : color	?sepia : float	?temperature : float
 blit	glow	function	void	source : image or canvas or animator	bounds : rect	?radius : int	?intensity : float	?threshold : float	?softness : float
 blit	lightmap	function	void	source : image or canvas or animator	map : image or canvas or animator	bounds : rect	?strength : float	?map_linear : bool
 blit	light	function	void	center : vec2	radius : float	?color : color	?intensity : float	?falloff : float	?direction : float	?spread : float	?softness : float	?normals : canvas	?height : float	?blockers : array	?shadow_radius : float	?shadow_samples : int

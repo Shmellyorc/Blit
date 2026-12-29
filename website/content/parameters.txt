@@ -316,6 +316,8 @@ blit.grade.contrast Contrast multiplier about middle gray from 0 to 64. Defaults
 blit.grade.hue Hue rotation in degrees. Defaults to 0.
 blit.grade.mask RGBA multipliers applied after clamping. Defaults to opaque white.
 blit.grade.saturation Saturation multiplier from 0 to 64. Use 0 for grayscale or 1 for the original saturation.
+blit.grade.sepia Mix in a brown photographic tone after hue. Use 0 for no change or 1 for full sepia. Defaults to 0.
+blit.grade.temperature Cool the colors toward blue at -1 or warm them toward red at 1. Applied after sepia and before clamping. Defaults to 0.
 blit.inner Draw the outline inside the shape.
 blit.key Color to match in a color key mask.
 blit.left Width of the left border.
