@@ -80,6 +80,43 @@ fn draw()
 end
 ```
 
+### Reveal dialogue without moving the text
+
+Pass the whole message every frame and increase `visible` as time passes.
+Blit wraps the complete message once per draw, so words stay on their final
+lines. Tap Space to finish the line immediately.
+
+```blit
+import draw as paint
+import input
+import window
+
+window.create(320, 180, "Message")
+message := "Meet me at the café by the old bridge. Bring the map."
+shown := 0
+wait := 0.0
+
+fn update(delta : number)
+    if shown >= count(message) then return end
+    if input.key_pressed("Space") then shown = count(message) end
+    wait += delta
+    for wait >= 0.04 and shown < count(message) then
+        shown += 1
+        wait -= 0.04
+    end
+end
+
+fn draw()
+    paint.clear(#101113)
+    paint.text(message, rect(24, 92, 272, 72), #f5edcf, size = 14, visible = shown)
+end
+```
+
+The last letter of “café” here uses an `e` followed by a combining accent.
+Both appear together when the count reaches the accent. The count advances
+in source order across all colors and fonts. A Windows line break (CRLF)
+uses one step.
+
 ### Wrap a sign to a measured width
 
 A game sign needs just enough room for its longest word. Use the same

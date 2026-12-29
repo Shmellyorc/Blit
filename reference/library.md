@@ -416,8 +416,14 @@ Text can be a string or an array of strings and dictionaries containing
 `text` and an optional `color`. HarfBuzz shapes each font and script run.
 SheenBidi orders directional runs, and line breaks and source text positions
 remain consistent between measurement and drawing. Omit `visible` to draw all
-text or give it a nonnegative Unicode character count for a typewriter reveal.
-Glyph clusters such as ligatures appear together.
+text or give it a nonnegative count of Unicode code points in source order.
+A CRLF pair counts once. The count spans all styled runs. A partial grapheme
+waits for its last code point, even when the fonts or colors differ. Ligatures
+also appear together. Wrapping and alignment always use the complete text.
+
+For an unscaled, axis-aligned glyph with nearest sampling, a position exactly
+halfway between raster pixels rounds to the higher coordinate. This keeps
+each row and column intact without changing the measured advance.
 
 For a texture font, the exact RGBA value of pixel `(0, 0)` defines the
 separator. Use it for the entire outside border. At load time, Blit uses a
