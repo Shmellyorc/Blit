@@ -622,7 +622,7 @@ reclaims space in small batches.
 | Function | Behavior |
 | --- | --- |
 | `blit.gradient(bounds, first, second, start = vec2(0, 0), finish = vec2(1, 0))` | Draws a linear gradient between two RGBA colors. Endpoints use normalized positions in the rectangle. |
-| `blit.repeat(source, bounds, scale = vec2(1, 1), offset = vec2(0, 0))` | Tiles the source at its original size multiplied by scale. Offsets use image pixels or the canvas's logical units. Linear filtering wraps at tile seams. |
+| `blit.repeat(source, bounds, scale = vec2(1, 1), offset = vec2(0, 0))` | Tiles the source at its original size multiplied by scale. Any finite offset wraps in image pixels or logical canvas units. Each scale component must have an absolute value from 0.000001 through 1000000. Linear filtering wraps at tile seams. |
 | `blit.ninepatch(source, bounds, left, top, right, bottom)` | Stretches the center and edges around fixed borders measured in source pixels. Borders shrink proportionally when the destination is too small. |
 | `blit.patch(source, patch, bounds, tint = #ffffffff, origin = vec2(0, 0), rotation = 0)` | Draws a `ninepatch`. Origin is in destination pixels and rotation is in clockwise degrees. Eligible images and animation frames use the sprite atlas. |
 | `blit.wave(source, bounds, amplitude = vec2(0, 2), wavelength = 32, phase = 0)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |

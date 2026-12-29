@@ -208,6 +208,7 @@ tile_room.index Level index of the room.
 core.ninepatch Define reusable source geometry, border widths and fill modes for a texture patch. The mode defaults to NINE and both fills default to STRETCH.
 patch.ninepatch Construct the same inline texture patch value as the global ninepatch function.
 blit.patch Draw a native ninepatch using an image, canvas or current animation frame. Tint, origin and clockwise rotation are optional. Sampling follows the destination.
+blit.repeat Tile an image, canvas or current animation frame. Finite offsets wrap in source units before scaling.
 blit.wave Warp an image, canvas or current animation frame with a sine wave. Amplitude defaults to `vec2(0, 2)` source pixels and the wavelength defaults to 32 destination pixels.
 ninepatch.source Read or replace the source rectangle in whole texture pixels.
 ninepatch.borders Read or replace the left, top, right and bottom border widths stored in a rectangle.

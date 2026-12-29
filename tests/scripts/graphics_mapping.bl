@@ -131,6 +131,62 @@ end
 free(comparison)
 free(mapped)
 
+fn compare_repeat(tile, board, scale, a, b)
+    draw.target(board)
+    blit.repeat(tile, rect(0, 0, 68, 12), scale, a)
+    blit.repeat(tile, rect(0, 12, 68, 12), offset = b, scale = scale)
+    draw.target(nil)
+    pixels := canvas.to_image(board)
+    for y in 12 then
+        for x in 68 then
+            assert(image.get_pixel(pixels, x, y) == image.get_pixel(pixels, x, y + 12))
+        end
+    end
+    free(pixels)
+end
+
+fn check_repeat_offsets()
+    draw.camera(nil)
+    sheet := image.create(21, 8, #ff00ff)
+    for y in 6 then
+        for x in 17 then
+            image.set_pixel(sheet, x + 2, y + 1, #122134)
+        end
+        image.set_pixel(sheet, 11, y + 1, #ffcc33)
+    end
+    image.set_pixel(sheet, 6, 2, #44aaff)
+    strip := image.slice(sheet, 2, 1, 17, 6)
+    copy := canvas.create(17, 6, canvas.resolution.FIXED, window.filter.NEAREST)
+    draw.target(copy)
+    draw.blit(strip, vec2.ZERO)
+    board := canvas.create(68, 24, canvas.resolution.FIXED, window.filter.NEAREST)
+    for mode in 2 then
+        if mode == 1 then canvas.set_filter(board, window.filter.LINEAR) end
+        compare_repeat(strip, board, vec2(2, 2), vec2(0.234375, -0.125), vec2(835584.234375, -786432.125))
+        compare_repeat(copy, board, vec2(-3.5, 2), vec2(0.125, 0), vec2(-835583.875, 12000000))
+        compare_repeat(strip, board, vec2(1.5, -2), vec2(-1, -2), vec2(1e308, -1e308))
+        compare_repeat(copy, board, vec2(2, 2), vec2(8.5, -3), vec2(-8.5, 3))
+    end
+    draw.target(board)
+    blit.repeat(strip, rect(0, 0, 1, 1), scale = vec2(-0.000001, 1000000))
+    invalid := [vec2(0, 1), vec2(1, -0.0000005), vec2(-1000001, 1)]
+    for scale in invalid then
+        try
+            blit.repeat(strip, rect(0, 0, 1, 1), scale)
+            assert(false)
+        catch message
+            assert(message == "blit.repeat: repeat scale magnitudes must be between 0.000001 and 1000000")
+        end
+    end
+    free(invalid)
+    draw.target(nil)
+    free(board)
+    free(copy)
+    free(strip)
+    free(sheet)
+end
+check_repeat_offsets()
+
 fn check_ripple()
     atlas := image.create(26, 1, #ff00ff)
     for i in 24 then

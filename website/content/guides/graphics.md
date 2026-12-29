@@ -705,7 +705,9 @@ to inspect atlas occupancy and resource use in a running game.
 
 ### Repeat a stripe
 
-The two source pixels become alternating eight-pixel stripes across the panel.
+The two source pixels become alternating eight-pixel stripes across the panel. The
+offset moves through the source before scaling. Move by one source pixel
+to exchange the stripes or by two to return to the starting pattern.
 
 ```blit
 import window
@@ -716,17 +718,35 @@ import blit
 window.create(320, 180, "Repeat")
 tile := image.create(2, 1, #1488ff)
 image.set_pixel(tile, 0, 0, #ffe9c8)
+scroll := 0.0
+
+fn update(dt : number)
+    scroll += 1.5 * dt
+end
 
 fn draw()
     draw.clear(#101113)
     panel := rect(20, 20, 280, 140)
-    blit.repeat(tile, panel, scale = vec2(8, 8))
+    blit.repeat(tile, panel, scale = vec2(8, 8), offset = vec2(scroll, 0))
 end
 
 fn exit()
     free(tile)
 end
 ```
+
+Both offset coordinates accept any finite value, including negative and
+fractional positions. Each axis wraps at the size of the image, slice or
+current animation frame. Canvas offsets use logical units at every pixel
+density. For a 17-pixel strip, offsets of `0.125`, `17.125` and
+`-835583.875` show the same part of the pattern. The scale sets how
+large each repetition appears on screen.
+
+Blit wraps the supplied numbers before converting them for drawing. This
+can correct pixels near sampling boundaries in existing games. The former
+one-million-unit offset limit is gone. If a very large number has already
+lost its fractional part, wrapping cannot recover it. For indefinite
+scrolling, keep a separate small phase with `math.wrap` when necessary.
 
 ### Bend a pattern
 

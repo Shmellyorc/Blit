@@ -5190,6 +5190,16 @@ static bool native_light(Vm *vm, const Frame *frame, NativeId id, const Slot *ar
     return texture_failure(vm, frame, id, graphics_draw_light(vm->graphics, &light));
 }
 
+static float repeat_offset(double offset, double period)
+{
+    // Reduce in source units before the float conversion or the addition
+    // of a pixel coordinate. Keep small negative fractions near zero.
+    double half = period * 0.5;
+    if (fabs(offset) > half) offset = remainder(offset, period);
+    // Remainder can choose either sign at half-period ties.
+    return (float)(offset == -half ? half : offset);
+}
+
 static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
 {
     if (!apply_draw_camera(vm, frame)) {
@@ -5230,11 +5240,17 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
     case NATIVE_BLIT_REPEAT: {
         Vec2 scale = args[2].bound ? args[2].value.as.vec2 : (Vec2){1, 1};
         Vec2 offset = args[3].bound ? args[3].value.as.vec2 : (Vec2){0, 0};
-        if (!texture_vector(scale) || !texture_vector(offset) || fabs(scale.x) < 1e-6 || fabs(scale.y) < 1e-6) {
-            return texture_failure(vm, frame, operation, "repeat requires a finite, nonzero scale and finite offset");
+        if (!texture_vector(scale) || fabs(scale.x) < 1e-6 || fabs(scale.y) < 1e-6) {
+            return texture_failure(vm, frame, operation, "repeat scale magnitudes must be between 0.000001 and 1000000");
         }
+        if (!isfinite(offset.x) || !isfinite(offset.y)) {
+            return texture_failure(vm, frame, operation, "repeat offset must have finite coordinates");
+        }
+        Vec2 size = graphics_source_size(source);
         options.mode = TEXTURE_REPEAT;
-        a[0] = (float)scale.x; a[1] = (float)scale.y; a[2] = (float)offset.x; a[3] = (float)offset.y;
+        a[0] = (float)scale.x; a[1] = (float)scale.y;
+        a[2] = repeat_offset(offset.x, size.x);
+        a[3] = repeat_offset(offset.y, size.y);
         break;
     }
     case NATIVE_BLIT_NINEPATCH: {

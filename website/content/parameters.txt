@@ -331,6 +331,8 @@ blit.light.direction Clockwise angle in degrees from the right. Defaults to 0.
 blit.light.spread Full cone angle in degrees from 0 through 360. Defaults to a circular light.
 blit.light.softness Fraction of each half of the beam to soften, from 0 through 1. Defaults to 0.
 blit.light.normals Optional canvas of world-space surface normals aligned with the drawing target.
+blit.repeat.offset Scroll by any finite number of image pixels or logical canvas units. Both axes wrap independently. Defaults to zero.
+blit.repeat.scale Size multiplier on each axis. Use magnitudes from 0.000001 through 1000000. Defaults to one.
 blit.palette_replace.preserve_alpha Match exact RGB and keep each pixel’s alpha. Skip fully transparent pixels. Defaults to false for exact RGBA.
 blit.palette_swap.preserve_alpha Match unique RGB keys and keep each pixel’s alpha. Skip fully transparent pixels. Defaults to false for exact RGBA.
 blit.light.blockers Optional array of rectangles, two-point walls or simple polygons in the same coordinates as the light. Casts shadows for this call.
