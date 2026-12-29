@@ -5,6 +5,12 @@
 #include "atlas.h"
 
 #include <monocypher.h>
+#include <SDL3/SDL_endian.h>
+
+#if defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC))
+#include <emmintrin.h>
+#define BLIT_IMAGE_SSE2 1
+#endif
 
 #include <math.h>
 #include <stdlib.h>
@@ -226,8 +232,72 @@ static void premultiply_pixel(uint8_t *output, const uint8_t *input)
     }
 }
 
+#ifdef BLIT_IMAGE_SSE2
+static __m128i premultiply_two(__m128i pixels)
+{
+    __m128i alpha = _mm_shufflehi_epi16(_mm_shufflelo_epi16(pixels, 255), 255);
+    // Multiplying 255 by the original alpha preserves the alpha lanes.
+    pixels = _mm_or_si128(pixels, _mm_set_epi16(255, 0, 0, 0, 255, 0, 0, 0));
+    __m128i biased = _mm_add_epi16(_mm_mullo_epi16(pixels, alpha), _mm_set1_epi16(128));
+    // The high half of (product + 128) * 257 equals (product + 127) / 255.
+    return _mm_mulhi_epu16(biased, _mm_set1_epi16(257));
+}
+#else
+// In each 16-bit lane, round (channel * alpha) / 255 to nearest.
+// The biased product is at most 65153, so lanes never carry into each other.
+static uint32_t premultiply_pair(uint32_t channels, uint32_t alpha)
+{
+    uint32_t product = (channels & 0x00ff00ffu) * alpha + 0x00800080u;
+    return ((product + ((product >> 8) & 0x00ff00ffu)) >> 8) & 0x00ff00ffu;
+}
+#endif
+
+static void premultiply_row(uint8_t *output, const uint8_t *input, int width)
+{
+#ifdef BLIT_IMAGE_SSE2
+    int x = 0;
+    for (; x + 4 <= width; x += 4) {
+        __m128i pixels;
+        memcpy(&pixels, input + 4 * x, sizeof pixels);
+        __m128i low = premultiply_two(_mm_unpacklo_epi8(pixels, _mm_setzero_si128()));
+        __m128i high = premultiply_two(_mm_unpackhi_epi8(pixels, _mm_setzero_si128()));
+        pixels = _mm_packus_epi16(low, high);
+        memcpy(output + 4 * x, &pixels, sizeof pixels);
+    }
+    for (; x < width; ++x) {
+        premultiply_pixel(output + 4 * x, input + 4 * x);
+    }
+#else
+    for (int x = 0; x < width; ++x) {
+        uint32_t pixel;
+        memcpy(&pixel, input + 4 * x, sizeof pixel);
+        pixel = SDL_Swap32LE(pixel);
+        uint32_t alpha = pixel >> 24;
+        uint32_t rb = premultiply_pair(pixel, alpha);
+        uint32_t g = premultiply_pair((pixel >> 8) & 255, alpha);
+        pixel = SDL_Swap32LE(rb | (g << 8) | (alpha << 24));
+        memcpy(output + 4 * x, &pixel, sizeof pixel);
+    }
+#endif
+}
+
 void image_copy_premultiplied(uint8_t *destination, size_t pitch, ImageView view, int padding, bool rotated)
 {
+    if (!rotated && view.width >= 4) {
+        for (int y = -padding; y < view.height + padding; ++y) {
+            int v = clamp_pixel(y, view.height);
+            const uint8_t *row = view.pixels + (size_t)v * view.stride;
+            uint8_t *output = destination + (size_t)(y + padding) * pitch;
+            premultiply_row(output + 4 * padding, row, view.width);
+            // Do not read back the transfer buffer to extend atlas edges.
+            for (int x = 0; x < padding; ++x) {
+                premultiply_pixel(output + 4 * x, row);
+                premultiply_pixel(output + 4 * (padding + view.width + x), row + 4 * (view.width - 1));
+            }
+        }
+        return;
+    }
+
     int width = rotated ? view.height : view.width;
     int height = rotated ? view.width : view.height;
     for (int y = -padding; y < height + padding; ++y) {
