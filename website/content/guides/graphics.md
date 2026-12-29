@@ -885,6 +885,47 @@ Erasing half of the finished layer leaves half coverage. Clipping each
 of two overlapping opaque draws to half coverage leaves three quarters
 where they overlap.
 
+### Bend a translucent sprite
+
+Drawing the original sprite under its displaced copy makes overlapping
+pixels more opaque. It also fills holes in the sprite. Draw it once and
+fade the displacement map to transparent near the edges instead.
+
+Here a red map shifts sampling one source pixel to the right. The last
+map pixel is transparent, so the final sample stays in place. The gap
+moves left and still shows the background.
+
+```blit
+import blit
+import image
+import canvas
+import draw
+import window
+
+sprite := image.create(4, 1, #ee553380)
+image.set_pixel(sprite, 2, 0, #00000000)
+field := image.create(4, 1, #ff0000)
+image.set_pixel(field, 3, 0, #00000000)
+target := canvas.create(4, 1, canvas.resolution.FIXED, window.filter.NEAREST)
+draw.target(target)
+draw.clear(#00000000)
+blit.displace(sprite, field, rect(0, 0, 4, 1), vec2(1, 0), map_linear = false)
+draw.target(nil)
+free(field)
+free(sprite)
+pixels := canvas.to_image(target)
+assert(image.get_pixel(pixels, 0, 0).a == 128)
+assert(image.get_pixel(pixels, 1, 0).a == 0)
+assert(image.get_pixel(pixels, 2, 0).a == 128)
+assert(image.get_pixel(pixels, 3, 0).a == 128)
+free(pixels)
+free(target)
+```
+
+For larger offsets, widen the transparent border to cover the maximum
+shift in source pixels. If the map has a different resolution, scale the
+border to match. Add a gradual fade inside that border for a smoother bend.
+
 ### Draw a tiled panel
 
 Select a region of the source image and keep the corners at their original size. The edge tiles stop at the border of the next corner. The center stays transparent.

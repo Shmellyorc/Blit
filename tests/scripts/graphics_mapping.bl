@@ -392,4 +392,28 @@ fn check_mapping_slots()
     free(red)
 end
 check_mapping_slots()
+
+// The last sample stays inside a translucent sprite without drawing
+// a second copy underneath it. A hole in the sprite stays transparent.
+fn check_displacement_edge()
+    sprite := image.create(4, 1, #ee553380)
+    image.set_pixel(sprite, 2, 0, #00000000)
+    field := image.create(4, 1, #ff0000)
+    image.set_pixel(field, 3, 0, #00000000)
+    target := canvas.create(4, 1, canvas.resolution.FIXED, window.filter.NEAREST)
+    draw.target(target)
+    draw.clear(#00000000)
+    blit.displace(sprite, field, rect(0, 0, 4, 1), vec2(1, 0), map_linear = false)
+    draw.target(nil)
+    free(field)
+    free(sprite)
+    pixels := canvas.to_image(target)
+    assert(image.get_pixel(pixels, 0, 0).a == 128)
+    assert(image.get_pixel(pixels, 1, 0).a == 0)
+    assert(image.get_pixel(pixels, 2, 0).a == 128)
+    assert(image.get_pixel(pixels, 3, 0).a == 128)
+    free(pixels)
+    free(target)
+end
+check_displacement_edge()
 print("graphics_mapping verified")
