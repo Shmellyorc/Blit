@@ -166,6 +166,15 @@ static double image_mask(const ClipSpec *spec, ClipGeometry shape, Vec2 point)
     return value * spec->opacity;
 }
 
+static double distance_coverage(double distance, double feather)
+{
+    if (feather == 0) {
+        return distance <= 0 ? 1 : 0;
+    }
+    double amount = fmax(0, fmin(1, 0.5 - distance / feather));
+    return amount * amount * (3 - 2 * amount);
+}
+
 static double coverage(const ClipSpec *spec, ClipGeometry shape, Vec2 point)
 {
     if (spec->kind == CLIP_IMAGE) {
@@ -174,11 +183,7 @@ static double coverage(const ClipSpec *spec, ClipGeometry shape, Vec2 point)
     double distance = spec->kind == CLIP_RECTANGLE ? rectangle_distance(spec->bounds, point) :
                       spec->kind == CLIP_CIRCLE ? hypot(point.x - spec->center.x, point.y - spec->center.y) - spec->radius :
                       polygon_distance(spec, point);
-    if (spec->feather == 0) {
-        return distance <= 0 ? 1 : 0;
-    }
-    double amount = fmax(0, fmin(1, 0.5 - distance / spec->feather));
-    return amount * amount * (3 - 2 * amount);
+    return distance_coverage(distance, spec->feather);
 }
 
 static int pixel_boundary(double edge, int limit)
@@ -313,7 +318,9 @@ const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 ori
         if (solid_right > last) solid_right = last;
         Vec2 a = {(solid_left + 0.5 - origin.x) / scale.x, (solid_top + 0.5 - origin.y) / scale.y};
         Vec2 b = {(solid_right - 0.5 - origin.x) / scale.x, (solid_bottom - 0.5 - origin.y) / scale.y};
-        if (solid_left >= solid_right || coverage(spec, shape, a) != 1 || coverage(spec, shape, b) != 1) {
+        if (solid_left >= solid_right ||
+            distance_coverage(rectangle_distance(r, a), spec->feather) != 1 ||
+            distance_coverage(rectangle_distance(r, b), spec->feather) != 1) {
             solid_bottom = solid_top;
         }
     }
