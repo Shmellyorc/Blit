@@ -385,6 +385,40 @@ assert(tilemap.add_tileset(map, tile) == 1)
 tilemap.animate(map, 1, [1, 2], [0.25, 0.75])
 tilemap.advance(map, 0.25)
 free(tile)
+baseline = live_allocations()
+tilemap.set(map, 0, 0, 1)
+tilemap.set_collision(map, 1, [vec2.ZERO, vec2(1, 0), vec2(0, 1)])
+tilemap.set_properties(map, { toll := 4, tags := ["bridge"] }, tile = 1)
+assert(tilemap.solid(map, 0, 0))
+terrain := tilemap.build_navigation(map, rules = [{ layer := 0, cost_field := "toll" }])
+assert(pathfinding.weight(terrain, vec2.ZERO) == 4)
+refresh := tilemap.update_navigation
+refresh(terrain, map, rules = [], region = rect(0, 0, 1, 1))
+assert(pathfinding.weight(terrain, vec2.ZERO) == 1)
+try
+    refresh(terrain, map, [{ layer := 0, blocked_values := [1] }, { layer := "Missing" }])
+    assert(false)
+catch message
+    assert(message == "tilemap.update_navigation: navigation rule layer does not exist")
+end
+assert(not pathfinding.blocked(terrain, vec2.ZERO))
+free(terrain)
+assert(live_allocations() == baseline)
+
+settings := { costs := [{ layer := 0, cost_field := "toll" }] }
+rates := { toll := 3 }
+shape := [vec2.ZERO, vec2(1, 0), vec2(0, 1)]
+tilemap.set_properties(map, rates, tile = 1)
+tilemap.set_collision(map, 1, bounds = shape)
+terrain = tilemap.build_navigation(map, settings.costs)
+refresh(terrain, map, settings.costs)
+assert(pathfinding.weight(terrain, vec2.ZERO) == rates.toll)
+assert(settings.costs[0].layer == 0 and shape[1] == vec2(1, 0))
+free(shape)
+free(rates)
+free(settings)
+free(terrain)
+assert(live_allocations() == baseline)
 free(map)
 
 owner := []

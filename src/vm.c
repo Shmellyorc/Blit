@@ -11971,7 +11971,10 @@ static unsigned native_temporary_collections(NativeId operation)
     case NATIVE_DRAW_POLYGON:
         return 1;
     case NATIVE_INPUT_BIND: case NATIVE_PATHFINDING_BLOCK_MANY:
+    case NATIVE_TILEMAP_SET_PROPERTIES: case NATIVE_TILEMAP_BUILD_NAVIGATION:
         return 1u << 1;
+    case NATIVE_TILEMAP_SET_COLLISION: case NATIVE_TILEMAP_UPDATE_NAVIGATION:
+        return 1u << 2;
     case NATIVE_PATHFINDING_SET_WEIGHTS:
         return (1u << 1) | (1u << 2); // cells and weights
     case NATIVE_RESOURCE_PRELOAD:

@@ -115,8 +115,10 @@ tilemap.register_entity Save a function for an entity identifier. This does not 
 tilemap.instantiate Call the registered function with the entity record and any extra arguments, in order. If no function matches the identifier, return `nil`.
 tilemap.build_collision Generate collision geometry for a layer in the chosen physics world.
 tilemap.update_collision Rebuild generated collision after a map edit. Supply a cell to limit the update.
-tilemap.build_navigation Create a pathfinding grid from map layers, rules and movement options.
-tilemap.update_navigation Refresh a navigation grid from the edited map, optionally limiting work to a region.
+tilemap.set_collision Copy collision bounds for a tile. A temporary polygon array is released after the call.
+tilemap.set_properties Copy JSON-compatible properties into a map, layer or tile. A temporary dictionary is released after the call.
+tilemap.build_navigation Create an independent pathfinding grid from map layers and rules. A temporary rules array is released after the call.
+tilemap.update_navigation Refresh the whole grid or just an edited rectangle in map cells. A temporary rules array is released after the call.
 tilemap.draw_background Draw the imported level background.
 tilemap.load_world Open a multi-level project for subsequent level or room loading.
 scene.transition Composite two canvases at the supplied progress using a built-in transition or effect callback.

@@ -1457,10 +1457,10 @@ free(map)
 | `tilemap.pick(map, screen, position = vec2(0, 0), camera, layer)` | Picks a cell from a logical screen position, accounting for the draw position and optional layer offset. An omitted camera uses the current draw camera. Pass `nil` for screen space. A camera uses the current target size. |
 | `tilemap.draw(map, position = vec2(0, 0), layer = -1, background = false)`, `tilemap.drawn(map)` | Draw layers to the active window or canvas with culling and the current camera. Layer `-1` draws every visible layer. Pass `background = true` to draw the imported level background first. `drawn` counts the tile and image-layer sprites submitted by the most recent successful draw. |
 | `tilemap.animate(map, tile, frames, durations)`, `tilemap.advance(map, seconds)` | Copies parallel arrays of frame tile IDs and positive durations in seconds. Both arrays may be temporaries. Animation repeats on the game clock. Manual maps start at time zero and advance explicitly. Automatic maps use scaled time unless `unscaled` is enabled. |
-| `tilemap.set_collision(map, tile, bounds = rect(0, 0, 1, 1))` | Defines a rectangle or polygon of `vec2` points in normalized logical cell coordinates. Pass `nil` to clear it. |
+| `tilemap.set_collision(map, tile, bounds = rect(0, 0, 1, 1))` | Defines a rectangle or polygon of `vec2` points in normalized logical cell coordinates. Pass `nil` to clear it. A temporary polygon array is released after the call. |
 | `tilemap.solid(map, x, y, layer = -1)`, `tilemap.hit(map, world, layer = -1)` | Query whether a cell has a collision shape or whether a local world point intersects one. Point queries apply the cell transform and layer offset. Layer visibility and animation frames leave collision unchanged. |
 | `tilemap.raycast(map, start, finish, layer = 0)` | Finds the first occupied cell in the selected layer, including corner and boundary contacts. Uses map-world coordinates with the layer offset. Returns an owned dictionary with `cell`, `tile`, `layer`, `position` and segment `fraction`, or `nil`. |
-| `tilemap.properties(map, tile = 0, layer = -1)`, `tilemap.set_properties(map, properties, tile = 0, layer = -1)` | Read an owned dictionary snapshot or replace metadata. Use the defaults for map data, or select a tile or layer. Values must be JSON-compatible. |
+| `tilemap.properties(map, tile = 0, layer = -1)`, `tilemap.set_properties(map, properties, tile = 0, layer = -1)` | Read an owned dictionary snapshot or replace metadata. Use the defaults for map data, or select a tile or layer. Values must be JSON-compatible. The map copies the data and Blit releases a temporary properties dictionary after the call. |
 
 A map can own up to 256 layers, 65,535 tile definitions, and 16,384
 nonempty 32-by-32 chunks. Sparse coordinates range from −1,048,576 through
@@ -2114,6 +2114,12 @@ Missing properties leave the cell's settings alone. A cell is blocked if
 any rule blocks it. The last rule that supplies a weight sets its cost.
 Weights use the same valid range as `pathfinding.set_weight`. Generated grids
 own their data and remain usable after freeing the map and rules.
+
+Both navigation calls accept a temporary rules array. Blit releases it
+and any entries it owns when the call finishes, including on failure.
+For example, `tilemap.update_navigation(grid, map, [{ layer := 0, cost_field := "toll" }])`
+reads the tolls once. To reuse rules or their child collections, keep the
+array in a variable and free it after the last update.
 
 `tilemap.update_navigation(grid, map, rules = nil, region = nil)` reapplies
 the supplied rules or the default collision rule to an integral rectangle in
