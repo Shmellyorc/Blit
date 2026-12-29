@@ -538,6 +538,29 @@ free(day)
 free(night)
 ```
 
+### Prepare team sprites
+
+Build a new sheet once for each team and reuse it across animation frames.
+Here the hull and trim change together. Blit reads the two inline lists
+and releases them after the swap. You own both images.
+
+```blit
+import blit
+import image
+
+sheet := image.create(16, 16, #ec3a66)
+image.set_pixel(sheet, 4, 6, #a12351)
+gold := blit.palette_swap(sheet, [#ec3a66, #a12351], [#ffe14e, #de7926])
+assert(image.get_pixel(gold, 4, 6) == #de7926)
+assert(image.get_pixel(sheet, 4, 6) == #a12351)
+free(gold)
+free(sheet)
+```
+
+You can also pass the result of `blit.palette_lerp` directly as the
+destination palette. If several sheets use the same colors, store that
+palette in a variable and free it after the last swap.
+
 ## Blend modes
 
 ### Add colored light

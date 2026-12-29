@@ -1,5 +1,6 @@
 import blit
 import image
+import runtime
 
 asset := image.create(4, 1, #00000000)
 image.set_pixel(asset, 0, 0, #ff0000)
@@ -102,5 +103,44 @@ fn check_full_palette()
     free(part)
 end
 check_full_palette()
+
+// Reuse named and borrowed lists. Inline lists and the results passed
+// directly to the next operation end with the call that reads them.
+fn apply_team(tile : image, original : array[color])
+    swap := blit.palette_swap
+    for i in 12 then
+        layer := swap(tile, to = blit.palette_lerp([#00ff00], [#0000ff], 0.5), from = original)
+        assert(image.get_pixel(layer, 0, 0) == #008080)
+        free(layer)
+        free(blit.palette_swap(tile, [#ff0000], [#0000ff]))
+        free(blit.palette_cycle(tile, image.palette(tile)))
+        free(blit.quantize(tile, [#ffffff, #000000]))
+        try
+            free(blit.palette_swap(tile, original, [#000000, #ffffff]))
+            assert(false)
+        catch reason
+            assert(reason == "blit.palette_swap: source and destination palettes must have equal lengths")
+        end
+    end
+end
+
+fn check_palette_lifetimes()
+    tile := image.create(2, 1, #ff0000)
+    original := [#ff0000]
+    apply_team(tile, original)
+    kept := blit.palette_lerp(original, [#0000ff], 0.5)
+    assert(original[0] == #ff0000)
+    free(original)
+    assert(kept[0] == #800080)
+    layer := blit.palette_swap(tile, blit.palette(tile), kept)
+    free(kept)
+    free(tile)
+    assert(image.get_pixel(layer, 1, 0) == #800080)
+    free(layer)
+    stats := runtime.stats()
+    assert(stats.managed_allocations == 0 and stats.active_resources == 0)
+    free(stats)
+end
+check_palette_lifetimes()
 
 print("palettes verified")

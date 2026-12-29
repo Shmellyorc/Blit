@@ -548,6 +548,13 @@ Transform palettes contain 1 through 256 colors. Each transform returns an
 owned result. With an integer limit, quantization preserves exact input colors
 when they already fit. Explicit palette ties select the earliest entry.
 
+`palette_swap`, `palette_cycle`, `palette_lerp` and `quantize` read the color
+arrays during the call. You can pass an inline list or a freshly returned
+palette directly. Blit releases these temporary arrays after use. Named
+palettes stay with their owners, and borrowed palettes remain borrowed.
+Free each result when you finish with it. Reuse a recolored sprite sheet
+across frames when its colors stay the same.
+
 ## Blend modes
 
 `blit.blend(mode : blit.blend_mode)` sets how subsequent drawing combines with the active
