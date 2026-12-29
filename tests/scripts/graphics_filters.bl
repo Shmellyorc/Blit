@@ -180,4 +180,44 @@ fn clipped_grades()
 end
 clipped_grades()
 
+// Three grades sample the same moving field. Fade their combined result once.
+fn check_heat_bands()
+    strip := image.create(4, 1, #000000)
+    image.set_pixel(strip, 1, 0, #606060)
+    image.set_pixel(strip, 2, 0, #a0a0a0)
+    image.set_pixel(strip, 3, 0, #ffffff)
+    field := canvas.create(4, 1, canvas.resolution.FIXED)
+    bands := canvas.create(4, 1, canvas.resolution.FIXED)
+    output := canvas.create(4, 2, canvas.resolution.FIXED)
+    bounds := rect(0, 0, 4, 1)
+    draw.target(output)
+    draw.clear(#00000000)
+    for row in 2 then
+        draw.target(field)
+        blit.repeat(strip, bounds, offset = vec2(row * 2, 0))
+        draw.target(bands)
+        draw.clear(#000000)
+        blit.blend(blit.blend_mode.SCREEN)
+        blit.grade(field, bounds, brightness = 2, contrast = 8, mask = #ff0000)
+        blit.grade(field, bounds, contrast = 8, mask = #00ff00)
+        blit.grade(field, bounds, brightness = 0.67, contrast = 8, mask = #0000ff)
+        blit.blend(blit.blend_mode.ALPHA)
+        draw.target(output)
+        draw.blit(bands, vec2(0, row), tint = #ffffff80)
+    end
+    pixels := canvas.to_image(output)
+    expected := [#00000080, #ff000080, #ffff0080, #ffffff80]
+    for x in 4 then
+        assert(image.get_pixel(pixels, x, 0) == expected[x])
+        assert(image.get_pixel(pixels, x, 1) == expected[(x + 2) % 4])
+    end
+    free(expected)
+    free(pixels)
+    free(output)
+    free(bands)
+    free(field)
+    free(strip)
+end
+check_heat_bands()
+
 print("graphics_filters verified")
