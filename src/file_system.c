@@ -569,15 +569,29 @@ static bool same_acl(PACL a, PACL b)
     return true;
 }
 
-static int stage_verify_policy(HANDLE handle, const FilePolicy *expected)
+static int stage_verify_policy(HANDLE handle, const FilePolicy *expected, bool private_stage)
 {
     FilePolicy actual = {0};
     int failure = stage_policy(handle, &actual);
     if (!failure && (!EqualSid(actual.owner, expected->owner) || !EqualSid(actual.group, expected->group) ||
-                     actual.protected != expected->protected || !same_acl(actual.dacl, expected->dacl) ||
                      !same_acl(actual.label, expected->label))) failure = EACCES;
+    if (!failure && private_stage) {
+        if (!actual.protected || !actual.dacl || actual.dacl->AceCount) failure = EACCES;
+    } else if (!failure && (actual.protected != expected->protected || !same_acl(actual.dacl, expected->dacl))) {
+        failure = EACCES;
+    }
     LocalFree(actual.descriptor);
     return failure;
+}
+
+static int stage_protect(HANDLE output)
+{
+    ACL empty;
+    if (!InitializeAcl(&empty, sizeof empty, ACL_REVISION)) return EACCES;
+    DWORD code = SetSecurityInfo(output, SE_FILE_OBJECT,
+                                 DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                 NULL, NULL, &empty, NULL);
+    return code == ERROR_SUCCESS ? 0 : windows_error(code);
 }
 
 static int stage_original(const char *path, HANDLE *handle, BY_HANDLE_FILE_INFORMATION *info, FILE_BASIC_INFO *basic)
@@ -600,10 +614,37 @@ static int stage_original(const char *path, HANDLE *handle, BY_HANDLE_FILE_INFOR
 
 static int stage_inspect(struct FileAccess *access, const char *destination, char *parent)
 {
-    (void)parent;
+    // As with a world-writable Unix directory, reject obvious public
+    // grants. The caller must still trust the other principals with access.
+    wchar_t *directory = path_utf8_to_wide(*parent ? parent : ".");
+    if (!directory) return io_error();
+    size_t count = wcslen(directory);
+    if (count > 3 && directory[count - 1] == L'\\') directory[count - 1] = 0;
+    PSECURITY_DESCRIPTOR descriptor = NULL;
+    PACL acl = NULL;
+    DWORD code = GetNamedSecurityInfoW(directory, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                                       NULL, NULL, &acl, NULL, &descriptor);
+    free(directory);
+    if (code != ERROR_SUCCESS) return windows_error(code);
+    bool unsafe = !acl;
+    for (DWORD i = 0; !unsafe && i < acl->AceCount; ++i) {
+        void *entry;
+        if (!GetAce(acl, i, &entry)) {
+            unsafe = true;
+            break;
+        }
+        ACCESS_ALLOWED_ACE *ace = entry;
+        if (ace->Header.AceType != ACCESS_ALLOWED_ACE_TYPE || (ace->Header.AceFlags & INHERIT_ONLY_ACE)) continue;
+        DWORD write = GENERIC_ALL | GENERIC_WRITE | WRITE_DAC | WRITE_OWNER | FILE_ADD_FILE | FILE_DELETE_CHILD;
+        unsafe = (ace->Mask & write) && (IsWellKnownSid(&ace->SidStart, WinWorldSid) ||
+                                         IsWellKnownSid(&ace->SidStart, WinAnonymousSid));
+    }
+    LocalFree(descriptor);
+    if (unsafe) return EACCES;
     // Alternate data streams do not identify independently replaceable files.
     const char *name = destination[0] && destination[1] == ':' ? destination + 2 : destination;
-    if (strchr(name, ':')) return EINVAL;
+    size_t length = strlen(name);
+    if (!length || strchr(name, ':') || name[length - 1] == '.' || name[length - 1] == ' ') return EINVAL;
     int failure = stage_original(destination, &access->original, &access->before, &access->basic);
     if (!failure && access->original) failure = stage_policy(access->original, &access->policy);
     return failure;
@@ -619,20 +660,26 @@ static int stage_open(struct FileAccess *access, char *name, FILE **stream)
     free(wide);
     if (output == INVALID_HANDLE_VALUE) return windows_error(code);
     access->output = output;
+    // Abandoned streams should disappear even if the writer exits before
+    // file_discard. Cancel deletion only when ready to publish.
+    FILE_DISPOSITION_INFO remove_file = {TRUE};
+    if (!SetFileInformationByHandle(output, FileDispositionInfo, &remove_file, sizeof remove_file)) {
+        return windows_error(GetLastError());
+    }
     // Remember normal creation permissions before making the empty file
     // private. Keep an exclusive handle until after the rename.
     if (!access->original) {
         int failure = stage_policy(output, &access->policy);
         if (failure) return failure;
     }
-    ACL empty;
-    if (!InitializeAcl(&empty, sizeof empty, ACL_REVISION)) return EACCES;
-    code = SetSecurityInfo(output, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                           NULL, NULL, &empty, NULL);
-    if (code != ERROR_SUCCESS) return windows_error(code);
+    int failure = stage_protect(output);
+    if (!failure) failure = stage_verify_policy(output, &access->policy, true);
+    if (failure) return failure;
     HANDLE copy;
     HANDLE process = GetCurrentProcess();
-    if (!DuplicateHandle(process, output, process, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS)) return io_error();
+    if (!DuplicateHandle(process, output, process, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+        return windows_error(GetLastError());
+    }
     int fd = _open_osfhandle((intptr_t)copy, _O_BINARY | _O_RDWR | _O_NOINHERIT);
     if (fd < 0) {
         CloseHandle(copy);
@@ -659,7 +706,7 @@ static int stage_recheck(struct FileAccess *access, const char *destination)
                      basic.LastWriteTime.QuadPart != access->basic.LastWriteTime.QuadPart ||
                      info.nFileSizeHigh != access->before.nFileSizeHigh ||
                      info.nFileSizeLow != access->before.nFileSizeLow)) failure = EBUSY;
-    if (!failure) failure = stage_verify_policy(handle, &access->policy);
+    if (!failure) failure = stage_verify_policy(handle, &access->policy, false);
     if (handle) CloseHandle(handle);
     return failure;
 }
@@ -692,13 +739,17 @@ static int stage_publish(StagedFile *staged, const char *destination, bool creat
     DWORD code = SetSecurityInfo(access->output, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | control,
                                  NULL, NULL, policy->dacl, NULL);
     if (code != ERROR_SUCCESS) failure = windows_error(code);
-    if (!failure) failure = stage_verify_policy(access->output, policy);
+    if (!failure) failure = stage_verify_policy(access->output, policy, false);
     if (!failure && replace) {
         failure = stage_recheck(access, destination);
         // Windows refuses a standard rename over an open target even
         // when our own inspection handle shares delete access.
         CloseHandle(access->original);
         access->original = NULL;
+    }
+    FILE_DISPOSITION_INFO keep_file = {FALSE};
+    if (!failure && !SetFileInformationByHandle(access->output, FileDispositionInfo, &keep_file, sizeof keep_file)) {
+        failure = windows_error(GetLastError());
     }
     if (!failure && !SetFileInformationByHandle(access->output, FileRenameInfo, rename_info, (DWORD)size)) {
         failure = windows_error(GetLastError());
@@ -713,7 +764,10 @@ static void stage_release(struct FileAccess *access)
     if (access->output) {
         if (!access->published) {
             FILE_DISPOSITION_INFO remove_file = {TRUE};
-            SetFileInformationByHandle(access->output, FileDispositionInfo, &remove_file, sizeof remove_file);
+            if (!SetFileInformationByHandle(access->output, FileDispositionInfo, &remove_file, sizeof remove_file)) {
+                // If deletion fails, leave any surviving temporary private.
+                stage_protect(access->output);
+            }
         }
         CloseHandle(access->output);
     }
@@ -924,7 +978,11 @@ int file_stage(const char *destination, StagedFile *staged)
         for (unsigned attempt = 0; attempt < 100 && failure == EEXIST; ++attempt) {
             unsigned number = atomic_fetch_add_explicit(&sequence, 1, memory_order_relaxed);
             snprintf(temporary + prefix, capacity - prefix, ".blit-write-%lu-%u", process, number);
+#ifdef _WIN32
+            if (_stricmp(temporary + prefix, destination + prefix)) failure = stage_open(access, temporary, &stream);
+#else
             if (strcmp(temporary, destination)) failure = stage_open(access, temporary, &stream);
+#endif
         }
     }
     if (failure) {

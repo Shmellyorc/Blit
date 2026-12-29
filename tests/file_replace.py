@@ -34,6 +34,9 @@ for operation in ('fs.replace_text("slot", "new")', 'fs.replace_bytes("slot", bi
             assert stat.S_IMODE(target.stat().st_mode) == 0o600
             target.unlink()
             target.symlink_to(other)
+        # The Windows CRT does not share deletion with a concurrent rename.
+        with target.open("rb") as reader:
+            original = reader.read()
             run(root, f"""try
     {operation}
     assert(false)
@@ -41,6 +44,8 @@ catch message
     assert(count(message) > 0)
 end
 """)
+            assert target.read_bytes() == original
+        if os.name == "posix":
             assert target.is_symlink() and other.read_bytes() == b"original"
 
 # Archive creation exposes a deterministic pause between stage and commit.
@@ -50,7 +55,7 @@ for existing in (False, True):
         if existing:
             (root / "slot").write_bytes(b"old")
         run(root, """pack := archive.create("slot")
-fs.replace_text("slot", "other writer")
+fs.write_text("slot", "other writer")
 try
     archive.finish(pack)
     assert(false)
