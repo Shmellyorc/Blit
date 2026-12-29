@@ -538,11 +538,19 @@ the push. Both kinds of snapshot survive changes to or release of the source.
 | Function | Behavior |
 | --- | --- |
 | `blit.palette(image, limit = 256) -> array[color]` | Extracts unique RGBA colors in first-seen row order. The limit may be 1 through 65,536. An image exceeding the limit raises an error. |
-| `blit.palette_replace(image, from, to) -> image` | Replaces an exact RGBA value in a new image. |
-| `blit.palette_swap(image, from, to) -> image` | Performs simultaneous, index-paired substitutions from two equal-length color arrays. Each source color must be unique. |
+| `blit.palette_replace(image, from, to, preserve_alpha = false) -> image` | Returns a new image with one color replaced. By default all four channels must match. |
+| `blit.palette_swap(image, from, to, preserve_alpha = false) -> image` | Performs simultaneous, index-paired substitutions from two equal-length color arrays. Each source color must be unique. |
 | `blit.palette_cycle(image, colors, steps = 1) -> image` | Shifts each named color through the array with wraparound. Positive steps move toward later entries. Negative steps move toward earlier entries. |
 | `blit.palette_lerp(first, second, amount) -> array[color]` | Interpolates corresponding straight RGBA components. Both palettes must have the same length. Amount ranges from zero through one. |
 | `blit.quantize(image, palette, dither = false) -> image` | Maps pixels to the nearest palette entries by premultiplied RGBA distance. Give an explicit color array or an integer maximum to build a palette from a weighted median cut. Optional 4×4 ordered dithering perturbs RGB before matching. |
+
+For `palette_replace` and `palette_swap`, set `preserve_alpha = true` to
+recolor antialiased edges. Both palette colors contribute only RGB.
+Blit matches those three channels exactly and keeps the original pixel's
+alpha. Fully transparent pixels keep their hidden RGB too. Source colors
+with the same RGB are duplicates in this mode, even if their alpha differs.
+With the default `false`, matches include alpha and the replacement changes
+all four channels. `image.replace_color` and `palette_cycle` always match RGBA.
 
 Transform palettes contain 1 through 256 colors. Each transform returns an
 owned result. With an integer limit, quantization preserves exact input colors

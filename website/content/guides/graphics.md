@@ -541,7 +541,10 @@ free(night)
 ### Prepare team sprites
 
 Build a new sheet once for each team and reuse it across animation frames.
-Here the hull and trim change together. Blit reads the two inline lists
+Here the hull, its translucent edge and the darker trim change together.
+The edge has the same RGB as the hull but only half the opacity.
+Use `preserve_alpha = true` so one hull color covers both pixels.
+Blit reads the two inline lists
 and releases them after the swap. You own both images.
 
 ```blit
@@ -550,12 +553,20 @@ import image
 
 sheet := image.create(16, 16, #ec3a66)
 image.set_pixel(sheet, 4, 6, #a12351)
-gold := blit.palette_swap(sheet, [#ec3a66, #a12351], [#ffe14e, #de7926])
+image.set_pixel(sheet, 0, 6, #ec3a6680)
+gold := blit.palette_swap(sheet, [#ec3a66, #a12351], [#ffe14e, #de7926],
+    preserve_alpha = true)
+assert(image.get_pixel(gold, 0, 6) == #ffe14e80)
 assert(image.get_pixel(gold, 4, 6) == #de7926)
 assert(image.get_pixel(sheet, 4, 6) == #a12351)
 free(gold)
 free(sheet)
 ```
+
+This option ignores alpha in both lists. Fully transparent pixels stay
+untouched. Include each source RGB only once. Leave the option off to
+replace a specific opacity or change alpha. The same option works for
+a single color with `blit.palette_replace`.
 
 You can also pass the result of `blit.palette_lerp` directly as the
 destination palette. If several sheets use the same colors, store that

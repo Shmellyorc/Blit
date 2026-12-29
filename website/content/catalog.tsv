@@ -443,8 +443,8 @@ blit	push_mask	function	void	source : image or canvas or animator	position : vec
 blit	pop_clip	function	void
 blit	clear_clips	function	void
 blit	palette	function	array	image : image	?limit : int
-blit	palette_replace	function	image	image : image	from : color	to : color
-blit	palette_swap	function	image	image : image	from : array	to : array
+blit	palette_replace	function	image	image : image	from : color	to : color	?preserve_alpha : bool
+blit	palette_swap	function	image	image : image	from : array	to : array	?preserve_alpha : bool
 blit	palette_cycle	function	image	image : image	colors : array	?steps : int
 blit	palette_lerp	function	array	first : array	second : array	amount : float
 blit	quantize	function	image	image : image	palette : any	?dither : bool

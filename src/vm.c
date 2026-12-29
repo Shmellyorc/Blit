@@ -4948,15 +4948,16 @@ static bool native_palette(Vm *vm, const Frame *frame, NativeId operation, const
     case NATIVE_BLIT_PALETTE_REPLACE:
         first[0] = args[1].value.as.color;
         second[0] = args[2].value.as.color;
-        failure = palette_swap(source, first, second, 1, &output);
+        failure = palette_swap(source, first, second, 1, args[3].bound && args[3].value.as.boolean, &output);
         break;
     case NATIVE_BLIT_PALETTE_SWAP:
         if (!palette_argument(vm, frame, args[1].value, first, &count) ||
             !palette_argument(vm, frame, args[2].value, second, &other)) {
             return false;
         }
-        failure = count == other ? palette_swap(source, first, second, count, &output) :
-                                  "source and destination palettes must have equal lengths";
+        failure = count == other ?
+            palette_swap(source, first, second, count, args[3].bound && args[3].value.as.boolean, &output) :
+            "source and destination palettes must have equal lengths";
         break;
     case NATIVE_BLIT_PALETTE_CYCLE:
         if (!palette_argument(vm, frame, args[1].value, first, &count)) {

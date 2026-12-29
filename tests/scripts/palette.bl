@@ -104,6 +104,54 @@ fn check_full_palette()
 end
 check_full_palette()
 
+fn check_team_edges()
+    tile := image.create(256, 3, #ec3a66)
+    for a in 256 then
+        image.set_pixel(tile, a, 0, color(236, 58, 102, a))
+        image.set_pixel(tile, a, 1, color(17, 34, 51, a))
+        image.set_pixel(tile, a, 2, color(236, 58, 103, a))
+    end
+    exact := blit.palette_replace(tile, #ec3a6600, #ffe14e, false)
+    assert(image.get_pixel(exact, 0, 0) == #ffe14e)
+    assert(image.get_pixel(exact, 1, 0) == #ec3a6601)
+    free(exact)
+
+    gold := blit.palette_replace(tile, #ec3a6600, #ffe14e00, preserve_alpha = true)
+    swap := blit.palette_swap
+    pair := swap(tile, preserve_alpha = true, to = [#11223300, #ec3a6680], from = [#ec3a6680, #112233])
+    for a in 256 then
+        red := color(236, 58, 102, a)
+        blue := color(17, 34, 51, a)
+        assert(image.get_pixel(tile, a, 0) == red)
+        assert(image.get_pixel(gold, a, 2) == image.get_pixel(tile, a, 2))
+        assert(image.get_pixel(pair, a, 2) == image.get_pixel(tile, a, 2))
+        if a == 0 then
+            assert(image.get_pixel(gold, a, 0) == red)
+            assert(image.get_pixel(pair, a, 0) == red)
+            assert(image.get_pixel(pair, a, 1) == blue)
+        else
+            assert(image.get_pixel(gold, a, 0) == color(255, 225, 78, a))
+            assert(image.get_pixel(pair, a, 0) == blue)
+            assert(image.get_pixel(pair, a, 1) == red)
+        end
+    end
+    free(pair)
+    free(gold)
+    shades := [#ec3a6601, #ec3a6680]
+    try
+        free(swap(tile, shades, [#ff0000, #0000ff], true))
+        assert(false)
+    catch reason
+        assert(reason == "blit.palette_swap: source palette has duplicate RGB colors")
+    end
+    result := swap(tile, shades, [#ff0000, #0000ff])
+    assert(image.get_pixel(result, 128, 0) == #0000ff)
+    free(result)
+    free(shades)
+    free(tile)
+end
+check_team_edges()
+
 // Reuse named and borrowed lists. Inline lists and the results passed
 // directly to the next operation end with the call that reads them.
 fn apply_team(tile : image, original : array[color])

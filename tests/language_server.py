@@ -1479,6 +1479,14 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     for slot, name in ((7, "sepia"), (8, "temperature")):
         hint = client.query("textDocument/signatureHelp", choose(source_uri, grade, 2, name + " = ", True))
         assert hint["activeParameter"] == slot and name in hint["signatures"][0]["label"], hint
+    for name, colors in (("palette_replace", "#ee5500, #0033ff"), ("palette_swap", "[#ee5500], [#0033ff]")):
+        palette = ('import blit as fx\nfn team(img : image) -> image\n'
+                   f'    return fx.{name}(img, {colors}, preserve_alpha = true)\nend')
+        assert replace(palette, revision) == []
+        revision += 1
+        hint = client.query("textDocument/signatureHelp", choose(source_uri, palette, 2, "preserve_alpha = ", True))
+        assert hint["activeParameter"] == 3 and "preserve_alpha" in hint["signatures"][0]["label"], hint
+
     bad_grade = grade.replace("grade(img,", "grade(123,")
     [diagnostic] = replace(bad_grade, revision)
     revision += 1

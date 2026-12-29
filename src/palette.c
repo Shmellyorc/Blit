@@ -15,7 +15,8 @@ static void write_rgba(uint8_t *pixel, uint32_t color)
     }
 }
 
-const char *palette_swap(const Image *source, const uint32_t *from, const uint32_t *to, size_t count, Image **result)
+const char *palette_swap(const Image *source, const uint32_t *from, const uint32_t *to, size_t count,
+                         bool preserve_alpha, Image **result)
 {
     if (!count || count > PALETTE_LIMIT) {
         return "expected 1..256 replacement colors";
@@ -24,12 +25,15 @@ const char *palette_swap(const Image *source, const uint32_t *from, const uint32
     _Static_assert(SLOTS >= 2 * PALETTE_LIMIT, "palette lookup needs spare slots");
     // A zero slot ends a probe. The other slots index the original
     // pairs, so a replacement can never become the input to another swap.
+    uint32_t mask = preserve_alpha ? UINT32_C(0xffffff00) : UINT32_MAX;
     uint16_t slots[SLOTS] = {0};
     for (size_t i = 0; i < count; ++i) {
-        size_t slot = palette_slot(from[i], SLOT_BITS);
+        uint32_t key = from[i] & mask;
+        size_t slot = palette_slot(key, SLOT_BITS);
         while (slots[slot]) {
-            if (from[slots[slot] - 1] == from[i]) {
-                return "source palette has duplicate colors";
+            if ((from[slots[slot] - 1] & mask) == key) {
+                return preserve_alpha ? "source palette has duplicate RGB colors" :
+                                        "source palette has duplicate colors";
             }
             slot = (slot + 1) & (SLOTS - 1);
         }
@@ -45,11 +49,18 @@ const char *palette_swap(const Image *source, const uint32_t *from, const uint32
         const uint8_t *pixel = view.pixels + (size_t)y * view.stride;
         for (int x = 0; x < view.width; ++x, pixel += 4, out += 4) {
             uint32_t color = pixel_rgba(pixel);
-            size_t slot = palette_slot(color, SLOT_BITS);
+            // Editable image bytes are straight RGBA. Preserve hidden RGB
+            // on clear pixels and let normal texture upload premultiply once.
+            if (preserve_alpha && !(color & 255u)) {
+                write_rgba(out, color);
+                continue;
+            }
+            uint32_t key = color & mask;
+            size_t slot = palette_slot(key, SLOT_BITS);
             while (slots[slot]) {
                 size_t index = slots[slot] - 1;
-                if (from[index] == color) {
-                    color = to[index];
+                if ((from[index] & mask) == key) {
+                    color = (to[index] & mask) | (color & ~mask);
                     break;
                 }
                 slot = (slot + 1) & (SLOTS - 1);
@@ -73,7 +84,7 @@ const char *palette_cycle(const Image *source, const uint32_t *colors, size_t co
     for (size_t i = 0; i < count; ++i) {
         rotated[i] = colors[(i + (size_t)offset) % count];
     }
-    return palette_swap(source, colors, rotated, count, result);
+    return palette_swap(source, colors, rotated, count, false, result);
 }
 
 uint32_t palette_lerp(uint32_t first, uint32_t second, double amount)

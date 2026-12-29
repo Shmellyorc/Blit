@@ -683,8 +683,13 @@ static const ParameterInfo clip_mask_parameters[] = {
     GAME_PARAMETER("rotation", TYPE_FLOAT), GAME_PARAMETER("mode", TYPE_MASK_MODE), GAME_PARAMETER("opacity", TYPE_FLOAT),
     GAME_PARAMETER("key", TYPE_COLOR), GAME_PARAMETER("subtract", TYPE_BOOL),
 };
+static const ParameterInfo palette_replace_parameters[] = {
+    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("from", TYPE_COLOR), GAME_PARAMETER("to", TYPE_COLOR),
+    GAME_PARAMETER("preserve_alpha", TYPE_BOOL),
+};
 static const ParameterInfo palette_swap_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("from", TYPE_ARRAY), GAME_PARAMETER("to", TYPE_ARRAY),
+    GAME_PARAMETER("preserve_alpha", TYPE_BOOL),
 };
 static const ParameterInfo palette_cycle_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("colors", TYPE_ARRAY), GAME_PARAMETER("steps", TYPE_INT),
@@ -2047,8 +2052,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BLIT_POP_CLIP] = {TEXT("pop_clip"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_BLIT_CLEAR_CLIPS] = {TEXT("clear_clips"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_BLIT_PALETTE] = {TEXT("palette"), image_palette_parameters, 1, 2, TYPE_ARRAY},
-    [NATIVE_BLIT_PALETTE_REPLACE] = {TEXT("palette_replace"), image_replace_parameters, 3, 3, TYPE_IMAGE},
-    [NATIVE_BLIT_PALETTE_SWAP] = {TEXT("palette_swap"), palette_swap_parameters, 3, 3, TYPE_IMAGE},
+    [NATIVE_BLIT_PALETTE_REPLACE] = {TEXT("palette_replace"), palette_replace_parameters, 3, 4, TYPE_IMAGE},
+    [NATIVE_BLIT_PALETTE_SWAP] = {TEXT("palette_swap"), palette_swap_parameters, 3, 4, TYPE_IMAGE},
     [NATIVE_BLIT_PALETTE_CYCLE] = {TEXT("palette_cycle"), palette_cycle_parameters, 2, 3, TYPE_IMAGE},
     [NATIVE_BLIT_PALETTE_LERP] = {TEXT("palette_lerp"), palette_lerp_parameters, 3, 3, TYPE_ARRAY},
     [NATIVE_BLIT_QUANTIZE] = {TEXT("quantize"), palette_quantize_parameters, 2, 3, TYPE_IMAGE},
