@@ -576,29 +576,29 @@ static bool visit_neighbors(PathGrid *grid, uint32_t cell, SearchTarget target)
     // A forward step pays for entering its destination. In reverse that
     // destination is the cell being expanded, even for a diagonal step.
     double incoming = target.reverse ? cell_weight(grid, cell) : 0;
+    PathCorners corners = target.radius > 0 ? PATH_CORNERS_STRICT : grid->corners;
     for (unsigned i = 0; i < count; ++i) {
         int next_x = x + steps[i][0], next_y = y + steps[i][1];
         if (next_x < 0 || next_y < 0 || (uint32_t)next_x >= grid->width || (uint32_t)next_y >= grid->height) {
             continue;
         }
         uint32_t neighbor = (uint32_t)next_y * grid->width + (uint32_t)next_x;
-        if (is_blocked(grid, neighbor)) {
-            continue;
-        }
-        // A positive disc cannot pass through a blocked side at a corner.
         bool diagonal = i >= 4;
-        if (diagonal && !diagonal_open(grid, (uint32_t)x, (uint32_t)y, (uint32_t)next_x, (uint32_t)next_y,
-                                       target.radius > 0 ? PATH_CORNERS_STRICT : grid->corners)) {
-            continue;
-        }
         double weight = target.reverse ? incoming : cell_weight(grid, neighbor);
         double cost = cost_here + weight * (diagonal ? diagonal_cost : 1);
         if (cost > target.max_cost) {
             continue;
         }
-        // Avoid evaluating the heuristic for routes that cannot improve this cell.
+        // Skip obstacle and clearance checks for routes that cannot improve this cell.
         const SearchNode *known = grid->nodes + neighbor;
         if (known->generation == grid->generation && known->cost <= cost) {
+            continue;
+        }
+        if (is_blocked(grid, neighbor)) {
+            continue;
+        }
+        // A positive disc cannot pass through a blocked side at a corner.
+        if (diagonal && !diagonal_open(grid, (uint32_t)x, (uint32_t)y, (uint32_t)next_x, (uint32_t)next_y, corners)) {
             continue;
         }
         if (target.radius >= 0.5 &&
