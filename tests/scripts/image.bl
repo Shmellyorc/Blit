@@ -163,7 +163,7 @@ try
     image.save(packed, "assets/store.png")
     assert(false)
 catch message
-    assert(message != "")
+    assert(text.ends_with(message, "assets/store.png': mounted archive paths are read-only"), message)
 end
 copy_png := image.decode(fs.read_bytes("assets/new.png"))
 copy_rgba := image.from_pixels(4, 3, image.pixels(copy_png))

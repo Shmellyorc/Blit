@@ -1755,12 +1755,19 @@ static bool file_failure(Vm *vm, const Frame *frame, NativeId operation, const c
                     module, natives[operation].name.data, message);
 }
 
+static const char *file_error_reason(const Vfs *vfs, const char *path, int error)
+{
+    // A host volume can also return EROFS. Only virtual entries belong to an archive.
+    if (error == EROFS && path && !vfs_writable(vfs, path)) {
+        return "mounted archive paths are read-only";
+    }
+    return error == EILSEQ ? "invalid UTF-8" : error == EFBIG ? "file size or read limit exceeded" :
+           error == EBADF ? "file mode does not allow this operation" : strerror(error);
+}
+
 static bool file_operation_error(Vm *vm, const Frame *frame, NativeId operation, const char *path, int error)
 {
-    const char *message = error == EILSEQ ? "invalid UTF-8" : error == EFBIG ? "file size or read limit exceeded" :
-                          error == EROFS ? "mounted archive paths are read-only" :
-                          error == EBADF ? "file mode does not allow this operation" : strerror(error);
-    return file_failure(vm, frame, operation, path, message);
+    return file_failure(vm, frame, operation, path, file_error_reason(&vm->vfs, path, error));
 }
 
 static bool native_bytes(Vm *vm, const Frame *frame, FileBytes bytes, Value *result)
@@ -2226,6 +2233,7 @@ static bool native_string_list(Vm *vm, const Frame *frame, const FileNames *name
 // would look identical, retain the differing part as well as the filename.
 static bool move_failure(Vm *vm, const Frame *frame, Text from, Text to, int failure)
 {
+    const char *reason = file_error_reason(&vm->vfs, NULL, failure);
     Text a = diagnostic_path(from, 160);
     Text b = diagnostic_path(to, 160);
     if (text_equal(a, b) && !text_equal(from, to)) {
@@ -2241,10 +2249,10 @@ static bool move_failure(Vm *vm, const Frame *frame, Text from, Text to, int fai
         Text right = diagnostic_path((Text){to.data, to.length - shared}, 80);
         Text tail = diagnostic_path(a, 80);
         return vm_error(vm, frame, active_span(frame), "BL5001", "fs.move '...%.*s...%s' to '...%.*s...%s': %s",
-                        (int)left.length, left.data, tail.data, (int)right.length, right.data, tail.data, strerror(failure));
+                        (int)left.length, left.data, tail.data, (int)right.length, right.data, tail.data, reason);
     }
     return vm_error(vm, frame, active_span(frame), "BL5001", "fs.move '%s%s' to '%s%s': %s",
-                    a.data == from.data ? "" : "...", a.data, b.data == to.data ? "" : "...", b.data, strerror(failure));
+                    a.data == from.data ? "" : "...", a.data, b.data == to.data ? "" : "...", b.data, reason);
 }
 
 static bool native_file_transfer(Vm *vm, const Frame *frame, NativeId operation, const char *path,
@@ -2268,11 +2276,7 @@ static bool native_file_transfer(Vm *vm, const Frame *frame, NativeId operation,
     }
     bool source_error;
     failure = file_copy(&source, destination, &source_error);
-    const char *failed_path = source_error ? path : destination;
-    if (failure == EROFS) {
-        return file_failure(vm, frame, operation, failed_path, strerror(failure));
-    }
-    return !failure || file_operation_error(vm, frame, operation, failed_path, failure);
+    return !failure || file_operation_error(vm, frame, operation, source_error ? path : destination, failure);
 }
 
 static bool native_file_path(Vm *vm, const Frame *frame, NativeId operation, const Slot *args,
