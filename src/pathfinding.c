@@ -16,6 +16,7 @@ typedef struct {
     uint32_t parent;
     uint32_t queue_index;
     uint32_t generation;
+    float remainder;
 } SearchNode;
 
 typedef struct {
@@ -1027,7 +1028,7 @@ static double interval(Crossing from, Crossing to)
 
 // Both endpoints and the segment have passed the clearance test. Split
 // the length at tile boundaries so a shortcut pays for all terrain crossed.
-static double segment_cost(const PathGrid *grid, Vec2 a, Vec2 b)
+static double segment_cost(const PathGrid *grid, Vec2 a, Vec2 b, double *tail)
 {
     double length = hypot(b.x - a.x, b.y - a.y);
     if (!grid->weighted_cells) {
@@ -1036,22 +1037,42 @@ static double segment_cost(const PathGrid *grid, Vec2 a, Vec2 b)
     int x = nearest_center(a.x), y = nearest_center(a.y);
     int sx = b.x < a.x ? -1 : 1, sy = b.y < a.y ? -1 : 1;
     Crossing current = {0, 0};
-    double cost = 0;
+    double weight = cell_weight(grid, (uint32_t)y * grid->width + (uint32_t)x);
+    double cost = 0, remainder = 0;
     for (;;) {
         Crossing tx = crossing(a.x, b.x, x + sx * 0.5);
         Crossing ty = crossing(a.y, b.y, y + sy * 0.5);
         double order = interval(tx, ty);
         Crossing next = order >= 0 ? tx : ty;
-        cost += interval(current, next) * cell_weight(grid, (uint32_t)y * grid->width + (uint32_t)x);
-        if (next.time == 1 && next.error >= 0) {
-            return cost * length;
+        bool done = next.time == 1 && next.error >= 0;
+        double following = 0;
+        if (!done) {
+            if (order >= 0) {
+                x += sx;
+            }
+            if (order <= 0) {
+                y += sy;
+            }
+            following = cell_weight(grid, (uint32_t)y * grid->width + (uint32_t)x);
+            if (following == weight) {
+                continue;
+            }
         }
-        if (order >= 0) {
-            x += sx;
+        // Charge each uninterrupted stretch once. Preserve small differences
+        // when a cheap detour follows a long run of expensive cells.
+        double distance = interval(current, next) * length;
+        double part = distance * weight;
+        double sum = cost + part;
+        remainder += difference_tail(cost, -part, sum) + fma(distance, weight, -part);
+        cost = sum;
+        if (done) {
+            double total = cost + remainder;
+            if (tail) {
+                *tail = difference_tail(cost, -remainder, total);
+            }
+            return total;
         }
-        if (order <= 0) {
-            y += sy;
-        }
+        weight = following;
         current = next;
     }
 }
@@ -1071,7 +1092,7 @@ static size_t connections(const PathGrid *grid, Vec2 point, double radius, Conne
             bool clear;
             path_grid_line_clear(grid, point, center, radius, &clear);
             if (clear) {
-                links[count++] = (Connection){cell_index(grid, center), segment_cost(grid, point, center)};
+                links[count++] = (Connection){cell_index(grid, center), segment_cost(grid, point, center, NULL)};
             }
         }
     }
@@ -1080,7 +1101,19 @@ static size_t connections(const PathGrid *grid, Vec2 point, double radius, Conne
 
 static double route_estimate(const PathGrid *grid, Vec2 p, Vec2 goal)
 {
-    return hypot(goal.x - p.x, goal.y - p.y) * grid->heuristic_weight;
+    double dx = fabs(goal.x - p.x), dy = fabs(goal.y - p.y);
+    double diagonal = dx < dy ? dx : dy;
+    return (dx + dy + (diagonal_cost - 2) * diagonal) * grid->heuristic_weight;
+}
+
+// A long expensive crossing can dwarf all later steps. Carry the part
+// lost to rounding into the next addition and use it to break price ties.
+static double route_sum(const SearchNode *node, double step, double *remainder)
+{
+    double delta = step + node->remainder;
+    double cost = node->cost + delta;
+    *remainder = difference_tail(node->cost, -delta, cost);
+    return cost;
 }
 
 // Free motion permits all eight directions. Each half of a center step
@@ -1097,9 +1130,18 @@ static bool visit_route_neighbors(PathGrid *grid, uint32_t cell, Vec2 end, doubl
         }
         uint32_t neighbor = (uint32_t)y * grid->width + (uint32_t)x;
         double distance = dx && dy ? diagonal_cost : 1;
-        double cost = grid->nodes[cell].cost + distance * 0.5 * (weight + cell_weight(grid, neighbor));
+        double step = distance * 0.5 * (weight + cell_weight(grid, neighbor));
+        double remainder;
+        double cost = route_sum(&grid->nodes[cell], step, &remainder);
         SearchNode *known = grid->nodes + neighbor;
-        if ((known->generation == grid->generation && known->cost <= cost) || is_blocked(grid, neighbor)) {
+        // Ignore rounding noise from equivalent orders of the same steps.
+        // Scale the tolerance to the step so a large prefix cannot mask it.
+        float limit = (float)(remainder + 64 * DBL_EPSILON * step);
+        if (known->generation == grid->generation &&
+            (known->cost < cost || (known->cost == cost && known->remainder <= limit))) {
+            continue;
+        }
+        if (is_blocked(grid, neighbor)) {
             continue;
         }
         if (dx && dy && !diagonal_open(grid, (uint32_t)p.x, (uint32_t)p.y, (uint32_t)x, (uint32_t)y, PATH_CORNERS_STRICT)) {
@@ -1108,6 +1150,7 @@ static bool visit_route_neighbors(PathGrid *grid, uint32_t cell, Vec2 end, doubl
         if (radius >= 0.5 && !step_fits(grid, cell, x, y, dx, dy, radius)) {
             continue;
         }
+        known->remainder = (float)remainder;
         if (!open_node(grid, neighbor, cell, cost, route_estimate(grid, (Vec2){x, y}, end))) {
             return false;
         }
@@ -1116,30 +1159,41 @@ static bool visit_route_neighbors(PathGrid *grid, uint32_t cell, Vec2 end, doubl
 }
 
 // Keep only interior waypoints. The caller adds the exact endpoints.
-static void route_waypoints(PathGrid *grid, GridPath *path, Vec2 start, Vec2 end, double radius)
+static void route_waypoints(PathGrid *grid, GridPath *path, Vec2 start, Vec2 end, double radius, double tail)
 {
     size_t count = compress_runs(grid, path);
     uint32_t *cells = grid->path;
     size_t packed = 0;
     Vec2 previous = start;
+    double spent = 0, remainder = 0;
     for (size_t i = 0; i < count;) {
-        size_t next = i;
-        if (!grid->weighted_cells) {
-            next = i + 8 < count ? i + 8 : count;
-            while (next > i) {
-                Vec2 point = next == count ? end : path_grid_cell(grid, cells[next]);
-                bool clear;
-                path_grid_line_clear(grid, previous, point, radius, &clear);
-                if (clear) {
+        size_t next = i + 8 < count ? i + 8 : count;
+        while (next > i) {
+            Vec2 point = next == count ? end : path_grid_cell(grid, cells[next]);
+            bool clear;
+            path_grid_line_clear(grid, previous, point, radius, &clear);
+            if (clear) {
+                if (!grid->weighted_cells) {
                     break;
                 }
-                --next;
+                // Compare only the replaced section of the original route.
+                double total = next == count ? path->cost : grid->nodes[cells[next]].cost;
+                double extra = next == count ? tail : grid->nodes[cells[next]].remainder;
+                double budget = (total - spent) + (extra - remainder);
+                double price = segment_cost(grid, previous, point, NULL);
+                double margin = 16 * DBL_EPSILON * (budget + FLT_EPSILON * total);
+                if (price + margin < budget) {
+                    break;
+                }
             }
-            if (next == count) {
-                break;
-            }
+            --next;
+        }
+        if (next == count) {
+            break;
         }
         Vec2 point = path_grid_cell(grid, cells[next]);
+        spent = grid->nodes[cells[next]].cost;
+        remainder = grid->nodes[cells[next]].remainder;
         if ((point.x != previous.x || point.y != previous.y) && (point.x != end.x || point.y != end.y)) {
             cells[packed++] = cells[next];
         }
@@ -1157,9 +1211,9 @@ const char *path_grid_route(PathGrid *grid, Vec2 start, Vec2 end, double radius,
     if (failure) {
         return failure;
     }
-    double best = INFINITY;
+    double best = INFINITY, best_remainder = 0;
     if (clear) {
-        best = segment_cost(grid, start, end);
+        best = segment_cost(grid, start, end, &best_remainder);
         *result = (GridPath){.found = true, .cost = best};
         if (!grid->weighted_cells || best == 0) {
             return NULL;
@@ -1188,23 +1242,38 @@ const char *path_grid_route(PathGrid *grid, Vec2 start, Vec2 end, double radius,
     }
     for (size_t i = 0; i < starts; ++i) {
         uint32_t cell = from[i].cell;
+        grid->nodes[cell].remainder = 0;
         double remaining = route_estimate(grid, path_grid_cell(grid, cell), end);
         if (!open_node(grid, cell, UINT32_MAX, from[i].cost, remaining)) {
             return "out of memory opening the path search queue";
         }
     }
     // Reaching the first goal center need not minimize the final connection.
+    // Center steps use octile distance. Only the final free segment can
+    // cost less. Bound the possible saving across the visible connections.
+    double saving = 0;
+    for (size_t i = 0; i < goals; ++i) {
+        Vec2 center = path_grid_cell(grid, to[i].cell);
+        saving = fmax(saving, route_estimate(grid, center, end) - to[i].cost);
+    }
     uint32_t last = UINT32_MAX;
     while (grid->queue_count) {
         uint32_t cell = queue_pop(grid);
-        if (grid->nodes[cell].rank >= best) {
+        if (grid->nodes[cell].rank - saving > best) {
             break;
         }
         for (size_t i = 0; i < goals; ++i) {
-            if (cell == to[i].cell && grid->nodes[cell].cost + to[i].cost < best) {
-                best = grid->nodes[cell].cost + to[i].cost;
+            if (cell != to[i].cell) {
+                continue;
+            }
+            double remainder;
+            double cost = route_sum(&grid->nodes[cell], to[i].cost, &remainder);
+            if (cost < best || (cost == best && remainder < best_remainder)) {
+                best = cost;
+                best_remainder = remainder;
                 last = cell;
             }
+            break;
         }
         if (!visit_route_neighbors(grid, cell, end, clearance)) {
             return "out of memory growing the path search queue";
@@ -1214,7 +1283,7 @@ const char *path_grid_route(PathGrid *grid, Vec2 start, Vec2 end, double radius,
         failure = finish_path(grid, last, true, result);
         if (!failure) {
             result->cost = best;
-            route_waypoints(grid, result, start, end, radius);
+            route_waypoints(grid, result, start, end, radius, best_remainder);
         }
     }
     return failure;

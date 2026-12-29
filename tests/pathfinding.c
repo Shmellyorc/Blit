@@ -311,6 +311,31 @@ static void check_exact_positions(void)
     CHECK(!path_grid_route(grid, (Vec2){0, 0}, (Vec2){1, 1}, 0, &path) && !path.found);
     path_grid_destroy(grid);
 
+    // Both prices round to the same double after a long expensive crossing.
+    // The last two diagonals still cost less than entering the middle cell.
+    CHECK(!path_grid_create(65539, 3, false, PATH_CORNERS_STRICT, &grid));
+    CHECK(!path_grid_edit_rect(grid, (Rect){0, 0, 65536, 3}, PATH_EDIT_WEIGHT, 1e6));
+    CHECK(!path_grid_edit_rect(grid, (Rect){65536, 0, 3, 3}, PATH_EDIT_WEIGHT, 1e-6));
+    CHECK(!path_grid_set_weight(grid, (Vec2){65537, 1}, 1.91e-6));
+    for (int direction = 0; direction < 2; ++direction) {
+        start = (Vec2){direction ? 65538 : 0, 1};
+        end = (Vec2){direction ? 0 : 65538, 1};
+        CHECK(!path_grid_route(grid, start, end, 0, &path));
+        CHECK(path.found && path.count);
+        bool detour = false;
+        for (size_t i = 0; i < path.count; ++i) {
+            Vec2 point = path_grid_cell(grid, path.cells[i]);
+            if (point.x == 65537 && point.y != 1) {
+                detour = true;
+            }
+        }
+        CHECK(detour);
+    }
+    CHECK(!path_grid_edit_rect(grid, (Rect){0, 0, 65539, 3}, PATH_EDIT_WEIGHT, 1.01));
+    CHECK(!path_grid_route(grid, start, end, 0, &path));
+    CHECK(path.found && path.count == 0);
+    path_grid_destroy(grid);
+
     // The direct line just clips expensive cells. Rounding both crossing
     // times to one double used to erase those intervals in one direction.
     CHECK(!path_grid_create(256, 256, true, PATH_CORNERS_STRICT, &grid));

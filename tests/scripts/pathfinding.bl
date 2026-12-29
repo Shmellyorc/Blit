@@ -354,12 +354,19 @@ fn check_positions()
     free(points)
     pathfinding.set_weight(board, vec2(3, 2), 100)
     points = pathfinding.route(board, a, b)
-    assert(count(points) > 2)
+    // One turn is enough to avoid the expensive tile from either side.
+    assert(count(points) == 3 and points[0] == a and points[2] == b)
+    assert(points[1].x == 3 and points[1].y != 2)
     // A weighted tile can be grazed at a corner without entering it.
     for i in 1..count(points) then
         assert(points[i - 1] != points[i] and points[i] != vec2(3, 2))
         assert(pathfinding.line_clear(board, points[i - 1], points[i]))
     end
+    pathfinding.set_weight(board, vec2(3, 2), 1)
+    direct := pathfinding.route(board, b, a)
+    assert(count(direct) == 2 and direct[0] == b and direct[1] == a)
+    assert(count(points) == 3)
+    free(direct)
     free(points)
     free(board)
 end
