@@ -223,9 +223,15 @@ int vfs_read_file(const Vfs *vfs, const char *path, size_t limit, FileBytes *res
     FileStream stream;
     int status = vfs_open(vfs, path, FILE_MODE_READ, &stream);
     if (status) return status;
-    status = file_read(&stream, limit, true, result);
+    FileBytes bytes = {0};
+    status = file_read(&stream, limit, true, &bytes);
     int close_status = file_close(&stream);
-    return status ? status : close_status;
+    if (status || close_status) {
+        free(bytes.data);
+        return status ? status : close_status;
+    }
+    *result = bytes;
+    return 0;
 }
 
 int vfs_pin_file(const Vfs *vfs, const char *path, VfsSource *source)
