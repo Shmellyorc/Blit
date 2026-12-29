@@ -192,6 +192,8 @@ const char *tilemap_layer_data(const Tilemap *map, int64_t layer, Text *json);
 const char *tilemap_set_layer_data(Tilemap *map, int64_t layer, Text json);
 const char *tilemap_animate(Tilemap *map, int64_t tile, const TileFrame *frames, size_t count);
 const char *tilemap_advance(Tilemap *map, double seconds);
+bool tilemap_needs_sample(const Tilemap *map, const GameClock *clock);
+const char *tilemap_frame_tile(Tilemap *map, int64_t tile, const GameClock *clock, uint32_t *result);
 const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position, int64_t layer,
                          bool background, bool normals, const GameClock *clock);
 const char *tilemap_draw_background(const Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position);

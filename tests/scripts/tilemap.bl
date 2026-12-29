@@ -89,6 +89,26 @@ tilemap.animate(map, 1, frames, durations)
 free(frames)
 free(durations)
 tilemap.advance(map, 7.0)
+current := tilemap.frame_tile
+assert(current(map, 0) == 0 and current(map, 1) == 1 and current(map, 4) == 4)
+tilemap.advance(map, 0.249999999)
+assert(tilemap.frame_tile(tile = 1, map = map) == 1)
+tilemap.advance(map, 0.000000001)
+assert(current(map, 1) == 4)
+tilemap.animate(map, 4, [2, 3], [0.5, 0.5])
+assert(current(map, 4) == 2 and current(map, 1) == 4)
+tilemap.advance(map, 0.25)
+assert(current(map, 4) == 3 and current(map, 1) == 4)
+tilemap.animate(map, 1, [3, 2], [0.5, 0.5])
+assert(current(map, 1) == 2)
+for invalid in [-1, 5, 4294967297] then
+    try
+        current(map, invalid)
+        assert(false)
+    catch message
+        assert(message == "tilemap.frame_tile: tile does not exist")
+    end
+end
 free(map)
 assert(description.name == "Obstacles")
 free(description)

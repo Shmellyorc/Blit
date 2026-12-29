@@ -627,6 +627,7 @@ tilemap.set_normals.sheet Matching normal image. RGB supplies direction and the 
 tilemap.finish End of the ray in world coordinates.
 tilemap.format Map format to read. AUTO detects it from the file.
 tilemap.frames Tile IDs to show in order.
+tilemap.frame_tile.tile Blit tile ID to sample. Static IDs and zero pass through unchanged.
 tilemap.from_gid.gid Unsigned 32-bit Tiled global ID. Transform bits are ignored. Empty tiles return 0 and unknown IDs return nil.
 tilemap.grid Navigation grid to update.
 tilemap.height Number of rows in the map.

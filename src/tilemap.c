@@ -131,7 +131,7 @@ struct Tilemap {
     long double draw_time;
     int64_t draw_tick;
     size_t normal_sheets;
-    bool drew_normals;
+    bool animation_pinned;
     Vec2 overhang;
     Vec2 origin;
     long double elapsed;
@@ -1683,14 +1683,10 @@ const char *tilemap_advance(Tilemap *map, double seconds)
     return NULL;
 }
 
-static const TileDefinition *animated_tile(const Tilemap *map, const TileDefinition *tile, long double elapsed)
+static uint32_t animation_frame(TileAnimation *animation, long double elapsed)
 {
-    TileAnimation *animation = tile->animation;
-    if (!animation) {
-        return tile;
-    }
     if (animation->sampled_tile && animation->sampled_at == elapsed) {
-        return get_tile(map, animation->sampled_tile);
+        return animation->sampled_tile;
     }
     size_t begin = 0, end = animation->count;
     long double now = fmodl(elapsed, animation->frames[end - 1].end);
@@ -1704,7 +1700,40 @@ static const TileDefinition *animated_tile(const Tilemap *map, const TileDefinit
     }
     animation->sampled_at = elapsed;
     animation->sampled_tile = animation->frames[begin].tile;
-    return get_tile(map, animation->sampled_tile);
+    return animation->sampled_tile;
+}
+
+bool tilemap_needs_sample(const Tilemap *map, const GameClock *clock)
+{
+    return map->automatic && map->draw_tick != clock->ticks;
+}
+
+static long double animation_time(const Tilemap *map, const GameClock *clock, bool pin)
+{
+    if (!map->automatic) {
+        return map->elapsed;
+    }
+    if ((pin || map->animation_pinned) && map->draw_tick == clock->ticks) {
+        return map->draw_time;
+    }
+    return game_clock_elapsed(clock, !map->unscaled);
+}
+
+const char *tilemap_frame_tile(Tilemap *map, int64_t tile, const GameClock *clock, uint32_t *result)
+{
+    const TileDefinition *definition = get_tile(map, tile);
+    if (tile && !definition) {
+        return "tile does not exist";
+    }
+    long double elapsed = animation_time(map, clock, true);
+    if (map->automatic) {
+        // Reuse a preceding draw, or pin this first query for subsequent passes.
+        map->draw_tick = clock->ticks;
+        map->draw_time = elapsed;
+        map->animation_pinned = true;
+    }
+    *result = definition && definition->animation ? animation_frame(definition->animation, elapsed) : (uint32_t)tile;
+    return NULL;
 }
 
 static void refresh_chunk(TileChunk *chunk)
@@ -1868,7 +1897,10 @@ static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int 
 static const char *draw_tile(const Tilemap *map, const TileDraw *draw, Graphics *graphics, Vec2 origin,
                              uint32_t tint, long double elapsed, Rect visible, bool normals, bool *drawn)
 {
-    const TileDefinition *tile = animated_tile(map, get_tile(map, draw->cell & TILEMAP_CELL_ID), elapsed);
+    const TileDefinition *tile = get_tile(map, draw->cell & TILEMAP_CELL_ID);
+    if (tile->animation) {
+        tile = get_tile(map, animation_frame(tile->animation, elapsed));
+    }
     if (!tile->image) {
         *drawn = false;
         return NULL;
@@ -2085,14 +2117,9 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
         }
     }
     Vec2 center = camera ? camera_screen_to_world(camera, (Vec2){size.x * 0.5, size.y * 0.5}) : (Vec2){0, 0};
-    // Two passes can straddle an animation deadline. Keep one automatic
-    // sample per game frame for paired maps. Manual advances remain explicit.
+    // Queries and paired passes must agree even across a frame deadline.
     bool same_frame = map->draw_tick == clock->ticks;
-    long double elapsed = map->elapsed;
-    if (map->automatic) {
-        bool paired = normals || map->normal_sheets || map->drew_normals;
-        elapsed = paired && same_frame ? map->draw_time : game_clock_elapsed(clock, !map->unscaled);
-    }
+    long double elapsed = animation_time(map, clock, normals || map->normal_sheets);
     size_t drawn = 0;
     for (size_t i = begin; i < end; ++i) {
         const TileLayer *item = map->layers + i;
@@ -2131,7 +2158,7 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
     }
     map->draw_time = elapsed;
     map->draw_tick = clock->ticks;
-    map->drew_normals = normals || (same_frame && map->drew_normals);
+    map->animation_pinned = normals || (same_frame && map->animation_pinned);
     map->drawn = drawn;
     return NULL;
 }

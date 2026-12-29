@@ -1354,6 +1354,9 @@ static const ParameterInfo tilemap_stream_parameters[] = {GAME_PARAMETER("stream
 static const ParameterInfo tilemap_room_parameters[] = {
     GAME_PARAMETER("stream", TYPE_ROOM_STREAM), GAME_PARAMETER("level", TYPE_ANY),
 };
+static const ParameterInfo tilemap_frame_tile_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_INT),
+};
 static const ParameterInfo tilemap_animate_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("frames", TYPE_ARRAY),
     GAME_PARAMETER("durations", TYPE_ARRAY),
@@ -2374,6 +2377,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_DRAW_NORMALS] = {TEXT("draw_normals"), tilemap_draw_parameters, 1, 3, TYPE_VOID},
     [NATIVE_TILEMAP_FROM_GID] = {TEXT("from_gid"), tilemap_gid_parameters, 2, 2, TYPE_ANY},
     [NATIVE_TILEMAP_DRAWN] = {TEXT("drawn"), tilemap_parameters, 1, 1, TYPE_INT},
+    [NATIVE_TILEMAP_FRAME_TILE] = {TEXT("frame_tile"), tilemap_frame_tile_parameters, 2, 2, TYPE_INT},
     [NATIVE_TILEMAP_ANIMATE] = {TEXT("animate"), tilemap_animate_parameters, 4, 4, TYPE_VOID},
     [NATIVE_TILEMAP_ADVANCE] = {TEXT("advance"), tilemap_advance_parameters, 2, 2, TYPE_VOID},
     [NATIVE_TILEMAP_SET_COLLISION] = {TEXT("set_collision"), tilemap_collision_parameters, 2, 3, TYPE_VOID},
@@ -2721,7 +2725,7 @@ static const struct { NativeId library, first, last; } additions[] = {
     {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
     {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
     {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_SET_NORMALS, NATIVE_TILEMAP_FROM_GID},
-    {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_COLLISION_SHAPES, NATIVE_TILEMAP_COLLISION_SHAPES},
+    {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_COLLISION_SHAPES, NATIVE_TILEMAP_FRAME_TILE},
     {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
     {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
     {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},

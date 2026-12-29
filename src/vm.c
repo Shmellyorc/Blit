@@ -8952,6 +8952,19 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     case NATIVE_TILEMAP_DRAW: case NATIVE_TILEMAP_DRAW_NORMALS: case NATIVE_TILEMAP_DRAW_BACKGROUND:
         return native_tilemap_draw(vm, frame, operation, map, args);
     case NATIVE_TILEMAP_DRAWN: *result = value_integer((int64_t)tilemap_drawn(map)); return true;
+    case NATIVE_TILEMAP_FRAME_TILE: {
+        uint64_t now;
+        if (tilemap_needs_sample(map, &vm->game_clock) && !scheduler_now(vm, &now)) {
+            return tilemap_failure(vm, frame, operation, "cannot read the animation clock");
+        }
+        uint32_t tile;
+        const char *failure = tilemap_frame_tile(map, args[1].value.as.integer, &vm->game_clock, &tile);
+        if (failure) {
+            return tilemap_failure(vm, frame, operation, failure);
+        }
+        *result = value_integer(tile);
+        return true;
+    }
     case NATIVE_TILEMAP_ANIMATE: return native_tilemap_animate(vm, frame, map, args);
     case NATIVE_TILEMAP_ADVANCE:
         return tilemap_failure(vm, frame, operation, tilemap_advance(map, args[1].value.as.decimal));
@@ -11682,7 +11695,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_tween(vm, frame, id, args, result, awaited);
     }
     if ((id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) ||
-        id == NATIVE_TILEMAP_RAYCAST || id == NATIVE_TILEMAP_COLLISION_SHAPES ||
+        id == NATIVE_TILEMAP_RAYCAST || id == NATIVE_TILEMAP_COLLISION_SHAPES || id == NATIVE_TILEMAP_FRAME_TILE ||
         (id >= NATIVE_TILEMAP_SET_NORMALS && id <= NATIVE_TILEMAP_FROM_GID)) {
         return native_tilemap(vm, frame, id, args, result);
     }

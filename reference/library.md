@@ -1546,6 +1546,7 @@ free(map)
 | `tilemap.pick(map, screen, position = vec2(0, 0), camera, layer)` | Picks a cell from a logical screen position, accounting for the draw position and optional layer offset. An omitted camera uses the current draw camera. Pass `nil` for screen space. A camera uses the current target size. |
 | `tilemap.draw(map, position = vec2(0, 0), layer = -1, background = false)`, `tilemap.drawn(map)` | Draw layers to the active window or canvas with culling and the current camera. Layer `-1` draws every visible layer. Pass `background = true` to draw the imported level background first. `drawn` counts the tile and image-layer sprites submitted by the most recent successful draw. |
 | `tilemap.animate(map, tile, frames, durations)`, `tilemap.advance(map, seconds)` | Copies parallel arrays of frame tile IDs and positive durations in seconds. Both arrays may be temporaries. Animation repeats on the game clock. Manual maps start at time zero and advance explicitly. Automatic maps use scaled time unless `unscaled` is enabled. |
+| `tilemap.frame_tile(map, tile) -> int` | Return the Blit tile ID shown by an animation, the original ID for a static tile or zero for an empty cell. No allocation or ownership transfer. |
 | `tilemap.set_collision(map, tile, bounds = rect(0, 0, 1, 1))` | Defines a rectangle or polygon of `vec2` points in normalized logical cell coordinates. Pass `nil` to clear it. A temporary polygon array is released after the call. |
 | `tilemap.solid(map, x, y, layer = -1)`, `tilemap.hit(map, world, layer = -1)` | Query whether a cell has a collision shape or whether a local world point intersects one. Point queries apply the cell transform and layer offset. Layer visibility and animation frames leave collision unchanged. |
 | `tilemap.collision_shapes(map, layer, cells, position = vec2.ZERO) -> array` | Returns an owned array of world-space polygons, one array of `vec2` vertices per collision shape. Use a layer name, index or `-1` for all layers. |
@@ -1567,6 +1568,49 @@ A missing name raises an error when used in an operation. Resolve a name
 once with `tilemap.layer` and reuse the index for repeated cell
 queries. Drawing, collision and properties keep their numeric `-1`
 conventions as listed above.
+
+### Reading the visible tile
+
+Use `tilemap.get` for the tile placed in a cell. Pass that ID to
+`tilemap.frame_tile` to check the artwork currently shown. For example,
+a lamp can accept a hit only while its bright frame is visible.
+
+```blit
+import image
+import tilemap
+
+map := tilemap.create(1, 1, 8, 8, automatic = false)
+strip := image.create(16, 8, #304060)
+for y in 8 then
+    for x in 8..16 then image.set_pixel(strip, x, y, #ffc555) end
+end
+off := tilemap.add_tileset(map, strip)
+free(strip)
+lit := off + 1
+tilemap.animate(map, off, [off, lit], [0.25, 0.75])
+tilemap.set(map, 0, 0, off)
+tilemap.advance(map, 0.25)
+
+placed := tilemap.get(map, 0, 0)
+if tilemap.frame_tile(map, placed) == lit then
+    print("Lamp is on")
+end
+free(map)
+```
+
+The same query works for a Tiled animation. Pass a Blit tile ID, using
+`tilemap.from_gid` first if you have a Tiled global ID. An unknown Blit
+tile ID raises an error. The result selects one frame just as drawing
+does, even if that frame is itself an animated tile. The placed tile,
+its properties and its collision shapes stay unchanged.
+
+On automatic maps, the first successful query in a game tick uses the
+most recent draw in that tick or samples the map clock if there was no
+draw. Later queries, color draws and normal passes on that map share
+the sample until the next tick. This also applies when you query a
+static tile or zero. On manual maps, `tilemap.advance` takes effect
+immediately. Replacing an animation updates the selection at the
+current map time.
 
 ### Casting shadows from tile collision
 
