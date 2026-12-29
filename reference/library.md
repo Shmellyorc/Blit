@@ -3191,6 +3191,33 @@ reads it. Free a
 loaded collection when its owner finishes with it. With `compress = true`, the
 writer retains Zstandard compression when the complete stored file is smaller.
 
+You can group existing owners into a temporary snapshot. Blit writes the
+complete graph before releasing the temporary arrays and dictionaries. A
+named owner still in its original binding regains ownership of its entire
+subtree, including after a failed save. Keep an explicit owner for any
+collection you want to use later.
+
+```blit
+import binary
+
+inventory := ["rope", "torch"]
+packet := binary.encode({ level := 3, bag := inventory })
+add(inventory, "map")
+loaded := binary.decode(packet)
+assert(count(loaded.bag) == 2 and count(inventory) == 3)
+free(loaded)
+free(packet)
+free(inventory)
+```
+
+A named snapshot follows the usual adoption rules. Free that snapshot
+yourself. A borrowed field must refer to an object owned within the same
+save graph. For example, a helper can save a collection parameter directly.
+Wrapping that borrowed parameter as the only field of a new dictionary
+would leave its owner outside the graph. Use a deep copy if the helper
+needs an independent snapshot. A deferred save reads the captured objects
+when the call runs.
+
 The native save format begins with `BLITSAVE` and a little-endian version word.
 Current SDKs write version 2 and read versions 1 and 2. Version 2 uses compact counts,
 adaptive integer encodings and binary32 for decimals that round-trip exactly.

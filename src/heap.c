@@ -757,9 +757,9 @@ static HeapStatus run_record_lifecycle(Heap *heap, ObjectHandle handle, bool ent
     return ok ? HEAP_OK : HEAP_LIFECYCLE_FAILED;
 }
 
-typedef struct { ObjectHandle *data; size_t count, capacity; } LifecycleTree;
+typedef struct { ObjectHandle *data; size_t count, capacity; } ObjectHandles;
 
-static bool lifecycle_tree(Heap *heap, ObjectHandle root, LifecycleTree *tree, bool pending)
+static bool lifecycle_tree(Heap *heap, ObjectHandle root, ObjectHandles *tree, bool pending)
 {
     if (!VECTOR_PUSH(tree, root)) return false;
     for (size_t i = 0; i < tree->count; ++i) {
@@ -784,7 +784,7 @@ static HeapStatus complete_lifecycle(Heap *heap, ObjectHandle root)
     const ManagedObject *object = get_object(heap, root);
     if (!object || !pending_lifecycle(object)) return HEAP_OK;
     if (!object->pending_children) return run_record_lifecycle(heap, root, true);
-    LifecycleTree tree = {0};
+    ObjectHandles tree = {0};
     HeapStatus status = lifecycle_tree(heap, root, &tree, true) ? HEAP_OK : HEAP_NO_MEMORY;
     // Descendants finish before their containing record; use handles across callbacks.
     for (size_t i = tree.count; i && status == HEAP_OK; --i) {
@@ -849,7 +849,7 @@ static void exit_tree(Heap *heap, uint32_t root)
     if (!object->lifecycle_children) {
         if (object->lifecycle == RECORD_ENTERED) (void)run_record_lifecycle(heap, handle, false);
     } else {
-        LifecycleTree tree = {0};
+        ObjectHandles tree = {0};
         if (lifecycle_tree(heap, handle, &tree, false)) {
             // Every receiver exits while the complete ownership tree is still live.
             for (size_t i = 0; i < tree.count; ++i) {
@@ -2396,45 +2396,73 @@ static ManagedObject *detach_child(Heap *heap, ManagedObject *child, RootLocatio
     return previous;
 }
 
+// An enclosing literal can adopt an existing owner. Restore its claim only
+// while the original binding still points to that allocation.
+static HeapStatus restore_binding(Heap *heap, Entry *entry, HeapReadRoot read_root, void *context)
+{
+    Value argument = entry->value;
+    ManagedObject *child = &heap->objects[argument.as.object.handle.index];
+    if (child->root.slot == UNBOUND_ROOT) return HEAP_OK;
+    Value owner = read_root(context, child->root);
+    if (owner.kind != argument.kind || !owner.as.object.claim ||
+        !object_handle_equal(owner.as.object.handle, argument.as.object.handle)) return HEAP_OK;
+    if (heap_mutation_blocked(heap, argument)) return HEAP_MUTATION_GUARDED;
+    HeapStatus status = unpack_record(heap, child);
+    if (status != HEAP_OK) return status;
+    detach_child(heap, child, child->root, owner.as.object.claim);
+    entry->owned = false;
+    return HEAP_OK;
+}
+
 HeapStatus heap_borrow_temporary_arguments(Heap *heap, Value arguments, uint64_t frame,
                                            HeapReadRoot read_root, void *context)
 {
     ManagedObject *array;
     HeapStatus status = resolve_array(heap, arguments, &array);
-    if (status != HEAP_OK) {
-        return status;
-    }
+    if (status != HEAP_OK) return status;
     if (!has_claim(array, arguments) || array->root.frame != frame || array->root.slot != UNBOUND_ROOT ||
-        is_packed(array->array.element)) {
-        return HEAP_OK;
-    }
+        is_packed(array->array.element)) return HEAP_OK;
     Entry *entries = array->array.data;
     for (size_t i = 0; i < array->array.count; ++i) {
-        if (!entries[i].owned) {
-            continue;
-        }
-        Value argument = entries[i].value;
-        ManagedObject *child = &heap->objects[argument.as.object.handle.index];
-        if (child->root.slot == UNBOUND_ROOT) {
-            continue;
-        }
-        // An array literal takes ownership. Restore the original claim only if its binding still holds it.
-        Value owner = read_root(context, child->root);
-        if (owner.kind != argument.kind || !owner.as.object.claim ||
-            !object_handle_equal(owner.as.object.handle, argument.as.object.handle)) {
-            continue;
-        }
-        if (heap_mutation_blocked(heap, argument)) {
-            return HEAP_MUTATION_GUARDED;
-        }
-        status = unpack_record(heap, child);
-        if (status != HEAP_OK) {
-            return status;
-        }
-        detach_child(heap, child, child->root, owner.as.object.claim);
-        entries[i].owned = false;
+        if (!entries[i].owned) continue;
+        status = restore_binding(heap, &entries[i], read_root, context);
+        if (status != HEAP_OK) return status;
     }
     return HEAP_OK;
+}
+
+// Follow only owned edges through anonymous save containers. Stop at a
+// named owner so its whole subtree (including shared references) stays intact.
+HeapStatus heap_restore_save_bindings(Heap *heap, Value value, uint64_t frame, HeapReadRoot read_root, void *context)
+{
+    if (value.kind != VALUE_ARRAY && value.kind != VALUE_DICT) return HEAP_OK;
+    const ManagedObject *object = value_object(heap, value.as.object.handle, value.kind);
+    if (!has_claim(object, value) || object->root.frame != frame || object->root.slot != UNBOUND_ROOT) return HEAP_OK;
+    ObjectHandles pending = {0};
+    HeapStatus status = HEAP_OK;
+    for (;;) {
+        if (!object->packed_parent.generation && (object->kind == VALUE_DICT || !is_packed(object->array.element))) {
+            Entry *entries = object->array.data;
+            for (size_t i = 0; i < object->array.count; ++i) {
+                if (!entries[i].owned) continue;
+                Value child = entries[i].value;
+                const ManagedObject *target = &heap->objects[child.as.object.handle.index];
+                if (target->root.slot != UNBOUND_ROOT) {
+                    status = restore_binding(heap, &entries[i], read_root, context);
+                    if (status != HEAP_OK) break;
+                } else if ((child.kind == VALUE_DICT || (child.kind == VALUE_ARRAY && !is_packed(target->array.element))) &&
+                           target->array.count && !target->packed_parent.generation &&
+                           !VECTOR_PUSH(&pending, child.as.object.handle)) {
+                    status = HEAP_NO_MEMORY;
+                    break;
+                }
+            }
+        }
+        if (status != HEAP_OK || !pending.count) break;
+        object = &heap->objects[pending.data[--pending.count].index];
+    }
+    free(pending.data);
+    return status;
 }
 
 static HeapStatus replace_entry(Heap *heap, ManagedObject *object, size_t index, Value cast, bool adopt)

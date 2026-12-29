@@ -1,6 +1,7 @@
 import binary
 import fs
 import patch
+import runtime
 import text
 import "./enum_data" as phases
 import "./record_data" as records
@@ -128,4 +129,78 @@ for kind in 3 then
 end
 free(guarded_item)
 free(guarded_values)
+
+fn fail_option() -> bool
+    throw "option"
+end
+
+fn snapshot_default(items : array[int] = [2, 8]) -> array[int]
+    defer binary.save(value = { bag := [items] }, path = "delayed.bls", compress = true)
+    items[0] = 42
+    return items
+end
+
+exits := 0
+token := dict { fail := false }
+(self : token) fn exit()
+    exits += 1
+    if self.fail then throw "cleanup" end
+end
+
+fn snapshots()
+    leaf := [5]
+    bag := [leaf]
+    alias := bag
+    encode := binary.encode
+    for i in 4 then
+        restored := binary.decode(encode({ first := alias, second := [bag], level := i }))
+        restored.first[0][0] = 6
+        assert(restored.second[0][0][0] == 6 and leaf[0] == 5)
+        free(restored)
+    end
+    try
+        bytes := encode(value = [{ payload := bag }], compress = fail_option())
+        free(bytes)
+        assert(false)
+    catch reason
+        assert(reason == "option")
+    end
+    try
+        binary.save("partial.bls", { bag := [bag], later := fail_option() })
+        assert(false)
+    catch reason
+        assert(reason == "option" and not fs.exists("partial.bls"))
+    end
+    try
+        binary.save("no-such-directory/save.bls", [bag, token(fail = true)])
+        assert(false)
+    catch reason
+        assert(text.starts_with(reason, "binary.save ") and exits == 1)
+    end
+    assert(bag[0] == leaf)
+    free(bag)
+
+    returned := snapshot_default()
+    saved := binary.load("delayed.bls")
+    assert(returned[0] == 42 and saved.bag[0][0] == 42)
+    free(returned)
+    free(saved)
+    fs.remove("delayed.bls")
+    try
+        bytes := binary.encode([token(fail = true), token()])
+        free(bytes)
+        assert(false)
+    catch reason
+        assert(reason == "cleanup" and exits == 3)
+    end
+end
+
+initial := runtime.stats()
+live := initial.managed_allocations
+size := initial.managed_bytes
+free(initial)
+snapshots()
+report := runtime.stats()
+assert(report.managed_allocations == live and report.managed_bytes == size)
+free(report)
 print("save verified")

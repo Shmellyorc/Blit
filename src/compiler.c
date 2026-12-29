@@ -37,6 +37,11 @@ typedef struct Loop {
     uint32_t scope_depth;
 } Loop;
 
+typedef struct {
+    const Node *source;
+    uint32_t callee;
+} SaveInput;
+
 typedef struct Compiler {
     Program *program;
     struct Compiler *parent;
@@ -46,6 +51,7 @@ typedef struct Compiler {
     Local *scope_start;
     const Parameter *pending_defaults;
     Loop *loop;
+    SaveInput save;
     uint32_t next_reg;
     uint32_t scope_depth;
     unsigned defer_depth;
@@ -844,7 +850,18 @@ static Expr compile_source_child(Compiler *c, const Node *parent, const Node *no
 {
     bool follow = parent && c->loop && c->loop->source == parent;
     if (follow) c->loop->source = node;
+    bool save_entry = parent && !receiver && c->save.source == parent;
+    if (save_entry) c->save.source = node;
     Expr value = compile_expected(c, node, slot, expected);
+    if (save_entry) {
+        c->save.source = parent;
+        // A sibling may throw before the enclosing literal exists.
+        Type type = type_base(value.type);
+        if (!c->diag->code && node->kind != AST_NAME &&
+            (type == TYPE_ARRAY || type == TYPE_DICT || type == TYPE_ANY)) {
+            instruction(c, node->span, OP_GUARD_CHILDREN, slot, c->save.callee, 1);
+        }
+    }
     if (follow) {
         c->loop->source = parent;
         Type type = type_base(value.type);
@@ -1293,6 +1310,10 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         uint32_t slot = reg(c, arg->value->span);
         uint32_t first = next_ip(c);
+        bool save_value = (operation == NATIVE_BINARY_ENCODE && parameter == 0) ||
+                          (operation == NATIVE_BINARY_SAVE && parameter == 1) ||
+                          (target.callable == NO_INDEX && (arg->name.length ?
+                           text_equal(arg->name, natives[NATIVE_BINARY_ENCODE].parameters[0].name) : i < 2));
         Type scalar = operation == NATIVE_CONVERT && parameter == 1 ? conversion_builtin(c, arg->value) : TYPE_INFER;
         if (c->diag->code) return expression_type(TYPE_INFER);
         Expr value;
@@ -1301,8 +1322,11 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             value = emit_constant(c, arg->value->span, slot, value_string(text_from_cstr(type_name(scalar))));
         } else {
             bool lookup = operation == NATIVE_GET && (parameter == 0 || parameter == 2);
+            SaveInput outer = c->save;
+            if (save_value) c->save = (SaveInput){arg->value, callee};
             value = compile_source_child(c, lookup ? node : NULL, arg->value, slot,
                                          arg == positional_coordinate ? TYPE_ANY : expected, true);
+            c->save = outer;
         }
         // A later option can throw after a temporary has adopted named
         // children, before the native can restore their original ownership.
@@ -1311,9 +1335,12 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                      (arg->name.length ? text_equal(arg->name, natives[NATIVE_TWEEN_SEQUENCE].parameters[0].name) : i == 0);
         bool blockers = (operation == NATIVE_BLIT_LIGHT || target.callable == NO_INDEX) &&
                         (arg->name.length ? text_equal(arg->name, natives[NATIVE_BLIT_LIGHT].parameters[10].name) : i == 10);
-        if (arg->next && !c->diag->code && (group || blockers) &&
-            (arg->value->kind == AST_ARRAY || arg->value->kind == AST_CALL || arg->value->kind == AST_AWAIT) &&
-            (type_base(value.type) == TYPE_ARRAY || value.type == TYPE_ANY)) {
+        bool array_argument = (group || blockers) && (type_base(value.type) == TYPE_ARRAY || value.type == TYPE_ANY);
+        bool snapshot = save_value && (type_base(value.type) == TYPE_ARRAY || type_base(value.type) == TYPE_DICT ||
+                                       value.type == TYPE_ANY);
+        if (arg->next && !c->diag->code && (array_argument || snapshot) &&
+            (arg->value->kind == AST_ARRAY || arg->value->kind == AST_DICT ||
+             arg->value->kind == AST_CALL || arg->value->kind == AST_AWAIT)) {
             instruction(c, arg->value->span, OP_GUARD_CHILDREN, slot, callee, 0);
         }
         if (arg == positional_coordinate && !c->diag->code) {

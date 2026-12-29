@@ -46,7 +46,8 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     size_t end = fn->instructions.count;
     switch ((Opcode)ins.op) {
     case OP_CONST: return ins.a < n && ins.b < limits.constants;
-    case OP_MOVE: case OP_SET_LOCAL: case OP_GUARD_CHILDREN: return ins.a < n && ins.b < n;
+    case OP_MOVE: case OP_SET_LOCAL: return ins.a < n && ins.b < n;
+    case OP_GUARD_CHILDREN: return ins.a < n && ins.b < n && ins.c <= 1;
     case OP_FUNCTION: return ins.a < n && ins.b < limits.functions;
     case OP_NATIVE: return ins.a < n && ins.b < NATIVE_COUNT && natives[ins.b].name.length != 0;
     case OP_GET_GLOBAL: return ins.a < n && ins.b < limits.globals && ins.c <= LOAD_FOR_INSPECTION;
