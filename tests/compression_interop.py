@@ -24,7 +24,7 @@ exchange("external.gz", "blit.gz", compress.format.GZIP)
 exchange("external.zip", "blit.zip", compress.format.ZIP)
 multiple := fs.read_bytes("multiple.zip")
 try
-    compress.decode(multiple)
+    free(compress.decode(multiple))
     assert(false)
 catch message
     assert(message == "ZIP buffer must contain exactly one file")

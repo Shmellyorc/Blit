@@ -1661,6 +1661,22 @@ static const ParameterInfo test_parameters[] = {
     [NATIVE_CHECKED_READ_##suffix] = {TEXT("read_" name), checked_read_parameters, 1, 2, TYPE_NUMBER}, \
     [NATIVE_CHECKED_WRITE_##suffix] = {TEXT("write_" name), checked_##kind##_parameters, 2, 3, TYPE_VOID}
 
+const NativeBytes native_byte_results[NATIVE_COUNT] = {
+    [NATIVE_BINARY_CREATE] = {.name = "binary.create"},
+    [NATIVE_BINARY_ENCODE] = {.name = "binary.encode"},
+    [NATIVE_CHECKED_RAW] = {.name = "checked_binary.raw"},
+    [NATIVE_CHECKED_READ_BYTES] = {.name = "checked_binary.read_bytes"},
+    [NATIVE_COMPRESS_ENCODE] = {.name = "compress.encode"},
+    [NATIVE_COMPRESS_DECODE] = {.name = "compress.decode"},
+    [NATIVE_FS_READ_BYTES] = {.name = "fs.read_bytes"},
+    [NATIVE_FS_READ] = {.name = "fs.read", .advances_stream = true},
+    [NATIVE_ARCHIVE_READ] = {.name = "archive.read"},
+    [NATIVE_IMAGE_ENCODE] = {.name = "image.encode"},
+    [NATIVE_IMAGE_PIXELS] = {.name = "image.pixels"},
+    [NATIVE_TCP_RECEIVE] = {.name = "tcp.receive", .advances_stream = true},
+    [NATIVE_STEAM_CLOUD_READ] = {.name = "steam.cloud_read"},
+};
+
 const Native natives[NATIVE_COUNT] = {
     [NATIVE_PRINT] = {TEXT("print"), NULL, 0, NO_INDEX, TYPE_VOID},
     [NATIVE_ASSERT] = {TEXT("assert"), assert_parameters, 1, 2, TYPE_VOID},

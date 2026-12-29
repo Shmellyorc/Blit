@@ -98,7 +98,7 @@ outside := [1]
 holders := []
 add(holders, outside, false)
 try
-    binary.encode(holders)
+    free(binary.encode(holders))
     assert(false)
 catch message
     assert(message == "cannot save a borrowed collection outside the saved ownership tree")

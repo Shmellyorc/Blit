@@ -119,7 +119,7 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
         }
         return true;
     case OP_CALL: case OP_AWAIT_CALL:
-        return ins.a < n && ins.b < n && ins.c < fn->calls.count;
+        return ins.a < n && ins.b < n && ins.c < fn->calls.count && ins.operation <= CALL_DISCARD_BYTES;
     case OP_AWAIT: return ins.a < n && ins.b < end;
     case OP_SIGNAL: return ins.a < n && ins.b < fn->signals.count;
     case OP_WRITE_PATH: return ins.a < fn->writes.count && ins.b < n;
@@ -260,11 +260,15 @@ static void mark_write(const Function *fn, Instruction ins, uint64_t *bits)
 {
     switch ((Opcode)ins.op) {
     case OP_CONST: case OP_MOVE: case OP_FUNCTION: case OP_NATIVE: case OP_GET_GLOBAL:
-    case OP_BIND: case OP_BIND_DEFAULT: case OP_UNARY: case OP_BINARY: case OP_BINARY_INT: case OP_CALL: case OP_AWAIT_CALL:
+    case OP_BIND: case OP_BIND_DEFAULT: case OP_UNARY: case OP_BINARY: case OP_BINARY_INT:
     case OP_INTERPOLATE: case OP_INDEX: case OP_METHOD: case OP_ENUM_METHOD: case OP_ARRAY: case OP_NEW_ARRAY:
     case OP_DICT: case OP_DICT_KEYS:
     case OP_RECORD_GET: case OP_CLOSURE: case OP_GET_CAPTURE: case OP_SELF: case OP_SIGNAL:
         set_bit(bits, ins.a);
+        break;
+    case OP_CALL: case OP_AWAIT_CALL:
+        // A discarded byte result never reaches the scratch register.
+        if (ins.operation != CALL_DISCARD_BYTES) set_bit(bits, ins.a);
         break;
     case OP_RANGE_START:
         set_bit(bits, fn->ranges.data[ins.a].index);

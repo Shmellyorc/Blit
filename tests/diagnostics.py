@@ -187,6 +187,68 @@ with tempfile.TemporaryDirectory() as folder:
     _, [event] = run(entry, "--check", status=0)
     assert event["code"] == "BL2003" and event["severity"] == "warning" and event["help"], event
 
+    entry = fixture(root, "unused.bl", """import binary
+import runtime
+fn replay()
+    checkpoint := binary.encode(31)
+    encode := binary.encode
+    for i in 10 then
+        binary.encode(i)
+        await binary.encode(value = i)
+        defer binary.encode(i, compress = true)
+        encode(i)
+        await encode(i)
+        defer encode(i)
+        assert(binary.decode(encode(i)) == i)
+    end
+    assert(binary.decode(checkpoint) == 31)
+    free(checkpoint)
+end
+replay()
+stats := runtime.stats()
+assert(stats.managed_allocations == 0 and stats.managed_bytes == 0)
+free(stats)
+""")
+    for options in (("--check",), ("--debug-memory",)):
+        _, events = run(entry, *options, status=0)
+        assert [e["location"]["start"]["line"] for e in events] == [7, 8, 9], events
+        for event in events:
+            assert event["code"] == "BL2004" and event["severity"] == "warning", event
+            assert "binary.encode" in event["message"] and "free" in event["help"], event
+            assert event["location"]["start"]["column"] == 9, event
+
+    entry = fixture(root, "discard.bl", """import archive
+import binary
+import compress
+import fs
+import image
+import steam
+import tcp
+fn test(handle : file, buffer : checked_binary, sprite : image, pack : archive, stream : socket_handle)
+    binary.create(4)
+    buffer.raw()
+    buffer.read_bytes(0)
+    compress.encode(binary.create(7))
+    compress.decode(binary.create(7))
+    fs.read_bytes("save.bin")
+    archive.read(pack, "map")
+    image.encode(sprite, image.format.PNG)
+    image.pixels(sprite)
+    steam.cloud_read("slot")
+    fs.read(handle, 1)
+    tcp.receive(stream)
+    reader := fs.read_bytes
+    reader("save.bin")
+end
+""")
+    _, events = run(entry, "--check", status=0)
+    names = ["binary.create", "checked_binary.raw", "checked_binary.read_bytes", "compress.encode",
+             "compress.decode", "fs.read_bytes", "archive.read", "image.encode", "image.pixels", "steam.cloud_read"]
+    assert len(events) == len(names), events
+    for line, (name, event) in enumerate(zip(names, events), 9):
+        assert event["code"] == "BL2004" and name in event["message"], event
+        assert event["location"]["start"]["line"] == line, event
+
     for source, args, code, message in (
         ('import draw\ndraw.text("x", vec2(0, 0), wrap = 20)', ("--check",), "BL2002", "unknown argument 'wrap'"),
         ('import font\nfont.measure("x", true)', ("--check",), "BL2001", "expected vec2 or rect, got bool"),

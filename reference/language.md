@@ -498,6 +498,14 @@ owner alive when using operations that can return borrowed children,
 such as `get`, array `slice` and dictionary `values`. A loop can keep these
 owners alive for you when the lookup is part of its source expression.
 
+When a built-in returns a fresh byte array and you discard the result as
+a statement, Blit releases those bytes. This also applies through a function
+alias, `await` or `defer`. The call still runs and can fail. BL2004 warns
+about known calls whose output goes unused. Stream reads can intentionally
+skip data, so they stay silent. See [Binary primitives](library.md#binary-primitives)
+for the covered operations. Keep the normal ownership rules for results
+you use and for functions you write.
+
 ### Dictionaries
 
 ```blit

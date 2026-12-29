@@ -12098,7 +12098,8 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             ok = false;
         }
         heap_release_temporary_collection(&vm->heap, caller->id, extra);
-        if (saving && (!ok || vm->fiber->diag.code || destination == NO_INDEX)) {
+        if ((saving && (!ok || vm->fiber->diag.code)) ||
+            (destination == NO_INDEX && result.kind == VALUE_ARRAY && native_byte_result((NativeId)native_id))) {
             heap_release_temporary_collection(&vm->heap, caller->id, result);
             result = (Value){.kind = VALUE_VOID};
             ok = ok && !vm->fiber->diag.code;
@@ -13537,12 +13538,21 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             write_value(vm, frame, ins.a, result);
             break;
         }
-        case OP_CALL: case OP_AWAIT_CALL:
-            if (!invoke(vm, *frame, read_value(vm, frame, ins.b), frame->fn->calls.data[ins.c],
-                        ins.a, NULL, ins.op == OP_AWAIT_CALL)) {
+        case OP_CALL: case OP_AWAIT_CALL: {
+            Value callee = read_value(vm, frame, ins.b);
+            uint32_t destination = ins.a;
+            if (ins.operation == CALL_DISCARD_BYTES) {
+                // Resolve aliases at the call. A script can return an existing borrow.
+                NativeId id = callee.kind == VALUE_NATIVE ? (NativeId)callee.as.function :
+                    callee.kind == VALUE_OBJECT_METHOD ? (NativeId)callee.as.object_method.native : NATIVE_COUNT;
+                if (native_byte_result(id)) destination = NO_INDEX;
+            }
+            if (!invoke(vm, *frame, callee, frame->fn->calls.data[ins.c],
+                        destination, NULL, ins.op == OP_AWAIT_CALL)) {
                 return false;
             }
             break;
+        }
         case OP_AWAIT: {
             Value value = read_value(vm, frame, ins.a);
             if (vm->lifecycle_depth) return runtime_error(vm, frame, "lifecycle callbacks cannot await");

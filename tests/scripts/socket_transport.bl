@@ -68,6 +68,7 @@ fn tcp_roundtrip(address : string)
     remote := socket.peer_address(client)
     assert(remote.address == address and remote.port == port)
     free(remote)
+    tcp.receive(accepted)
     assert(tcp.receive(accepted) == nil)
     assert(tcp.send(client, "abc") == 3)
     tcp.shutdown(client)
@@ -90,6 +91,8 @@ fn tcp_roundtrip(address : string)
             await time.wait(0.002, unscaled = true)
         end
     end
+    // A read after shutdown returns an owned, empty byte array.
+    tcp.receive(accepted)
     assert(separate == 3 and collected[0] == 97 and collected[1] == 98 and collected[2] == 99)
     assert(tcp.send(accepted, collected) == 3)
     free(collected)

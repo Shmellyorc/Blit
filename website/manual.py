@@ -122,6 +122,11 @@ DIAGS = {
         "copy([1])",
         "a := [1]\nb := copy(a)\nfree(b)\nfree(a)",
     ),
+    "BL2004": (
+        "The call runs, but Blit releases the unused bytes. Store the result to keep it.",
+        "import binary\nbinary.encode(17)",
+        "import binary\npacket := binary.encode(17)\nassert(binary.decode(packet) == 17)\nfree(packet)",
+    ),
     "BL3001": (
         "The requested module cannot be resolved.",
         "import missing_module",
@@ -619,7 +624,8 @@ def diagnostics():
         "BL0001": "Resource conventions", "BL1001": "Programs and bindings",
         "BL1002": "Types and numbers", "BL1003": "Functions and control flow",
         "BL2001": "Types and numbers", "BL2002": "Programs and bindings",
-        "BL2003": "Resource conventions", "BL3001": "Imports and exports", "BL3101": "Diagnostics",
+        "BL2003": "Resource conventions", "BL2004": "Resource conventions",
+        "BL3001": "Imports and exports", "BL3101": "Diagnostics",
         "BL4001": "Compiled programs", "BL4002": "Compiled programs",
         "BL4101": "Runtime targets", "BL5001": "Errors",
         "BL5002": "Debugger and ownership", "BL5004": "Debugger and ownership",

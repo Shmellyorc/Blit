@@ -3157,6 +3157,32 @@ free(packed)
 free(player)
 ```
 
+A standalone call still runs even when you ignore its result. Blit releases
+the fresh byte array returned by any of the following calls if the statement
+discards it.
+
+- `binary.create`, `binary.encode`, `compress.encode` and `compress.decode`
+- `buffer.raw()` and `buffer.read_bytes(offset)` on checked binary buffers
+- `fs.read_bytes`, `archive.read`, `image.encode`, `image.pixels` and `steam.cloud_read`
+- `fs.read` and `tcp.receive`
+
+The compiler warns with BL2004 when it recognizes a discarded result in
+the first three groups. Stream reads can advance a file cursor or consume
+incoming data, so the last group stays silent. A call through a variable
+can still release unused bytes when the target is known only at runtime.
+Errors still reach your handler. A stored result remains yours to free.
+
+Use `binary.save` to write a file. To keep a snapshot in memory, store the
+result of `binary.encode`.
+
+```blit
+import binary
+
+snapshot := binary.encode(17)
+assert(binary.decode(snapshot) == 17)
+free(snapshot)
+```
+
 ### Checked binary buffers
 
 Use `binary.checked(size = 0)` to create an owned, zero-initialized buffer

@@ -59,7 +59,7 @@ def check(blit):
                     assert not run.returncode and not run.stderr, (path, run.stderr)
                     count += 1
         print(count, "rendered listings compiled")
-        for key in ["BL1002", "BL1003", "BL2001", "BL2002", "BL2003", "BL3001", "BL5001", "BL5002"]:
+        for key in ["BL1002", "BL1003", "BL2001", "BL2002", "BL2003", "BL2004", "BL3001", "BL5001", "BL5002"]:
             for i, text in enumerate(DIAGS[key][1:]):
                 script.write_text(text)
                 run = subprocess.run([blit, script], capture_output=True, text=True)
@@ -67,7 +67,7 @@ def check(blit):
                     assert not run.returncode and not run.stderr, (key, run.stderr)
                 else:
                     assert key in run.stderr, (key, run.stderr)
-        print("Eight intentional diagnostics and their corrections verified")
+        print("Nine intentional diagnostics and their corrections verified")
 
 
 if __name__ == "__main__":

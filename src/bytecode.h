@@ -20,6 +20,7 @@ typedef enum {
 
 enum { SWITCH_TABLE_LIMIT = 4096 };
 enum { LOAD_FOR_INSPECTION = 1 };
+enum { CALL_DISCARD_BYTES = 1 };
 enum { RETURN_COLLECTION_POSSIBLE = 1, RETURN_NON_COLLECTION = 2 };
 
 typedef struct {
@@ -527,6 +528,18 @@ typedef struct {
     uint32_t parameter_count;
     Type result;
 } Native;
+
+// Only native calls that return freshly owned bytes (or nil) belong here.
+typedef struct {
+    const char *name;
+    bool advances_stream;
+} NativeBytes;
+
+extern const NativeBytes native_byte_results[NATIVE_COUNT];
+static inline const NativeBytes *native_byte_result(NativeId id)
+{
+    return (unsigned)id < NATIVE_COUNT && native_byte_results[id].name ? &native_byte_results[id] : NULL;
+}
 
 extern const Native native_tween_value_call;
 extern const Native natives[NATIVE_COUNT];

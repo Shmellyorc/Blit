@@ -52,6 +52,9 @@ bytes[1] = 255
 bytes[2] = 29
 steam.cloud_write("slot.blitsave", bytes)
 free(bytes)
+read_slot := steam.cloud_read
+read_slot("missing.blitsave")
+read_slot("slot.blitsave")
 loaded := steam.cloud_read("slot.blitsave")
 assert(count(loaded) == 3 and loaded[0] == 0 and loaded[1] == 255 and loaded[2] == 29)
 free(loaded)

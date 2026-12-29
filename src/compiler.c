@@ -52,6 +52,7 @@ typedef struct Compiler {
     const Parameter *pending_defaults;
     Loop *loop;
     SaveInput save;
+    const Node *discarded_call;
     uint32_t next_reg;
     uint32_t scope_depth;
     unsigned defer_depth;
@@ -72,6 +73,7 @@ typedef struct {
     bool native;
     bool constant;
     bool allocates_root;
+    const NativeBytes *byte_result;
     Value value;
     Text literal;
 } Expr;
@@ -236,12 +238,20 @@ static bool error(Compiler *c, Span span, const char *code, const char *format, 
 
 static bool warn_discard(Compiler *c, Span span, Expr result)
 {
-    if (!result.allocates_root || c->diag->code) {
+    const NativeBytes *bytes = result.byte_result;
+    if ((!result.allocates_root && (!bytes || bytes->advances_stream)) || c->diag->code) {
         return !c->diag->code;
     }
-    Diagnostic warning = {.warning = true, .help = "Keep the returned owner and free it when it is no longer needed."};
-    diagnostic_set(&warning, &c->fn->module->source, span, "BL2003",
-                   "discarded collection allocation may leak; store, adopt or free the result");
+    Diagnostic warning = {.warning = true};
+    if (bytes) {
+        warning.help = "Keep the bytes in a variable and free them when finished, or pass them to a byte consumer.";
+        diagnostic_set(&warning, &c->fn->module->source, span, "BL2004",
+                       "unused %s result. Blit releases the returned bytes", bytes->name);
+    } else {
+        warning.help = "Keep the returned owner and free it when it is no longer needed.";
+        diagnostic_set(&warning, &c->fn->module->source, span, "BL2003",
+                       "discarded collection allocation may leak; store, adopt or free the result");
+    }
     return VECTOR_PUSH(&c->program->warnings, warning) ||
         error(c, span, "BL0001", "out of memory");
 }
@@ -1470,13 +1480,19 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         error(c, node->span, "BL0001", "cannot allocate another call site");
         return expression_type(TYPE_INFER);
     }
+    bool discarded = node == c->discarded_call || mode == CALL_DEFERRED;
+    const NativeBytes *bytes = discarded ? native_byte_result(operation) : NULL;
     if (mode == CALL_DEFERRED) {
         instruction(c, node->span, OP_DEFER_CALL, callee, index, 0);
     } else {
-        instruction(c, node->span, mode == CALL_AWAITED ? OP_AWAIT_CALL : OP_CALL, dst, callee, index);
+        uint32_t ip = instruction(c, node->span, mode == CALL_AWAITED ? OP_AWAIT_CALL : OP_CALL, dst, callee, index);
+        if (ip != NO_INDEX && discarded && (bytes || target.callable == NO_INDEX)) {
+            c->fn->instructions.data[ip].operation = CALL_DISCARD_BYTES;
+        }
     }
     c->next_reg = mark;
     Expr expression = expression_type(result);
+    expression.byte_result = bytes;
     expression.allocates_root = target.native &&
         (target.callable == NATIVE_COPY || target.callable == NATIVE_CREATE);
     return expression;
@@ -3032,7 +3048,10 @@ static bool compile_statements(Compiler *c, const Node *node, bool module_scope)
         case AST_EXPRESSION: {
             uint32_t mark = c->next_reg;
             uint32_t scratch = reg(c, node->span);
-            Expr result = compile_expression(c, node->as.expression, scratch);
+            const Node *value = node->as.expression;
+            c->discarded_call = value->kind == AST_AWAIT ? value->as.expression : value;
+            Expr result = compile_expression(c, value, scratch);
+            c->discarded_call = NULL;
             c->next_reg = mark;
             ok = warn_discard(c, node->span, result);
             break;
