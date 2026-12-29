@@ -180,6 +180,53 @@ fn check_ripple()
 end
 check_ripple()
 
+fn check_water_layer()
+    bed := canvas.create(4, 2, canvas.resolution.FIXED)
+    field := canvas.create(1, 1, canvas.resolution.FIXED)
+    water := canvas.create(4, 2, canvas.resolution.FIXED, window.filter.NEAREST)
+    draw.camera(nil)
+    draw.target(bed)
+    draw.clear(#ff0000)
+    draw.pixel(vec2(1, 1), #0000ff)
+    draw.pixel(vec2(2, 1), #00ffff)
+
+    draw.target(field)
+    draw.clear(#ff0000)
+    blit.blend(blit.blend_mode.SCREEN)
+    draw.pixel(vec2.ZERO, #00ff00)
+    blit.blend(blit.blend_mode.ALPHA)
+
+    draw.target(water)
+    area := rect(0, 0, 4, 2)
+    try
+        blit.displace(bed, water, area, vec2(1, 1))
+        assert(false)
+    catch message
+        assert(message == "blit.displace: cannot sample the active drawing target")
+    end
+    draw.blit(bed, vec2.ZERO)
+    blit.displace(bed, field, area, vec2(1, 1))
+    blit.blend(blit.blend_mode.ERASE)
+    draw.pixel(vec2.ZERO, #ffffff80)
+    draw.pixel(vec2(2, 0), #ffffff)
+    blit.blend(blit.blend_mode.ALPHA)
+    draw.target(nil)
+
+    pixels := canvas.to_image(water)
+    // Masking the combined draws once leaves half coverage and no red.
+    assert(image.get_pixel(pixels, 0, 0) == #0000ff7f)
+    assert(image.get_pixel(pixels, 1, 0) == #00ffff)
+    assert(image.get_pixel(pixels, 2, 0).a == 0)
+    // Out-of-range samples leave the original layer visible.
+    assert(image.get_pixel(pixels, 3, 0) == #ff0000)
+    assert(image.get_pixel(pixels, 1, 1) == #0000ff)
+    free(pixels)
+    free(water)
+    free(field)
+    free(bed)
+end
+check_water_layer()
+
 fn verify_fog_draw()
     tex := noise.texture(8, 4, vec2(2, 3), noise.kind.SIMPLEX, 902, seamless = true)
     panel := canvas.create(24, 12, canvas.resolution.FIXED, window.filter.NEAREST)
