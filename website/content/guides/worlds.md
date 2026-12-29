@@ -312,6 +312,50 @@ For a row of adjacent gates, refresh one rectangle covering the row.
 Call `tilemap.update_collision` once per affected 32×32 chunk. Keep the
 map and physics world alive until you free the walls.
 
+### Raise every bridge of one kind
+
+Editing a tile definition leaves the placements in place, so
+`tilemap.dirty_region` has no changed cells to report. Pass the bridge
+ID to `tilemap.update_navigation` to find both crossings and keep the
+hand-painted cost of the mud between them.
+
+```blit
+import image
+import pathfinding as nav
+import tilemap
+
+map := tilemap.create(96, 1, 16, 16)
+sheet := image.create(16, 16, #ba6342)
+bridge := tilemap.add_tileset(map, sheet)
+free(sheet)
+tilemap.set(map, 8, 0, bridge)
+tilemap.set(map, 80, 0, bridge, flip_x = true)
+rules := [{ layer := "Ground", block := tilemap.navigation_block.SOLID, cost_field := "toll" }]
+grid := tilemap.build_navigation(map, rules)
+mud := vec2(48, 0)
+nav.set_weight(grid, mud, 9)
+goal := vec2(95, 0)
+
+tilemap.set_collision(map, bridge)
+tilemap.update_navigation(grid, map, rules, tile = bridge)
+assert(nav.cost(grid, vec2.ZERO, goal) == nil)
+
+tilemap.set_collision(map, bridge, nil)
+tilemap.set_properties(map, { toll := 4 }, tile = bridge)
+tilemap.update_navigation(grid, map, rules, tile = bridge)
+assert(nav.weight(grid, mud) == 9)
+assert(nav.cost(grid, vec2.ZERO, goal) == 109)
+free(grid)
+free(rules)
+free(map)
+```
+
+A match on any rule layer refreshes the entire cell, including rules on
+other layers. Omit the rules to check collision shapes on every layer.
+Use a positive placed ID, even if the artwork is animated. Pass `region`
+to limit the scan. If a bridge was removed, refresh its cell without the
+filter because the bridge ID is gone.
+
 ### Light a tiled floor
 
 The tiles have transparent gutters and bevels on their left and right edges.

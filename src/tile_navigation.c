@@ -275,6 +275,28 @@ static const char *load_terrain(TileImport *io, const Tilemap *map, NavigationRu
     return failure;
 }
 
+static void merge_terrain(PathTerrain *cell, PathTerrain terrain)
+{
+    cell->blocked |= terrain.blocked;
+    if (terrain.weight != 0) {
+        cell->weight = terrain.weight;
+    }
+}
+
+static const char *apply_tile(TileImport *io, const Tilemap *map, const NavigationRule *rule, uint32_t tile,
+                              PathTerrain *cell, NavigationCache *cache)
+{
+    NavigationCacheEntry *entry = &cache->entries[tile & cache->mask];
+    if (entry->key != tile + 1) {
+        const char *failure = load_terrain(io, map, *rule, tile, cache, &entry);
+        if (failure) {
+            return failure;
+        }
+    }
+    merge_terrain(cell, entry->terrain);
+    return NULL;
+}
+
 static const char *apply_chunk(TileImport *io, const Tilemap *map, NavigationRule rule, NavigationRegion region,
                                TileChunkView chunk, int x, int y, PathTerrain *terrain, NavigationCache *cache)
 {
@@ -298,19 +320,20 @@ static const char *apply_chunk(TileImport *io, const Tilemap *map, NavigationRul
         bottom = region.y + region.height;
     }
     for (int row = y; row < bottom; ++row) {
-        for (int column = x; column < right; ++column) {
-            uint32_t tile = chunk.cells ? chunk.cells[(row - chunk.y) * TILEMAP_CHUNK_SIDE + column - chunk.x] & TILEMAP_CELL_ID : 0;
-            NavigationCacheEntry *entry = &cache->entries[tile & cache->mask];
-            if (entry->key != tile + 1) {
-                const char *failure = load_terrain(io, map, rule, tile, cache, &entry);
-                if (failure) {
-                    return failure;
-                }
+        PathTerrain *cell = terrain + (size_t)(row - region.y) * (size_t)region.width + (x - region.x);
+        if (!chunk.cells) {
+            PathTerrain empty = cache->entries[0].terrain;
+            for (int column = x; column < right; ++column, ++cell) {
+                merge_terrain(cell, empty);
             }
-            PathTerrain *cell = &terrain[(size_t)(row - region.y) * (size_t)region.width + (size_t)(column - region.x)];
-            cell->blocked |= entry->terrain.blocked;
-            if (entry->terrain.weight != 0) {
-                cell->weight = entry->terrain.weight;
+            continue;
+        }
+        const uint32_t *source = chunk.cells + (row - chunk.y) * TILEMAP_CHUNK_SIDE;
+        for (int column = x; column < right; ++column, ++cell) {
+            uint32_t tile = source[column - chunk.x] & TILEMAP_CELL_ID;
+            const char *failure = apply_tile(io, map, &rule, tile, cell, cache);
+            if (failure) {
+                return failure;
             }
         }
     }
@@ -318,7 +341,7 @@ static const char *apply_chunk(TileImport *io, const Tilemap *map, NavigationRul
 }
 
 static const char *apply_rule(TileImport *io, const Tilemap *map, NavigationRule rule, NavigationRegion region,
-                              PathTerrain *terrain)
+                              PathTerrain *terrain, size_t cells)
 {
     bool uses_metadata = rule.blocked_field.length || rule.walkable_field.length || rule.cost_field.length ||
         rule.blocked_values.kind != VALUE_NIL || rule.value_costs.kind != VALUE_NIL;
@@ -328,9 +351,33 @@ static const char *apply_rule(TileImport *io, const Tilemap *map, NavigationRule
     NavigationCacheEntry local[NAVIGATION_CACHE_SIZE] = {0};
     NavigationCache cache = {
         .entries = local, .mask = NAVIGATION_CACHE_SIZE - 1,
-        .can_expand = uses_metadata && (size_t)region.width * (size_t)region.height >= NAVIGATION_CACHE_SIZE,
+        .can_expand = uses_metadata && cells >= NAVIGATION_CACHE_SIZE,
     };
     const char *failure = NULL;
+    if (cells != (size_t)region.width * (size_t)region.height) {
+        TileChunkView chunk = {.x = TILEMAP_COORDINATE_LIMIT};
+        // Matches are in row order. Reuse the row and chunk for nearby cells.
+        uint32_t row_start = 0, width = (uint32_t)region.width;
+        int y = region.y;
+        for (size_t i = 0; i < cells; ++i) {
+            uint32_t offset = terrain[i].offset;
+            if (offset >= row_start + width) {
+                uint32_t row = offset / width;
+                row_start = row * width;
+                y = region.y + (int)row;
+            }
+            int x = region.x + (int)(offset - row_start);
+            if ((unsigned)(x - chunk.x) >= TILEMAP_CHUNK_SIDE || (unsigned)(y - chunk.y) >= TILEMAP_CHUNK_SIDE) {
+                chunk = tilemap_chunk_for_cell(map, rule.layer, x, y);
+            }
+            uint32_t cell = chunk.cells ? chunk.cells[(y - chunk.y) * TILEMAP_CHUNK_SIDE + x - chunk.x] : 0;
+            failure = apply_tile(io, map, &rule, cell & TILEMAP_CELL_ID, &terrain[i], &cache);
+            if (failure) {
+                break;
+            }
+        }
+        goto done;
+    }
     for (int y = region.y; y < region.y + region.height;) {
         int next_row = y;
         for (int x = region.x; x < region.x + region.width;) {
@@ -351,43 +398,122 @@ done:
     return failure;
 }
 
-static const char *apply_navigation(TileImport *io, PathGrid *grid, const Tilemap *map, Value rules,
-                                    NavigationRegion region)
+static const char *navigation_rule(TileImport *io, const Tilemap *map, Value rules, size_t i, NavigationRule *rule)
 {
-    bool automatic = rules.kind == VALUE_NIL;
+    if (rules.kind == VALUE_NIL) {
+        *rule = (NavigationRule){.layer = (int64_t)i, .block = TILE_NAVIGATION_SOLID,
+            .blocked_values = {.kind = VALUE_NIL}, .value_costs = {.kind = VALUE_NIL}};
+        return NULL;
+    }
+    return read_rule(io, map, tile_json_at(io, rules, i), rule);
+}
+
+// Union placements before reading any terrain. A match on a later layer
+// must still receive costs and obstacles from earlier rules.
+static size_t select_layer(const Tilemap *map, int64_t layer, NavigationRegion region, uint32_t tile, uint8_t *bits)
+{
+    size_t added = 0;
+    int right = region.x + region.width, bottom = region.y + region.height;
+    for (int y = region.y; y < bottom;) {
+        int next_y = y;
+        for (int x = region.x; x < right;) {
+            TileChunkView chunk = tilemap_chunk_for_cell(map, layer, x, y);
+            int next_x = chunk.x + TILEMAP_CHUNK_SIDE;
+            next_y = chunk.y + TILEMAP_CHUNK_SIDE;
+            if (chunk.cells) {
+                for (int row = y; row < next_y && row < bottom; ++row) {
+                    const uint32_t *source = chunk.cells + (row - chunk.y) * TILEMAP_CHUNK_SIDE;
+                    for (int col = x; col < next_x && col < right; ++col) {
+                        if ((source[col - chunk.x] & TILEMAP_CELL_ID) != tile) {
+                            continue;
+                        }
+                        size_t i = (size_t)(row - region.y) * (size_t)region.width + (size_t)(col - region.x);
+                        uint8_t bit = (uint8_t)(1u << (i % 8));
+                        if (!(bits[i / 8] & bit)) {
+                            bits[i / 8] |= bit;
+                            ++added;
+                        }
+                    }
+                }
+            }
+            x = next_x;
+        }
+        y = next_y;
+    }
+    return added;
+}
+
+static const char *apply_navigation(TileImport *io, PathGrid *grid, const Tilemap *map, Value rules,
+                                    NavigationRegion region, uint32_t tile)
+{
     size_t count = tilemap_layer_count(map);
-    if (!automatic && (rules.kind != VALUE_ARRAY || heap_count(io->heap, rules, &count) != HEAP_OK)) {
+    if (rules.kind != VALUE_NIL && (rules.kind != VALUE_ARRAY || heap_count(io->heap, rules, &count) != HEAP_OK)) {
         return "navigation rules must be an array or nil";
     }
-    size_t cells = (size_t)region.width * (size_t)region.height;
+    size_t area = (size_t)region.width * (size_t)region.height, cells = area;
+    const char *failure = NULL;
+    uint8_t local_bits[NAVIGATION_LOCAL_CELLS / 8] = {0};
+    uint8_t *bits = local_bits;
+    if (tile) {
+        if (area > NAVIGATION_LOCAL_CELLS) {
+            bits = calloc((area + 7) / 8, 1);
+            if (!bits) {
+                return "out of memory selecting navigation cells";
+            }
+        }
+        cells = 0;
+        for (size_t i = 0; i < count; ++i) {
+            NavigationRule rule = {0};
+            failure = navigation_rule(io, map, rules, i, &rule);
+            if (failure) {
+                goto done;
+            }
+            if (cells < area) {
+                cells += select_layer(map, rule.layer, region, tile, bits);
+            }
+        }
+        if (!cells) {
+            goto done;
+        }
+    }
     PathTerrain local[NAVIGATION_LOCAL_CELLS];
     PathTerrain *terrain = cells <= NAVIGATION_LOCAL_CELLS ? local : calloc(cells, sizeof *terrain);
     if (!terrain) {
-        return "out of memory generating navigation terrain";
+        failure = "out of memory generating navigation terrain";
+        goto done;
     }
     if (terrain == local) {
         memset(terrain, 0, cells * sizeof *terrain);
     }
-    const char *failure = NULL;
+    if (cells != area) {
+        size_t next = 0;
+        for (size_t i = 0; i < area; i += 8) {
+            unsigned mask = bits[i / 8];
+            for (unsigned j = 0; mask; ++j, mask >>= 1) {
+                if (mask & 1) {
+                    terrain[next++].offset = (uint32_t)(i + j);
+                }
+            }
+        }
+    }
     for (size_t i = 0; i < count && !failure; ++i) {
         NavigationRule rule = {0};
-        if (automatic) {
-            rule = (NavigationRule){.layer = (int64_t)i, .block = TILE_NAVIGATION_SOLID,
-                .blocked_values = {.kind = VALUE_NIL}, .value_costs = {.kind = VALUE_NIL}};
-        } else {
-            failure = read_rule(io, map, tile_json_at(io, rules, i), &rule);
-        }
+        failure = navigation_rule(io, map, rules, i, &rule);
         if (!failure) {
-            failure = apply_rule(io, map, rule, region, terrain);
+            failure = apply_rule(io, map, rule, region, terrain, cells);
         }
     }
     if (!failure) {
         Vec2 origin = path_grid_origin(grid);
         failure = path_grid_apply_terrain(grid, (Vec2){region.x - origin.x, region.y - origin.y},
-                                          (size_t)region.width, (size_t)region.height, terrain);
+                                          (size_t)region.width, (size_t)region.height, terrain, cells);
     }
     if (terrain != local) {
         free(terrain);
+    }
+done:
+    if (bits != local_bits) {
+        free(bits);
     }
     return failure;
 }
@@ -411,7 +537,7 @@ const char *tile_navigation_build(TileImport *io, const Tilemap *map, Value rule
         return failure;
     }
     path_grid_set_origin(grid, (Vec2){region.x, region.y});
-    failure = apply_navigation(io, grid, map, rules, region);
+    failure = apply_navigation(io, grid, map, rules, region, 0);
     if (failure) {
         path_grid_destroy(grid);
     } else {
@@ -420,7 +546,8 @@ const char *tile_navigation_build(TileImport *io, const Tilemap *map, Value rule
     return failure;
 }
 
-const char *tile_navigation_update(TileImport *io, PathGrid *grid, const Tilemap *map, Value rules, Value area)
+const char *tile_navigation_update(TileImport *io, PathGrid *grid, const Tilemap *map, Value rules,
+                                   Value area, uint32_t tile)
 {
     Vec2 origin = path_grid_origin(grid), size = path_grid_size(grid);
     NavigationRegion region;
@@ -431,5 +558,5 @@ const char *tile_navigation_update(TileImport *io, PathGrid *grid, const Tilemap
         region.x + region.width > origin.x + size.x || region.y + region.height > origin.y + size.y) {
         return "navigation update region must be an integral rectangle inside the grid and the tilemap";
     }
-    return apply_navigation(io, grid, map, rules, region);
+    return apply_navigation(io, grid, map, rules, region, tile);
 }

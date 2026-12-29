@@ -2341,7 +2341,22 @@ rules. Cells outside the area retain their current values. An invalid rule
 or property leaves the grid unchanged. You can still edit the generated
 grid directly with the pathfinding edit functions.
 
-For nearby edits, read `tilemap.dirty_region(map, layer)` and pass the
+When a shared tile definition changes, pass its positive Blit ID as the optional final argument
+`tile`. For example, after changing the cost of a bridge, call
+`tilemap.update_navigation(grid, map, rules, tile = bridge)`. Blit scans
+the region for that placed ID on any layer in the rules, or all layers
+with the default rules. Flips, rotation, drawing offsets and animation
+frames do not affect the match. On LDtk IntGrid layers, use the ID returned
+by `tilemap.get` rather than the authored IntGrid value.
+
+Each matching cell starts open at weight 1 and receives **all** the rules
+in order. Other cells keep their manual weights and obstacles. A scan with
+no matches changes nothing. Zero and unknown IDs are errors. Omit `tile`
+to refresh every cell in the region. A full refresh can be faster if nearly
+every cell matches and there are no manual edits to preserve.
+
+Changing a definition does not mark placements dirty. Conversely, when you
+remove a tile, its old ID can no longer find that cell. For nearby edits, read `tilemap.dirty_region(map, layer)` and pass the
 result as `region` only when it is non-nil. Reset the dirty region after a
 successful update. For distant edits, refresh each affected rectangle
 separately. One bounding rectangle also resets any custom weights and

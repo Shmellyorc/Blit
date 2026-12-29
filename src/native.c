@@ -1214,7 +1214,7 @@ static const ParameterInfo tilemap_build_navigation_parameters[] = {
 };
 static const ParameterInfo tilemap_update_navigation_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("map", TYPE_TILEMAP),
-    GAME_PARAMETER("rules", TYPE_ANY), GAME_PARAMETER("region", TYPE_ANY),
+    GAME_PARAMETER("rules", TYPE_ANY), GAME_PARAMETER("region", TYPE_ANY), GAME_PARAMETER("tile", TYPE_INT),
 };
 static const ParameterInfo tilemap_tileset_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("sheet", TYPE_IMAGE),
@@ -2399,7 +2399,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_BUILD_COLLISION] = {TEXT("build_collision"), tilemap_build_collision_parameters, 3, 6, TYPE_TILE_COLLISION},
     [NATIVE_TILEMAP_UPDATE_COLLISION] = {TEXT("update_collision"), tilemap_update_collision_parameters, 1, 2, TYPE_VOID},
     [NATIVE_TILEMAP_BUILD_NAVIGATION] = {TEXT("build_navigation"), tilemap_build_navigation_parameters, 1, 5, TYPE_PATH_GRID},
-    [NATIVE_TILEMAP_UPDATE_NAVIGATION] = {TEXT("update_navigation"), tilemap_update_navigation_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_TILEMAP_UPDATE_NAVIGATION] = {TEXT("update_navigation"), tilemap_update_navigation_parameters, 2, 5, TYPE_VOID},
     [NATIVE_TILEMAP_DRAW_BACKGROUND] = {TEXT("draw_background"), tilemap_draw_background_parameters, 1, 2, TYPE_VOID},
     [NATIVE_TILEMAP_LOAD_WORLD] = {TEXT("load_world"), tilemap_load_world_parameters, 1, 1, TYPE_TILE_WORLD},
     [NATIVE_TILEMAP_WORLD_LEVELS] = {TEXT("world_levels"), tilemap_world_parameters, 1, 1, TYPE_ARRAY},

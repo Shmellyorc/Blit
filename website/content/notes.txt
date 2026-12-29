@@ -121,7 +121,7 @@ tilemap.collision_shapes Capture tile collision polygons in world coordinates. F
 tilemap.set_collision Copy collision bounds for a tile. A temporary polygon array is released after the call.
 tilemap.set_properties Copy JSON-compatible properties into a map, layer or tile. A temporary dictionary is released after the call.
 tilemap.build_navigation Create an independent pathfinding grid from map layers and rules. A temporary rules array is released after the call.
-tilemap.update_navigation Refresh the whole grid or just an edited rectangle in map cells. A temporary rules array is released after the call.
+tilemap.update_navigation Refresh the grid or a rectangle in map cells. After a definition change, pass tile to reapply all rules only where a rule layer uses that placed ID. Other weights and obstacles stay intact. A temporary rules array is released after the call.
 tilemap.draw_background Draw the imported level background.
 tilemap.load_world Open a multi-level project for subsequent level or room loading.
 scene.transition Composite two canvases at the supplied progress using a built-in transition or effect callback.

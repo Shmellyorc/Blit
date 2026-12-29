@@ -8821,7 +8821,11 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         TileImport io = {.heap = &vm->heap, .frame = frame->id, .site = {&frame->fn->module->source, span}};
         Value rules = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
         Value region = args[3].bound ? args[3].value : (Value){.kind = VALUE_NIL};
-        return tilemap_failure(vm, frame, operation, tile_navigation_update(&io, grid, map, rules, region));
+        int64_t tile = args[4].bound ? args[4].value.as.integer : 0;
+        if (args[4].bound && (tile <= 0 || (uint64_t)tile > tilemap_tile_count(map))) {
+            return tilemap_failure(vm, frame, operation, "tile does not exist");
+        }
+        return tilemap_failure(vm, frame, operation, tile_navigation_update(&io, grid, map, rules, region, (uint32_t)tile));
     }
     if (operation == NATIVE_TILEMAP_CREATE) {
         return native_tilemap_create(vm, frame, args, result);

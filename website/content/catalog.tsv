@@ -718,7 +718,7 @@ tilemap	register_entity	function	void	registry : dict	identifier : string	factor
 tilemap	build_collision	function	tile_collision	map : tilemap	layer : any	world : physics_world	?position : vec2	?material : any	?values : any
 tilemap	update_collision	function	void	collision : tile_collision	?cell : any
 tilemap	build_navigation	function	path_grid	map : tilemap	?rules : any	?area : any	?diagonals : bool	?corners : path_corners
-tilemap	update_navigation	function	void	grid : path_grid	map : tilemap	?rules : any	?region : any
+tilemap	update_navigation	function	void	grid : path_grid	map : tilemap	?rules : any	?region : any	?tile : int
 tilemap	draw_background	function	void	map : tilemap	?position : vec2
 tilemap	load_world	function	tile_world	path : string
 tilemap	world_levels	function	array	world : tile_world

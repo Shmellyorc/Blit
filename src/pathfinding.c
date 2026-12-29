@@ -309,7 +309,8 @@ const char *path_grid_set_weight(PathGrid *grid, Vec2 cell, double weight)
     return path_grid_edit_cells(grid, &edit, 1, PATH_EDIT_WEIGHT);
 }
 
-const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, size_t height, const PathTerrain *terrain)
+const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, size_t height,
+                                    const PathTerrain *terrain, size_t count)
 {
     if (!width || !height || !path_grid_contains(grid, start) ||
         width > grid->width - (uint32_t)start.x || height > grid->height - (uint32_t)start.y) {
@@ -317,15 +318,20 @@ const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, si
     }
     bool needs_blocked = false, needs_weights = false;
     double min_weight = 1;
-    size_t count = width * height;
+    bool sparse = count != width * height;
     for (size_t i = 0; i < count; ++i) {
+        if (sparse && terrain[i].offset >= width * height) {
+            return invalid_cell;
+        }
         double weight = terrain[i].weight;
         if (weight != 0) {
             if (!path_weight_valid(weight)) {
                 return invalid_weight;
             }
             needs_weights |= weight != 1;
-            min_weight = fmin(min_weight, weight);
+            if (weight < min_weight) {
+                min_weight = weight;
+            }
         }
         needs_blocked |= terrain[i].blocked;
     }
@@ -334,6 +340,24 @@ const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, si
         return failure;
     }
     uint32_t index = cell_index(grid, start);
+    if (sparse) {
+        for (size_t i = 0; i < count; ++i) {
+            uint32_t offset = terrain[i].offset;
+            uint32_t cell = index + offset;
+            if (width != grid->width) {
+                cell += (offset / (uint32_t)width) * (grid->width - (uint32_t)width);
+            }
+            if (grid->blocked) {
+                set_blocked(grid, cell, terrain[i].blocked);
+            }
+            if (grid->weights) {
+                store_weight(grid, cell, terrain[i].weight);
+            }
+        }
+        // Unchanged cells can still carry a lower weight, even for a full-grid scan.
+        update_minimum(grid, min_weight, false);
+        return NULL;
+    }
     for (size_t y = 0; y < height; ++y, index += grid->width) {
         for (size_t x = 0; x < width; ++x) {
             PathTerrain cell = terrain[y * width + x];

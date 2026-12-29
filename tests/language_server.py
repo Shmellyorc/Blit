@@ -882,13 +882,15 @@ window.set_viewport(320, 180, window.scale.FIT, filter = window.filter.NEAREST)
     navigation = ('import pathfinding\nimport tilemap\nmap := tilemap.load("demo.ldtk")\n'
                   'rules := [{layer := "Solid", block := tilemap.navigation_block.SOLID}]\n'
                   'grid : path_grid = tilemap.build_navigation(map, rules, diagonals = true)\n'
-                  'tilemap.update_navigation(grid, map, rules, region = rect(1, 2, 3, 4))\n'
+                  'tilemap.update_navigation(grid, map, rules, region = rect(1, 2, 3, 4), tile = 5)\n'
                   'origin := pathfinding.origin(grid)\n')
     assert replace(navigation, version + 83) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, navigation, 4, "diagonals ="))
     assert "diagonals : bool" in hints["signatures"][0]["label"] and "-> path_grid" in hints["signatures"][0]["label"], hints
     hints = client.query("textDocument/signatureHelp", choose(source_uri, navigation, 5, "region ="))
     assert "grid : path_grid" in hints["signatures"][0]["label"], hints
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, navigation, 5, "tile =", True))
+    assert "tile : int" in hints["signatures"][0]["label"] and hints["activeParameter"] == 4, hints
     unfinished = navigation + "tilemap.navigation_block.\n"
     replace(unfinished, version + 84)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 7, "tilemap.navigation_block.", True))

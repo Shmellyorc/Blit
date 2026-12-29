@@ -454,6 +454,8 @@ assert(tilemap.solid(map, 0, 0))
 terrain := tilemap.build_navigation(map, rules = [{ layer := 0, cost_field := "toll" }])
 assert(pathfinding.weight(terrain, vec2.ZERO) == 4)
 refresh := tilemap.update_navigation
+refresh(terrain, map, [{ layer := 0, blocked_values := [1] }], tile = 1)
+assert(pathfinding.blocked(terrain, vec2.ZERO))
 refresh(terrain, map, rules = [], region = rect(0, 0, 1, 1))
 assert(pathfinding.weight(terrain, vec2.ZERO) == 1)
 try

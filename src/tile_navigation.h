@@ -11,6 +11,7 @@ typedef enum {
 
 const char *tile_navigation_build(TileImport *io, const Tilemap *map, Value rules, Value area,
                                   bool diagonals, PathCorners corners, PathGrid **result);
-const char *tile_navigation_update(TileImport *io, PathGrid *grid, const Tilemap *map, Value rules, Value region);
+const char *tile_navigation_update(TileImport *io, PathGrid *grid, const Tilemap *map, Value rules,
+                                   Value region, uint32_t tile);
 
 #endif

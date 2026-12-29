@@ -36,6 +36,10 @@ assert(pathfinding.weight(grid, start) == 5 and pathfinding.weight(grid, vec2(2,
 assert(pathfinding.cost(grid, start, goal) == 3.25)
 
 swamp := tilemap.get(map, 2, 1, "Terrain")
+// A flipped Tiled placement still selects the last applicable rule.
+pathfinding.set_weight(grid, vec2(2, 1), 8)
+tilemap.update_navigation(grid, map, rules, tile = swamp)
+assert(pathfinding.weight(grid, vec2(2, 1)) == 0.25 and pathfinding.weight(grid, start) == 5)
 bad := { move_cost := "heavy" }
 tilemap.set_properties(map, bad, tile = swamp)
 free(bad)
@@ -70,6 +74,9 @@ grid = tilemap.build_navigation(arena, rules)
 assert(pathfinding.blocked(grid, vec2(2, 2)) and pathfinding.blocked(grid, vec2(3, 3)))
 assert(not pathfinding.blocked(grid, vec2(4, 3)) and pathfinding.weight(grid, vec2(0, 0)) == 0.25)
 assert(pathfinding.cost(grid, vec2(1, 0), vec2(0, 0)) == 0.25)
+pathfinding.set_weight(grid, vec2.ZERO, 6)
+tilemap.update_navigation(grid, arena, rules, tile = tilemap.get(arena, 0, 0, "FineGrid"))
+assert(pathfinding.weight(grid, vec2.ZERO) == 0.25)
 free(grid)
 free(rules)
 rules = [{ layer := "Terrain [IntGrid]", blocked_values := [0] }]
@@ -189,4 +196,65 @@ assert(pathfinding.weight(grid, vec2(0, 0)) == 2)
 assert(pathfinding.weight(grid, vec2(1, 0)) == 3 and not pathfinding.blocked(grid, vec2(1, 0)))
 assert(pathfinding.weight(grid, vec2(33, 0)) == 9 and pathfinding.blocked(grid, vec2(33, 0)))
 free(grid)
+// Two bridges share a definition. Match placements on either rule layer,
+// then evaluate both rules. The scenery layer has no say in selection.
+map = tilemap.create(0, 0, 1, 1, automatic = false)
+sheet = image.create(4, 1, #ffffff)
+tilemap.add_tileset(map, sheet)
+free(sheet)
+tilemap.add_layer(map, "Deck", offset = vec2(1.5, 0))
+tilemap.add_layer(map, "Scenery")
+tilemap.set(map, -33, 0, 1, rotation = 90)
+tilemap.set(map, 31, 0, 2)
+tilemap.set(map, 31, 0, 1, "Deck", flip_y = true)
+tilemap.set(map, 0, 0, 1, "Scenery")
+tilemap.set(map, 1, 0, 3)
+tilemap.animate(map, 1, [3, 4], [0.1, 0.1])
+tilemap.set_properties(map, { toll := 2 }, tile = 2)
+rules = [{ layer := 0, block := tilemap.navigation_block.SOLID, cost_field := "toll" },
+         { layer := "Deck", block := tilemap.navigation_block.SOLID }]
+grid = tilemap.build_navigation(map, rules, area = rect(-40, 0, 1100, 1))
+start = vec2(7, 0)
+goal = vec2(71, 0)
+pathfinding.set_weight(grid, vec2(40, 0), 9)
+assert(pathfinding.next_step(grid, start, goal) == vec2(8, 0))
+tilemap.dirty_region(map, reset = true)
+tilemap.set_collision(map, 1)
+tilemap.set_properties(map, { toll := 4 }, tile = 1)
+tilemap.set_properties(map, { toll := "bad" }, tile = 3)
+assert(tilemap.dirty_region(map) == nil)
+refresh := tilemap.update_navigation
+refresh(grid, map, rules, rect(-33, 0, 64, 1), 1)
+assert(pathfinding.blocked(grid, start) and not pathfinding.blocked(grid, goal))
+assert(pathfinding.next_step(grid, start, goal) == nil)
+refresh(grid, map, rules, tile = 1)
+assert(pathfinding.blocked(grid, goal) and pathfinding.weight(grid, goal) == 2)
+assert(pathfinding.weight(grid, start) == 4 and pathfinding.weight(grid, vec2(40, 0)) == 9)
+assert(not pathfinding.blocked(grid, vec2(41, 0)))
+tilemap.set_collision(map, 1, nil)
+refresh(grid, map, rules, tile = 4)
+refresh(grid, map, [], tile = 1)
+assert(pathfinding.blocked(grid, start) and pathfinding.blocked(grid, goal))
+tilemap.set_properties(map, { toll := 0 }, tile = 2)
+try
+    refresh(grid, map, rules, tile = 1)
+    assert(false)
+catch message
+    assert(message == "tilemap.update_navigation: navigation cost field must have a weight in 0.000001..1000000")
+end
+assert(pathfinding.blocked(grid, start) and pathfinding.blocked(grid, goal))
+refresh(grid, map, tile = 1)
+assert(pathfinding.cost(grid, start, goal) == 64)
+assert(pathfinding.weight(grid, vec2(40, 0)) == 1)
+for invalid_id in [0, -1, 5] then
+    try
+        refresh(grid, map, rules, tile = invalid_id)
+        assert(false)
+    catch message
+        assert(message == "tilemap.update_navigation: tile does not exist")
+    end
+end
+free(grid)
+free(rules)
+free(map)
 print("tile_navigation verified")
