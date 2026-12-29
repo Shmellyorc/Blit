@@ -1847,6 +1847,37 @@ free(move)
 free(item)
 ```
 
+### Fade in a score bonus
+
+Use integer endpoints for a score and an opacity that advance together.
+At 30 percent the ideal samples are 121.5 points and 76.5 opacity. Blit
+rounds both up here. A negative halfway value such as −1.5 rounds to −2.
+
+```blit
+import tween
+
+hud := { alpha := 0, points := 120 }
+reward := tween.parallel([
+    tween.property(hud, "alpha", 255, 1),
+    tween.property(hud, "points", 125, 1)
+], automatic = false)
+tween.play(reward)
+tween.update(reward, 0.3)
+assert(hud.alpha == 77 and hud.points == 122)
+tween.update(reward, 0.7)
+assert(hud.alpha == 255 and hud.points == 125)
+free(reward)
+free(hud)
+```
+
+For a smooth position, use floating-point endpoints or a `vec2`. Curves
+such as Back and Elastic can move past the destination and return. Blit
+limits each sample to the range its type can store. If two animations
+write the same value, either can overwrite the other's last sample.
+Await the first animation before starting the next one, or use a
+sequence. A timer with the same duration only tells you how much time
+has passed.
+
 ### Ease into a slide
 
 A quadratic ease-in covers a quarter of the distance by halfway. Compare the result with the linear track above.

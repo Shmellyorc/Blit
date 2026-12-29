@@ -1386,12 +1386,20 @@ custom setter. No tween handle needs freeing for `tween.value`.
 
 The endpoint must fit the variable before playback starts. For example,
 an `int` accepts `5.0` and rounds intermediate samples, while `5.5` fails.
-For a `byte` or `short`, curves such as Back and Elastic can overshoot.
-Blit clamps intermediate samples to the storage range. Keep floating-point
-endpoints far enough from the numeric limits for the entire curve to fit.
-An overflow during an automatic update raises a scheduler error outside
-the waiting call. Each run writes independently. Await the first run before
-starting another on the same variable if their order matters.
+With integer endpoints, Blit rounds each sample to the nearest integer
+and rounds exact halves away from zero. Linear motion uses elapsed time
+and duration directly. At 300 ms of a one-second fade from 0 to 255,
+the sample is 77. Other curves use the result of the easing function.
+
+Back and Elastic can go beyond either endpoint. A direct `byte` or `short`
+track limits intermediate values to the variable's range. Integer samples
+stay within the signed 64-bit range. Floating-point samples stop at the
+largest finite magnitude if necessary. Each `vec2` component has its own
+limit. The curve continues and the final sample uses the requested endpoint.
+
+Each run writes independently. `FINISHED` describes the run you awaited.
+Another active tween can change the same variable before your code resumes.
+Await the first run before starting another writer if their order matters.
 
 Passing a child array directly, as in `tween.sequence([pause, tween.wait(0.2)])`,
 keeps the named tween `pause` with its owner. Blit releases the temporary
