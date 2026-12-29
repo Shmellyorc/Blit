@@ -100,6 +100,8 @@ struct Graphics {
     GpuDrawSource sources[GPU_DRAW_SOURCES];
     size_t source_count;
     int mapping_width, mapping_height;
+    bool has_tone;
+    float tone[3][4];
     uint64_t generation;
     WindowPresentation presentation;
     ViewportFilter viewport_filter;
@@ -131,6 +133,7 @@ static void discard_batch(Graphics *graphics)
     }
     graphics->source_count = 0;
     graphics->mapping_width = graphics->mapping_height = 0;
+    graphics->has_tone = false;
     graphics->vertex_count = 0;
     graphics->index_count = graphics->indexed_vertices = 0;
 }
@@ -926,12 +929,13 @@ static const char *flush_effect(Graphics *graphics, const float *effect, GpuText
 static const char *flush_batch(Graphics *graphics)
 {
     if (graphics->mapping_width) {
-        // Plain quads and meshes share only the source dimensions. UV
-        // bounds, sampler slot, perspective weight and tint are per vertex.
+        // UV bounds, sampler slot, perspective weight and tint are per vertex.
+        // Tone draws additionally share all three vectors of color settings.
         float effect[GPU_EFFECT_VECTORS][4] = {
-            {TEXTURE_PLAIN},
+            {graphics->has_tone ? TEXTURE_TONE : TEXTURE_PLAIN},
             {(float)graphics->mapping_width, (float)graphics->mapping_height},
         };
+        if (graphics->has_tone) memcpy(effect + 2, graphics->tone, sizeof graphics->tone);
         return flush_effect(graphics, &effect[0][0], NULL);
     }
     return flush_effect(graphics, NULL, NULL);
@@ -950,11 +954,13 @@ static const char *finish_draw(Graphics *graphics, const RenderSurface *surface)
 }
 
 static const char *reserve_vertices(Graphics *graphics, size_t count, GpuTexture *texture, bool linear,
-                                    int mapping_width, int mapping_height, uint32_t *source)
+                                    int mapping_width, int mapping_height, const TextureDraw *tone, uint32_t *source)
 {
     if (graphics->vertex_count + count > VERTEX_BATCH_LIMIT ||
         (graphics->vertex_count && (graphics->mapping_width != mapping_width ||
-                                    graphics->mapping_height != mapping_height))) {
+                                    graphics->mapping_height != mapping_height ||
+                                    graphics->has_tone != (tone != NULL) ||
+                                    (tone && memcmp(graphics->tone, tone->parameters, sizeof graphics->tone))))) {
         const char *failure = flush_batch(graphics);
         if (failure) {
             return failure;
@@ -980,15 +986,19 @@ static const char *reserve_vertices(Graphics *graphics, size_t count, GpuTexture
         gpu_texture_retain(texture);
         graphics->sources[graphics->source_count++] = (GpuDrawSource){texture, linear};
     }
-    graphics->mapping_width = mapping_width;
-    graphics->mapping_height = mapping_height;
+    if (!graphics->vertex_count) {
+        graphics->mapping_width = mapping_width;
+        graphics->mapping_height = mapping_height;
+        graphics->has_tone = tone != NULL;
+        if (tone) memcpy(graphics->tone, tone->parameters, sizeof graphics->tone);
+    }
     *source = (uint32_t)slot;
     return NULL;
 }
 
 static const char *reserve_batch(Graphics *graphics, size_t count, GpuTexture *texture, bool linear, uint32_t *source)
 {
-    return reserve_vertices(graphics, count, texture, linear, 0, 0, source);
+    return reserve_vertices(graphics, count, texture, linear, 0, 0, NULL, source);
 }
 
 static unsigned clip_edges(SDL_Rect clip, Vec2 point)
@@ -1585,8 +1595,9 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
         const char *failure = texture_source_error(graphics, source);
         return failure ? failure : texture_source_error(graphics, map);
     }
-    bool plain = options->mode == TEXTURE_PLAIN;
-    const char *failure = plain ? NULL : flush_batch(graphics);
+    const TextureDraw *tone = options->mode == TEXTURE_TONE ? options : NULL;
+    bool batchable = options->mode == TEXTURE_PLAIN || tone;
+    const char *failure = batchable ? NULL : flush_batch(graphics);
     TextureInput texture, displacement;
     if (!failure) {
         failure = texture_input(graphics, source, &texture);
@@ -1624,7 +1635,7 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
     }
     uint32_t texture_slot, map_slot = 0;
     failure = reserve_vertices(graphics, count, texture.texture, options->linear,
-                               plain ? texture.width : 0, plain ? texture.height : 0, &texture_slot);
+                               batchable ? texture.width : 0, batchable ? texture.height : 0, tone, &texture_slot);
     if (!failure && displacement.texture) {
         failure = reserve_batch(graphics, count, displacement.texture, options->map_linear, &map_slot);
     }
@@ -1652,7 +1663,7 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
         graphics->vertices[graphics->vertex_count + i] = vertex;
     }
     graphics->vertex_count += count;
-    if (plain) return finish_draw(graphics, surface);
+    if (batchable) return finish_draw(graphics, surface);
     failure = flush_effect(graphics, &effect[0][0], NULL);
     if (failure) {
         discard_batch(graphics);

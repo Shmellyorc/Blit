@@ -767,6 +767,12 @@ nonfinite settings raise an error.
 Named argument order does not affect the result. Separate canvas passes can
 produce different colors because each pass clips and rounds its output.
 
+Consecutive sprite draws with the same grade and source dimensions can
+share a graphics batch. Each sprite keeps its own transparency and place
+in the draw order. Grading a canvas after drawing overlapping sprites can
+produce a different color because the sprites have already blended.
+Keep the drawing order your scene needs.
+
 The source is borrowed and stays unchanged. To grade a whole scene, draw it
 to a canvas, switch targets, then grade the canvas. Draw the HUD afterward
 to preserve its colors. Sampling the active target raises an error.

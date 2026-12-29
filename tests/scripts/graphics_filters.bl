@@ -2,6 +2,7 @@ import blit
 import canvas
 import draw
 import image
+import runtime
 
 surface := canvas.create(24, 16)
 draw.target(surface)
@@ -285,5 +286,82 @@ fn check_heat_bands()
     free(strip)
 end
 check_heat_bands()
+
+// Four equal-sized sources share a draw. The fifth starts a new batch.
+// A changed temperature cannot affect the preceding vertices.
+fn swatch(ink : color) -> canvas
+    tile := canvas.create(1, 1, canvas.resolution.FIXED)
+    draw.target(tile)
+    draw.clear(ink)
+    return tile
+end
+
+fn check_grade_batch()
+    red := swatch(#800000)
+    green := swatch(#008000)
+    blue := swatch(#000080)
+    gray := swatch(#808080)
+    gold := swatch(#804000)
+    sheet := canvas.create(6, 8, canvas.resolution.FIXED)
+    draw.target(sheet)
+    draw.clear(#00000000)
+    runtime.measure()
+    for y in 8 then
+        blit.grade(red, rect(0, y, 1, 1), temperature = 1)
+        blit.grade(green, rect(1, y, 1, 1), temperature = 1)
+        blit.grade(blue, rect(2, y, 1, 1), temperature = 1)
+        blit.grade(gray, rect(3, y, 1, 1), temperature = 1)
+    end
+    blit.grade(gold, rect(4, 0, 1, 8), temperature = 1)
+    blit.grade(gray, rect(5, 0, 1, 8), temperature = -1)
+    free(gray)
+    pixels := canvas.to_image(sheet)
+    stats := runtime.stats()
+    assert(stats.batches == 3 and stats.vertex_uploads == 3)
+    runtime.measure(false)
+    free(stats)
+    for y in 8 then
+        assert(image.get_pixel(pixels, 0, y) == #a00000)
+        assert(image.get_pixel(pixels, 1, y) == #008000)
+        assert(image.get_pixel(pixels, 2, y) == #000060)
+        assert(image.get_pixel(pixels, 3, y) == #a08060)
+        assert(image.get_pixel(pixels, 4, y) == #a04000)
+        assert(image.get_pixel(pixels, 5, y) == #6080a0)
+    end
+    free(pixels)
+    draw.target(nil)
+    free(sheet)
+    free(gold)
+    free(blue)
+    free(green)
+    free(red)
+end
+check_grade_batch()
+
+// A color adjustment applies to each translucent sprite before blending.
+// Compare against two explicitly submitted draws in the same order.
+fn overlapping_grades(mode : blit.blend_mode, split : bool) -> color
+    sprite := image.create(2, 1, #fd231990)
+    image.set_pixel(sprite, 1, 0, #1a6bedc0)
+    target := canvas.create(3, 1, canvas.resolution.FIXED)
+    draw.target(target)
+    draw.clear(#384276)
+    blit.blend(mode)
+    for x in 2 then
+        blit.grade(sprite, rect(x, 0, 2, 1), brightness = 1.8, sepia = 0.3, temperature = 0.65)
+        if split and x == 0 then free(canvas.to_image(target)) end
+    end
+    free(sprite)
+    pixels := canvas.to_image(target)
+    center := image.get_pixel(pixels, 1, 0)
+    free(pixels)
+    draw.target(nil)
+    free(target)
+    return center
+end
+for mode in [blit.blend_mode.ALPHA, blit.blend_mode.SCREEN, blit.blend_mode.ERASE,
+             blit.blend_mode.REPLACE, blit.blend_mode.MULTIPLY, blit.blend_mode.OVERLAY] then
+    assert(overlapping_grades(mode, false) == overlapping_grades(mode, true))
+end
 
 print("graphics_filters verified")
