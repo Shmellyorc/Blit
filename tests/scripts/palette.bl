@@ -65,4 +65,42 @@ free(ordered)
 free(mid)
 free(binary_colors)
 
+// All 256 entries must be usable, including transparent RGB and the
+// last entry in a row-strided slice. Apply the whole permutation at once.
+fn check_full_palette()
+    sheet := image.create(18, 16, #ff00ff)
+    for i in 256 then
+        image.set_pixel(sheet, 1 + i % 16, i >> 4, color(i, 4, 9, i))
+    end
+    part := image.slice(sheet, 1, 0, 16, 16)
+    free(sheet)
+    keys := image.palette(part)
+    assert(count(keys) == 256)
+    targets := blit.palette(part)
+    for i in 256 then
+        assert(keys[i] == color(i, 4, 9, i))
+        set(targets, i, keys[(i + 1) % 256])
+    end
+    permuted := blit.palette_swap(part, keys, targets)
+    rotated := blit.palette_cycle(part, keys, -255)
+    for i in 256 then
+        assert(image.get_pixel(part, i % 16, i >> 4) == keys[i])
+        assert(image.get_pixel(permuted, i % 16, i >> 4) == targets[i])
+        assert(image.get_pixel(rotated, i % 16, i >> 4) == targets[i])
+    end
+    set(keys, 255, keys[0])
+    try
+        free(blit.palette_swap(part, keys, targets))
+        assert(false)
+    catch reason
+        assert(reason == "blit.palette_swap: source palette has duplicate colors")
+    end
+    free(permuted)
+    free(rotated)
+    free(keys)
+    free(targets)
+    free(part)
+end
+check_full_palette()
+
 print("palettes verified")

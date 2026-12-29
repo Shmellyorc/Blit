@@ -1,6 +1,7 @@
 #include "image.h"
 #include "image_codec.h"
 #include "image_gpu.h"
+#include "palette.h"
 #include "atlas.h"
 
 #include <monocypher.h>
@@ -714,10 +715,11 @@ const char *image_palette_scan(const Image *source, size_t limit, uint32_t **col
     ImageView view = image_view(source);
     size_t pixels = (size_t)view.width * (size_t)view.height;
     size_t largest = pixels < limit ? pixels : limit;
-    size_t capacity = 2;
-    while (capacity < largest * 2) {
-        capacity *= 2;
+    unsigned bits = 1;
+    while ((1u << bits) < largest * 2) {
+        ++bits;
     }
+    size_t capacity = 1u << bits;
     uint32_t *entries = malloc(largest * sizeof *entries);
     uint32_t *table = calloc(capacity, sizeof *table);
     if (!entries || !table) {
@@ -730,8 +732,7 @@ const char *image_palette_scan(const Image *source, size_t limit, uint32_t **col
         const uint8_t *pixel = view.pixels + (size_t)y * view.stride;
         for (int x = 0; x < view.width; ++x, pixel += 4) {
             uint32_t color = pixel_color(pixel);
-            uint32_t mixed = (color ^ (color >> 16)) * UINT32_C(0x9e3779b1);
-            size_t slot = mixed & (capacity - 1);
+            size_t slot = palette_slot(color, bits);
             while (table[slot] && entries[table[slot] - 1] != color) {
                 slot = (slot + 1) & (capacity - 1);
             }

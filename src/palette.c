@@ -3,17 +3,6 @@
 #include <math.h>
 #include <stdlib.h>
 
-typedef struct {
-    uint32_t from;
-    uint32_t to;
-} Replacement;
-
-static int replacement_order(const void *left, const void *right)
-{
-    uint32_t a = ((const Replacement *)left)->from, b = ((const Replacement *)right)->from;
-    return (a > b) - (a < b);
-}
-
 static uint32_t pixel_rgba(const uint8_t *pixel)
 {
     return (uint32_t)pixel[0] << 24 | (uint32_t)pixel[1] << 16 | (uint32_t)pixel[2] << 8 | pixel[3];
@@ -31,15 +20,20 @@ const char *palette_swap(const Image *source, const uint32_t *from, const uint32
     if (!count || count > PALETTE_LIMIT) {
         return "expected 1..256 replacement colors";
     }
-    Replacement entries[PALETTE_LIMIT];
+    enum { SLOT_BITS = 9, SLOTS = 1 << SLOT_BITS };
+    _Static_assert(SLOTS >= 2 * PALETTE_LIMIT, "palette lookup needs spare slots");
+    // A zero slot ends a probe. The other slots index the original
+    // pairs, so a replacement can never become the input to another swap.
+    uint16_t slots[SLOTS] = {0};
     for (size_t i = 0; i < count; ++i) {
-        entries[i] = (Replacement){from[i], to[i]};
-    }
-    qsort(entries, count, sizeof *entries, replacement_order);
-    for (size_t i = 1; i < count; ++i) {
-        if (entries[i - 1].from == entries[i].from) {
-            return "source palette has duplicate colors";
+        size_t slot = palette_slot(from[i], SLOT_BITS);
+        while (slots[slot]) {
+            if (from[slots[slot] - 1] == from[i]) {
+                return "source palette has duplicate colors";
+            }
+            slot = (slot + 1) & (SLOTS - 1);
         }
+        slots[slot] = (uint16_t)(i + 1);
     }
     ImageView view = image_view(source);
     uint8_t *pixels = malloc((size_t)view.width * (size_t)view.height * 4);
@@ -50,9 +44,17 @@ const char *palette_swap(const Image *source, const uint32_t *from, const uint32
     for (int y = 0; y < view.height; ++y) {
         const uint8_t *pixel = view.pixels + (size_t)y * view.stride;
         for (int x = 0; x < view.width; ++x, pixel += 4, out += 4) {
-            Replacement key = {.from = pixel_rgba(pixel)};
-            const Replacement *entry = bsearch(&key, entries, count, sizeof *entries, replacement_order);
-            write_rgba(out, entry ? entry->to : key.from);
+            uint32_t color = pixel_rgba(pixel);
+            size_t slot = palette_slot(color, SLOT_BITS);
+            while (slots[slot]) {
+                size_t index = slots[slot] - 1;
+                if (from[index] == color) {
+                    color = to[index];
+                    break;
+                }
+                slot = (slot + 1) & (SLOTS - 1);
+            }
+            write_rgba(out, color);
         }
     }
     return image_take_pixels(view.width, view.height, pixels, result);
