@@ -1897,13 +1897,15 @@ The word `end` remains reserved outside argument labels.
 | `pathfinding.find(grid, start, end, smooth = false) -> array[vec2]` | Runs A* and returns an owned array. A route includes both endpoints. A blocked endpoint or unreachable destination gives an empty array. |
 | `pathfinding.find_into(grid, start, end, output, smooth = false) -> bool` | Reuse an existing array of `vec2` or `any`. Replace its contents with the path and return `true`, or clear it and return `false` if no route exists. Invalid input leaves the output intact. |
 | `pathfinding.next_step(grid, start, end)` | Return one adjacent `vec2` cell on a cheapest route, the same cell when already at an open destination, or `nil` for blocked endpoints or no route. The value needs no `free`. |
+| `pathfinding.line_clear(grid, start, end, radius = 0) -> bool` | Check the entire straight path of a point or disc between two local positions, including both endpoints. |
 | `pathfinding.cost(grid, start, end)` | Returns the total route cost, or `nil` if no route exists. |
 | `pathfinding.reachable(grid, start, max_cost) -> array[vec2]` | Returns every cell within a finite, nonnegative movement budget, in ascending route cost. The start is included at zero cost when open. A blocked start gives an empty array. |
 
 Cardinal moves cost the destination weight. Diagonal moves cost the
 destination weight times √2. Starting in an open cell and routing to the
-same cell costs zero. Invalid or fractional cells raise errors outside
-`contains`. Each grid retains its search workspace between queries.
+same cell costs zero. Cell arguments must be integral and in bounds except for
+`contains`. The position arguments to `line_clear` may be fractional.
+Each grid retains its search workspace between queries.
 Free the returned path after use. Existing paths remain valid after grid
 updates and after releasing the grid. Deep copies of owners containing
 a path grid are unsupported.
@@ -1951,6 +1953,38 @@ off center, visit the first center before following the route and move
 from the last center to the exact destination. Skipping the first center
 can cut through a blocked neighbor. A character with a physical radius
 also needs clearance around walls.
+
+### Check a straight move
+
+Use `line_clear` to test a shortcut from the character's current position,
+or pass the same position twice to check whether a character fits there.
+Integer positions are cell centers. Cell `(0, 0)` extends from `-0.5` to
+`0.5` on each axis. Measure the radius in cells. The default tests a point.
+
+```blit
+import pathfinding as nav
+
+board := nav.grid(5, 3)
+nav.block(board, vec2(2, 1))
+a := vec2(0, 0.25)
+b := vec2(4, 0.25)
+assert(nav.line_clear(board, a, b))
+assert(not nav.line_clear(board, a, b, radius = 0.25))
+free(board)
+```
+
+Touching a blocked cell or the outer grid boundary returns `false`, as does
+going outside the grid. Allow a small margin for rounding near contact.
+Nonfinite positions and negative or nonfinite radii raise errors.
+The check reads the latest grid obstacles without allocating a path or
+discarding a shared search. It ignores weights, step directions and corner
+rules. Keep following the planned route when those rules matter.
+
+For square tiles on an orthogonal map starting at world zero, divide the
+world position by the tile width, then subtract `vec2(0.5, 0.5)` and
+`pathfinding.origin(grid)`. Divide a world radius by the same width.
+On rectangular tiles a circle in grid coordinates becomes an ellipse in
+world space. For partial tile shapes, use tile or physics collision queries.
 
 ### Map-derived navigation
 

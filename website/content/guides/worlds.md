@@ -605,7 +605,15 @@ assert(tiles.raycast(map, a, b) == nil)
 assert(tiles.raycast(map, actor, a) == nil and tiles.raycast(map, b, goal) == nil)
 hit := tiles.raycast(map, actor, b)
 assert(hit != nil and hit.cell == vec2(0, 1))
-print("actor", actor, "center route", a, b, "shortcut blocked", hit.cell, hit.position)
+offset := vec2(0.5, 0.5) + nav.origin(grid)
+position := actor / 16 - offset
+destination := goal / 16 - offset
+radius := 0.8 / 16
+assert(not nav.line_clear(grid, position, route[1], radius))
+assert(nav.line_clear(grid, position, route[0], radius))
+assert(nav.line_clear(grid, route[0], route[1], radius))
+assert(nav.line_clear(grid, route[1], destination, radius))
+print("Safe route", actor, a, b, goal)
 free(hit)
 free(route)
 free(grid)
@@ -613,9 +621,17 @@ free(map)
 ```
 
 Move the scout from `actor` to `a`, then to `b` and finally to `goal`.
-This example checks a point moving through a layer where every occupied
-cell is a wall. In a game, check for an empty route before indexing it
-and allow extra space for a character with a collision shape.
+The ray checks the actual tile collision shapes for a point. The grid
+check treats each blocked cell as a solid square and allows room for the
+scout's 0.8 pixel radius. On this orthogonal map, divide by 16 pixels per
+cell and shift by half a cell so the first center is at zero. Subtract
+the grid origin for a regional map.
+
+In a game, handle an empty route before indexing it. Test each proposed
+move from the actual position, especially after a door closes. A disc
+that touches a wall or the grid boundary fails the check. If a shortcut
+fails, try a closer waypoint. If no step fits, stop or plan a wider route.
+Grid searches still use cell centers and take no character radius.
 
 ## Geometry
 
