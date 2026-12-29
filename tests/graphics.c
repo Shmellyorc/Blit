@@ -612,7 +612,7 @@ static bool fractional_window(void)
         OK(graphics_clear(graphics, 0));
         TextureDraw repeat = {
             .mode = TEXTURE_REPEAT, .bounds = {0, 0, 160, 4}, .tint = UINT32_MAX,
-            .parameters = {{1, 1, (float)offsets[i], 0}},
+            .repeat_origin = {offsets[i], 0}, .parameters = {{1, 1}},
         };
         OK(graphics_draw_texture(graphics, source, (TextureSource){0}, &repeat));
         for (int tile = 0; tile < 6; ++tile) {
@@ -636,7 +636,7 @@ static bool fractional_window(void)
     OK(graphics_clear(graphics, 0));
     TextureDraw repeat = {
         .mode = TEXTURE_REPEAT, .bounds = {0, 0, 160, 4}, .tint = UINT32_MAX,
-        .parameters = {{1, 1, 0.25f, 0}},
+        .repeat_origin = {0.25, 0}, .parameters = {{1, 1}},
     };
     OK(graphics_draw_texture(graphics, source, (TextureSource){0}, &repeat));
     OK(canvas_to_image(canvas, &result));

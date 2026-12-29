@@ -633,7 +633,7 @@ reclaims space in small batches.
 | `blit.sun(direction, elevation = 45, color = #ffffff, intensity = 1, normals)` | Covers the current target with directional light. Omit the normal canvas for a flat surface. Direction points toward the sun, clockwise in degrees from the right. |
 | `blit.light(center, radius, color = #ffffff, intensity = 1, falloff = 2, direction = 0, spread = 360, softness = 0, normals, height, blockers, shadow_radius = 0, shadow_samples = 64)` | Draws a point light or cone with the current camera, clip and blend. Use `SCREEN` to accumulate colored lights over ambient light. |
 | `blit.lightmap(source, map, bounds, strength = 1, map_linear = true)` | Lights the source without changing its alpha. Both inputs cover the same rectangle. The map uses bilinear filtering by default. Set `map_linear` to false for crisp edges. |
-| `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
+| `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0)` | Projects the repeating source onto a floor. Origin and height use source pixels, including physical canvas pixels. Finite origins wrap at the current frame dimensions before projection. Angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
 | `blit.quad(source, corners, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
 | `blit.perspective(source, corners, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
 | `blit.mesh(source, positions, uv, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
@@ -1852,7 +1852,8 @@ background color fills the camera view.
 LDtk rendering uses the exported placement, fractional crop, and axis
 scales. For exports without computed placement, Blit derives it from the
 level bounds and the editor's background mode and pivot. Repeat fills the
-level using the editor pivot to align the pattern. A transparent pixel in
+level using the editor pivot to align the pattern. Whole repeats on either
+side of the pivot select the same source pixels. A transparent pixel in
 the art lets the background color show through with alpha blending. Use
 `tilemap.info(map)` to read `background_position`, `background_crop`,
 `background_scale`, `background_pivot`, and `background_mode` for custom

@@ -748,6 +748,52 @@ one-million-unit offset limit is gone. If a very large number has already
 lost its fractional part, wrapping cannot recover it. For indefinite
 scrolling, keep a separate small phase with `math.wrap` when necessary.
 
+### Drive across a repeating floor
+
+Use `blit.mode7` to project a pattern into the distance. This track scrolls
+backward under the viewer. The two bright columns near the top of each tile
+make a dashed center line.
+
+```blit
+import window
+import image
+import blit
+import draw
+
+window.create(320, 180, "Night drive")
+road := image.create(32, 24, #243254)
+for y in 10 then
+    image.set_pixel(road, 15, y, #ffda75)
+    image.set_pixel(road, 16, y, #ffda75)
+end
+distance := 0.0
+
+fn update(dt : number)
+    distance += 18 * dt
+end
+
+fn draw()
+    draw.clear(#121836)
+    blit.mode7(road, rect(0, 0, 320, 180), vec2(16, distance), height = 8, horizon = 0.35)
+end
+
+fn exit()
+    free(road)
+end
+```
+
+The floor repeats every 32 source pixels across and 24 along the road.
+The camera height uses those same units. A canvas with a logical width
+of 32 and a backing width of 64 repeats every **64** pixels here.
+Use `canvas.pixel_size` for Mode 7 and `canvas.size` for `blit.repeat`.
+
+Both axes accept any finite origin, including negative and fractional
+positions. Blit wraps the origin before reducing its precision for drawing.
+This removes the old one-million-pixel limit. Sampling at a boundary can
+change by a pixel, including in repeating LDtk backgrounds on opposite
+sides of the pivot. A fraction already lost in a large input number cannot
+be recovered. Keep a small running phase when accumulating very long trips.
+
 ### Bend a pattern
 
 Vary the phase to shift the wave. The source is a row of alternating pixels.

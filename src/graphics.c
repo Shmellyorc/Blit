@@ -1614,6 +1614,16 @@ static bool effect_outside(const Graphics *graphics, const RenderSurface *surfac
     return outside || !clip.w || !clip.h;
 }
 
+static float repeat_offset(double offset, double period)
+{
+    // Reduce in source units before the float conversion or the addition
+    // of a pixel coordinate. Keep small negative fractions near zero.
+    double half = period * 0.5;
+    if (fabs(offset) > half) offset = remainder(offset, period);
+    // Remainder can choose either sign at half-period ties.
+    return (float)(offset == -half ? half : offset);
+}
+
 static const char *draw_texture_region(Graphics *graphics, TextureSource source, TextureSource map,
                                        const TextureDraw *options, int width, int height)
 {
@@ -1667,14 +1677,22 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
     }};
     float (*effect)[4] = mapping.vectors;
     memcpy(effect + 2, options->parameters, sizeof options->parameters);
-    if (options->mode == TEXTURE_REPEAT && source.canvas) {
-        Vec2 density = source.canvas->surface.scale;
-        effect[2][0] /= (float)density.x;
-        effect[2][1] /= (float)density.y;
-        effect[2][2] *= (float)density.x;
-        effect[2][3] *= (float)density.y;
-    }
-    if (!options->linear && options->mode != TEXTURE_REPEAT && options->mode != TEXTURE_MODE7) {
+    if (options->mode == TEXTURE_REPEAT || options->mode == TEXTURE_MODE7) {
+        // Repeat uses logical canvas units. Mode 7 projects the physical pixels.
+        bool repeat = options->mode == TEXTURE_REPEAT;
+        bool logical = repeat && source.canvas;
+        Vec2 size = logical ? canvas_size(source.canvas) : (Vec2){texture.width, texture.height};
+        float *phase = effect[2] + (repeat ? 2 : 0);
+        phase[0] = repeat_offset(options->repeat_origin.x, size.x);
+        phase[1] = repeat_offset(options->repeat_origin.y, size.y);
+        if (logical) {
+            Vec2 density = source.canvas->surface.scale;
+            effect[2][0] /= (float)density.x;
+            effect[2][1] /= (float)density.y;
+            phase[0] *= (float)density.x;
+            phase[1] *= (float)density.y;
+        }
+    } else if (!options->linear) {
         nearest_bounds(&texture);
     }
     if (displacement.texture && !options->map_linear) nearest_bounds(&displacement);

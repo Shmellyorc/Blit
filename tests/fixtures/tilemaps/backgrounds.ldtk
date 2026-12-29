@@ -17,6 +17,8 @@
       "bgPivotX": 0.3, "bgPivotY": 1,
       "__bgPos": {"topLeftPx": [0, 5], "scale": [1, 1], "cropRect": [0.6, 0, 2, 4]},
       "layerInstances": []},
+    {"identifier": "WideRepeat", "pxWid": 131089, "pxHei": 131083, "bgRelPath": "art/strip.png", "bgPos": "Repeat",
+      "bgPivotX": 0.5, "bgPivotY": 0.5, "layerInstances": []},
     {"identifier": "RepeatedCrop", "pxWid": 7, "pxHei": 5, "bgRelPath": "art/pattern.png", "bgPos": "Repeat",
       "bgPivotX": 0, "bgPivotY": 0,
       "__bgPos": {"topLeftPx": [0, 0], "scale": [1, 1], "cropRect": [1, 0, 2, 2]},

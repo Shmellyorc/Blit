@@ -2032,8 +2032,8 @@ static const char *draw_repeated_background(Graphics *graphics, const TileLevelI
         double offset_x = (visible.x - start.x) / scale.x;
         double offset_y = (visible.y - start.y) / scale.y;
         TextureDraw options = {.mode = TEXTURE_REPEAT, .bounds = visible, .tint = UINT32_MAX,
-            .parameters = {{(float)scale.x, (float)scale.y, (float)fmod(offset_x + crop.x, image_size.x),
-                            (float)fmod(offset_y + crop.y, image_size.y)}}};
+            .repeat_origin = {offset_x + crop.x, offset_y + crop.y},
+            .parameters = {{(float)scale.x, (float)scale.y}}};
         return graphics_draw_texture(graphics, (TextureSource){.image = level->background_image},
                                      (TextureSource){0}, &options);
     }

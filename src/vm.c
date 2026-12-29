@@ -5190,16 +5190,6 @@ static bool native_light(Vm *vm, const Frame *frame, NativeId id, const Slot *ar
     return texture_failure(vm, frame, id, graphics_draw_light(vm->graphics, &light));
 }
 
-static float repeat_offset(double offset, double period)
-{
-    // Reduce in source units before the float conversion or the addition
-    // of a pixel coordinate. Keep small negative fractions near zero.
-    double half = period * 0.5;
-    if (fabs(offset) > half) offset = remainder(offset, period);
-    // Remainder can choose either sign at half-period ties.
-    return (float)(offset == -half ? half : offset);
-}
-
 static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
 {
     if (!apply_draw_camera(vm, frame)) {
@@ -5246,11 +5236,9 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         if (!isfinite(offset.x) || !isfinite(offset.y)) {
             return texture_failure(vm, frame, operation, "repeat offset must have finite coordinates");
         }
-        Vec2 size = graphics_source_size(source);
         options.mode = TEXTURE_REPEAT;
+        options.repeat_origin = offset;
         a[0] = (float)scale.x; a[1] = (float)scale.y;
-        a[2] = repeat_offset(offset.x, size.x);
-        a[3] = repeat_offset(offset.y, size.y);
         break;
     }
     case NATIVE_BLIT_NINEPATCH: {
@@ -5328,13 +5316,17 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         double angle = args[4].bound ? args[4].value.as.decimal : 0;
         double horizon = args[5].bound ? args[5].value.as.decimal : 0;
         double focal = args[6].bound ? args[6].value.as.decimal : 0;
-        if (!texture_vector(origin) || !isfinite(angle) || !(height > 0 && height <= 1e6) ||
+        if (!isfinite(origin.x) || !isfinite(origin.y)) {
+            return texture_failure(vm, frame, operation, "Mode 7 origin must have finite coordinates");
+        }
+        if (!isfinite(angle) || !(height > 0 && height <= 1e6) ||
             !(horizon >= 0 && horizon < 1) || !(focal >= 0 && focal <= 1e6)) {
             return texture_failure(vm, frame, operation, "invalid Mode 7 projection parameters");
         }
         double radians = fmod(angle, 360) * (3.14159265358979323846 / 180);
         options.mode = TEXTURE_MODE7;
-        a[0] = (float)origin.x; a[1] = (float)origin.y; a[2] = (float)height; a[3] = (float)horizon;
+        options.repeat_origin = origin;
+        a[2] = (float)height; a[3] = (float)horizon;
         b[0] = (float)(focal > 0 ? focal : fmax(0.001, options.bounds.height * 0.5));
         b[1] = (float)cos(radians); b[2] = (float)sin(radians);
         break;

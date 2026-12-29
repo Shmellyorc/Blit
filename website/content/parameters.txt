@@ -359,7 +359,7 @@ blit.mode7.angle Clockwise viewing angle in degrees.
 blit.mode7.focal Focal length in destination pixels. Zero uses half the destination height.
 blit.mode7.height Camera height in source pixels.
 blit.mode7.horizon Horizon as a fraction of the destination height.
-blit.mode7.origin Camera position in source pixels.
+blit.mode7.origin Finite camera position in source pixels, including fractional and negative coordinates. Wraps at the frame or physical canvas size.
 blit.origin Point around which the image turns.
 blit.palette Colors available for the effect.
 blit.phase Where to start in the wave cycle.

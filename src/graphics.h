@@ -78,6 +78,8 @@ typedef struct {
     uint32_t tint;
     bool linear;
     bool map_linear;
+    // Keep full precision until the sampled frame or canvas dimensions are known.
+    Vec2 repeat_origin;
     float parameters[3][4];
 } TextureDraw;
 
