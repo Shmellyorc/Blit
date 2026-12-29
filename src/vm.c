@@ -119,9 +119,10 @@ typedef struct {
     int64_t next;
     int64_t stop;
     uint32_t token;
-    bool active;
-    bool reverse;
-    bool claimed;
+    uint16_t receivers;
+    bool active : 1;
+    bool reverse : 1;
+    bool claimed : 1;
     uint64_t scope;
 } Iteration;
 
@@ -802,6 +803,13 @@ static bool push_scope(Vm *vm, const Frame *frame)
         vm_error(vm, frame, active_span(frame), "BL0001", "out of memory");
 }
 
+static void release_loop_receivers(Vm *vm, const Frame *frame, IterationSite site, uint16_t count)
+{
+    for (uint32_t i = site.value - count; i < site.value; ++i) {
+        heap_release_temporary_collection(&vm->heap, frame->id, read_value(vm, frame, i));
+    }
+}
+
 static bool pop_scope(Vm *vm, Frame frame, bool unwinding)
 {
     Scope scope = *active_scope(vm);
@@ -811,13 +819,15 @@ static bool pop_scope(Vm *vm, Frame frame, bool unwinding)
             if (iterator->scope == scope.id) {
                 // Error unwinding releases abandoned roots after deferred calls.
                 bool release = iterator->claimed && iterator->token && !unwinding;
+                uint16_t receivers = unwinding ? 0 : iterator->receivers;
                 if (iterator->token) {
                     heap_iterator_close(&vm->heap, iterator->token);
                 }
                 *iterator = (Iteration){0};
-                if (release) {
+                if (release || receivers) {
                     IterationSite site = frame.fn->iterations.data[i - frame.iteration_base];
-                    heap_release_temporary_collection(&vm->heap, frame.id, read_value(vm, &frame, site.collection));
+                    if (release) heap_release_temporary_collection(&vm->heap, frame.id, read_value(vm, &frame, site.collection));
+                    release_loop_receivers(vm, &frame, site, receivers);
                 }
             }
         }
@@ -12994,7 +13004,7 @@ static bool execute_iteration(Vm *vm, Frame *frame, Instruction ins)
         Value source = read_value(vm, frame, site.collection);
         Scope *scope = active_scope(vm);
         bool reverse = ins.op == OP_ITER_BEGIN_REVERSE;
-        *iterator = (Iteration){.active = true, .reverse = reverse, .scope = scope->id};
+        *iterator = (Iteration){.active = true, .reverse = reverse, .scope = scope->id, .receivers = (uint16_t)ins.b};
         ++scope->iterators;
         if (source.kind == VALUE_ARRAY || source.kind == VALUE_DICT || (!reverse && value_is_managed(source))) {
             // A borrowed source cannot require cleanup. Check the claim and root again at close.
@@ -13022,11 +13032,13 @@ static bool execute_iteration(Vm *vm, Frame *frame, Instruction ins)
             return false;
         }
         bool release = iterator->claimed;
+        uint16_t receivers = iterator->receivers;
         --scope->iterators;
         *iterator = (Iteration){0};
         if (release) {
             heap_release_temporary_collection(&vm->heap, frame->id, read_value(vm, frame, site.collection));
         }
+        if (receivers) release_loop_receivers(vm, frame, site, receivers);
         return true;
     }
     Value key = {.kind = VALUE_NIL};

@@ -31,6 +31,9 @@ typedef struct Loop {
     JumpPatch *breaks;
     JumpPatch *continues;
     struct Loop *parent;
+    const Node *source;
+    uint32_t source_peak;
+    uint32_t receiver_moves;
     uint32_t scope_depth;
 } Loop;
 
@@ -292,6 +295,9 @@ static uint32_t reg(Compiler *c, Span span)
         return NO_INDEX;
     }
     uint32_t result = c->next_reg++;
+    if (c->loop && c->loop->source && c->next_reg > c->loop->source_peak) {
+        c->loop->source_peak = c->next_reg;
+    }
     if (c->next_reg > c->fn->register_count) {
         c->fn->register_count = c->next_reg;
     }
@@ -830,7 +836,27 @@ static NativeMember find_native_member(Type receiver, Text name)
     }
 }
 
-static Expr compile_record_constructor(Compiler *c, Span span, const Argument *arguments,
+// Follow the source through lookups and literal entries. Only receivers
+// and get arguments need extra slots. Literal entries already belong to
+// their container, but may themselves borrow from another temporary.
+static Expr compile_source_child(Compiler *c, const Node *parent, const Node *node, uint32_t slot,
+                                 Type expected, bool receiver)
+{
+    bool follow = parent && c->loop && c->loop->source == parent;
+    if (follow) c->loop->source = node;
+    Expr value = compile_expected(c, node, slot, expected);
+    if (follow) {
+        c->loop->source = parent;
+        Type type = type_base(value.type);
+        if (receiver && !c->diag->code && node->kind != AST_NAME &&
+            (type == TYPE_ANY || type == TYPE_ARRAY || type == TYPE_DICT)) {
+            c->loop->receiver_moves = instruction(c, node->span, OP_MOVE, c->loop->receiver_moves, slot, 0);
+        }
+    }
+    return value;
+}
+
+static Expr compile_record_constructor(Compiler *c, const Node *node, Span span, const Argument *arguments,
                                        const Symbol *symbol, uint32_t dst)
 {
     const RecordDefinition *record = symbol->record;
@@ -862,7 +888,7 @@ static Expr compile_record_constructor(Compiler *c, Span span, const Argument *a
         if (c->program->analyze && !record_reference(c, symbol, index, arg->name_span)) {
             return expression_type(TYPE_INFER);
         }
-        Expr value = compile_expected(c, arg->value, start + (uint32_t)index, expected);
+        Expr value = compile_source_child(c, node, arg->value, start + (uint32_t)index, expected, false);
         if (!require_type(c, arg->value->span, expected, value)) {
             return expression_type(TYPE_INFER);
         }
@@ -1062,7 +1088,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             error(c, node->span, "BL2002", "use a deferred block for a named dictionary constructor");
             return expression_type(TYPE_INFER);
         }
-        return compile_record_constructor(c, node->span, node->as.call.arguments, nominal, dst);
+        return compile_record_constructor(c, node, node->span, node->as.call.arguments, nominal, dst);
     }
     if (node->as.call.record) {
         error(c, node->span, "BL2002", "field overrides require a named dictionary type");
@@ -1097,8 +1123,11 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     const Node *callee_node = node->as.call.callee;
     uint32_t callee_ip = next_ip(c);
     size_t callee_reference = c->program->references.count;
+    bool loop_source = c->loop && c->loop->source == node;
+    if (loop_source && callee_node->kind == AST_MEMBER) c->loop->source = callee_node;
     Expr target = callee_node->kind == AST_MEMBER ? compile_access(c, callee_node, callee, true) :
                                                    compile_expression(c, callee_node, callee);
+    if (loop_source) c->loop->source = node;
     if (!require_type(c, node->as.call.callee->span, TYPE_FN, target) ||
         !check_argument_names(c, node->as.call.arguments)) {
         return expression_type(TYPE_INFER);
@@ -1271,7 +1300,9 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             result = scalar;
             value = emit_constant(c, arg->value->span, slot, value_string(text_from_cstr(type_name(scalar))));
         } else {
-            value = compile_expected(c, arg->value, slot, arg == positional_coordinate ? TYPE_ANY : expected);
+            bool lookup = operation == NATIVE_GET && (parameter == 0 || parameter == 2);
+            value = compile_source_child(c, lookup ? node : NULL, arg->value, slot,
+                                         arg == positional_coordinate ? TYPE_ANY : expected, true);
         }
         // A later option can throw after a temporary has adopted named
         // children, before the native can restore their original ownership.
@@ -1617,7 +1648,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
         }
     }
     uint32_t mark = c->next_reg;
-    Expr object = compile_expression(c, source, dst);
+    Expr object = compile_source_child(c, node, source, dst, TYPE_INFER, true);
     return compile_access_value(c, node, dst, called, object, mark);
 }
 
@@ -1800,7 +1831,7 @@ static Expr compile_array(Compiler *c, const Node *node, uint32_t dst, Type expe
     Type common = TYPE_INFER;
     bool dynamic = false;
     for (const Node *item = node->as.expression; item; item = item->next, ++slot) {
-        Expr expr = compile_expected(c, item, slot, explicit_element);
+        Expr expr = compile_source_child(c, node, item, slot, explicit_element, false);
         if (!require_type(c, item->span, explicit_element == TYPE_INFER ? TYPE_ANY : explicit_element,
                           expr)) {
             return expression_type(TYPE_INFER);
@@ -1863,7 +1894,11 @@ static Expr compile_await(Compiler *c, const Node *node, uint32_t dst)
     c->fn->may_await = true;
     const Node *operand = node->as.expression;
     if (operand->kind == AST_CALL) {
-        return compile_call(c, operand, dst, CALL_AWAITED);
+        bool loop_source = c->loop && c->loop->source == node;
+        if (loop_source) c->loop->source = operand;
+        Expr result = compile_call(c, operand, dst, CALL_AWAITED);
+        if (loop_source) c->loop->source = node;
+        return result;
     }
     uint32_t resume = next_ip(c);
     Expr result = compile_expression(c, operand, dst);
@@ -1927,7 +1962,7 @@ static Expr compile_default(Compiler *c, const Node *node, uint32_t dst, Type ty
     case TYPE_ARRAY: case TYPE_DICT: {
         const Symbol *record = types_shape(&c->program->types, type) ? record_symbol(c->program, type) : NULL;
         if (record) {
-            return compile_record_constructor(c, span, NULL, record, dst);
+            return compile_record_constructor(c, NULL, span, NULL, record, dst);
         }
         Node empty = {.kind = type_base(type) == TYPE_ARRAY ? AST_ARRAY : AST_DICT, .span = span};
         return compile_expected(c, &empty, dst, type);
@@ -2048,7 +2083,7 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
         }
         Type annotation = resolve_type(c->program, c->fn->module, c->diag, field->type);
         Type constraint = annotation == TYPE_INFER ? element : annotation;
-        Expr value = compile_expected(c, field->value, start + slot, constraint);
+        Expr value = compile_source_child(c, node, field->value, start + slot, constraint, false);
         if (!require_type(c, field->value->span, constraint, value) ||
             !require_type(c, field->value->span, element, value)) {
             return expression_type(TYPE_INFER);
@@ -2762,7 +2797,12 @@ static bool compile_range(Compiler *c, const Node *node, uint32_t evaluated_stop
 static bool compile_iterator(Compiler *c, const Node *node)
 {
     IterationSite site = {.collection = reg(c, node->span), .index = NO_INDEX};
-    Expr source = compile_expression(c, node->as.loop.first, site.collection);
+    Loop *loop = c->loop;
+    loop->source = node->as.loop.first;
+    loop->source_peak = c->next_reg;
+    loop->receiver_moves = NO_INDEX;
+    Expr source = compile_expression(c, loop->source, site.collection);
+    loop->source = NULL;
     if (c->diag->code) {
         return false;
     }
@@ -2770,13 +2810,25 @@ static bool compile_iterator(Compiler *c, const Node *node)
     bool paired = node->as.loop.key.length != 0;
     bool reverse = node->as.loop.reverse;
     if (reverse && type_is_number(base)) {
-        return paired ? error(c, node->as.loop.key_span, "BL2001", "numeric ranges accept one loop binding") :
-                        compile_range(c, node, site.collection);
+        if (paired) return error(c, node->as.loop.key_span, "BL2001", "numeric ranges accept one loop binding");
+        if (loop->receiver_moves == NO_INDEX) return compile_range(c, node, site.collection);
     }
     if (base != TYPE_ANY && base != TYPE_ARRAY && base != TYPE_DICT &&
         (paired || !type_is_number(base))) {
         return error(c, node->as.loop.first->span, "BL2001", paired ?
                      "two loop bindings require a collection" : "iteration requires a collection or number");
+    }
+    // Patch moves in reverse evaluation order into consecutive slots
+    // immediately before site.value, beyond the expression scratch space.
+    uint32_t receivers = 0;
+    if (loop->receiver_moves != NO_INDEX) {
+        c->next_reg = loop->source_peak;
+        while (loop->receiver_moves != NO_INDEX) {
+            Instruction *move = &c->fn->instructions.data[loop->receiver_moves];
+            loop->receiver_moves = move->a;
+            move->a = reg(c, node->span);
+            if (++receivers > UINT16_MAX) return error(c, node->span, "BL2002", "too many loop receivers");
+        }
     }
     site.value = reg(c, node->as.loop.variable_span);
     if (paired) {
@@ -2786,7 +2838,7 @@ static bool compile_iterator(Compiler *c, const Node *node)
     if (c->fn->iterations.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->iterations, site)) {
         return error(c, node->span, "BL0001", "cannot allocate iterator metadata");
     }
-    instruction(c, node->span, reverse ? OP_ITER_BEGIN_REVERSE : OP_ITER_BEGIN, index, 0, 0);
+    instruction(c, node->span, reverse ? OP_ITER_BEGIN_REVERSE : OP_ITER_BEGIN, index, receivers, 0);
     uint32_t next = next_ip(c);
     uint32_t done = instruction(c, node->span, OP_ITER_NEXT, index, NO_INDEX, 0);
     LexicalScope scope = enter_scope(c, node->span);

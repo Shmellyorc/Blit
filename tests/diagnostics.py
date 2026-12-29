@@ -78,6 +78,8 @@ with tempfile.TemporaryDirectory() as folder:
          "two loop bindings require a collection"),
         ("for key, value in reverse 4 then end", ("--check",), "BL2001",
          "numeric ranges accept one loop binding"),
+        ("for key, value in reverse [4][0] then end", ("--check",), "BL2001",
+         "numeric ranges accept one loop binding"),
         ("for key, value in reverse 1..4 then end", ("--check",), "BL2001",
          "numeric ranges accept one loop binding"),
         ("for value in reverse [1] step 2 then end", ("--check",), "BL2001",

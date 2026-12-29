@@ -65,7 +65,52 @@ fn check_drop_tables()
     free(drops)
 end
 
+fn supplies() -> dict
+    return { food := [2, 3], ore := [7] }
+end
+
+fn first_food() -> int
+    for amount in supplies().values().slice(0, 1)[0] then return amount end
+    return 0
+end
+
+fn check_loop_sources()
+    assert(first_food() == 2)
+    total := 0
+    for row in reverse supplies().values() then total += row[0] end
+    for amount in supplies().food then total += amount end
+    for amount in reverse [[5], [8]][1] then total += amount end
+    for row in [[4], [9]].slice(0, 2) then
+        total += row[0]
+        break
+    end
+    assert(total == 26)
+    saved := supplies()
+    fallback := [19]
+    for amount in get(fallback = fallback, index = "food", collection = saved) then total += amount end
+    for amount in reverse get(supplies(), "none", fallback) then total += amount end
+    assert(total == 50 and saved.ore[0] == 7 and fallback[0] == 19)
+    free(saved)
+    free(fallback)
+    for amount in await get(supplies(), "ore", [33]) then
+        await time.frame()
+        total += amount
+    end
+    for amount in get(supplies(), "none", [[10]][0]) then total += amount end
+    for row in [supplies().values()][0] then total += row[0] end
+    for row in { bay := supplies().values() }.bay then total += row[0] end
+    for n in reverse [3][0] then total += n end
+    assert(total == 88)
+    try
+        for amount in supplies()["food"] then throw "stop" end
+    catch reason
+        assert(reason == "stop")
+    end
+end
+
 initial := live_allocations()
+await check_loop_sources()
+assert(live_allocations() == initial)
 check_drop_tables()
 assert(live_allocations() == initial)
 collected := 0

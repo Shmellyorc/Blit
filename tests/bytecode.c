@@ -11,12 +11,13 @@
     } \
 } while (0)
 
-static void validate(Instruction *instructions, size_t count, uint32_t registers,
-                     Span *spans, const char *expected_fragment)
+static void validate_sites(Instruction *instructions, size_t count, uint32_t registers,
+                           Span *spans, IterationSite *site, const char *expected_fragment)
 {
     Module module = {.source = {.path = "validation.bl", .data = "abc\n", .length = 4}};
     Function fn = {.module = &module, .register_count = registers, .result = TYPE_VOID,
                    .instructions = {instructions, count, count}, .spans = {spans, count, count}};
+    if (site) fn.iterations = (IterationSites){site, 1, 1};
     Diagnostic diag = {0};
     BytecodeLimits limits = {.constants = 1, .initializer = true};
     bool ok = bytecode_validate(&fn, limits, &diag);
@@ -29,9 +30,34 @@ static void validate(Instruction *instructions, size_t count, uint32_t registers
     }
 }
 
+static void validate(Instruction *instructions, size_t count, uint32_t registers,
+                     Span *spans, const char *expected_fragment)
+{
+    validate_sites(instructions, count, registers, spans, NULL, expected_fragment);
+}
+
 int main(void)
 {
     Span spans[5] = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 4}};
+    IterationSite site = {.collection = 0, .index = NO_INDEX, .value = 2};
+    Instruction loop[] = {
+        {.op = OP_CONST, .a = 0},
+        {.op = OP_CONST, .a = 1},
+        {.op = OP_ITER_BEGIN, .a = 0, .b = 1},
+        {.op = OP_ITER_END, .a = 0},
+        {.op = OP_RETURN, .a = NO_INDEX},
+    };
+    validate_sites(loop, 5, 3, spans, &site, NULL);
+    loop[2].op = OP_ITER_BEGIN_REVERSE;
+    loop[1].a = 0;
+    validate_sites(loop, 5, 3, spans, &site, "read of an uninitialized register");
+    loop[2].b = 2;
+    validate_sites(loop, 5, 3, spans, &site, "invalid opcode, operand or source span");
+    loop[2].b = 3;
+    validate_sites(loop, 5, 3, spans, &site, "invalid opcode, operand or source span");
+    loop[2].b = 0;
+    validate_sites(loop, 5, 3, spans, &site, NULL);
+
     Instruction group[] = {
         {.op = OP_NATIVE, .a = 0, .b = NATIVE_TWEEN_SEQUENCE},
         {.op = OP_CONST, .a = 1},
