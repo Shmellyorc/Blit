@@ -72,9 +72,13 @@ resolve its type, it may withhold suggestions until you fix the declaration.
 For example, after `ship := missing`, typing `sh` inside that block no
 longer suggests an outer `ship`, and typing `ship.` withholds its fields.
 The outer name is still available in the initializer and after the block ends.
-A broken local named `ship` in one function need not block suggestions for
-a different `ship` in another function. In `for ship in 0..ship.speed then`,
-the range reads the outer `ship`. Inside the loop, `ship` is the loop
+If another branch declares its own `ship`, BlitLS can suggest its fields
+even when the first branch has an error. A declaration that reads a
+broken local, such as `ship := ship` in a nested block, can still lack
+type information. Reusing a name in separate functions also works.
+
+In `for ship in 0..ship.speed then`, the range reads the outer `ship`.
+Inside the loop, `ship` is the loop
 variable. If analysis stops before reaching it, BlitLS withholds the
 outer value's fields. Incomplete syntax can still obscure scope boundaries.
 Fix the reported errors before renaming a symbol.

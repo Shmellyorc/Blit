@@ -1747,6 +1747,47 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                     check_edit(code, item, before + "player.", after, item["label"])
             client.query("textDocument/rename", dict(use, newName="actor"), error=-32602)
 
+    # A later local in a different block must resolve independently. Keep
+    # the earlier diagnostic even when the damaged local is read or freed.
+    for bad, expected in (("ship := 1)", "BL1003"), ("ship := missing", "BL2002")):
+        for block, visible in (
+                ("B\nif true then\nG\nQ\nend\nprint(ship.speed)", True),
+                ("if true then\nB\ndefer free(ship)\nprint(ship.speed)\nelse\nG\nQ\nend", True),
+                ("if true then\nB\nprint(ship)\nend\nG\nQ", True),
+                ("B\nG\nQ", False),
+                ("B\nif true then\nship := ship\nQ\nend", False),
+                ("B\nif true then\nship := cargo(weight = ship.speed)\nQ\nend", False)):
+            body = block.replace("B", bad).replace("G", "ship := cargo(weight = 3)")
+            head = ('hull := dict { speed : int }\ncargo := dict { weight : int }\n'
+                    'ship := hull(speed = 1)\nfn deliver()\n')
+            template = head + body.replace("Q", 'print("🚢", ship.|)') + '\nend\n'
+            before, after = template.replace("\n", "\r\n").split("|")
+            for word in ("", "weight"):
+                code = before + word + after
+                [issue] = replace(code, revision)
+                revision += 1
+                assert issue["code"] == (expected if word else "BL1003"), (code, issue)
+                for n in range(len(word) + 1):
+                    use = choose(source_uri, code, before.count("\n"), '🚢", ship.' + word[:n], True)
+                    items = client.query("textDocument/completion", use)
+                    labels = {i["label"] for i in items}
+                    assert "speed" not in labels and (("weight" in labels) if visible else not items), (code, items)
+                    for item in items:
+                        check_edit(code, item, before, after, item["label"])
+
+    # A bare dot can obscure a second syntax error farther down the file.
+    code = ('hull := dict { speed : int }\nfn run()\n    ship := hull(speed = 5)\n'
+            '    print("🚢", ship.)\n    if true then\n        print(3))\n    end\nend\n')
+    [issue] = replace(code, revision)
+    revision += 1
+    assert issue["code"] == "BL1003" and issue["range"]["start"]["line"] == 3
+    at = choose(source_uri, code, 3, '🚢", ship.', True)
+    items = client.query("textDocument/completion", at)
+    assert "speed" in {i["label"] for i in items}
+    before, after = code.split("ship.)")
+    for item in items:
+        check_edit(code, item, before + "ship.", ")" + after, item["label"])
+
     # Test every prefix, including a missing final argument and a complete
     # name. Recovery must not substitute the outer string for a broken local.
     call = 'print("🧊", |)'
