@@ -533,6 +533,8 @@ the push. Both kinds of snapshot survive changes to or release of the source.
 
 For a panel with nested clips, push its enclosing rectangle first.
 Blit uses the overlapping bounds to reduce mask calculations and uploads.
+For a feathered rectangle, Blit calculates the soft edges separately. The
+solid center keeps the parent clip’s opacity, even under another soft edge.
 A subtractive clip on its own can cover the whole target. Inside a spotlight
 it only needs to affect the spotlight. The GPU texture still has the target's
 dimensions, and a mask source still needs its own snapshot.

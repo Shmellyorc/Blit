@@ -32,6 +32,7 @@ typedef struct {
 
 typedef struct {
     int x, y, width, height;
+    // Only alpha is sampled. Covered pixels store white RGB and padding is transparent.
     uint8_t *pixels;
 } ClipMask;
 

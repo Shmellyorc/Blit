@@ -193,10 +193,10 @@ static void write_pixel(uint8_t *pixel, uint8_t alpha)
     pixel[3] = alpha;
 }
 
-static void fill_outside(uint8_t *mask, const uint8_t *prior, size_t start, size_t end, double amount)
+static void fill_constant(uint8_t *mask, const uint8_t *prior, size_t start, size_t end, double amount)
 {
     if (amount == 1) {
-        // A hole preserves the entire parent outside its own bounds.
+        // Full coverage preserves the parent, including partial alpha.
         if (prior) memcpy(mask + start, prior + start, end - start);
         else memset(mask + start, 255, end - start);
     } else if (!prior || amount == 0) {
@@ -208,6 +208,20 @@ static void fill_outside(uint8_t *mask, const uint8_t *prior, size_t start, size
         for (size_t offset = start; offset < end; offset += 4) {
             write_pixel(mask + offset, (uint8_t)lround(prior[offset + 3] * amount));
         }
+    }
+}
+
+static void sample_span(const ClipSpec *spec, ClipGeometry shape, Vec2 origin, Vec2 scale,
+                        int row, int first, int last, uint8_t *out, const uint8_t *in, size_t offset)
+{
+    for (int column = first; column < last; ++column, offset += 4) {
+        Vec2 point = {(column + 0.5 - origin.x) / scale.x, (row + 0.5 - origin.y) / scale.y};
+        double amount = coverage(spec, shape, point);
+        unsigned alpha = in ? in[offset + 3] : 255;
+        if (spec->subtract) {
+            amount = 1 - amount;
+        }
+        write_pixel(out + offset, (uint8_t)lround(alpha * amount));
     }
 }
 
@@ -284,27 +298,47 @@ const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 ori
     // change before the first draw, or between draws under the same clip.
     int first = left > x0 ? left : x0;
     int last = right < x1 ? right : x1;
+    // In the solid interior of a rectangle, the result is either the
+    // parent mask or a hole. Check opposite pixel centers with the same
+    // transform as the edge samples to guard against rounding at ties.
+    int solid_left = 0, solid_right = 0, solid_top = 0, solid_bottom = 0;
+    if (spec->kind == CLIP_RECTANGLE && first < last) {
+        double half = spec->feather / 2;
+        Rect r = spec->bounds;
+        solid_left = pixel_boundary(origin.x + (r.x + half) * scale.x, width);
+        solid_right = pixel_boundary(origin.x + (r.x + r.width - half) * scale.x, width);
+        solid_top = pixel_boundary(origin.y + (r.y + half) * scale.y, height);
+        solid_bottom = pixel_boundary(origin.y + (r.y + r.height - half) * scale.y, height);
+        if (solid_left < first) solid_left = first;
+        if (solid_right > last) solid_right = last;
+        Vec2 a = {(solid_left + 0.5 - origin.x) / scale.x, (solid_top + 0.5 - origin.y) / scale.y};
+        Vec2 b = {(solid_right - 0.5 - origin.x) / scale.x, (solid_bottom - 0.5 - origin.y) / scale.y};
+        if (solid_left >= solid_right || coverage(spec, shape, a) != 1 || coverage(spec, shape, b) != 1) {
+            solid_bottom = solid_top;
+        }
+    }
     size_t row_bytes = (size_t)(x1 - x0) * 4;
     for (int row = y0; row < y1; ++row) {
         uint8_t *out = pixels + (size_t)(row - y) * stride + (size_t)(x0 - x) * 4;
         const uint8_t *in = prior ? prior->pixels +
             ((size_t)(row - prior->y) * (size_t)prior->width + (size_t)(x0 - prior->x)) * 4 : NULL;
         if (row < top || row >= bottom || first >= last) {
-            fill_outside(out, in, 0, row_bytes, outside);
+            fill_constant(out, in, 0, row_bytes, outside);
             continue;
         }
         size_t offset = (size_t)(first - x0) * 4;
-        if (offset) fill_outside(out, in, 0, offset, outside);
-        for (int column = first; column < last; ++column, offset += 4) {
-            Vec2 point = {(column + 0.5 - origin.x) / scale.x, (row + 0.5 - origin.y) / scale.y};
-            double amount = coverage(spec, shape, point);
-            unsigned alpha = in ? in[offset + 3] : 255;
-            if (spec->subtract) {
-                amount = 1 - amount;
-            }
-            write_pixel(out + offset, (uint8_t)lround(alpha * amount));
+        if (offset) fill_constant(out, in, 0, offset, outside);
+        if (row >= solid_top && row < solid_bottom) {
+            sample_span(spec, shape, origin, scale, row, first, solid_left, out, in, offset);
+            size_t start = (size_t)(solid_left - x0) * 4;
+            offset = (size_t)(solid_right - x0) * 4;
+            fill_constant(out, in, start, offset, spec->subtract ? 0 : 1);
+            sample_span(spec, shape, origin, scale, row, solid_right, last, out, in, offset);
+        } else {
+            sample_span(spec, shape, origin, scale, row, first, last, out, in, offset);
         }
-        if (offset < row_bytes) fill_outside(out, in, offset, row_bytes, outside);
+        offset = (size_t)(last - x0) * 4;
+        if (offset < row_bytes) fill_constant(out, in, offset, row_bytes, outside);
     }
     return NULL;
 }

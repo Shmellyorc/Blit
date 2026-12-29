@@ -311,6 +311,48 @@ done:
     return passed;
 }
 
+static bool feathered_rectangles(void)
+{
+    bool passed = false;
+    Vec2 origin = {0}, scale = {1, 1};
+    Rect target = {0, 0, 128, 15}, coverage;
+    ClipMask mask = {0}, inner = {0};
+    ClipSpec outer = {.kind = CLIP_RECTANGLE, .bounds = {65, 2, 61, 10}, .feather = 2};
+    ClipSpec panel = {.kind = CLIP_RECTANGLE, .bounds = {63, 4, 63, 6}, .feather = 2};
+    for (int mode = CLIP_TIGHT; mode <= CLIP_WEBGPU_ROWS; ++mode) {
+        ClipAlignment alignment = (ClipAlignment)mode;
+        OK(clip_rasterize(&outer, 128, 15, origin, scale, target, NULL, alignment, &mask, &coverage));
+        CHECK(mask.pixels);
+        for (int subtract = 0; subtract <= 1; ++subtract) {
+            Rect bounds;
+            panel.subtract = subtract != 0;
+            OK(clip_rasterize(&panel, 128, 15, origin, scale, coverage, &mask, alignment, &inner, &bounds));
+            CHECK(inner.pixels);
+            // The solid span starts inside the translucent edge of the parent.
+            const unsigned char *row = inner.pixels + 4 * ((6 - inner.y) * inner.width + 64 - inner.x);
+            CHECK(row[3] == (subtract ? 0 : 40));
+            CHECK(row[7] == (subtract ? 0 : 215));
+            CHECK(row[11] == (subtract ? 0 : 255));
+            // At x = 125 both edges contribute 0.84375 coverage.
+            CHECK(row[61 * 4 + 3] == (subtract ? 34 : 181));
+            free(inner.pixels);
+            inner = (ClipMask){0};
+        }
+        free(mask.pixels);
+        mask = (ClipMask){0};
+    }
+    // Half the smallest positive feather can round to zero. A center
+    // exactly on the edge still has half coverage.
+    ClipSpec tiny = {.kind = CLIP_RECTANGLE, .bounds = {1.5, 1, 9, 8}, .feather = nextafter(0, 1)};
+    OK(clip_rasterize(&tiny, 128, 15, origin, scale, target, NULL, CLIP_TIGHT, &mask, &coverage));
+    CHECK(mask.pixels && mask.x == 1 && mask.pixels[3] == 128 && mask.pixels[7] == 255);
+    passed = true;
+done:
+    free(mask.pixels);
+    free(inner.pixels);
+    return passed;
+}
+
 static bool rectangle_clips(Graphics **graphics)
 {
     Canvas *target = NULL;
@@ -1141,6 +1183,7 @@ int main(int argc, char **argv)
     CHECK(sprite_visibility(&graphics));
     CHECK(mixed_filter_sizes(&graphics));
     CHECK(clip_regions());
+    CHECK(feathered_rectangles());
     CHECK(rectangle_clips(&graphics));
     CHECK(paired_mappings(&graphics));
     status = 0;
