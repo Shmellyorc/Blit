@@ -80,4 +80,35 @@ end
 assert(hits > 250 and red > 20 and green == 0 and distance > 20)
 free(target)
 free(surface)
+
+fn check_flag_reveal()
+    strip := image.create(7, 5, #ff00ff)
+    for row in 1..4 then
+        for column in 1..3 then
+            image.set_pixel(strip, column, row, #ffffff)
+            image.set_pixel(strip, column + 3, row, #ffffff)
+        end
+    end
+    face := font.from_image(strip, "🇨🇦", spacing = 0)
+    free(strip)
+    flag := [{text := "🇨", color := #ff0000}, {text := "🇦", color := #00ff00}]
+    paper := canvas.create(24, 24, canvas.resolution.FIXED)
+    draw.target(paper)
+    draw.clear(#00000000)
+    // The two texture cells form one grapheme even across color spans.
+    draw.text(flag, vec2(3, 3), font = face, visible = 1, outline = 1, shadow = vec2(2, 2))
+    draw.text(flag, rect(3, 14, 2, 6), font = face, visible = 2)
+    draw.target(nil)
+    picture := canvas.to_image(paper)
+    for y in 12 then
+        for x in 24 then assert(image.get_pixel(picture, x, y).a == 0) end
+    end
+    assert(image.get_pixel(picture, 3, 14) == #ff0000)
+    assert(image.get_pixel(picture, 5, 14) == #00ff00)
+    free(picture)
+    free(paper)
+    free(flag)
+    free(face)
+end
+check_flag_reveal()
 print("graphics_text verified")

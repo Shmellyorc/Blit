@@ -4541,16 +4541,17 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
         return false;
     }
     TextLayout layout = {0};
+    const Slot *effects = drawing ? layout_args + 4 : NULL;
+    int64_t visible = effects && effects[4].bound ? effects[4].value.as.integer : INT64_MAX;
     if (!failure) {
-        failure = text_layout(font, styled.text, &options, &layout);
+        failure = visible == INT64_MAX ? text_layout(font, styled.text, &options, &layout)
+                                       : text_reveal_layout(font, styled.text, &options, &layout, &visible);
     }
     if (!failure && drawing) {
-        const Slot *effects = layout_args + 4;
         double outline = effects[0].bound ? effects[0].value.as.decimal : 0;
         uint32_t outline_color = effects[1].bound ? effects[1].value.as.color : UINT32_C(0x000000ff);
         Vec2 shadow = effects[2].bound ? effects[2].value.as.vec2 : (Vec2){0, 0};
         uint32_t shadow_color = effects[3].bound ? effects[3].value.as.color : UINT32_C(0x0000009f);
-        int64_t visible = effects[4].bound ? effects[4].value.as.integer : INT64_MAX;
         bool sdf = effects[5].bound && effects[5].value.as.boolean;
         origin.y += layout.offset_y;
         Vec2 target;

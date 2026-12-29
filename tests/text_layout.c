@@ -137,6 +137,38 @@ done:
     return ok;
 }
 
+static bool reveal_limits(Font *font)
+{
+    bool ok = false;
+    TextLayout all = {0}, part = {0};
+    TextLayoutOptions options = {.size = 16};
+    Text story = text_from_cstr("A🇨🇦é\r\n👩🏽‍🚀שָׁ!");
+    // A, two regional indicators, e + acute, one newline, four emoji
+    // components, three Hebrew scalars and the final punctuation.
+    static const int64_t limits[] = {0, 1, 1, 3, 3, 5, 6, 6, 6, 6, 10, 10, 10, 13, 14, 15};
+    for (int wrap = 0; wrap < 2; ++wrap) {
+        options.bounded = wrap != 0;
+        options.width = 12;
+        CHECK(!text_layout(font, story, &options, &all));
+        for (size_t i = 0; i < sizeof limits / sizeof *limits; ++i) {
+            int64_t visible = (int64_t)i;
+            CHECK(!text_reveal_layout(font, story, &options, &part, &visible));
+            CHECK(visible == limits[i]);
+            CHECK(part.width == all.width && part.height == all.height && part.count == all.count);
+            for (size_t j = 0; j < all.count; ++j) {
+                CHECK(part.glyphs[j].x == all.glyphs[j].x && part.glyphs[j].y == all.glyphs[j].y);
+            }
+            text_layout_destroy(&part);
+        }
+        text_layout_destroy(&all);
+    }
+    ok = true;
+done:
+    text_layout_destroy(&part);
+    text_layout_destroy(&all);
+    return ok;
+}
+
 int main(void)
 {
     int status = 1;
@@ -173,6 +205,7 @@ int main(void)
     CHECK(layout.glyphs[0].x == 3 && layout.glyphs[5].x == 3);
     CHECK(texture_font_reuse());
     CHECK(editing_carets(font));
+    CHECK(reveal_limits(font));
     status = 0;
 
 done:

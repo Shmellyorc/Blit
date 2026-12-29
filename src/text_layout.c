@@ -169,8 +169,8 @@ static const char *decode_text(Text text, LayoutState *state)
     return NULL;
 }
 
-// Editable text needs byte offsets. Ordinary text only needs this map when
-// a non-ASCII paragraph actually wraps, including across font runs.
+// Reuse the same boundaries for carets, line breaks, color sequences and
+// partial reveals. A single grapheme can cross several font runs.
 static const char *prepare_boundaries(LayoutState *state)
 {
     if (state->checked_boundaries) return NULL;
@@ -767,7 +767,7 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
 }
 
 static const char *layout_text(const Font *font, Text input, const TextLayoutOptions *options,
-                               TextLayout *result, TextCaretMap *carets)
+                               TextLayout *result, TextCaretMap *carets, int64_t *visible)
 {
     *result = (TextLayout){0};
     if (carets) *carets = (TextCaretMap){0};
@@ -839,6 +839,18 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
             for (size_t i = 0; i < carets->count; ++i) carets->stops[i].position.y += result->offset_y;
         }
     }
+    // Reveal only complete graphemes without changing line shaping, glyph
+    // clusters or caret positions. decode_text already folds CRLF.
+    if (!failure && visible && *visible > 0 && (uint64_t)*visible < state.length) {
+        size_t cut = (size_t)*visible;
+        if (state.points[cut - 1] >= 0x80 || state.points[cut] >= 0x80) {
+            failure = prepare_boundaries(&state);
+            if (!failure && state.boundaries) {
+                size_t i = boundary_index(&state, cut);
+                if (state.boundaries[i].cluster != cut) *visible = state.boundaries[i - 1].cluster;
+            }
+        }
+    }
     free(state.runs);
     free(state.points);
     free(state.boundaries);
@@ -851,11 +863,17 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
 
 const char *text_layout(const Font *font, Text input, const TextLayoutOptions *options, TextLayout *result)
 {
-    return layout_text(font, input, options, result, NULL);
+    return layout_text(font, input, options, result, NULL, NULL);
+}
+
+const char *text_reveal_layout(const Font *font, Text input, const TextLayoutOptions *options,
+                               TextLayout *result, int64_t *visible)
+{
+    return layout_text(font, input, options, result, NULL, visible);
 }
 
 const char *text_edit_layout(const Font *font, Text input, const TextLayoutOptions *options,
                             TextLayout *result, TextCaretMap *carets)
 {
-    return layout_text(font, input, options, result, carets);
+    return layout_text(font, input, options, result, carets, NULL);
 }

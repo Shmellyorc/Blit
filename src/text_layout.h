@@ -77,6 +77,9 @@ typedef struct {
 } TextCaretMap;
 
 const char *text_layout(const Font *font, Text input, const TextLayoutOptions *options, TextLayout *result);
+// Adjust the visible character count to the last complete grapheme.
+const char *text_reveal_layout(const Font *font, Text input, const TextLayoutOptions *options,
+                               TextLayout *result, int64_t *visible);
 const char *text_edit_layout(const Font *font, Text input, const TextLayoutOptions *options,
                             TextLayout *result, TextCaretMap *carets);
 const char *text_grapheme_step(Text text, size_t offset, bool forward, size_t *result);
