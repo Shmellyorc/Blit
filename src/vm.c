@@ -121,6 +121,7 @@ typedef struct {
     uint32_t token;
     bool active;
     bool reverse;
+    bool claimed;
     uint64_t scope;
 } Iteration;
 
@@ -809,7 +810,7 @@ static bool pop_scope(Vm *vm, Frame frame, bool unwinding)
             Iteration *iterator = &vm->fiber->iterations[i];
             if (iterator->scope == scope.id) {
                 // Error unwinding releases abandoned roots after deferred calls.
-                bool release = iterator->token && !unwinding;
+                bool release = iterator->claimed && iterator->token && !unwinding;
                 if (iterator->token) {
                     heap_iterator_close(&vm->heap, iterator->token);
                 }
@@ -12996,6 +12997,8 @@ static bool execute_iteration(Vm *vm, Frame *frame, Instruction ins)
         *iterator = (Iteration){.active = true, .reverse = reverse, .scope = scope->id};
         ++scope->iterators;
         if (source.kind == VALUE_ARRAY || source.kind == VALUE_DICT || (!reverse && value_is_managed(source))) {
+            // A borrowed source cannot require cleanup. Check the claim and root again at close.
+            iterator->claimed = source.as.object.claim != 0;
             return check_heap(vm, frame, span, heap_iterator_open(&vm->heap, source, reverse, &iterator->token));
         }
         if (site.index != NO_INDEX) {
@@ -13018,7 +13021,7 @@ static bool execute_iteration(Vm *vm, Frame *frame, Instruction ins)
         if (iterator->token && !check_heap(vm, frame, span, heap_iterator_close(&vm->heap, iterator->token))) {
             return false;
         }
-        bool release = iterator->token != 0;
+        bool release = iterator->claimed;
         --scope->iterators;
         *iterator = (Iteration){0};
         if (release) {

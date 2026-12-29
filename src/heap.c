@@ -105,6 +105,7 @@ struct ManagedObject {
     uint8_t lifecycle;
     bool pending_children : 1;
     bool lifecycle_children : 1;
+    bool release_after_iteration : 1;
     AllocationSite allocated;
     RootLocation root;
     ObjectHandle owner;
@@ -372,8 +373,9 @@ bool heap_canvas_mutation_blocked(const Heap *heap, const Canvas *canvas)
     return false;
 }
 
-static void adjust_iterator_counts(Heap *heap, ObjectHandle handle, uint32_t count, bool add)
+static ManagedObject *adjust_iterator_counts(Heap *heap, ObjectHandle handle, uint32_t count, bool add)
 {
+    ManagedObject *root = NULL;
     while (handle.generation) {
         ManagedObject *object = &heap->objects[handle.index];
         if (add) {
@@ -381,7 +383,20 @@ static void adjust_iterator_counts(Heap *heap, ObjectHandle handle, uint32_t cou
         } else {
             object->active_iterators -= count;
         }
+        root = object;
         handle = object->owner;
+    }
+    return root;
+}
+
+// A nested iterator can outlive the loop that owned its temporary source.
+// Finish bookkeeping before freeing the tree, as exit callbacks can reenter.
+static void finish_iteration(Heap *heap, ManagedObject *root)
+{
+    if (root && root->release_after_iteration && !root->active_iterators) {
+        root->release_after_iteration = false;
+        Value owner = {root->kind, {.object = {.handle = handle_of(heap, root), .claim = root->claim}}};
+        (void)heap_free(heap, owner);
     }
 }
 
@@ -431,8 +446,9 @@ HeapStatus heap_guard_collection(Heap *heap, Value value, HeapMutationGuard *gua
 
 void heap_unguard_collection(Heap *heap, HeapMutationGuard *guard)
 {
-    adjust_iterator_counts(heap, guard->object, 1, false);
+    ManagedObject *root = adjust_iterator_counts(heap, guard->object, 1, false);
     heap->mutation_guards = guard->previous;
+    finish_iteration(heap, root);
 }
 
 HeapStatus heap_record_type(Heap *heap, Value record, Type *type)
@@ -1776,8 +1792,12 @@ static void release_temporary(Heap *heap, uint64_t frame, Value value)
 {
     const ManagedObject *object = value_object(heap, value.as.object.handle, value.kind);
     if (has_claim(object, value) && object->root.frame == frame && object->root.slot == UNBOUND_ROOT) {
-        // Respect the same iterator and mutation guards as an explicit free.
-        (void)heap_free(heap, value);
+        // Explicit free still reports an active iterator to the caller.
+        if (object->active_iterators) {
+            heap->objects[value.as.object.handle.index].release_after_iteration = true;
+        } else {
+            (void)heap_free(heap, value);
+        }
     }
 }
 
@@ -1791,10 +1811,14 @@ void heap_release_temporary_tween(Heap *heap, uint64_t frame, Value value)
     if (value.kind == VALUE_TWEEN) release_temporary(heap, frame, value);
 }
 
-static bool should_unwind_root(const ManagedObject *object, uint64_t owner, bool scope)
+static bool prepare_unwind_root(ManagedObject *object, uint64_t owner, bool scope)
 {
-    return object->live && !object->owner.generation && !object->active_iterators &&
-           (scope ? object->root.scope : object->root.frame) == owner;
+    if (!object->live || object->owner.generation ||
+        (scope ? object->root.scope : object->root.frame) != owner) return false;
+    if (!object->active_iterators) return true;
+    // The owning scope or frame is gone. Only its active readers remain.
+    object->release_after_iteration = true;
+    return false;
 }
 
 static int compare_root_handles(const void *left, const void *right)
@@ -1814,25 +1838,27 @@ static void unwind_roots(Heap *heap, uint64_t owner, bool scope)
             for (size_t i = 0; i < count; ++i) {
                 handles = journal->overflow ? journal->overflow : journal->local;
                 ObjectHandle handle = handles[i];
-                const ManagedObject *object = get_object(heap, handle);
-                if (object && should_unwind_root(object, owner, scope)) exit_tree(heap, handle.index);
+                if (get_object(heap, handle) && prepare_unwind_root(&heap->objects[handle.index], owner, scope)) {
+                    exit_tree(heap, handle.index);
+                }
             }
         }
         for (size_t i = 0; i < count; ++i) {
             handles = journal->overflow ? journal->overflow : journal->local;
             ObjectHandle handle = handles[i];
-            const ManagedObject *object = get_object(heap, handle);
-            if (object && should_unwind_root(object, owner, scope)) destroy_tree(heap, handle.index);
+            if (get_object(heap, handle) && prepare_unwind_root(&heap->objects[handle.index], owner, scope)) {
+                destroy_tree(heap, handle.index);
+            }
         }
         return;
     }
     if (heap->entered_records) {
         for (size_t i = 0; i < heap->count; ++i) {
-            if (should_unwind_root(&heap->objects[i], owner, scope)) exit_tree(heap, (uint32_t)i);
+            if (prepare_unwind_root(&heap->objects[i], owner, scope)) exit_tree(heap, (uint32_t)i);
         }
     }
     for (size_t i = 0; i < heap->count; ++i) {
-        if (should_unwind_root(&heap->objects[i], owner, scope)) destroy_tree(heap, (uint32_t)i);
+        if (prepare_unwind_root(&heap->objects[i], owner, scope)) destroy_tree(heap, (uint32_t)i);
     }
 }
 
@@ -2356,16 +2382,18 @@ HeapStatus heap_array_insert(Heap *heap, Value value, size_t index, Value elemen
     return array_insert(heap, value, &index, element, adopt);
 }
 
-static void detach_child(Heap *heap, ManagedObject *child, RootLocation root, uint64_t claim)
+static ManagedObject *detach_child(Heap *heap, ManagedObject *child, RootLocation root, uint64_t claim)
 {
+    ManagedObject *previous = NULL;
     if (child->active_iterators) {
-        adjust_iterator_counts(heap, child->owner, child->active_iterators, false);
+        previous = adjust_iterator_counts(heap, child->owner, child->active_iterators, false);
     }
     note_ownership_transfer(heap, child, get_object(heap, child->owner));
     child->owner = (ObjectHandle){0};
     child->root = root;
     child->claim = claim;
     note_root_location(heap, child);
+    return previous;
 }
 
 HeapStatus heap_borrow_temporary_arguments(Heap *heap, Value arguments, uint64_t frame,
@@ -2720,6 +2748,7 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
                                uint64_t frame, Value *result)
 {
     Array *array = &object->array;
+    ManagedObject *previous = NULL;
     if (object->kind == VALUE_ARRAY && is_packed(array->element)) {
         *result = read_packed(array, index);
     } else {
@@ -2747,7 +2776,7 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
             if (status != HEAP_OK) {
                 return status;
             }
-            detach_child(heap, child, (RootLocation){.frame = frame, .slot = UNBOUND_ROOT}, claim);
+            previous = detach_child(heap, child, (RootLocation){.frame = frame, .slot = UNBOUND_ROOT}, claim);
             entry.value.as.object.claim = claim;
         }
         *result = entry.value;
@@ -2780,6 +2809,7 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
         }
         token = iterator->next_token;
     }
+    finish_iteration(heap, previous);
     return HEAP_OK;
 }
 
@@ -3744,8 +3774,9 @@ HeapStatus heap_iterator_close(Heap *heap, uint32_t token)
     if (next) {
         heap->iterators[next - 1].previous_token = previous;
     }
-    adjust_iterator_counts(heap, iterator->object, 1, false);
+    ManagedObject *root = adjust_iterator_counts(heap, iterator->object, 1, false);
     *iterator = (ArrayIterator){.next_token = heap->iterator_free};
     heap->iterator_free = token;
+    finish_iteration(heap, root);
     return HEAP_OK;
 }

@@ -68,6 +68,72 @@ end
 initial := live_allocations()
 check_drop_tables()
 assert(live_allocations() == initial)
+collected := 0
+fn collect_later(row : array)
+    for item in row then
+        await time.frame()
+        collected += item
+    end
+end
+
+fn schedule_drops()
+    for row in [[1, 2], [3]] then
+        collect_later(row)
+        collect_later(row)
+    end
+    try
+        for row in reverse [[7, 8]] then
+            collect_later(row)
+            throw "interrupted"
+        end
+    catch message
+        assert(message == "interrupted")
+    end
+end
+
+kept_drop : any = nil
+fn detach_drop(rows : array)
+    for item in rows[0] then
+        await time.frame()
+        if item == 4 then kept_drop = remove(rows, 0) end
+        collected += item
+    end
+end
+
+fn check_abandoned_owner()
+    keep : any = nil
+    try
+        local_rows := [[2]]
+        keep = [[8]]
+        collect_later(local_rows[0])
+        collect_later(keep[0])
+        throw "leave"
+    catch message
+        assert(message == "leave")
+    end
+    try
+        free(keep)
+        assert(false)
+    catch message
+        assert(message == "cannot free a collection with an active iterator")
+    end
+    for tick in 3 then await time.frame() end
+    assert(keep[0][0] == 8)
+    free(keep)
+end
+
+// The last active child iterator releases the abandoned owner. A child
+// detached by remove keeps its new lifetime instead.
+await check_abandoned_owner()
+assert(collected == 10 and live_allocations() == initial)
+collected = 0
+schedule_drops()
+for rows in [[[4, 5]]] then detach_drop(rows) end
+for tick in 5 then await time.frame() end
+assert(collected == 36 and kept_drop[1] == 5)
+free(kept_drop)
+assert(live_allocations() == initial)
+
 board := pathfinding.grid(4, 3)
 cells := [vec2(2, 0), vec2(2, 1)]
 prices := [2, 3]
