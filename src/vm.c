@@ -9059,6 +9059,15 @@ static bool native_pathfinding(Vm *vm, const Frame *frame, NativeId operation, c
         Vec2 cell = operation == NATIVE_PATHFINDING_SIZE || operation == NATIVE_PATHFINDING_ORIGIN ?
                     (Vec2){0, 0} : args[1].value.as.vec2;
         switch (operation) {
+        case NATIVE_PATHFINDING_LINE_CLEAR: {
+            bool clear;
+            double radius = args[3].bound ? args[3].value.as.decimal : 0;
+            failure = path_grid_line_clear(grid, cell, args[2].value.as.vec2, radius, &clear);
+            if (!failure) {
+                *result = value_bool(clear);
+            }
+            break;
+        }
         case NATIVE_PATHFINDING_NEXT_STEP: {
             uint32_t next;
             failure = path_grid_next_step(grid, cell, args[2].value.as.vec2, &next);
@@ -11555,7 +11564,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id == NATIVE_GRID_LINE || (id >= NATIVE_GRID_CELL_TO_WORLD && id <= NATIVE_GRID_OCCUPIED_CELLS)) {
         return native_grid(vm, frame, id, args, result);
     }
-    if ((id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_REACHABLE) || id == NATIVE_PATHFINDING_NEXT_STEP) {
+    if ((id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_REACHABLE) ||
+        id == NATIVE_PATHFINDING_NEXT_STEP || id == NATIVE_PATHFINDING_LINE_CLEAR) {
         return native_pathfinding(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {

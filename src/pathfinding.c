@@ -1,5 +1,6 @@
 #include "pathfinding.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -652,6 +653,100 @@ static int cell_direction(const PathGrid *grid, uint32_t a, uint32_t b)
     int dx = (int)(b % grid->width) - (int)(a % grid->width);
     int dy = (int)(b / grid->width) - (int)(a / grid->width);
     return dy * 3 + dx;
+}
+
+static bool disc_touches_cell(Vec2 point, double x, double y, double radius)
+{
+    double dx = fmax(x - 0.5 - point.x, point.x - (x + 0.5));
+    double dy = fmax(y - 0.5 - point.y, point.y - (y + 0.5));
+    if (dx <= 0 || dy <= 0) {
+        return dx <= radius && dy <= radius;
+    }
+    return hypot(dx, dy) <= radius;
+}
+
+static bool sweep_touches_cell(Vec2 a, Vec2 b, double x, double y, double radius)
+{
+    if (disc_touches_cell(a, x, y, radius) || disc_touches_cell(b, x, y, radius)) {
+        return true;
+    }
+
+    // With the end caps ruled out, only the interior of the segment can hit.
+    // The two opposite corners give the extremes along the line normal.
+    double dx = b.x - a.x, dy = b.y - a.y;
+    double edge = dx < 0 ? -0.5 : 0.5;
+    Vec2 low = {x + 0.5, y - edge}, high = {x - 0.5, y + edge};
+    double minimum = dx * (low.y - a.y) - dy * (low.x - a.x);
+    double maximum = dx * (high.y - a.y) - dy * (high.x - a.x);
+    if (minimum <= 0 && maximum >= 0) {
+        // The infinite line intersects the box. Check the other separating axes.
+        return a.y <= y + 0.5 && b.y >= y - 0.5 &&
+               fmin(a.x, b.x) <= x + 0.5 && fmax(a.x, b.x) >= x - 0.5;
+    }
+    Vec2 corner = minimum > 0 ? low : high;
+    double distance = minimum > 0 ? minimum : -maximum;
+    // Cancellation near a tangent can put a corner just outside the sweep.
+    // Treat uncertainty in these products as contact, scaling with the terms.
+    double limit = radius * hypot(dx, dy);
+    double error = 8 * DBL_EPSILON * (fabs(dx * (corner.y - a.y)) + fabs(dy * (corner.x - a.x)) + limit);
+    if (distance > limit + error) {
+        return false;
+    }
+    double ax = dx * (corner.x - a.x), ay = dy * (corner.y - a.y);
+    double bx = dx * (corner.x - b.x), by = dy * (corner.y - b.y);
+    return ax + ay >= -8 * DBL_EPSILON * (fabs(ax) + fabs(ay)) &&
+           bx + by <= 8 * DBL_EPSILON * (fabs(bx) + fabs(by));
+}
+
+const char *path_grid_line_clear(const PathGrid *grid, Vec2 start, Vec2 end, double radius, bool *clear)
+{
+    if (!isfinite(radius) || radius < 0) {
+        return "radius must be finite and nonnegative";
+    }
+    if (!isfinite(start.x) || !isfinite(start.y) || !isfinite(end.x) || !isfinite(end.y)) {
+        return "start and end must be finite grid positions";
+    }
+    *clear = false;
+    bool forward = start.y < end.y || (start.y == end.y && start.x <= end.x);
+    Vec2 a = forward ? start : end, b = forward ? end : start;
+    // Leave room for rounding when converting pixel distances to cells.
+    radius += 4 * DBL_EPSILON * fmax(1, radius);
+    if (a.y + 0.5 <= radius || grid->height - 0.5 - b.y <= radius ||
+        fmin(a.x, b.x) + 0.5 <= radius || grid->width - 0.5 - fmax(a.x, b.x) <= radius) {
+        return NULL;
+    }
+
+    // Clip to each expanded row before scanning its columns. Round outwards
+    // so a grazing contact cannot be skipped by the broad phase.
+    if (grid->blocked) {
+        double margin = radius + 0.5, dx = b.x - a.x, dy = b.y - a.y;
+        int first = (int)fmax(0, floor(a.y - margin));
+        int last = (int)fmin(grid->height - 1, ceil(b.y + margin));
+        for (int y = first; y <= last; ++y) {
+            double left = a.x, right = b.x;
+            if (y - 0.5 - b.y > radius || a.y - (y + 0.5) > radius) {
+                continue;
+            }
+            if (dy > 0) {
+                // Round down before subtracting the radius. For nearly horizontal
+                // lines a single rounding error here can skip many columns.
+                double t0 = fmax(0, (nextafter(y - 0.5 - a.y, -INFINITY) - radius) / dy);
+                double t1 = fmax(0, (nextafter(b.y - (y + 0.5), -INFINITY) - radius) / dy);
+                left = a.x + dx * t0;
+                right = b.x - dx * t1;
+            }
+            int from = (int)fmax(0, floor(fmin(left, right) - margin));
+            int to = (int)fmin(grid->width - 1, ceil(fmax(left, right) + margin));
+            for (int x = from; x <= to; ++x) {
+                if (is_blocked(grid, (uint32_t)y * grid->width + (uint32_t)x) &&
+                    sweep_touches_cell(a, b, x, y, radius)) {
+                    return NULL;
+                }
+            }
+        }
+    }
+    *clear = true;
+    return NULL;
 }
 
 static bool line_open(const PathGrid *grid, uint32_t start, uint32_t end)

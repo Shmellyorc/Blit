@@ -49,6 +49,7 @@ const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, G
 /* Returns UINT32_MAX in next when there is no route. */
 const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, uint32_t *next);
 const char *path_grid_reachable(PathGrid *grid, Vec2 start, double max_cost, GridPath *result);
+const char *path_grid_line_clear(const PathGrid *grid, Vec2 start, Vec2 end, double radius, bool *clear);
 void path_grid_smooth(PathGrid *grid, GridPath *path);
 Vec2 path_grid_cell(const PathGrid *grid, uint32_t index);
 

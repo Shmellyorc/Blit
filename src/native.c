@@ -1379,6 +1379,10 @@ static const ParameterInfo path_grid_weight_parameters[] = {
 static const ParameterInfo path_grid_cost_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
 };
+static const ParameterInfo path_grid_line_parameters[] = {
+    GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
+    GAME_PARAMETER("radius", TYPE_FLOAT),
+};
 static const ParameterInfo path_grid_find_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
     GAME_PARAMETER("smooth", TYPE_BOOL),
@@ -2348,6 +2352,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PATHFINDING_ORIGIN] = {TEXT("origin"), path_grid_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_PATHFINDING_BLOCK_MANY] = {TEXT("block_many"), path_grid_block_many_parameters, 2, 3, TYPE_VOID},
     [NATIVE_PATHFINDING_SET_WEIGHTS] = {TEXT("set_weights"), path_grid_set_weights_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_PATHFINDING_LINE_CLEAR] = {TEXT("line_clear"), path_grid_line_parameters, 3, 4, TYPE_BOOL},
     [NATIVE_PATHFINDING_NEXT_STEP] = {TEXT("next_step"), path_grid_cost_parameters, 3, 3, TYPE_ANY},
     [NATIVE_PATHFINDING_FIND_INTO] = {TEXT("find_into"), path_grid_find_into_parameters, 4, 5, TYPE_BOOL},
     [NATIVE_PATHFINDING_REACHABLE] = {TEXT("reachable"), path_grid_reachable_parameters, 3, 3, TYPE_ARRAY},
@@ -2629,6 +2634,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_RIPPLE, NATIVE_BLIT_RIPPLE},
         {NATIVE_NOISE_PERLIN, NATIVE_NOISE_TEXTURE, NATIVE_NOISE_TEXTURE},
         {NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_NEXT_STEP, NATIVE_PATHFINDING_NEXT_STEP},
+        {NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_LINE_CLEAR, NATIVE_PATHFINDING_LINE_CLEAR},
         {NATIVE_IMAGE_CREATE, NATIVE_IMAGE_ALPHA_BOUNDS, NATIVE_IMAGE_ALPHA_BOUNDS},
         {NATIVE_CANVAS_CREATE, NATIVE_CANVAS_PIXEL_SIZE, NATIVE_CANVAS_PIXEL_SIZE},
         {NATIVE_CAMERA_CREATE, NATIVE_CAMERA_BOUNDS, NATIVE_CAMERA_VISIBLE_BOUNDS},

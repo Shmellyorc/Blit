@@ -177,6 +177,52 @@ static void check_repeated_neighbors(void)
     path_grid_destroy(grid);
 }
 
+static void check_clearance(void)
+{
+    PathGrid *grid;
+    CHECK(!path_grid_create(5, 5, true, PATH_CORNERS_ALLOW, &grid));
+    Vec2 a = {0, 0}, b = {4, 4}, center = {2, 2};
+    bool open;
+    CHECK(!path_grid_line_clear(grid, a, b, 0.49, &open) && open);
+    CHECK(!path_grid_line_clear(grid, a, b, 0.5, &open) && !open);
+    CHECK(!path_grid_line_clear(grid, a, (Vec2){4.5, 0}, 0, &open) && !open);
+    CHECK(!path_grid_line_clear(grid, a, (Vec2){-1e200, 0}, 0, &open) && !open);
+    CHECK(!path_grid_line_clear(grid, a, b, 1e200, &open) && !open);
+    CHECK(path_grid_line_clear(grid, a, b, -1, &open));
+    CHECK(path_grid_line_clear(grid, a, b, NAN, &open));
+    CHECK(path_grid_line_clear(grid, a, b, INFINITY, &open));
+    CHECK(path_grid_line_clear(grid, (Vec2){NAN, 0}, b, 0, &open));
+    CHECK(path_grid_line_clear(grid, a, (Vec2){0, -INFINITY}, 0, &open));
+    CHECK(!path_grid_block(grid, center, true));
+    CHECK(!path_grid_line_clear(grid, center, center, 0, &open) && !open);
+    CHECK(!path_grid_line_clear(grid, (Vec2){1.125, 1}, (Vec2){1.125, 1}, 0.625, &open) && !open);
+    CHECK(!path_grid_line_clear(grid, (Vec2){1.125, 1}, (Vec2){1.125, 1}, 0.624, &open) && open);
+    // The infinite line crosses a wall beyond the endpoint.
+    CHECK(!path_grid_line_clear(grid, a, (Vec2){1, 1}, 0.4, &open) && open);
+    for (int i = 0; i < 4; ++i) {
+        double sx = i & 1 ? -1 : 1, sy = i & 2 ? -1 : 1;
+        Vec2 p = {2 + sx * 1.75, 2 + sy * 0.25};
+        Vec2 q = {2 + sx * 0.25, 2 + sy * 1.75};
+        CHECK(!path_grid_line_clear(grid, p, q, 0, &open) && open);
+        p.x -= sx * 0.5;
+        q.y -= sy * 0.5;
+        CHECK(!path_grid_line_clear(grid, p, q, 0.35, &open) && open);
+        CHECK(!path_grid_line_clear(grid, q, p, 0.36, &open) && !open);
+        p.x -= sx * 0.5;
+        q.y -= sy * 0.5;
+        CHECK(!path_grid_line_clear(grid, p, q, 0, &open) && !open);
+    }
+    path_grid_destroy(grid);
+
+    CHECK(!path_grid_create(101, 3, false, PATH_CORNERS_STRICT, &grid));
+    CHECK(!path_grid_block(grid, (Vec2){70, 1}, true));
+    a = (Vec2){0, 0.24999999999999992};
+    b = (Vec2){100, 0.25000000000000006};
+    CHECK(!path_grid_line_clear(grid, a, b, 0.25, &open) && !open);
+    CHECK(!path_grid_line_clear(grid, b, a, 0.249999999, &open) && open);
+    path_grid_destroy(grid);
+}
+
 static void check_large_grid(void)
 {
     PathGrid *grid;
@@ -205,6 +251,7 @@ int main(void)
     exercise_grids(true, PATH_CORNERS_ALLOW);
     check_repeated_neighbors();
     check_large_grid();
+    check_clearance();
     printf("A* matched the all-pairs oracle for %u weighted route queries\n", 4u * (1u << CELLS) * CELLS * CELLS);
     return EXIT_SUCCESS;
 }
