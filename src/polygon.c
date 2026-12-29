@@ -14,9 +14,8 @@ static bool point_in_box(Vec2 point, Vec2 a, Vec2 b)
            point.y >= fmin(a.y, b.y) && point.y <= fmax(a.y, b.y);
 }
 
-static bool intersects(Vec2 a, Vec2 b, Vec2 c, Vec2 d)
+static bool intersects(Vec2 a, Vec2 b, Vec2 c, Vec2 d, double ac, double ad)
 {
-    double ac = cross(a, b, c), ad = cross(a, b, d);
     double ca = cross(c, d, a), cb = cross(c, d, b);
     if (ac != 0 && ad != 0 && ca != 0 && cb != 0) {
         return (ac < 0) != (ad < 0) && (ca < 0) != (cb < 0);
@@ -51,20 +50,33 @@ PolygonStatus polygon_contour(const Vec2 *points, size_t length, double coordina
         return POLYGON_INVALID_POINTS;
     }
     for (size_t i = 0; i < length; ++i) {
-        Vec2 a = points[i], b = points[(i + 1) % length];
+        Vec2 a = points[i], b = points[i + 1 == length ? 0 : i + 1];
         if (!(fabs(a.x) <= coordinate_limit && fabs(a.y) <= coordinate_limit) || (a.x == b.x && a.y == b.y)) {
             return POLYGON_INVALID_POINTS;
         }
-        for (size_t j = i + 2; j < length && !(i == 0 && j + 1 == length); ++j) {
-            if (intersects(a, b, points[j], points[(j + 1) % length])) {
+        // Each candidate edge starts where the previous one ended.
+        // Keep the signed area for that shared endpoint. Skip adjacent edges.
+        size_t end = i == 0 ? length - 1 : length;
+        if (i + 2 >= end) continue;
+        double ac = cross(a, b, points[i + 2]);
+        double min_x = a.x < b.x ? a.x : b.x, max_x = a.x < b.x ? b.x : a.x;
+        for (size_t j = i + 2; j < end; ++j) {
+            Vec2 c = points[j], d = points[j + 1 == length ? 0 : j + 1];
+            double ad = cross(a, b, d);
+            // Opposite signs can indicate a crossing. Overlapping x ranges
+            // still need the original endpoint and collinearity checks.
+            bool separate = (c.x < min_x && d.x < min_x) || (c.x > max_x && d.x > max_x);
+            if ((!separate || (ac < 0) != (ad < 0)) && intersects(a, b, c, d, ac, ad)) {
                 return POLYGON_NONSIMPLE;
             }
+            ac = ad;
         }
     }
     contour->count = 0;
     double twice_area = 0;
     for (size_t i = 0; i < length; ++i) {
-        Vec2 previous = points[(i + length - 1) % length], point = points[i], next = points[(i + 1) % length];
+        Vec2 previous = points[i == 0 ? length - 1 : i - 1];
+        Vec2 point = points[i], next = points[i + 1 == length ? 0 : i + 1];
         twice_area += cross(points[0], point, next);
         if (cross(previous, point, next) != 0) {
             contour->indices[contour->count++] = (unsigned)i;

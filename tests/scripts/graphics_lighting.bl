@@ -423,6 +423,26 @@ fn check_shadows()
     catch message
         assert(message == "blit.light: blocker walls require two distinct points in the drawing range")
     end
+    // The tip of a moving notch crosses, touches, then clears the closing
+    // edge. Recheck the edited array on every light, even outside its radius.
+    gate := [vec2(35, 8), vec2(55, 8), vec2(34, 20), vec2(55, 32), vec2(35, 32)]
+    for offset in 2 then
+        gate[2] = vec2(34 + offset, 20)
+        try
+            emit(lamp, 10, blockers = [gate], shadow_radius = 3)
+            assert(false)
+        catch message
+            assert(message == "blit.light: blocker polygons require 3..128 points forming a simple polygon")
+        end
+    end
+    gate[2] = vec2(36, 20)
+    draw.clear(#000000)
+    emit(lamp, 100, falloff = 0, blockers = [gate])
+    free(gate)
+    frame = canvas.to_image(target)
+    assert(image.get_pixel(frame, 34, 20) == #ffffff)
+    assert(image.get_pixel(frame, 65, 20) == #000000)
+    free(frame)
     assert(count(wall) == 2)
     free(wall)
     draw.target(nil)
