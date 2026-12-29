@@ -29,6 +29,40 @@ def fixture(root, name, content):
 
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder).resolve()
+    # The caught string and the uncaught diagnostic must identify the same
+    # asset, including the virtual path for an archive member.
+    for loader, name, reason in (
+        ("image.load", "森.png", "invalid or unsupported PNG, JPEG, BMP, WebP, or SVG image"),
+        ("font.load", "字.ttf", "invalid font face or missing Unicode character map"),
+    ):
+        fixture(root, name, b"broken")
+        for packed in (False, True):
+            setup = "import image\nimport font\nimport fs\nimport archive\n"
+            asset = name
+            if packed:
+                setup += f"""pack := archive.create("bad.pack")
+source := fs.open("{name}")
+archive.add_file(pack, "{name}", source)
+free(source)
+archive.finish(pack)
+mount := archive.mount(pack, "庭")
+free(pack)
+"""
+                asset = "庭/" + name
+            call = f'free({loader}("{asset}"))'
+            entry = fixture(root, "load.bl", setup + f"""try
+    {call}
+catch message
+    print(message)
+end
+{call}
+""")
+            caught, [event] = run(entry)
+            assert event["code"] == "BL5001" and event["nativeOperation"] == "load", event
+            assert event["location"]["start"]["line"] == setup.count("\n") + 6, event
+            assert caught.strip() == event["message"], event
+            assert event["message"].startswith(f"{loader} '") and event["message"].endswith(f"{asset}': {reason}"), event
+
     for expression, code, message in (
         ("tween.value(alpha, 1, 1)", "BL2002", "use await tween.value"),
         ("await tween.value(limit, 0, 1)", "BL2002", "cannot animate a constant"),

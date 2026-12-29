@@ -2,6 +2,7 @@ import image
 import archive
 import fs
 import runtime
+import text
 
 raster : image = image.create(4, 3, #22448880)
 assert(type(raster) == "image" and image.size(raster) == vec2(4, 3))
@@ -65,7 +66,8 @@ try
     image.load("oversized.svg")
     assert(false)
 catch message
-    assert(message == "image.load: SVG image exceeds its dimension or pixel limit")
+    assert(text.starts_with(message, "image.load '") and
+           text.ends_with(message, "oversized.svg': SVG image exceeds its dimension or pixel limit"), message)
 end
 
 rotated := image.rotate(raster, -90)

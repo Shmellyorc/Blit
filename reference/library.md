@@ -351,7 +351,7 @@ fonts alone. Blit clears unused fonts over time or when the cache fills.
 | Function | Behavior |
 | --- | --- |
 | `font.default() -> font` | Returns an owned handle to the embedded default face. |
-| `font.load(path : string, index = 0) -> font` | Loads an OpenType, TrueType, FreeType-supported bitmap face or `.texturefont` resource. The zero-based index selects a face from a collection and must be zero for a texture font. |
+| `font.load(path : string, index = 0) -> font` | Loads an OpenType, TrueType, FreeType-supported bitmap face or `.texturefont` resource. The zero-based index selects a face from a collection and must be zero for a texture font. Decode errors identify the failed file. |
 | `font.create(path : string, chars : string, spacing = 1, line_spacing = 2) -> font` | Loads an image sheet as a texture font. Negative spacing and line spacing tighten glyph and line placement, with advances of at least one source pixel. |
 | `font.from_image(image : image, chars : string, spacing = 1, line_spacing = 2) -> font` | Builds a texture font from an existing image. Both spacing values may be negative, within -1024..1024 source pixels. |
 | `font.texture_cells(image : image) -> array` | Returns the detected glyph rectangles in separator-sheet order using the same validation as the texture font loader. |
@@ -795,6 +795,12 @@ A slice still works after you free the original.
 
 If the next scene loads the same sprite, Blit may reuse pixels it already
 decoded. Blit clears unused images over time or when it needs the space.
+
+In 0.4, decode failures from `image.load` and `font.load` include the resolved
+asset path, including the virtual path inside a mounted archive. Very long
+paths show the end of the name. The decoder reason and runtime code
+`BL5001` are unchanged. Update tests that compare the full string received
+by `catch`. Decoding bytes with `image.decode` has no filename.
 
 | Function | Behavior |
 | --- | --- |

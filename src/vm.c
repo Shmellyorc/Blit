@@ -4061,10 +4061,13 @@ static bool image_produce(Vm *vm, const Frame *frame, NativeId operation, const 
         }
         FileBytes bytes = {0};
         bool ok = read_resource(vm, frame, operation, path, IMAGE_FILE_LIMIT, &bytes);
-        free(path);
         if (ok) {
             failure = image_load(&vm->images, bytes, &image);
+            if (failure) {
+                ok = file_failure(vm, frame, operation, path, failure);
+            }
         }
+        free(path);
         free(bytes.data);
         if (!ok) {
             return false;
@@ -4704,10 +4707,8 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
             } else if (!failure) {
                 FileBytes bytes = {0};
                 size_t limit = operation == NATIVE_FONT_LOAD ? FONT_FILE_LIMIT : IMAGE_FILE_LIMIT;
-                bool ok = read_resource(vm, frame, operation, path, limit, &bytes);
-                free(path);
-                if (!ok) {
-                    free(bytes.data);
+                if (!read_resource(vm, frame, operation, path, limit, &bytes)) {
+                    free(path);
                     return false;
                 }
                 if (operation == NATIVE_FONT_LOAD) {
@@ -4717,12 +4718,18 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
                         failure = "font face index must be within 0..65535";
                     } else {
                         failure = font_load(&vm->fonts, bytes, (unsigned)index, &produced);
+                        if (failure) {
+                            file_failure(vm, frame, operation, path, failure);
+                            free(path);
+                            return false;
+                        }
                     }
                 } else {
                     failure = image_load(&vm->images, bytes, &sheet);
                     owned_sheet = !failure;
                     free(bytes.data);
                 }
+                free(path);
             }
         }
         if (!failure && sheet) {

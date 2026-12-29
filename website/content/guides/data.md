@@ -63,6 +63,30 @@ free(foods)
 free(atlas)
 ```
 
+### Handle an unreadable asset
+
+In 0.4, `image.load()` and `font.load()` include the asset path in decode
+errors. This also works for mounted files. If a game compares a caught
+message with an exact string from an older SDK, update that comparison.
+The decoder reason stays the same. A fallback can use the full message
+for troubleshooting without parsing it.
+
+```blit
+import image
+
+fn load_icon(path : string) -> image
+    try
+        return image.load(path)
+    catch message
+        print(message)
+        return image.create(16, 16, #ff0088)
+    end
+end
+
+icon := load_icon("icons/heart.png")
+free(icon)
+```
+
 ### Handle a missing file
 
 A missing path returns nil. Only a successful query produces a dictionary to release.
