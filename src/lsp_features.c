@@ -697,12 +697,55 @@ static const Node *next_local(const Node *node, size_t at)
     return NULL;
 }
 
+// A failed analysis can stop before an inner binding is recorded.
+// Reserve names after the last resolved local, or check a single receiver.
+static bool local_name(Completion *list, Text receiver, size_t after, Text name, Span span)
+{
+    if (!name.length || span.start <= after) return false;
+    if (!list) return text_equal(name, receiver);
+    if (completion_prefix(list, name) && !VECTOR_PUSH(&list->names, name)) list->out->failed = true;
+    return false;
+}
+
+static bool unresolved_locals(const Node *node, size_t at, size_t after, Completion *list, Text receiver)
+{
+    while (node && node->span.start <= at) {
+        if (node->span.end < at) {
+            if (node->kind == AST_DECLARATION &&
+                local_name(list, receiver, after, node->as.declaration.name, node->as.declaration.name_span)) return true;
+            node = node->next;
+            continue;
+        }
+        const Node *body = inner_body(node, at);
+        if (!body || body->span.start > at) break;
+        if (node->kind == AST_FOR) {
+            if (local_name(list, receiver, after, node->as.loop.key, node->as.loop.key_span) ||
+                local_name(list, receiver, after, node->as.loop.variable, node->as.loop.variable_span)) return true;
+        } else if (node->kind == AST_TRY && body == node->as.attempt.handler) {
+            if (local_name(list, receiver, after, node->as.attempt.name, node->as.attempt.name_span)) return true;
+        } else if (node->kind == AST_DECLARATION) {
+            const Node *fn = node->as.declaration.initializer;
+            for (const Parameter *p = fn->as.function.parameters; p; p = p->next) {
+                if (local_name(list, receiver, after, p->name, p->span)) return true;
+            }
+        }
+        node = body;
+    }
+    return false;
+}
+
+// In 0..ship.speed the first two dots form a range, not a qualifier.
+static bool after_member_dot(const Source *source, size_t start)
+{
+    return start && source->data[start - 1] == '.' && (start < 2 || source->data[start - 2] != '.');
+}
+
 static void complete_members(Completion *list, const Program *program, const Module *module, const Node *body)
 {
     size_t operator = list->prefix.start - 1;
     Span receiver = word_at(list->source, operator);
     Text name = slice(list->source, receiver);
-    bool qualified = receiver.start && list->source->data[receiver.start - 1] == '.';
+    bool qualified = after_member_dot(list->source, receiver.start);
     Type static_type = static_receiver(program, list->source, receiver, qualified, module);
     if (static_type != TYPE_INFER) {
         for (size_t i = 0;; ++i) {
@@ -787,12 +830,8 @@ static void complete_members(Completion *list, const Program *program, const Mod
     }
     const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
     const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);
-    if (!qualified && !ref && symbol && symbol->global != NO_INDEX) {
-        for (const Node *node = next_local(body, receiver.start); node;
-             node = next_local(node->next, receiver.start)) {
-            if (text_equal(node->as.declaration.name, name)) return;
-        }
-    }
+    if (!qualified && body && (!ref || ref->declaration) &&
+        unresolved_locals(body, receiver.start, ref ? ref->span.start : 0, NULL, name)) return;
     if (symbol && symbol->global == NO_INDEX && symbol->function == NO_INDEX &&
         (!ref || ref->kind == SEMANTIC_TYPE) && (!qualified || symbol->exported) && type_base(symbol->type) == TYPE_ENUM) {
         size_t count;
@@ -1089,6 +1128,12 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
 static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
                                    const Module *module, size_t offset);
 
+static bool visible_local(const SemanticReference *ref, const Source *source, size_t offset)
+{
+    return ref->declaration && ref->visible_until && ref->span.end <= offset &&
+           ref->visible_until >= offset && same_file(ref->source, source);
+}
+
 static void completion(LanguageServer *server, const Program *program, const Source *source,
                        size_t offset, bool incomplete, const SemanticReference *selected, WireOutput *out)
 {
@@ -1102,25 +1147,27 @@ static void completion(LanguageServer *server, const Program *program, const Sou
     if (!complete_import(&list, server, offset) &&
         !complete_call_argument(&list, server, program, module, offset)) {
         const Node *body = incomplete ? function_body(module, offset) : NULL;
-        if (list.prefix.start && source->data[list.prefix.start - 1] == '.') {
+        if (after_member_dot(source, list.prefix.start)) {
             complete_members(&list, program, module, body);
         } else {
+            if (body) {
+                // Closures can be analyzed before the enclosing assignment.
+                // Find the last visible binding in source order, then reserve
+                // the unanalyzed tail once before offering outer values.
+                size_t last = 0;
+                for (size_t i = 0; i < program->references.count; ++i) {
+                    const SemanticReference *ref = &program->references.data[i];
+                    if (visible_local(ref, source, offset) && ref->span.start > last) last = ref->span.start;
+                }
+                unresolved_locals(body, offset, last, &list, (Text){0});
+            }
             for (size_t i = program->references.count; i; --i) {
                 const SemanticReference *ref = &program->references.data[i - 1];
-                if (ref->declaration && ref->visible_until && ref->span.end <= offset &&
-                    ref->visible_until >= offset && same_file(ref->source, source)) {
+                if (visible_local(ref, source, offset)) {
                     // An initializer can refer to an outer value with the same name.
                     if (selected && selected->target == ref->source && selected->kind == SEMANTIC_VALUE &&
                         selected->target_span.start < ref->span.start && text_equal(ref->name, selected->name)) continue;
                     complete(&list, ref->name, completion_kind(ref->kind), types_name(&program->types, ref->type));
-                }
-            }
-            // Keep resolved locals above, then reserve unresolved names before module fallback.
-            for (const Node *node = next_local(body, offset); node; node = next_local(node->next, offset)) {
-                if (completion_prefix(&list, node->as.declaration.name) &&
-                    !VECTOR_PUSH(&list.names, node->as.declaration.name)) {
-                    out->failed = true;
-                    break;
                 }
             }
             complete_module(&list, program, module, false);
@@ -1234,7 +1281,7 @@ static const Symbol *call_factory_type(const Program *program, const Source *sou
         return NULL;
     }
     Span receiver = word_at(source, member.start - 1);
-    bool qualified = receiver.start && source->data[receiver.start - 1] == '.';
+    bool qualified = after_member_dot(source, receiver.start);
     const SemanticReference *ref = receiver_reference(program, source, receiver, qualified);
     if (ref && ref->kind != SEMANTIC_TYPE) {
         return NULL;
@@ -1263,7 +1310,7 @@ static Signature call_signature(const Program *program, const Source *source, co
     bool dotted = word.start && source->data[word.start - 1] == '.';
     if (dotted) {
         Span receiver = word_at(source, word.start - 1);
-        bool qualified = receiver.start && source->data[receiver.start - 1] == '.';
+        bool qualified = after_member_dot(source, receiver.start);
         Type type = static_receiver(program, source, receiver, qualified, module);
         NativeId id = native_static_method(type, name);
         if (id != NATIVE_COUNT) return signature(program, id, true);

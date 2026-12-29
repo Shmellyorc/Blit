@@ -69,6 +69,11 @@ BlitLS analyzes a temporary copy and keeps diagnostics tied to your open
 file. Inside `score := convert(score, number)`, the argument refers to the
 outer `score`. After that line, the new local takes over. If BlitLS cannot
 resolve its type, it may withhold suggestions until you fix the declaration.
+A broken local named `ship` in one function need not block suggestions for
+a different `ship` in another function. In `for ship in 0..ship.speed then`,
+the range reads the outer `ship`. Inside the loop, `ship` is the loop
+variable. If analysis stops before reaching it, BlitLS withholds the
+outer value's fields. Incomplete syntax can still obscure scope boundaries.
 Fix the reported errors before renaming a symbol.
 
 In Beacon Crossing, a typed `hero` exposes `hero.cell.x` and the methods of

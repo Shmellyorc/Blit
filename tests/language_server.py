@@ -1758,6 +1758,51 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         if "missing" in broken:
             assert "score" not in {i["label"] for i in client.query("textDocument/completion", use)}
 
+    # A failed inner declaration must also hide an outer local, including its members.
+    for line in ("ship := missing", "print(missing) ship := 1", "ship : int = missing",
+                 "ship := cargo(weight = missing)", "ship := cargo(weight = ship.speed)"):
+        code = ('hull := dict { speed : int }\ncargo := dict { weight : int }\n'
+                'fn run()\n    ship := hull(speed = 1)\n    if true then\n        ' + line +
+                '\n        print("🚤", ship.weight)\n    end\n    print(ship.speed)\nend\n')
+        good = "ship.speed" in line
+        assert bool(replace(code, revision)) != good
+        revision += 1
+        for row, prefix, field, detail in ((6, '🚤", ', "weight", "cargo" if good else None),
+                                           (8, "print(", "speed", "hull")):
+            before, after = code.split(prefix + "ship." + field)
+            for word, left, right, names, want in (
+                    ("ship", before + prefix, "." + field + after, {"ship"}, {"ship"} if detail else set()),
+                    (field, before + prefix + "ship.", after, {"weight", "speed"}, {field} if detail else set())):
+                for n in range(len(word) + 1):
+                    use = choose(source_uri, code, row, left.splitlines()[-1] + word[:n], True)
+                    items = client.query("textDocument/completion", use)
+                    assert {x["label"] for x in items} & names == want, (line, row, word, n, items)
+                    for item in items:
+                        if item["label"] == "ship":
+                            assert item["detail"] == detail
+                        check_edit(code, item, left, right, item["label"])
+
+    # An earlier failure can prevent the analyzer from reaching a loop,
+    # handler or closure. The range expression still uses the outer ship.
+    for block in ("for ship in 0..ship.speed then Q end", "for ship in [1] then Q end",
+                  "for ship, item in [1] then Q end", "for item, ship in [1] then Q end",
+                  "try print(0) catch ship Q end", "work := fn(ship : int) Q end"):
+        code = ('hull := dict { speed : int }\nfn run()\n    ship := hull(speed = 1)\n'
+                '    print(missing) local := 0\n    ' + block.replace("Q", 'print("⚓", ship.speed)') +
+                '\n    print(ship.speed)\nend\n')
+        [issue] = replace(code, revision)
+        revision += 1
+        assert issue["code"] == "BL2002", issue
+        for prefix, hidden in (('⚓", sh', "ship"), ('⚓", ship.', "speed")):
+            at = choose(source_uri, code, 4, prefix, True)
+            assert hidden not in {item["label"] for item in client.query("textDocument/completion", at)}
+        for row, prefix in [(5, "print(")] + ([(4, "0..")] if ".." in block else []):
+            value = choose(source_uri, code, row, prefix + "sh", True)
+            names = client.query("textDocument/completion", value)
+            assert [i["detail"] for i in names if i["label"] == "ship"] == ["hull"], block
+            at = choose(source_uri, code, row, prefix + "ship.", True)
+            assert "speed" in {item["label"] for item in client.query("textDocument/completion", at)}, block
+
     # Local names shadow globals even if analysis stopped before their declaration.
     for bad in ("", "print(a)\n", "print(a)\nprint(b)\n", "print(1))\nprint(b)\n"):
         code = ('impulse := "old"\nfn run()\n' + bad +
