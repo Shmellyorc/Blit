@@ -1786,8 +1786,28 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         use = choose(source_uri, code, 4, "print(sc", True)
         assert client.query("textDocument/hover", use) is None
         assert client.query("textDocument/definition", use) is None
-        if "missing" in broken:
-            assert "score" not in {i["label"] for i in client.query("textDocument/completion", use)}
+        assert "score" not in {i["label"] for i in client.query("textDocument/completion", use)}
+
+    # The receiver can also be a skipped declaration. Do not infer its
+    # fields from the global, even after a complete child block.
+    for nested in ("", "if true then print(1) end", "for n in 1..2 then print(n) end",
+                   "work := fn() print(3) end", "try print(1) catch err print(err) end"):
+        for inside in (True, False):
+            block = '    if true then\n        ship := 1)\n        ' + nested + '\n'
+            call = '    print("🚢", ship.|)\n'
+            body = block + (call + '    end\n' if inside else '    end\n' + call)
+            template = ('hull := dict { speed : int }\nship := hull(speed = 5)\nfn run()\n' + body + 'end\n')
+            before, after = template.split("|")
+            for n in range(6):
+                suffix = "speed"[:n]
+                code = before + suffix + after
+                assert replace(code, revision)[0]["code"] == "BL1003"
+                revision += 1
+                at = choose(source_uri, code, before.count("\n"), '🚢", ship.' + suffix, True)
+                items = client.query("textDocument/completion", at)
+                assert ("speed" in {i["label"] for i in items}) != inside, (code, items)
+                for item in items:
+                    check_edit(code, item, before, after, item["label"])
 
     # A failed inner declaration must also hide an outer local, including its members.
     for line in ("ship := missing", "print(missing) ship := 1", "ship : int = missing",

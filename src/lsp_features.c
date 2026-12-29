@@ -1155,8 +1155,26 @@ static void completion(LanguageServer *server, const Program *program, const Sou
     if (!complete_import(&list, server, offset) &&
         !complete_call_argument(&list, server, program, module, offset)) {
         const Node *body = incomplete ? function_body(module, offset) : NULL;
-        if (after_member_dot(source, list.prefix.start)) {
-            complete_members(&list, program, module, body);
+        bool member = after_member_dot(source, list.prefix.start);
+        bool unresolved = false;
+        for (size_t i = 0; i < 2; ++i) {
+            if (!omitted[i].name.length) continue;
+            // A later, resolved declaration can shadow the omitted one.
+            bool hidden = false;
+            for (size_t j = program->references.count; j; --j) {
+                const SemanticReference *ref = &program->references.data[j - 1];
+                if (ref->span.start >= omitted[i].start && visible_local(ref, source, offset) &&
+                    text_equal(ref->name, omitted[i].name)) {
+                    hidden = true;
+                    break;
+                }
+            }
+            if (hidden) continue;
+            if (member) unresolved = true;
+            else if (!VECTOR_PUSH(&list.names, omitted[i].name)) out->failed = true;
+        }
+        if (member) {
+            if (!unresolved) complete_members(&list, program, module, body);
         } else {
             if (body) {
                 // Closures can be analyzed before the enclosing assignment.
@@ -1168,20 +1186,6 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                     if (visible_local(ref, source, offset) && ref->span.start > last) last = ref->span.start;
                 }
                 unresolved_locals(body, offset, last, &list, (Text){0});
-            }
-            for (size_t i = 0; i < 2; ++i) {
-                if (!omitted[i].name.length) continue;
-                // A later, resolved declaration can shadow the omitted one.
-                bool hidden = false;
-                for (size_t j = program->references.count; j; --j) {
-                    const SemanticReference *ref = &program->references.data[j - 1];
-                    if (ref->span.start >= omitted[i].start && visible_local(ref, source, offset) &&
-                        text_equal(ref->name, omitted[i].name)) {
-                        hidden = true;
-                        break;
-                    }
-                }
-                if (!hidden && !VECTOR_PUSH(&list.names, omitted[i].name)) out->failed = true;
             }
             for (size_t i = program->references.count; i; --i) {
                 const SemanticReference *ref = &program->references.data[i - 1];
@@ -2088,15 +2092,28 @@ static bool covers_cursor(const Program *program, const Source *source, Span nam
         }
         return false;
     }
-    // A syntax error can leave the function unparsed. Do not carry a
-    // skipped name past a possible block boundary in that case.
+    // Without a parsed function, cross only recognizable child blocks.
+    // Stop at a sibling branch or an end that might close our scope.
     Diagnostic diag = {0};
     Lexer lexer = {.source = source, .diag = &diag, .cursor = end};
+    size_t depth = 0;
+    TokenKind previous = TOK_EOF;
     for (;;) {
         Token token = lexer_next(&lexer);
         if (token.span.start >= offset || token.kind == TOK_EOF) return true;
-        if (token.kind == TOK_ERROR || token.kind == TOK_END || token.kind == TOK_ELSE ||
-            token.kind == TOK_CASE || token.kind == TOK_CATCH) return false;
+        TokenKind kind = token.kind;
+        if (kind == TOK_ERROR) return false;
+        if (kind == TOK_END) {
+            if (!depth) return false;
+            --depth;
+        } else if (kind == TOK_ELSE || kind == TOK_CASE || kind == TOK_CATCH) {
+            if (!depth) return false;
+        } else if ((kind == TOK_IF && previous != TOK_ELSE) || kind == TOK_FOR ||
+                   kind == TOK_SWITCH || kind == TOK_TRY || (kind == TOK_THEN && previous == TOK_DEFER) ||
+                   (kind == TOK_FN && (previous == TOK_DECLARE || previous == TOK_ASSIGN))) {
+            ++depth;
+        }
+        previous = kind;
     }
 }
 
@@ -2166,9 +2183,18 @@ static bool statement_span(const Source *source, size_t offset, size_t at, bool 
         Text identifier = token_text(source, name);
         // When recovery backed up a line, the cursor can still be
         // inside the initializer, where the outer name is in scope.
-        if (omitted && offset > at && starts_with(identifier, slice(source, word_at(source, offset))) &&
-            covers_cursor(program, source, name.span, end, offset)) {
-            *omitted = (OmittedLocal){slice(original, name.span), name.span.start};
+        if (omitted && offset > at) {
+            Span prefix = word_at(source, offset);
+            bool match;
+            if (after_member_dot(source, prefix.start)) {
+                Span receiver = word_at(source, prefix.start - 1);
+                match = !after_member_dot(source, receiver.start) && text_equal(identifier, slice(source, receiver));
+            } else {
+                match = starts_with(identifier, slice(source, prefix));
+            }
+            if (match && covers_cursor(program, source, name.span, end, offset)) {
+                *omitted = (OmittedLocal){slice(original, name.span), name.span.start};
+            }
         }
         lexer = (Lexer){.source = source, .diag = &diag, .cursor = end};
         TokenKind prior = TOK_EOF;
