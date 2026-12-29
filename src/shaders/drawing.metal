@@ -71,7 +71,7 @@ float4 mapped_color(VertexOutput input, texture2d<float> source, sampler filter,
                     sampler map_filter, constant float4* effect)
 {
     uint mode = uint(effect[0].x);
-    float2 dims = effect[1].xy, uv = input.uv;
+    float2 dims = effect[1].xy, uv = effect_uv(input.uv, input.bounds, mode);
     if (mode == 16) {
         float4 base = source.sample(filter, texture_coords(uv, input.bounds, dims), level(0));
         float2 coord = texture_coords(uv, effect[5], effect[1].zw);
@@ -161,11 +161,12 @@ fragment float4 draw_fragment(VertexOutput input [[stage_in]],
     } else if (effect[0].x == 1.0f || effect[0].x == 12.0f) {
         // Plain mappings and color adjustments can batch across textures.
         float2 dims = effect[1].xy;
+        float2 uv = effect_uv(input.uv, input.bounds, uint(effect[0].x));
         switch (input.source) {
-        case 0: sample_color = bounded_sample(texture0, sampler0, input.bounds, input.uv, dims); break;
-        case 1: sample_color = bounded_sample(texture1, sampler1, input.bounds, input.uv, dims); break;
-        case 2: sample_color = bounded_sample(texture2, sampler2, input.bounds, input.uv, dims); break;
-        default: sample_color = bounded_sample(texture3, sampler3, input.bounds, input.uv, dims); break;
+        case 0: sample_color = bounded_sample(texture0, sampler0, input.bounds, uv, dims); break;
+        case 1: sample_color = bounded_sample(texture1, sampler1, input.bounds, uv, dims); break;
+        case 2: sample_color = bounded_sample(texture2, sampler2, input.bounds, uv, dims); break;
+        default: sample_color = bounded_sample(texture3, sampler3, input.bounds, uv, dims); break;
         }
         if (effect[0].x == 12.0f) {
             sample_color = adjust_color(sample_color, effect[2], effect[3], effect[4].xyz);

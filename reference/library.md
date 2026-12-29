@@ -595,6 +595,13 @@ map or lightmap. The destination selects the texture filter. An active drawing t
 cannot also be a source. Source slices keep their own sampling boundaries.
 Repeating regions can sample an existing unrotated atlas placement. Mapping operations that require a dedicated source texture use one automatically.
 
+Nearest filtering selects the pixel inside the current frame before
+applying the sheet or atlas offset. Identical frames keep the same
+appearance as an animation advances. At an exact pixel boundary, Blit
+0.4 can pick a different neighbor than earlier builds, including in
+`draw.blit` and `blit.normal`. Fractional positions and scales still
+move the quad continuously. Linear filtering is unchanged.
+
 Blit packs small sprites and slices into shared textures called atlases.
 Both sampling modes share the same atlas placement. If a slice fits inside a region already in the atlas, Blit can use
 that region too. Each draw samples only the pixels you asked for.

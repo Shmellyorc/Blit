@@ -1174,8 +1174,8 @@ static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface,
         bounds[1] = (float)source.y;
         bounds[2] = (float)source.width;
         bounds[3] = (float)source.height;
-        float w = (float)((rotated ? source.height : source.width) * (crop.x > 0 ? crop.x : 1));
-        float h = (float)((rotated ? source.width : source.height) * (crop.y > 0 ? crop.y : 1));
+        float w = (float)(crop.x > 0 ? crop.x : 1);
+        float h = (float)(crop.y > 0 ? crop.y : 1);
         for (size_t i = 0; i < 4; ++i) {
             vertices[i].u = i == 1 || i == 2 ? w : 0;
             vertices[i].v = i >= 2 ? h : 0;
@@ -1552,6 +1552,14 @@ static const char *texture_input(Graphics *graphics, TextureSource source, Textu
     return NULL;
 }
 
+// Nearest bounds carry the negative texel stride instead of the far
+// corner. Keep the setting with each source, including mixed batches.
+static void nearest_bounds(TextureInput *input)
+{
+    input->uv[2] = (input->uv[0] - input->uv[2]) / (float)input->width;
+    input->uv[3] = (input->uv[1] - input->uv[3]) / (float)input->height;
+}
+
 static const char *effect_quad(Rect bounds, TexturePoint points[6])
 {
     if (!(bounds.width > 0 && bounds.height > 0 && bounds.width <= 1e9 && bounds.height <= 1e9)) {
@@ -1646,6 +1654,10 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
         effect[2][2] *= (float)density.x;
         effect[2][3] *= (float)density.y;
     }
+    if (!options->linear && options->mode != TEXTURE_REPEAT && options->mode != TEXTURE_MODE7) {
+        nearest_bounds(&texture);
+    }
+    if (displacement.texture && !options->map_linear) nearest_bounds(&displacement);
     memcpy(effect[5], displacement.uv, sizeof displacement.uv);
     if (options->mode == TEXTURE_NINEPATCH &&
         (effect[2][0] + effect[2][2] > effect[1][0] || effect[2][1] + effect[2][3] > effect[1][1])) {

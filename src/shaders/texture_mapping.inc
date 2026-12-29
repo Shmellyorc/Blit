@@ -14,8 +14,27 @@ float patch_coordinate(float position, float destination, float source, float fi
     return (first + (pixel - start) * (source - total) / middle) / source;
 }
 
+// Match sprite and effect ties in the frame's original orientation.
+// Each nearest input stores its negated texel stride in bounds.zw.
+float2 frame_texel(float2 uv, float2 size)
+{
+    return clamp(floor(uv * size), float2(0, 0), size - 1.0f);
+}
+
+// A covered edge of an effect quad can interpolate just outside [0, 1].
+// Bound the initial coordinates only. A later displacement or a mesh
+// may deliberately sample outside the frame.
+float2 effect_uv(float2 uv, float4 bounds, uint mode)
+{
+    return bounds.z < 0.0f && mode != 1u ? saturate(uv) : uv;
+}
+
 float2 texture_coords(float2 uv, float4 bounds, float2 size)
 {
+    if (bounds.z < 0.0f) {
+        float2 pixel = frame_texel(uv, size);
+        return bounds.xy - (pixel + 0.5f) * bounds.zw;
+    }
     float2 inset = 0.5f / size;
     return MIX(bounds.xy, bounds.zw, clamp(uv, inset, 1.0f - inset));
 }
@@ -42,10 +61,10 @@ float light_amount(float2 local_uv, float4 profile)
 // Resolve nearest ties before converting to the packed orientation.
 int2 sprite_texel(uint tag, float2 local_uv, float4 bounds)
 {
-    int2 pixel = int2(floor(local_uv));
-    int2 size = int2(bounds.zw);
-    if ((tag & 64u) != 0u) pixel = int2(size.x - 1 - pixel.y, pixel.x);
-    return int2(bounds.xy) + clamp(pixel, int2(0, 0), size - 1);
+    bool rotated = (tag & 64u) != 0u;
+    int2 pixel = int2(frame_texel(local_uv, rotated ? bounds.wz : bounds.zw));
+    if (rotated) pixel = int2(int(bounds.z) - 1 - pixel.y, pixel.x);
+    return int2(bounds.xy) + pixel;
 }
 
 float2 rotate_direction(float2 v, float2 axis)

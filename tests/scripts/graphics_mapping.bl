@@ -1,3 +1,4 @@
+import animation
 import runtime
 import blit
 import camera
@@ -416,4 +417,54 @@ fn check_displacement_edge()
     free(target)
 end
 check_displacement_edge()
+// The animation contains the same checkerboard twice, with bright
+// guard pixels. At 5.5x many samples land on exact texel boundaries.
+fn check_frame_sampling()
+    sheet := image.create(41, 22, #ff00ff)
+    for y in 16 then
+        for x in 18 then
+            ink := #ffffff
+            if (x + y) % 2 == 0 then ink = #000000 end
+            image.set_pixel(sheet, x + 1, y + 1, ink)
+            image.set_pixel(sheet, x + 22, y + 4, ink)
+        end
+    end
+    frames := animation.create(sheet)
+    animation.add(frames, "pair", [rect(1, 1, 18, 16), rect(22, 4, 18, 16)], fps = 2)
+    sprite := animation.instance(frames, automatic = false)
+    animation.play(sprite, "pair")
+    free(frames)
+    free(sheet)
+    white := image.create(3, 2, #ffffff)
+    surface := canvas.create(108, 96, canvas.resolution.FIXED, window.filter.NEAREST)
+    draw.target(surface)
+    area := rect(9, 8, 99, 88)
+    draw.clear(#00000000)
+    draw.blit(sprite, area)
+    original := canvas.to_image(surface)
+    for frame in 2 then
+        for pass in 4 then
+            draw.clear(#00000000)
+            if pass == 0 then blit.grade(sprite, area) end
+            if pass == 1 then blit.lightmap(sprite, white, area) end
+            if pass == 2 then blit.lightmap(white, sprite, area, map_linear = false) end
+            if pass == 3 then blit.displace(sprite, white, area, vec2.ZERO) end
+            pixels := canvas.to_image(surface)
+            for y in 8..96 then
+                for x in 9..108 then
+                    assert(image.get_pixel(pixels, x, y) == image.get_pixel(original, x, y))
+                end
+            end
+            free(pixels)
+        end
+        animation.update(sprite, 0.5)
+    end
+    draw.target(nil)
+    free(surface)
+    free(white)
+    free(original)
+    free(sprite)
+end
+check_frame_sampling()
+
 print("graphics_mapping verified")

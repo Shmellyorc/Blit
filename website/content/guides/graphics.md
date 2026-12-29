@@ -1422,6 +1422,11 @@ fn exit()
 end
 ```
 
+With nearest filtering, Blit chooses the pixel inside the current frame
+before applying its offset on the sheet. In 0.4 a sample exactly between
+two pixels may choose a different neighbor than before. Keep moving
+sprites at fractional positions. Rounding their positions is unnecessary.
+
 For your own artwork, load a matching normal image and use the same
 region, scale, origin and rotation for both draws. A negative scale
 reflects the normal along with the artwork. Red points right, green down

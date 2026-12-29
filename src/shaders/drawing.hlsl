@@ -118,7 +118,7 @@ float4 mapped_color(VertexOutput input)
 {
     uint mode = (uint)effect[0].x;
     float2 dims = effect[1].xy;
-    float2 uv = input.uv;
+    float2 uv = effect_uv(input.uv, input.bounds, mode);
     if (mode == 16) {
         float4 base = sample_page(input.source, texture_coords(uv, input.bounds, dims));
         float4 light = sample_page((uint)effect[6].x, texture_coords(uv, effect[5], effect[1].zw));
