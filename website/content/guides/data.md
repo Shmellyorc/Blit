@@ -249,7 +249,9 @@ end
 
 Each call replaces one file independently. Blit releases the temporary encoded bytes. Keep a named buffer and free it yourself if you need to retry. For a single game state, `binary.save` combines encoding and replacement.
 
-Allow enough free space for the full new file beside the old one. Blit closes the temporary file before replacing the destination and tries to remove it on failure. File permissions may change, and a Windows file lock can block replacement. This protects against ordinary write failures. It does not guarantee durability after a power loss.
+Allow enough free space for the full new file beside the old one. Blit protects the temporary content and tries to remove it on failure. New files get normal creation permissions. For an existing file, Blit preserves access restrictions or reports an error. Windows locks can prevent replacement.
+
+Choose a trusted directory and coordinate writers. Blit rejects a symbolic link or Windows reparse point at the destination. For hard links, only the requested name gets the new contents. Blit checks for changes before committing, but another writer could still change the name after that check. Replacement does not guarantee durability after a power loss.
 
 ### Read a byte range
 

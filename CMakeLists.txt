@@ -469,7 +469,7 @@ if(BLIT_STEAM_SDK)
     endif()
 endif()
 if(WIN32)
-    target_link_libraries(blit_runtime PRIVATE bcrypt shell32 user32 winmm ws2_32)
+    target_link_libraries(blit_runtime PRIVATE advapi32 bcrypt shell32 user32 winmm ws2_32)
 else()
     target_link_libraries(blit_runtime PUBLIC m)
 endif()
@@ -819,6 +819,8 @@ if(BUILD_TESTING)
         set_tests_properties(input.trace PROPERTIES TIMEOUT 35)
         add_test(NAME diagnostics COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics.py" $<TARGET_FILE:blit>)
+        add_test(NAME file.replace COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/file_replace.py" $<TARGET_FILE:blit>)
         add_test(NAME formatter COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/formatter.py" $<TARGET_FILE:blitfmt> $<TARGET_FILE:blit>
             "${CMAKE_CURRENT_SOURCE_DIR}")

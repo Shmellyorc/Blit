@@ -24,6 +24,7 @@ typedef struct {
 typedef struct {
     FileStream file;
     char *name;
+    struct FileAccess *access;
 } StagedFile;
 
 typedef struct {

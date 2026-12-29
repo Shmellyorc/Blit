@@ -1,3 +1,8 @@
+#ifdef __linux__
+#define _GNU_SOURCE
+#elif defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#endif
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
 #define _FILE_OFFSET_BITS 64
@@ -15,9 +20,16 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <aclapi.h>
+#include <fcntl.h>
 #include <io.h>
 #include <wchar.h>
 #else
+#ifdef __linux__
+#include <sys/xattr.h>
+#elif defined(__APPLE__)
+#include <sys/acl.h>
+#endif
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -514,6 +526,361 @@ int file_move(const char *from, const char *to)
 #endif
 }
 
+#ifdef _WIN32
+typedef struct {
+    PSECURITY_DESCRIPTOR descriptor;
+    PSID owner, group;
+    PACL dacl, label;
+    bool protected;
+} FilePolicy;
+
+struct FileAccess {
+    HANDLE original, output;
+    BY_HANDLE_FILE_INFORMATION before;
+    FILE_BASIC_INFO basic;
+    FilePolicy policy;
+    bool published;
+};
+
+static int stage_policy(HANDLE handle, FilePolicy *policy)
+{
+    DWORD code = GetSecurityInfo(handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                 DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, &policy->owner, &policy->group,
+                                 &policy->dacl, &policy->label, &policy->descriptor);
+    if (code != ERROR_SUCCESS) return windows_error(code);
+    SECURITY_DESCRIPTOR_CONTROL control;
+    DWORD revision;
+    if (!GetSecurityDescriptorControl(policy->descriptor, &control, &revision) ||
+        !(control & SE_DACL_PRESENT) || !policy->owner || !policy->group) return EACCES;
+    policy->protected = (control & SE_DACL_PROTECTED) != 0;
+    return 0;
+}
+
+static bool same_acl(PACL a, PACL b)
+{
+    if (!a || !b) return a == b;
+    if (a->AceCount != b->AceCount) return false;
+    for (DWORD i = 0; i < a->AceCount; ++i) {
+        void *left, *right;
+        if (!GetAce(a, i, &left) || !GetAce(b, i, &right)) return false;
+        WORD size = ((ACE_HEADER *)left)->AceSize;
+        if (size != ((ACE_HEADER *)right)->AceSize || memcmp(left, right, size)) return false;
+    }
+    return true;
+}
+
+static int stage_verify_policy(HANDLE handle, const FilePolicy *expected)
+{
+    FilePolicy actual = {0};
+    int failure = stage_policy(handle, &actual);
+    if (!failure && (!EqualSid(actual.owner, expected->owner) || !EqualSid(actual.group, expected->group) ||
+                     actual.protected != expected->protected || !same_acl(actual.dacl, expected->dacl) ||
+                     !same_acl(actual.label, expected->label))) failure = EACCES;
+    LocalFree(actual.descriptor);
+    return failure;
+}
+
+static int stage_original(const char *path, HANDLE *handle, BY_HANDLE_FILE_INFORMATION *info, FILE_BASIC_INFO *basic)
+{
+    wchar_t *wide = path_utf8_to_wide(path);
+    if (!wide) return io_error();
+    HANDLE file = CreateFileW(wide, READ_CONTROL | FILE_READ_ATTRIBUTES,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                              FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    DWORD code = GetLastError();
+    free(wide);
+    if (file == INVALID_HANDLE_VALUE) return code == ERROR_FILE_NOT_FOUND ? 0 : windows_error(code);
+    *handle = file;
+    if (GetFileType(file) != FILE_TYPE_DISK || !GetFileInformationByHandle(file, info) ||
+        !GetFileInformationByHandleEx(file, FileBasicInfo, basic, sizeof *basic) ||
+        (info->dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY |
+                                  FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_ENCRYPTED))) return EACCES;
+    return 0;
+}
+
+static int stage_inspect(struct FileAccess *access, const char *destination, char *parent)
+{
+    (void)parent;
+    // Alternate data streams do not identify independently replaceable files.
+    const char *name = destination[0] && destination[1] == ':' ? destination + 2 : destination;
+    if (strchr(name, ':')) return EINVAL;
+    int failure = stage_original(destination, &access->original, &access->before, &access->basic);
+    if (!failure && access->original) failure = stage_policy(access->original, &access->policy);
+    return failure;
+}
+
+static int stage_open(struct FileAccess *access, char *name, FILE **stream)
+{
+    wchar_t *wide = path_utf8_to_wide(name);
+    if (!wide) return io_error();
+    HANDLE output = CreateFileW(wide, GENERIC_READ | GENERIC_WRITE | DELETE | WRITE_DAC, 0, NULL,
+                                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD code = GetLastError();
+    free(wide);
+    if (output == INVALID_HANDLE_VALUE) return windows_error(code);
+    access->output = output;
+    // Remember normal creation permissions before making the empty file
+    // private. Keep an exclusive handle until after the rename.
+    if (!access->original) {
+        int failure = stage_policy(output, &access->policy);
+        if (failure) return failure;
+    }
+    ACL empty;
+    if (!InitializeAcl(&empty, sizeof empty, ACL_REVISION)) return EACCES;
+    code = SetSecurityInfo(output, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                           NULL, NULL, &empty, NULL);
+    if (code != ERROR_SUCCESS) return windows_error(code);
+    HANDLE copy;
+    HANDLE process = GetCurrentProcess();
+    if (!DuplicateHandle(process, output, process, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS)) return io_error();
+    int fd = _open_osfhandle((intptr_t)copy, _O_BINARY | _O_RDWR | _O_NOINHERIT);
+    if (fd < 0) {
+        CloseHandle(copy);
+        return io_error();
+    }
+    *stream = _fdopen(fd, "w+b");
+    if (!*stream) {
+        _close(fd);
+        return io_error();
+    }
+    return 0;
+}
+
+static int stage_recheck(struct FileAccess *access, const char *destination)
+{
+    HANDLE handle = NULL;
+    BY_HANDLE_FILE_INFORMATION info;
+    FILE_BASIC_INFO basic;
+    int failure = stage_original(destination, &handle, &info, &basic);
+    if (!failure && (!handle || info.dwVolumeSerialNumber != access->before.dwVolumeSerialNumber ||
+                     info.nFileIndexHigh != access->before.nFileIndexHigh ||
+                     info.nFileIndexLow != access->before.nFileIndexLow ||
+                     basic.ChangeTime.QuadPart != access->basic.ChangeTime.QuadPart ||
+                     basic.LastWriteTime.QuadPart != access->basic.LastWriteTime.QuadPart ||
+                     info.nFileSizeHigh != access->before.nFileSizeHigh ||
+                     info.nFileSizeLow != access->before.nFileSizeLow)) failure = EBUSY;
+    if (!failure) failure = stage_verify_policy(handle, &access->policy);
+    if (handle) CloseHandle(handle);
+    return failure;
+}
+
+static int stage_publish(StagedFile *staged, const char *destination, bool create)
+{
+    struct FileAccess *access = staged->access;
+    bool replace = !create && access->original;
+    int failure = file_close(&staged->file);
+    if (failure) return failure;
+    if (create && access->original) return EEXIST;
+    wchar_t *wide = path_utf8_to_wide(destination);
+    if (!wide) return io_error();
+    wchar_t *absolute = _wfullpath(NULL, wide, 0);
+    free(wide);
+    if (!absolute) return io_error();
+    size_t bytes = wcslen(absolute) * sizeof(wchar_t);
+    size_t size = sizeof(FILE_RENAME_INFO) + bytes;
+    FILE_RENAME_INFO *rename_info = calloc(1, size);
+    if (!rename_info) {
+        free(absolute);
+        return ENOMEM;
+    }
+    rename_info->ReplaceIfExists = replace;
+    rename_info->FileNameLength = (DWORD)bytes;
+    memcpy(rename_info->FileName, absolute, bytes);
+    free(absolute);
+    FilePolicy *policy = &access->policy;
+    DWORD control = policy->protected ? PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
+    DWORD code = SetSecurityInfo(access->output, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | control,
+                                 NULL, NULL, policy->dacl, NULL);
+    if (code != ERROR_SUCCESS) failure = windows_error(code);
+    if (!failure) failure = stage_verify_policy(access->output, policy);
+    if (!failure && replace) {
+        failure = stage_recheck(access, destination);
+        // Windows refuses a standard rename over an open target even
+        // when our own inspection handle shares delete access.
+        CloseHandle(access->original);
+        access->original = NULL;
+    }
+    if (!failure && !SetFileInformationByHandle(access->output, FileRenameInfo, rename_info, (DWORD)size)) {
+        failure = windows_error(GetLastError());
+    }
+    free(rename_info);
+    access->published = !failure;
+    return failure;
+}
+
+static void stage_release(struct FileAccess *access)
+{
+    if (access->output) {
+        if (!access->published) {
+            FILE_DISPOSITION_INFO remove_file = {TRUE};
+            SetFileInformationByHandle(access->output, FileDispositionInfo, &remove_file, sizeof remove_file);
+        }
+        CloseHandle(access->output);
+    }
+    if (access->original) CloseHandle(access->original);
+    LocalFree(access->policy.descriptor);
+}
+#else
+struct FileAccess {
+    int original;
+    struct stat before;
+    char *directory;
+};
+
+static int stage_inspect(struct FileAccess *access, const char *destination, char *parent)
+{
+    access->original = -1;
+    struct stat info;
+    if (stat(*parent ? parent : ".", &info)) return io_error();
+#ifndef __EMSCRIPTEN__
+    if ((info.st_mode & S_IWOTH) && !(info.st_mode & 01000)) return EACCES;
+#endif
+    if (lstat(destination, &info)) return errno == ENOENT ? 0 : io_error();
+    if (!S_ISREG(info.st_mode) || (info.st_mode & 07000)) return EACCES;
+    // Pin the inode, including on Linux files without read permission.
+#ifdef __linux__
+    int flags = O_PATH;
+#elif defined(__APPLE__)
+    int flags = O_EVTONLY;
+#else
+    int flags = O_RDONLY;
+#endif
+    access->original = open(destination, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    if (access->original < 0 || fstat(access->original, &access->before)) return io_error();
+    if (info.st_dev != access->before.st_dev || info.st_ino != access->before.st_ino ||
+        info.st_mode != access->before.st_mode) return EBUSY;
+    return 0;
+}
+
+static int stage_open(struct FileAccess *access, char *name, FILE **stream)
+{
+    // A private sibling directory keeps even an inherited default ACL private
+    // during the write. New files still get the usual umask and default ACL.
+    if (mkdir(name, 0700)) return io_error();
+    int failure = 0;
+    struct stat info;
+    if (lstat(name, &info)) failure = io_error();
+    else if (!S_ISDIR(info.st_mode) || info.st_uid != geteuid() || (info.st_mode & 0077)) failure = EACCES;
+    else if ((info.st_mode & 0700) != 0700 && chmod(name, 0700)) failure = io_error();
+#ifdef __APPLE__
+    // macOS inherited grants can bypass mode bits. Do not strip them
+    // from a new file or allow them to expose a partially written file.
+    if (!failure) {
+        acl_t acl = acl_get_file(name, ACL_TYPE_EXTENDED);
+        if (acl) {
+            acl_entry_t entry;
+            if (acl_get_entry(acl, ACL_FIRST_ENTRY, &entry) == 0) failure = EACCES;
+            acl_free(acl);
+        } else if (errno != ENOENT) failure = io_error();
+    }
+#endif
+    if (!failure && !(access->directory = strdup(name))) failure = ENOMEM;
+    if (!failure) {
+        strcat(name, "/data");
+        failure = host_open(name, FILE_MODE_WRITE_READ, true, stream);
+    }
+    if (failure) {
+        rmdir(access->directory ? access->directory : name);
+        free(access->directory);
+        access->directory = NULL;
+    }
+    return failure;
+}
+
+#ifdef __linux__
+// Copy the access ACL exactly, including masked named entries. Remove
+// inherited entries when the old file had only mode bits.
+static int stage_acl(const char *path, int fd)
+{
+    const char *key = "system.posix_acl_access";
+    ssize_t size = lgetxattr(path, key, NULL, 0);
+    if (size < 0) {
+        if (errno != ENODATA && errno != ENOTSUP) return io_error();
+        if (fremovexattr(fd, key) && errno != ENODATA && errno != ENOTSUP) return io_error();
+        return 0;
+    }
+    if (!size) return EACCES;
+    void *acl = malloc((size_t)size);
+    if (!acl) return ENOMEM;
+    int failure = 0;
+    if (lgetxattr(path, key, acl, (size_t)size) != size) failure = EBUSY;
+    else if (fsetxattr(fd, key, acl, (size_t)size, 0)) failure = io_error();
+    free(acl);
+    return failure;
+}
+#endif
+
+static int stage_permissions(StagedFile *staged, const char *destination)
+{
+    const struct stat *old = &staged->access->before;
+    int fd = fileno(staged->file.stream);
+    struct stat info;
+    if (fflush(staged->file.stream) || fstat(fd, &info)) return io_error();
+    if (info.st_uid != old->st_uid) return EACCES;
+    if (info.st_gid != old->st_gid && fchown(fd, (uid_t)-1, old->st_gid)) return io_error();
+    if (fchmod(fd, old->st_mode & 0777)) return io_error();
+#ifdef __linux__
+    int failure = stage_acl(destination, fd);
+    if (failure) return failure;
+    // A different mandatory access label could weaken access even with
+    // identical Unix permissions. Do not attempt to relabel the file.
+    char original[4096], replacement[4096];
+    ssize_t length = lgetxattr(destination, "security.selinux", original, sizeof original);
+    if (length < 0 && errno != ENODATA && errno != ENOTSUP) return io_error();
+    ssize_t changed = fgetxattr(fd, "security.selinux", replacement, sizeof replacement);
+    if (changed < 0 && errno != ENODATA && errno != ENOTSUP) return io_error();
+    if (length != changed || (length > 0 && memcmp(original, replacement, (size_t)length))) return EACCES;
+#elif defined(__APPLE__)
+    acl_t acl = acl_get_fd_np(staged->access->original, ACL_TYPE_EXTENDED);
+    if (!acl && errno != ENOENT) return io_error();
+    int failure = acl && acl_set_fd_np(fd, acl, ACL_TYPE_EXTENDED) ? io_error() : 0;
+    if (acl) acl_free(acl);
+    if (failure) return failure;
+#else
+    (void)destination;
+#endif
+    if (fstat(fd, &info)) return io_error();
+    return info.st_uid == old->st_uid && info.st_gid == old->st_gid && info.st_mode == old->st_mode ? 0 : EACCES;
+}
+
+static int stage_publish(StagedFile *staged, const char *destination, bool create)
+{
+    const struct stat *old = &staged->access->before;
+    bool replace = !create && staged->access->original >= 0;
+    int failure = replace ? stage_permissions(staged, destination) : 0;
+    int closed = file_close(&staged->file);
+    if (failure || closed) return failure ? failure : closed;
+    struct stat current;
+    if (replace) {
+        if (lstat(destination, &current)) return io_error();
+#ifdef __APPLE__
+        bool same_time = old->st_ctimespec.tv_nsec == current.st_ctimespec.tv_nsec;
+#else
+        bool same_time = old->st_ctim.tv_nsec == current.st_ctim.tv_nsec;
+#endif
+        if (current.st_dev != old->st_dev || current.st_ino != old->st_ino ||
+            current.st_mode != old->st_mode || current.st_uid != old->st_uid || current.st_gid != old->st_gid ||
+            current.st_ctime != old->st_ctime || current.st_size != old->st_size || !same_time) return EBUSY;
+        return file_move(staged->name, destination);
+    }
+#ifdef __EMSCRIPTEN__
+    // The browser's private virtual filesystem runs this call synchronously.
+    if (!lstat(destination, &current)) return EEXIST;
+    return errno == ENOENT ? file_move(staged->name, destination) : io_error();
+#else
+    // link never replaces a concurrently created name.
+    return link(staged->name, destination) == 0 ? 0 : io_error();
+#endif
+}
+
+static void stage_release(struct FileAccess *access)
+{
+    if (access->original >= 0) close(access->original);
+    if (access->directory) rmdir(access->directory);
+    free(access->directory);
+}
+#endif
+
 int file_stage(const char *destination, StagedFile *staged)
 {
     const char *separator = strrchr(destination, '/');
@@ -534,87 +901,67 @@ int file_stage(const char *destination, StagedFile *staged)
         prefix = 2;
     }
 #endif
-    if (prefix > SIZE_MAX - 64) {
+    if (prefix > SIZE_MAX - 80) {
         return ENAMETOOLONG;
     }
-    size_t capacity = prefix + 64;
+    size_t capacity = prefix + 80;
     char *temporary = malloc(capacity);
     if (!temporary) {
         return ENOMEM;
     }
     memcpy(temporary, destination, prefix);
-    int failure = EEXIST;
+    struct FileAccess *access = calloc(1, sizeof *access);
+    if (!access) {
+        free(temporary);
+        return ENOMEM;
+    }
+    temporary[prefix] = 0;
+    int failure = stage_inspect(access, destination, temporary);
     FILE *stream = NULL;
     static atomic_uint sequence;
-    for (unsigned attempt = 0; attempt < 100; ++attempt) {
-        unsigned number = atomic_fetch_add_explicit(&sequence, 1, memory_order_relaxed);
-        snprintf(temporary + prefix, capacity - prefix,
-                 ".blit-write-%lu-%u", process, number);
-        failure = host_open(temporary, FILE_MODE_WRITE_READ, true, &stream);
-        if (failure != EEXIST) {
-            break;
+    if (!failure) {
+        failure = EEXIST;
+        for (unsigned attempt = 0; attempt < 100 && failure == EEXIST; ++attempt) {
+            unsigned number = atomic_fetch_add_explicit(&sequence, 1, memory_order_relaxed);
+            snprintf(temporary + prefix, capacity - prefix, ".blit-write-%lu-%u", process, number);
+            if (strcmp(temporary, destination)) failure = stage_open(access, temporary, &stream);
         }
     }
     if (failure) {
+        stage_release(access);
+        free(access);
         free(temporary);
     } else {
-        *staged = (StagedFile){{.stream = stream, .mode = FILE_MODE_WRITE_READ}, temporary};
+        *staged = (StagedFile){{.stream = stream, .mode = FILE_MODE_WRITE_READ}, temporary, access};
     }
     return failure;
 }
 
 int file_commit(StagedFile *staged, const char *destination)
 {
-    int failure = file_close(&staged->file);
-    if (!failure) {
-        failure = file_move(staged->name, destination);
-    }
-    if (!failure) {
-        free(staged->name);
-        staged->name = NULL;
-    }
+    int failure = stage_publish(staged, destination, false);
+    if (!failure) file_discard(staged);
     return failure;
 }
 
 int file_commit_new(StagedFile *staged, const char *destination)
 {
-    int failure = file_close(&staged->file);
-    if (failure) {
-        return failure;
-    }
-#ifdef _WIN32
-    wchar_t *from = path_utf8_to_wide(staged->name);
-    wchar_t *to = from ? path_utf8_to_wide(destination) : NULL;
-    if (!to) {
-        failure = io_error();
-    } else if (!MoveFileExW(from, to, 0)) {
-        failure = windows_error(GetLastError());
-    }
-    free(to);
-    free(from);
-    if (!failure) {
-        free(staged->name);
-        staged->name = NULL;
-    }
-#else
-    if (link(staged->name, destination) != 0) {
-        return io_error();
-    }
-    if (unlink(staged->name) == 0) {
-        free(staged->name);
-        staged->name = NULL;
-    }
-#endif
+    int failure = stage_publish(staged, destination, true);
+    if (!failure) file_discard(staged);
     return failure;
 }
 
 void file_discard(StagedFile *staged)
 {
     file_close(&staged->file);
-    if (staged->name) {
-        file_remove(staged->name);
+    if (staged->access) {
+#ifndef _WIN32
+        unlink(staged->name);
+#endif
+        stage_release(staged->access);
+        free(staged->access);
         free(staged->name);
-        staged->name = NULL;
+        *staged = (StagedFile){0};
     }
 }
 

@@ -13,7 +13,6 @@
 #include <fcntl.h>
 #include <io.h>
 #else
-#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -31,28 +30,6 @@ static int usage(FILE *out, int status)
           "With one file, print the formatted source. Use - to read standard input.\n"
           "Use --check to report files that need formatting or --write to update them.\n", out);
     return status;
-}
-
-static int replace_source(const char *path, Text text)
-{
-    StagedFile staged = {0};
-    int failure = file_stage(path, &staged);
-#ifndef _WIN32
-    if (!failure) {
-        struct stat info;
-        if (stat(path, &info) || fchmod(fileno(staged.file.stream), info.st_mode & 0777)) {
-            failure = errno ? errno : EIO;
-        }
-    }
-#endif
-    if (!failure) {
-        failure = file_write(&staged.file, (const uint8_t *)text.data, text.length);
-    }
-    if (!failure) {
-        failure = file_commit(&staged, path);
-    }
-    file_discard(&staged);
-    return failure;
 }
 
 static bool format_file(const char *path, FormatMode mode)
@@ -96,7 +73,7 @@ static bool format_file(const char *path, FormatMode mode)
                 diagnostic_set(&diag, NULL, (Span){0}, "BL6001", "cannot write formatted source");
             }
         } else if (changed && mode == FORMAT_WRITE) {
-            failure = replace_source(canonical, formatted);
+            failure = file_replace_bytes(path, (const uint8_t *)formatted.data, formatted.length);
             if (failure) {
                 ok = false;
                 diagnostic_set(&diag, NULL, (Span){0}, "BL6001", "cannot update '%s': %s", name, strerror(failure));

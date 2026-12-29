@@ -3124,7 +3124,7 @@ Filesystem paths use `path.resolve` rules. Relative paths are rooted at the proj
 | `list(path)` | Returns an owned `array[string]` of names in UTF-8 byte order. |
 | `mkdir(path, parents = false)` | Creates a directory. Pass `parents = true` to create missing parents. An existing directory is accepted. |
 | `remove(path)` | Removes a file or empty directory. |
-| `copy(from, to)` | Copies a regular file via a sibling temporary file and replaces the destination after the copy succeeds. |
+| `copy(from, to)` | Stages a copy of a regular file in the destination directory and replaces the destination after the copy succeeds. |
 | `move(from, to)` | Renames through the host filesystem and replaces an existing file where the host supports that rename. |
 | `userdata(game_id)` | Creates and returns an absolute per-user data directory. IDs contain ASCII letters, digits, `_`, `-` and interior dots. |
 
@@ -3143,9 +3143,15 @@ Filesystem paths use `path.resolve` rules. Relative paths are rooted at the proj
 
 A failed direct write with `fs.write_text` or `fs.write_bytes` can leave an empty or partial file. Keep named bytes if you need to retry and check the file position before resuming a stream.
 
-Use `fs.replace_text` or `fs.replace_bytes` to keep the previous version on a write, close or replacement error. Like `binary.save`, both write a temporary file in the destination directory and close it before renaming it into place. Empty content creates a zero-length file. The directory must exist and allow creation and replacement. Budget space for the entire new file alongside the old one. Both calls return no value and raise a catchable runtime error on failure. Blit attempts to remove the temporary file on failure. A named byte array remains yours. Blit releases a freshly created temporary input after the call.
+Use `fs.replace_text` or `fs.replace_bytes` to keep the previous version on a write, close or replacement error. Like `binary.save`, both finish writing a private temporary file in the destination directory before publishing it. Empty content creates a zero-length file. The directory must exist and allow creation and replacement. Budget space for the entire new file alongside the old one. Both calls return no value and raise a catchable runtime error on failure. Blit attempts to remove the temporary file on failure. A named byte array remains yours. Blit releases a freshly created temporary input after the call.
 
-Replacement changes the directory entry. File permissions and other metadata can change. For example, with a Linux umask of `022`, a private `0600` file can become `0644`. Use a private directory for sensitive data. On Linux a final symbolic link is replaced, other hard links keep the old contents and existing readers can finish reading the old file. On Windows a handle that denies delete sharing can prevent replacement. Host filesystem rules apply. The calls do not force file data or the containing directory to stable storage. A crash can leave a temporary file, and a power loss can lose changes.
+Use a trusted directory where only trusted users can rename files or change access rules. These replacement rules also apply to `binary.save`, checked saves, `fs.copy` destinations and completed archives.
+
+- A new file receives normal creation permissions. If another writer creates that name first, the call fails.
+- Existing regular files retain their access restrictions. Linux preserves the owner, group, mode and POSIX access ACL. Windows verifies the owner, group, discretionary access list and integrity label. A lock, read-only attribute or inability to preserve access can prevent replacement. Linux rejects world-writable directories without the sticky bit.
+- Blit rejects a symbolic link or Windows reparse point at the destination. Replacing a hard link changes only the requested name. Other links and open readers of the old file retain the old contents.
+- Blit checks the original file identity and access metadata again before replacement. An external writer with directory access can still race the final check. Coordinate writers to the same name.
+- Replacement protects against ordinary write errors. It does not force the file and directory to stable storage. A crash can leave temporary data and a power loss can lose changes.
 
 On Linux, `userdata` uses `XDG_DATA_HOME` or `~/.local/share`. On macOS it uses `~/Library/Application Support`. On Windows it uses `LOCALAPPDATA`. File operations report errors through the normal Blit runtime error mechanism.
 
@@ -3253,7 +3259,7 @@ Call `free(buffer)` when finished. A bound method borrows its receiver.
 
 `binary.encode(value, compress = false)` returns an owned packed byte array.
 `binary.decode(bytes, plain_dicts = false)` reads that representation. `binary.save(path, value,
-compress = false)` writes it through a sibling temporary file and replaces the
+compress = false)` writes it through private staging in the destination directory and replaces the
 destination after a successful write. `binary.load(path, plain_dicts = false)`
 reads it. Free a
 loaded collection when its owner finishes with it. With `compress = true`, the
