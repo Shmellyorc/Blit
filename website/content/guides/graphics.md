@@ -1217,6 +1217,100 @@ fixed canvas and stretch the result over the scene. `SCREEN` brightens the
 scene without a backdrop copy. `ADD` uses the existing additive blend and
 can reach full brightness sooner.
 
+### Choose which colors feed the bloom
+
+Press Space to switch the glow source. The skyline stays dim in both
+modes. When the glow samples the original scene, the moon and windows
+shine. When it samples the darker copy, everything falls below the
+threshold. The moving light has its own glow in both modes.
+
+```blit
+import blit
+import canvas
+import draw
+import input
+import math
+import window
+
+window.create(480, 270, "Dusk patrol")
+world := canvas.create(480, 270, canvas.resolution.FIXED)
+dusk := canvas.create(480, 270, canvas.resolution.FIXED)
+spark := canvas.create(20, 20, canvas.resolution.FIXED)
+view := rect(0, 0, 480, 270)
+seconds := 0.0
+use_dusk := false
+
+draw.target(spark)
+draw.clear(#00000000)
+draw.circle(vec2(10, 10), 8, #28ffc4)
+draw.circle(vec2(10, 10), 4, #ffffff)
+draw.target(nil)
+
+draw.target(world)
+blit.gradient(view, #263676, #ff8268, finish = vec2(0, 0.7))
+for i in 36 then
+    draw.pixel(vec2((i * 137 + i * i * 5) % 480, (i * 71) % 85), #acc9fc)
+end
+draw.circle(vec2(348, 100), 34, #fff4a2)
+for i in 20 then
+    y := 115 + (i * 31) % 43
+    draw.rect(rect(i * 24, y, 24, 270 - y), #623f75)
+end
+for i in 10 then
+    roof := 129 + (i * 47) % 58
+    draw.rect(rect(i * 48, roof, 46, 270 - roof), #152655)
+    for j in 3 then
+        x := i * 48 + 8 + j * 12
+        draw.rect(rect(x, roof + 10, 6, 10), #ffcc74)
+        draw.rect(rect(x, roof + 28, 6, 10), #5766ac)
+    end
+end
+
+draw.target(dusk)
+blit.grade(world, view, brightness = 0.45, saturation = 0.6)
+draw.target(nil)
+
+fn update(dt : number)
+    seconds += dt
+    if input.key_pressed("Space") then use_dusk = not use_dusk end
+end
+
+fn draw()
+    draw.blit(dusk, view)
+    blit.blend(blit.blend_mode.SCREEN)
+    if use_dusk then
+        blit.glow(dusk, view, 16, threshold = 0.7)
+    else
+        blit.glow(world, view, 16, threshold = 0.7)
+    end
+
+    pulse := math.sin(seconds * 3)
+    orb := rect(180 + 50 * math.sin(seconds), 58 + 6 * pulse, 20, 20)
+    blit.glow(spark, orb, 8, intensity = 1.5 + pulse)
+    blit.blend(blit.blend_mode.ALPHA)
+    draw.blit(spark, orb)
+    draw.rect(rect(0, 224, 480, 46), #101835)
+    draw.text("Space changes the bloom source", vec2(16, 238), #ffffff)
+end
+
+fn exit()
+    free(spark)
+    free(dusk)
+    free(world)
+end
+```
+
+Each effect reads the source you pass in. Drawing a grade to the screen
+doesn't change the pixels in `world`. To feed the grade into another
+effect, draw it into `dusk` and switch targets before reading `dusk`.
+Sampling the active target raises an error.
+
+The skyline is still, so the example builds both versions once. For a
+moving scene, redraw the world and its graded copy in `draw()`. The
+small transparent canvas lets the moving light pulse independently.
+Restore alpha blending before drawing the sharp center and the HUD.
+Free all three canvases when the scene exits.
+
 ### Shift the hue
 
 Turn a red swatch green by rotating its hue by 120 degrees.
