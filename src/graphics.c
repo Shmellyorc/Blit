@@ -42,6 +42,7 @@ typedef struct ClipLayer {
     SDL_Rect coverage;
     ClipSpec spec;
     void *geometry;
+    struct ClipLayer *mask; // Nearest layer with pixels, including this one.
     struct ClipLayer *next;
 } ClipLayer;
 
@@ -88,6 +89,7 @@ struct Graphics {
     SDL_GPUCommandBuffer *commands;
     uint64_t first_command_draw;
     unsigned command_draw_limit;
+    bool even_effect_scissor;
     GpuDraw drawing;
     Atlas atlas;
     GpuVertex *vertices;
@@ -336,6 +338,7 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
         return false;
     }
     if (graphics->device && strcmp(SDL_GetGPUDeviceDriver(graphics->device), "direct3d12") == 0) {
+        graphics->even_effect_scissor = true;
         // SDL 3.4.22 can overrun the sampler heap when only part of a draw's table fits.
         graphics->command_draw_limit = D3D12_SAMPLER_HEAP_SIZE / GPU_DRAW_SAMPLERS;
     }
@@ -830,6 +833,11 @@ static SDL_Rect intersect_clip(SDL_Rect first, SDL_Rect second)
     return SDL_GetRectIntersection(&first, &second, &intersection) ? intersection : (SDL_Rect){0};
 }
 
+static GpuTexture *clip_texture(const RenderSurface *surface)
+{
+    return surface->clips && surface->clips->mask ? surface->clips->mask->texture : NULL;
+}
+
 static SDL_Rect drawing_clip(const Graphics *graphics, const RenderSurface *surface)
 {
     if (surface->scissor_enabled) {
@@ -875,8 +883,7 @@ static const char *flush_effect(Graphics *graphics, const float *effect, GpuText
     GpuTarget target = {.texture = surface->texture, .width = surface->width, .height = surface->height};
     // D3D12 software rasterization can drop odd-edge effect fragments
     // with a tight scissor. The mask still defines the precise coverage.
-    if (effect && surface->clips && !surface->scissor_enabled && graphics->device &&
-        strcmp(SDL_GetGPUDeviceDriver(graphics->device), "direct3d12") == 0) {
+    if (effect && surface->clips && !surface->scissor_enabled && graphics->even_effect_scissor) {
         int right = (scissor.x + scissor.w + 1) & ~1;
         int bottom = (scissor.y + scissor.h + 1) & ~1;
         scissor.x &= ~1;
@@ -893,7 +900,7 @@ static const char *flush_effect(Graphics *graphics, const float *effect, GpuText
         return NULL;
     }
     GpuComposition composition = {
-        .clip = mask ? mask : surface->clips ? surface->clips->texture : NULL,
+        .clip = mask ? mask : clip_texture(surface),
         .backdrop = surface->blend >= BLEND_REPLACE ? surface->backdrop : NULL,
         .width = surface->width, .height = surface->height, .blend = surface->blend, .effect = effect,
         .scissor = surface->scissor_enabled || surface->clips ? &scissor : NULL,
@@ -1928,7 +1935,8 @@ static const char *shadow_coverage(Graphics *graphics, RenderSurface *surface, c
     }
     if (!failure && full) failure = shadow_quad(graphics, target, &clip, NULL, full);
     // Intersect once, after accumulation, to retain low clip alpha values.
-    if (!failure && surface->clips) failure = shadow_quad(graphics, target, &clip, surface->clips->texture, 255);
+    GpuTexture *texture = clip_texture(surface);
+    if (!failure && texture) failure = shadow_quad(graphics, target, &clip, texture, 255);
     *mask = target->texture;
     return failure;
 }
@@ -2205,8 +2213,10 @@ static const char *make_clip_layer(Graphics *graphics, RenderSurface *surface, c
         return "out of memory allocating clip layer";
     }
     Rect coverage;
+    ClipLayer *prior = surface->clips ? surface->clips->mask : NULL;
     const char *failure = clip_rasterize(spec, surface->width, surface->height, origin, scale,
-                                        surface->clips ? surface->clips->pixels : NULL, &layer->pixels, &coverage);
+                                        prior ? prior->pixels : NULL, graphics->even_effect_scissor,
+                                        &layer->pixels, &coverage);
     if (!failure && retain_geometry && !save_clip_geometry(layer, spec)) {
         failure = "out of memory storing clip geometry";
     }
@@ -2215,6 +2225,8 @@ static const char *make_clip_layer(Graphics *graphics, RenderSurface *surface, c
         if (surface->clips) {
             layer->coverage = intersect_clip(layer->coverage, surface->clips->coverage);
         }
+    }
+    if (!failure && layer->pixels) {
         SDL_GPUTextureCreateInfo info = {
             .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)surface->width, .height = (Uint32)surface->height,
@@ -2230,6 +2242,7 @@ static const char *make_clip_layer(Graphics *graphics, RenderSurface *surface, c
         free_clips(layer);
         return failure;
     }
+    layer->mask = layer->pixels ? layer : prior;
     layer->next = surface->clips;
     surface->clips = layer;
     return NULL;

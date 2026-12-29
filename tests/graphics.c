@@ -184,6 +184,61 @@ done:
     return passed;
 }
 
+static bool rectangle_clips(Graphics **graphics)
+{
+    Canvas *target = NULL;
+    Image *raster = NULL;
+    bool passed = false;
+    char error[256];
+    RenderMetrics metrics = {0};
+    CHECK(canvas_create(graphics, 24, 16, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &target, error, sizeof error));
+    OK(graphics_set_target(*graphics, target));
+    OK(graphics_clear(*graphics, 0));
+    graphics_render_metrics(*graphics, &metrics);
+    ClipSpec outer = {.kind = CLIP_RECTANGLE, .bounds = {2, 2, 20, 12}};
+    ClipSpec inner = {.kind = CLIP_RECTANGLE, .bounds = {0, 4, 16, 12}};
+    ClipSpec hole = {.kind = CLIP_RECTANGLE, .bounds = {6, 6, 4, 4}, .subtract = true};
+    const Vec2 face[] = {{0, 0}, {64, 0}, {0, 64}};
+    OK(graphics_push_clip(*graphics, &outer));
+    OK(graphics_push_clip(*graphics, &inner));
+    CHECK(metrics.texture_uploads == 0);
+    OK(graphics_pop_clip(*graphics));
+    OK(graphics_push_clip(*graphics, &hole));
+    OK(graphics_push_clip(*graphics, &inner));
+    CHECK(metrics.texture_uploads == 1);
+    // A new mask must still include the hole through the intervening rectangle.
+    inner.bounds = (Rect){0, 0, 24, 16};
+    inner.feather = 1;
+    OK(graphics_push_clip(*graphics, &inner));
+    CHECK(metrics.texture_uploads == 2);
+    OK(graphics_triangles(*graphics, face, 3, UINT32_MAX));
+    OK(graphics_pop_clip(*graphics));
+    OK(graphics_pop_clip(*graphics));
+    OK(canvas_to_image(target, &raster));
+    CHECK(patch_pixel(raster, 1, 8, 0));
+    CHECK(patch_pixel(raster, 3, 8, UINT32_MAX));
+    CHECK(patch_pixel(raster, 8, 8, 0));
+    CHECK(patch_pixel(raster, 16, 8, 0));
+    image_destroy(raster);
+    raster = NULL;
+    OK(graphics_triangles(*graphics, face, 3, 0xff8800ff));
+    OK(graphics_pop_clip(*graphics));
+    OK(graphics_pop_clip(*graphics));
+    OK(canvas_to_image(target, &raster));
+    CHECK(patch_pixel(raster, 8, 8, 0));
+    CHECK(patch_pixel(raster, 16, 8, 0xff8800ff));
+    CHECK(patch_pixel(raster, 22, 8, 0));
+    passed = true;
+done:
+    graphics_render_metrics(*graphics, NULL);
+    image_destroy(raster);
+    if (target) {
+        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
+        canvas_destroy(target);
+    }
+    return passed;
+}
+
 static bool mixed_filter_sizes(Graphics **graphics)
 {
     Canvas *target = NULL;
@@ -929,6 +984,7 @@ int main(int argc, char **argv)
     CHECK(ninepatch_rendering(&graphics));
     CHECK(sprite_visibility(&graphics));
     CHECK(mixed_filter_sizes(&graphics));
+    CHECK(rectangle_clips(&graphics));
     status = 0;
 
 done:

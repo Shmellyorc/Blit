@@ -30,7 +30,8 @@ typedef struct {
     bool linear;
 } ClipSpec;
 
+// A null mask on success means the bounds alone clip the prior mask.
 const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 origin, Vec2 scale,
-                           const uint8_t *prior, uint8_t **rgba, Rect *coverage_bounds);
+                           const uint8_t *prior, bool even_scissor, uint8_t **rgba, Rect *coverage_bounds);
 
 #endif

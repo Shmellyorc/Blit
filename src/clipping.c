@@ -207,18 +207,12 @@ static void fill_outside(uint8_t *mask, const uint8_t *prior, size_t start, size
 }
 
 const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 origin, Vec2 scale,
-                           const uint8_t *prior, uint8_t **rgba, Rect *coverage_bounds)
+                           const uint8_t *prior, bool even_scissor, uint8_t **rgba, Rect *coverage_bounds)
 {
     ClipGeometry shape = {0};
     if (!image_dimensions(width, height) || !(spec->feather >= 0 && spec->feather <= 1024) ||
         !clip_extent(spec, &shape)) {
         return "invalid clip geometry, mask transform, or target dimensions";
-    }
-    size_t stride = (size_t)width * 4;
-    size_t bytes = stride * (size_t)height;
-    uint8_t *mask = malloc(bytes);
-    if (!mask) {
-        return "out of memory composing clip mask";
     }
     Rect extent = shape.extent;
     int left = pixel_boundary(origin.x + extent.x * scale.x, width);
@@ -231,6 +225,25 @@ const char *clip_rasterize(const ClipSpec *spec, int width, int height, Vec2 ori
     }
     *coverage_bounds = outside == 0 ? (Rect){left, top, right - left, bottom - top} :
                        (Rect){0, 0, width, height};
+    // An intersection with a hard rectangle only tightens the scissor.
+    // Check the extreme pixel centers in logical coordinates too, since
+    // fractional transforms can round differently on the way back.
+    if (spec->kind == CLIP_RECTANGLE && spec->feather == 0 && !spec->subtract &&
+        (!even_scissor || ((left | top | right | bottom) & 1) == 0)) {
+        Vec2 first = {(left + 0.5 - origin.x) / scale.x, (top + 0.5 - origin.y) / scale.y};
+        Vec2 last = {(right - 0.5 - origin.x) / scale.x, (bottom - 0.5 - origin.y) / scale.y};
+        if (left == right || top == bottom ||
+            (rectangle_distance(extent, first) <= 0 && rectangle_distance(extent, last) <= 0)) {
+            *rgba = NULL;
+            return NULL;
+        }
+    }
+    size_t stride = (size_t)width * 4;
+    size_t bytes = stride * (size_t)height;
+    uint8_t *mask = malloc(bytes);
+    if (!mask) {
+        return "out of memory composing clip mask";
+    }
     fill_outside(mask, prior, 0, (size_t)top * stride, outside);
     for (int y = top; y < bottom; ++y) {
         size_t row = (size_t)y * stride;
