@@ -5,6 +5,8 @@ struct ma_sound;
 void blit_audio_prepare(struct ma_sound *sound);
 static void blit_audio_advance(struct ma_sound *sound, unsigned int frames);
 
+static unsigned int blit_audio_drain(struct ma_sound *sound, float *output, unsigned int capacity, unsigned int channels);
+
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio_backend.h"
 
@@ -54,6 +56,7 @@ void blit_audio_prepare(ma_sound *sound)
     }
     if (ma_data_source_seek_to_pcm_frame(sound->pDataSource, frame) == MA_SUCCESS) {
         sound->processingCacheFramesRemaining = 0;
+        sound->blitTailConsumed = MA_FALSE;
         if (target != MA_SEEK_TARGET_NONE || wrap) {
             ma_resampler_reset(&sound->engineNode.resampler);
             ma_node_set_time(sound, frame);
@@ -73,6 +76,27 @@ static void blit_audio_advance(ma_sound *sound, unsigned int frames)
         frame = sound->blitLoopBegin + (frame - sound->blitLoopEnd) % (sound->blitLoopEnd - sound->blitLoopBegin);
     }
     ma_atomic_uint64_set(&sound->blitCursor, frame);
+}
+
+// The linear resampler retains one source frame. At EOF, interpolate to
+// silence through the normal mixer without advancing the source cursor.
+// A slow voice can use several callbacks to exhaust that single interval.
+static unsigned int blit_audio_drain(ma_sound *sound, float *output, unsigned int capacity, unsigned int channels)
+{
+    const float *input = sound->pProcessingCache;
+    ma_uint32 available = sound->blitTailConsumed ? 0 : 1;
+    ma_uint32 produced = capacity;
+    ma_silence_pcm_frames(sound->pProcessingCache, 1, ma_format_f32, channels);
+    ma_engine_node_process_pcm_frames__general(&sound->engineNode, &input, &available, &output, &produced);
+    if (available) sound->blitTailConsumed = MA_TRUE;
+
+    ma_uint64 needed = 0;
+    if (produced < capacity ||
+        ma_resampler_get_required_input_frame_count(&sound->engineNode.resampler, 1, &needed) != MA_SUCCESS ||
+        (sound->blitTailConsumed && needed)) {
+        ma_sound_set_at_end(sound, MA_TRUE);
+    }
+    return produced;
 }
 
 #undef STB_VORBIS_HEADER_ONLY

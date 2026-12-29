@@ -39,6 +39,61 @@ free(pack)
 assert(not fs.exists("tracks/music.wav"))
 
 audio.start(offline = true)
+// Linear interpolation holds one source frame. The last marker must reach
+// the mixer even when the application asks for single frames.
+fn check_tail(clip : sound, pitch : number, block : int)
+    v := audio.play(clip, pitch = pitch)
+    audio.seek(v, 512 / 48000)
+    index := 0
+    for index < 6 then
+        data := audio.render(block)
+        for i in block then
+            gain := 0
+            if index == 1 / pitch then
+                gain = 1
+            else if pitch == 0.5 and (index == 1 or index == 3) then
+                gain = 0.5
+            end
+            sample(data, i, gain * 0.5, gain * -0.25)
+            index += 1
+        end
+        free(data)
+        if index < 2 / pitch then
+            near(audio.cursor(v) * 48000, 513, "draining")
+        else
+            assert(not audio.is_alive(v))
+        end
+    end
+end
+
+fn check_end(clip : sound)
+    for pitch in [1, 0.5] then
+        for block in [1, 2, 3, 6] then
+            check_tail(clip, pitch, block)
+        end
+    end
+    v := audio.play(clip, pitch = 0.5)
+    audio.seek(v, 512 / 48000)
+    first := audio.render(3)
+    sample(first, 2, 0.5, -0.25)
+    free(first)
+    audio.pause(v)
+    audio.seek(v, 512 / 48000)
+    audio.resume(v)
+    last := audio.render(4)
+    sample(last, 0, 0, 0)
+    sample(last, 2, 0.5, -0.25)
+    sample(last, 3, 0.25, -0.125)
+    free(last)
+    assert(not audio.is_alive(v))
+end
+tail := audio.load("tail.wav")
+check_end(tail)
+free(tail)
+tail = audio.stream("tail.wav")
+check_end(tail)
+free(tail)
+
 fn check_cursor(clip : sound)
     probe := audio.play(clip)
     tiny := audio.render(54)
@@ -170,6 +225,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="blit-stream-") as temporary:
         root = Path(temporary)
         write_bands(root / "bands.wav")
+        with wave.open(str(root / "tail.wav"), "wb") as fixture:
+            fixture.setparams((2, 2, 48000, 513, "NONE", "not compressed"))
+            fixture.writeframes(bytes(512 * 4) + struct.pack("<hh", 16384, -8192))
         (root / "invalid.wav").write_bytes(b"this file has no audio")
         program = root / "stream.bl"
         program.write_text(PROGRAM)

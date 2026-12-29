@@ -49,6 +49,7 @@ endfunction()
 patch_sound("    ma_uint32 processingCacheCap;" [=[    ma_uint32 processingCacheCap;
     ma_atomic_uint64 blitCursor;
     ma_atomic_uint32 blitLooping;
+    ma_bool32 blitTailConsumed;
     ma_uint64 blitLoopBegin, blitLoopEnd;]=])
 patch_sound("    ma_sound* pSound = (ma_sound*)pNode;" [=[    ma_sound* pSound = (ma_sound*)pNode;
     ma_uint32 consumed = 0;]=])
@@ -66,6 +67,12 @@ patch_sound([=[    seekTarget = ma_atomic_load_64(&pSound->seekTarget);
 patch_sound("                pSound->processingCacheFramesRemaining -= frameCountIn;"
     [=[                pSound->processingCacheFramesRemaining -= frameCountIn;
                 consumed += frameCountIn;]=])
+patch_sound("                    ma_sound_set_at_end(pSound, MA_TRUE);" [=[                    if (pSound->blitLoopEnd != 0 && !ma_sound_is_looping(pSound)) {
+                        pRunningFramesOut = ma_offset_pcm_frames_ptr_f32(ppFramesOut[0], totalFramesRead, ma_node_get_output_channels(pNode, 0));
+                        totalFramesRead += blit_audio_drain(pSound, pRunningFramesOut, framesRemaining, dataSourceChannels);
+                    } else {
+                        ma_sound_set_at_end(pSound, MA_TRUE);
+                    }]=])
 patch_sound("    *pFrameCountOut = totalFramesRead;" [=[    *pFrameCountOut = totalFramesRead;
     if (pSound->blitLoopEnd != 0 && consumed != 0) {
         blit_audio_advance(pSound, consumed);
