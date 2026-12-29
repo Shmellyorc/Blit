@@ -693,6 +693,13 @@ the distance above the surface in logical units. It defaults to half the
 radius and must be positive and at most 1,000,000. The footprint on
 the layer still uses the specified radius.
 
+For projected sunlight, draw the sun on a separate transparent canvas,
+then use `ERASE` to cut out the shadows with `blit.quad`. Screen the result
+over ambient light and lamps. A sprite outside the view can still cast a
+shadow into it. For a reusable soft silhouette, average several projections
+with fixed feet and different top corners. Use a fractional clip with
+`REPLACE` so transparent samples also contribute to the average.
+
 The normal canvas stores surface directions in world space. Each RGB
 channel encodes one component, with 128 neutral. Red points right,
 green down and blue toward the viewer. Use `#8080ff` for a flat surface.

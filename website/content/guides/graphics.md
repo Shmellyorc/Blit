@@ -1248,6 +1248,174 @@ grove, reuse a four-point array and change the corners for each tree.
 Free it when the scene exits. Restore the blend mode on each canvas
 before switching targets, since canvases remember their own settings.
 
+### Soften the crowns of tree shadows
+
+In this orchard, the contact shadow under a trunk stays narrow while
+the leaves cast a softer shadow farther away. All the trees share one
+silhouette. Prepare it once and reuse it as the sun moves.
+
+The example makes a small canvas with room on both sides of the tree.
+Each pass slides the top edge one pixel farther right while keeping
+the roots fixed. The first pass fills the result. The second replaces
+half of it, the third replaces a third, and so on. A white mask with
+a changing opacity gives each pass its share. Use `REPLACE` for this
+step so the transparent parts of each pass count toward the average.
+Ordinary alpha blending would leave the earlier leaves behind.
+
+```blit
+import blit
+import canvas
+import draw
+import image
+import math
+import window
+
+fn bake_shadow(art : canvas, spread : int) -> canvas
+    size := canvas.size(art)
+    w := convert(size.x, int) + 2 * spread
+    h := convert(size.y, int)
+    layer := canvas.create(w, h, canvas.resolution.FIXED, window.filter.LINEAR)
+    shade := canvas.create(w, h, canvas.resolution.FIXED, window.filter.NEAREST)
+    white := image.create(1, 1, #ffffff)
+    foot := vec2(spread, h)
+    draw.target(shade)
+    blit.blend(blit.blend_mode.REPLACE)
+    for i in 2 * spread + 1 then
+        top := vec2(i, 0)
+        draw.target(layer)
+        draw.clear(#00000000)
+        blit.quad(art, [top, top + vec2(size.x, 0), foot + vec2(size.x, 0), foot], #000000)
+
+        draw.target(shade)
+        blit.push_mask(white, vec2.ZERO, scale = vec2(w, h), opacity = 1.0 / (i + 1))
+        draw.blit(layer, vec2.ZERO)
+        blit.pop_clip()
+    end
+    blit.blend(blit.blend_mode.ALPHA)
+    draw.target(nil)
+    free(white)
+    free(layer)
+    return shade
+end
+
+window.create(960, 540, "Orange grove", 320, 180)
+tree := canvas.create(48, 60, canvas.resolution.FIXED)
+ground := canvas.create(320, 180, canvas.resolution.FIXED)
+sun := canvas.create(320, 180, canvas.resolution.FIXED, window.filter.LINEAR)
+lights := canvas.create(320, 180, canvas.resolution.FIXED)
+spread := 7
+seconds := 0.0
+corners := [vec2.ZERO, vec2.ZERO, vec2.ZERO, vec2.ZERO]
+
+draw.target(tree)
+draw.clear(#00000000)
+draw.rect(rect(21, 35, 6, 25), #713747)
+draw.rect(rect(22, 35, 2, 25), #bc6342)
+draw.circle(vec2(24, 24), 23, #154740)
+draw.circle(vec2(22, 20), 20, #22714c)
+draw.circle(vec2(17, 15), 12, #53a74e)
+for i in 7 then
+    fruit := vec2(24 + 15 * math.cos(137 * i), 23 + 13 * math.sin(137 * i))
+    draw.circle(fruit + vec2(1, 2), 3, #13463a)
+    draw.line(fruit, fruit + vec2(4, -5), #a9dc58, 2)
+    draw.circle(fruit, 3, #ff8328)
+    draw.pixel(fruit - vec2(1, 1), #ffed97)
+end
+shade := bake_shadow(tree, spread)
+width := vec2(canvas.size(shade).x, 0)
+
+draw.target(ground)
+draw.clear(#679747)
+for i in 280 then
+    draw.rect(rect((i * 73) % 320, (i * i + 31 * i) % 179, 3, 1), #a5c959)
+end
+draw.rect(rect(0, 54, 320, 110), #604f39)
+draw.rect(rect(0, 56, 320, 106), #b87f59)
+for y in 6 then
+    for x in 13 then
+        draw.rounded_rect(rect(26 * x - 13 * (y % 2), 58 + 17 * y, 25, 16), #ffe3a3, 2)
+    end
+end
+draw.target(nil)
+
+fn update(dt : number)
+    seconds += dt
+end
+
+fn draw()
+    direction := 270 + 50 * math.sin(18 * seconds)
+    reach := 60 / math.tan(34)
+    shift := vec2(-math.cos(direction), -math.sin(direction)) * reach
+
+    draw.target(sun)
+    draw.clear(#00000000)
+    blit.sun(direction, 34, #ffdc91, intensity = 1.7)
+    blit.blend(blit.blend_mode.ERASE)
+    for x in -1..5 then
+        left := vec2(14 + x * 81 - spread, 68)
+        corners[0] = left + shift
+        corners[1] = left + width + shift
+        corners[2] = left + width
+        corners[3] = left
+        blit.quad(shade, corners)
+    end
+    blit.blend(blit.blend_mode.ALPHA)
+
+    draw.target(lights)
+    draw.clear(#534879)
+    blit.blend(blit.blend_mode.SCREEN)
+    draw.blit(sun, vec2.ZERO)
+    blit.blend(blit.blend_mode.ALPHA)
+
+    draw.target(nil)
+    blit.lightmap(ground, lights, rect(0, 0, 320, 180))
+    for x in 4 then
+        draw.blit(tree, vec2(14 + x * 81, 8))
+    end
+end
+
+fn exit()
+    free(corners)
+    free(lights)
+    free(sun)
+    free(ground)
+    free(shade)
+    free(tree)
+end
+```
+
+Try `spread = 0` for a hard edge, then `spread = 4` or `7`. The value
+is the sideways travel of the top edge in pixels on either side of
+center. Use a nonnegative integer. A spread of seven takes 15 passes
+at startup. Large spreads cost more and can show rounding bands.
+The helper borrows the artwork, returns a canvas you own and leaves
+the window selected. Rebuild the shadow when the silhouette or spread
+changes. Changing the sun direction only moves the projected corners.
+
+Subtract the padding from the left corner and use the full padded width
+for the right corner. Choose linear filtering on the sun canvas to
+smooth the moving edges. Four trees are visible, but two more beyond
+the left and right edges can still shade the path. Cull a tree only
+when both it and its projected shadow miss the view.
+
+**When shadows overlap.** Erasing separate soft silhouettes can make
+the overlap too dark. For a fixed row of connected branches, draw the
+whole row to one transparent canvas and prepare its shadow together.
+For moving objects that often overlap, average complete views instead.
+
+1. For each offset, clear a spare light canvas to **opaque black**.
+   Draw the sun, then draw all the silhouettes in black with normal
+   alpha blending. Use the same offset for each tree of the same height.
+2. Draw the whole spare canvas onto an average canvas with ordinary
+   alpha blending. Start at full opacity and use half, a third, a
+   quarter and so on. Keep the order fixed to avoid rounding flicker.
+3. Screen the average over ambient light and lamps once. Black leaves
+   those lights untouched.
+
+The live version draws the scene's shadows several times per frame.
+Start with a few offsets. For a nearby point light, use the built-in
+`shadow_radius` and `shadow_samples` on `blit.light` instead.
+
 ### Light a transparent layer
 
 A lightmap describes how much red, green and blue light reaches each part
