@@ -111,4 +111,28 @@ fn check_flag_reveal()
     free(face)
 end
 check_flag_reveal()
+
+fn check_glyph_alignment()
+    paper := canvas.create(64, 32, canvas.resolution.FIXED)
+    draw.target(paper)
+    // The same mask must cover the same pixels even at a half-pixel tie.
+    for offset in [vec2(0.5, 0), vec2(0, 0.5), vec2(0.5, 0.5), vec2(0.484375, 0.515625)] then
+        draw.clear(#00000000)
+        draw.text("d", vec2(3, 3) + offset, #ffaabb, size = 12, outline = 1, shadow = vec2(1, 2))
+        expected := vec2(35, 3)
+        if offset.x >= 0.5 then expected.x += 1 end
+        if offset.y >= 0.5 then expected.y += 1 end
+        draw.text("d", expected, #ffaabb, size = 12, outline = 1, shadow = vec2(1, 2))
+        picture := canvas.to_image(paper)
+        for y in 24 then
+            for x in 28 then
+                assert(image.get_pixel(picture, x, y) == image.get_pixel(picture, x + 32, y))
+            end
+        end
+        free(picture)
+    end
+    draw.target(nil)
+    free(paper)
+end
+check_glyph_alignment()
 print("graphics_text verified")

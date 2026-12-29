@@ -1015,6 +1015,19 @@ static const char *sprite_points(const Graphics *graphics, const RenderSurface *
             points[i] = raster_point(graphics, surface, point);
         }
     }
+    // At 1:1 a half-pixel origin puts every nearest sample on a texel
+    // boundary. Round the origin once so atlas placement cannot split
+    // a column or row. Leave cropped, rotated and scaled masks alone.
+    if (options->glyph && !options->linear && !options->has_region &&
+        points[0].y == points[1].y && points[0].x == points[3].x &&
+        points[1].x - points[0].x == dimensions.x && points[3].y - points[0].y == dimensions.y) {
+        double x = floor(points[0].x + 0.5);
+        double y = floor(points[0].y + 0.5);
+        points[0] = (Vec2){x, y};
+        points[1] = (Vec2){x + dimensions.x, y};
+        points[2] = (Vec2){x + dimensions.x, y + dimensions.y};
+        points[3] = (Vec2){x, y + dimensions.y};
+    }
     SDL_Rect clip = drawing_clip(graphics, surface);
     unsigned outside = clip_edges(clip, points[0]);
     for (size_t i = 1; i < 4 && outside; ++i) {
