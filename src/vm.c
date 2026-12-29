@@ -8993,10 +8993,12 @@ static bool native_pathfinding_search(Vm *vm, const Frame *frame, NativeId opera
     Vec2 start = args[1].value.as.vec2;
     bool collect = operation != NATIVE_PATHFINDING_COST;
     bool replace = operation == NATIVE_PATHFINDING_FIND_INTO;
+    const Slot *size = &args[natives[operation].parameter_count - 1];
+    double radius = size->bound ? size->value.as.decimal : 0;
     GridPath path;
     const char *failure = operation == NATIVE_PATHFINDING_REACHABLE ?
-        path_grid_reachable(grid, start, args[2].value.as.decimal, &path) :
-        path_grid_find(grid, start, args[2].value.as.vec2, collect, &path);
+        path_grid_reachable(grid, start, args[2].value.as.decimal, radius, &path) :
+        path_grid_find(grid, start, args[2].value.as.vec2, radius, collect, &path);
     if (failure) {
         return pathfinding_failure(vm, frame, operation, failure);
     }
@@ -9007,7 +9009,7 @@ static bool native_pathfinding_search(Vm *vm, const Frame *frame, NativeId opera
     if (operation == NATIVE_PATHFINDING_FIND || replace) {
         const Slot *smooth = &args[replace ? 4 : 3];
         if (smooth->bound && smooth->value.as.boolean) {
-            path_grid_smooth(grid, &path);
+            path_grid_smooth(grid, &path, radius);
         }
     }
     Span span = active_span(frame);
@@ -9070,7 +9072,8 @@ static bool native_pathfinding(Vm *vm, const Frame *frame, NativeId operation, c
         }
         case NATIVE_PATHFINDING_NEXT_STEP: {
             uint32_t next;
-            failure = path_grid_next_step(grid, cell, args[2].value.as.vec2, &next);
+            double radius = args[3].bound ? args[3].value.as.decimal : 0;
+            failure = path_grid_next_step(grid, cell, args[2].value.as.vec2, radius, &next);
             if (!failure) {
                 if (next == UINT32_MAX) {
                     *result = (Value){.kind = VALUE_NIL};

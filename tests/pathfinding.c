@@ -67,7 +67,7 @@ static void check_routes(PathGrid *grid, unsigned mask, const double weights[CEL
         for (unsigned source = 0; source < CELLS; ++source) {
             Vec2 a = {source % WIDTH, source / WIDTH}, b = {target % WIDTH, target / WIDTH};
             uint32_t next;
-            CHECK(path_grid_next_step(grid, a, b, &next) == NULL);
+            CHECK(path_grid_next_step(grid, a, b, 0, &next) == NULL);
             if (!isfinite(expected[source][target])) {
                 CHECK(next == UINT32_MAX);
                 continue;
@@ -81,7 +81,7 @@ static void check_routes(PathGrid *grid, unsigned mask, const double weights[CEL
         for (unsigned target = 0; target < CELLS; ++target) {
             GridPath path;
             Vec2 a = {source % WIDTH, source / WIDTH}, b = {target % WIDTH, target / WIDTH};
-            CHECK(path_grid_find(grid, a, b, true, &path) == NULL);
+            CHECK(path_grid_find(grid, a, b, 0, true, &path) == NULL);
             CHECK(path.found == isfinite(expected[source][target]));
             if (!path.found) {
                 CHECK(!path.count);
@@ -95,7 +95,7 @@ static void check_routes(PathGrid *grid, unsigned mask, const double weights[CEL
             }
             CHECK(fabs(travel - expected[source][target]) <= 1e-10);
             CHECK(fabs(path.cost - travel) <= 1e-10);
-            path_grid_smooth(grid, &path);
+            path_grid_smooth(grid, &path, 0);
             CHECK(path.cells[0] == source && path.cells[path.count - 1] == target);
             double smoothed = 0;
             for (size_t i = 1; i < path.count; ++i) {
@@ -117,7 +117,7 @@ static void check_routes(PathGrid *grid, unsigned mask, const double weights[CEL
         Vec2 start = {source % WIDTH, source / WIDTH};
         double budget = 0.019 + 0.23 * (double)(mask % 31);
         GridPath reachable;
-        CHECK(path_grid_reachable(grid, start, budget, &reachable) == NULL);
+        CHECK(path_grid_reachable(grid, start, budget, 0, &reachable) == NULL);
         unsigned seen = 0;
         double minimum = 0;
         for (size_t i = 0; i < reachable.count; ++i) {
@@ -159,7 +159,7 @@ static void check_repeated_neighbors(void)
     for (unsigned i = 0; i < 3; ++i) {
         // Equal-cost arrivals must not reopen settled cells or repeat them in a flood.
         GridPath visit;
-        CHECK(!path_grid_reachable(grid, start, 4, &visit));
+        CHECK(!path_grid_reachable(grid, start, 4, 0, &visit));
         CHECK(visit.count == 9);
         unsigned seen = 0;
         for (size_t j = 0; j < visit.count; ++j) {
@@ -168,10 +168,10 @@ static void check_repeated_neighbors(void)
         }
         CHECK(seen == 0x1ff);
         uint32_t step;
-        CHECK(!path_grid_next_step(grid, start, goal, &step));
+        CHECK(!path_grid_next_step(grid, start, goal, 0, &step));
         CHECK(step == 1 || step == 3);
         GridPath path;
-        CHECK(!path_grid_find(grid, start, goal, true, &path));
+        CHECK(!path_grid_find(grid, start, goal, 0, true, &path));
         CHECK(path.found && path.count == 5 && path.cost == 4);
     }
     path_grid_destroy(grid);
@@ -223,22 +223,66 @@ static void check_clearance(void)
     path_grid_destroy(grid);
 }
 
+static void check_disc_routes(void)
+{
+    PathGrid *grid;
+    CHECK(!path_grid_create(12, 12, true, PATH_CORNERS_ALLOW, &grid));
+    Vec2 a = {3, 3}, b = {4, 4}, wall = {5, 2};
+    CHECK(!path_grid_block(grid, wall, true));
+    GridPath path;
+    uint32_t next;
+    CHECK(path_grid_find(grid, a, b, NAN, true, &path));
+    CHECK(path_grid_reachable(grid, a, 1, INFINITY, &path));
+    CHECK(path_grid_next_step(grid, a, b, -1, &next));
+    CHECK(!path_grid_find(grid, a, b, 1e200, true, &path) && !path.found);
+
+    // Both centers fit the larger disc. Only the middle of the step clips
+    // the corner, so neither point checks nor expanding side cells suffices.
+    for (unsigned i = 0; i < 4; ++i) {
+        double radius = i % 2 ? 1.45 : 1.4;
+        CHECK(!path_grid_next_step(grid, a, b, radius, &next));
+        CHECK(next == (i % 2 ? 51 : 52));
+    }
+    CHECK(!path_grid_find(grid, a, b, 1.45, true, &path));
+    path_grid_smooth(grid, &path, 1.45);
+    CHECK(path.found && path.count == 3 && path.cost == 2 && path.cells[1] == 51);
+    CHECK(!path_grid_block(grid, wall, false));
+    CHECK(!path_grid_block(grid, (Vec2){5, 3}, true));
+    CHECK(!path_grid_next_step(grid, a, b, 0.6, &next) && next == 52);
+
+    // Compressing many straight steps must preserve clearance even when
+    // a corner comes within a few rounding units of the disc.
+    CHECK(!path_grid_block(grid, (Vec2){5, 3}, false));
+    CHECK(!path_grid_block(grid, (Vec2){10, 7}, true));
+    a = (Vec2){1, 1};
+    b = (Vec2){10, 10};
+    double radius = 1.414213562373085;
+    CHECK(!path_grid_find(grid, a, b, radius, true, &path));
+    path_grid_smooth(grid, &path, radius);
+    CHECK(path.found && path.count == 2);
+    bool clear;
+    CHECK(!path_grid_line_clear(grid, a, b, radius, &clear) && clear);
+    CHECK(!path_grid_line_clear(grid, b, a, sqrt(2), &clear) && !clear);
+    CHECK(!path_grid_line_clear(grid, (Vec2){9, 6}, (Vec2){9, 8}, 0.499999999999998, &clear) && clear);
+    path_grid_destroy(grid);
+}
+
 static void check_large_grid(void)
 {
     PathGrid *grid;
     CHECK(path_grid_create(512, 512, true, PATH_CORNERS_STRICT, &grid) == NULL);
     GridPath path;
     Vec2 start = {0, 0}, goal = {511, 511};
-    CHECK(path_grid_find(grid, start, goal, true, &path) == NULL);
+    CHECK(path_grid_find(grid, start, goal, 0, true, &path) == NULL);
     CHECK(path.count == 512 && path.cells[0] == 0 && path.cells[path.count - 1] == 512 * 512 - 1);
     CHECK(fabs(path.cost - 511 * sqrt(2)) < 1e-9);
     CHECK(path_grid_block(grid, (Vec2){240, 240}, true) == NULL);
-    CHECK(path_grid_find(grid, start, goal, false, &path) == NULL);
+    CHECK(path_grid_find(grid, start, goal, 0, false, &path) == NULL);
     CHECK(path.found && !path.count);
     CHECK(fabs(path.cost - (509 * sqrt(2) + 4)) < 1e-9);
     CHECK(path_grid_set_weight(grid, (Vec2){10, 10}, 0.000001) == NULL);
     CHECK(path_grid_set_weight(grid, (Vec2){10, 10}, 1) == NULL);
-    CHECK(path_grid_find(grid, start, goal, true, &path) == NULL);
+    CHECK(path_grid_find(grid, start, goal, 0, true, &path) == NULL);
     CHECK(fabs(path.cost - (509 * sqrt(2) + 4)) < 1e-9);
     path_grid_destroy(grid);
 }
@@ -252,6 +296,7 @@ int main(void)
     check_repeated_neighbors();
     check_large_grid();
     check_clearance();
+    check_disc_routes();
     printf("A* matched the all-pairs oracle for %u weighted route queries\n", 4u * (1u << CELLS) * CELLS * CELLS);
     return EXIT_SUCCESS;
 }

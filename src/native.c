@@ -1376,23 +1376,23 @@ static const ParameterInfo path_grid_block_parameters[] = {
 static const ParameterInfo path_grid_weight_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("weight", TYPE_FLOAT),
 };
-static const ParameterInfo path_grid_cost_parameters[] = {
-    GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
-};
-static const ParameterInfo path_grid_line_parameters[] = {
+static const ParameterInfo path_grid_route_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
     GAME_PARAMETER("radius", TYPE_FLOAT),
 };
 static const ParameterInfo path_grid_find_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
     GAME_PARAMETER("smooth", TYPE_BOOL),
+    GAME_PARAMETER("radius", TYPE_FLOAT),
 };
 static const ParameterInfo path_grid_find_into_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
     GAME_PARAMETER("output", TYPE_ARRAY), GAME_PARAMETER("smooth", TYPE_BOOL),
+    GAME_PARAMETER("radius", TYPE_FLOAT),
 };
 static const ParameterInfo path_grid_reachable_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("max_cost", TYPE_FLOAT),
+    GAME_PARAMETER("radius", TYPE_FLOAT),
 };
 static const ParameterInfo path_grid_block_many_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("cells", TYPE_ANY), GAME_PARAMETER("blocked", TYPE_BOOL),
@@ -2347,15 +2347,15 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PATHFINDING_BLOCKED] = {TEXT("blocked"), path_grid_cell_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_PATHFINDING_SET_WEIGHT] = {TEXT("set_weight"), path_grid_weight_parameters, 3, 3, TYPE_VOID},
     [NATIVE_PATHFINDING_WEIGHT] = {TEXT("weight"), path_grid_cell_parameters, 2, 2, TYPE_FLOAT},
-    [NATIVE_PATHFINDING_FIND] = {TEXT("find"), path_grid_find_parameters, 3, 4, TYPE_ARRAY},
-    [NATIVE_PATHFINDING_COST] = {TEXT("cost"), path_grid_cost_parameters, 3, 3, TYPE_ANY},
+    [NATIVE_PATHFINDING_FIND] = {TEXT("find"), path_grid_find_parameters, 3, 5, TYPE_ARRAY},
+    [NATIVE_PATHFINDING_COST] = {TEXT("cost"), path_grid_route_parameters, 3, 4, TYPE_ANY},
     [NATIVE_PATHFINDING_ORIGIN] = {TEXT("origin"), path_grid_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_PATHFINDING_BLOCK_MANY] = {TEXT("block_many"), path_grid_block_many_parameters, 2, 3, TYPE_VOID},
     [NATIVE_PATHFINDING_SET_WEIGHTS] = {TEXT("set_weights"), path_grid_set_weights_parameters, 3, 3, TYPE_VOID},
-    [NATIVE_PATHFINDING_LINE_CLEAR] = {TEXT("line_clear"), path_grid_line_parameters, 3, 4, TYPE_BOOL},
-    [NATIVE_PATHFINDING_NEXT_STEP] = {TEXT("next_step"), path_grid_cost_parameters, 3, 3, TYPE_ANY},
-    [NATIVE_PATHFINDING_FIND_INTO] = {TEXT("find_into"), path_grid_find_into_parameters, 4, 5, TYPE_BOOL},
-    [NATIVE_PATHFINDING_REACHABLE] = {TEXT("reachable"), path_grid_reachable_parameters, 3, 3, TYPE_ARRAY},
+    [NATIVE_PATHFINDING_LINE_CLEAR] = {TEXT("line_clear"), path_grid_route_parameters, 3, 4, TYPE_BOOL},
+    [NATIVE_PATHFINDING_NEXT_STEP] = {TEXT("next_step"), path_grid_route_parameters, 3, 4, TYPE_ANY},
+    [NATIVE_PATHFINDING_FIND_INTO] = {TEXT("find_into"), path_grid_find_into_parameters, 4, 6, TYPE_BOOL},
+    [NATIVE_PATHFINDING_REACHABLE] = {TEXT("reachable"), path_grid_reachable_parameters, 3, 4, TYPE_ARRAY},
     [NATIVE_PARTICLES_CREATE] = {TEXT("create"), particles_create_parameters, 0, 6, TYPE_PARTICLE_EMITTER},
     [NATIVE_PARTICLES_SHAPE] = {TEXT("shape"), particles_shape_parameters, 2, 3, TYPE_VOID},
     [NATIVE_PARTICLES_RATE] = {TEXT("rate"), particles_rate_parameters, 2, 2, TYPE_VOID},

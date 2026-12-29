@@ -45,12 +45,12 @@ const char *path_grid_weight(const PathGrid *grid, Vec2 cell, double *weight);
 const char *path_grid_edit_rect(PathGrid *grid, Rect rect, PathEditKind kind, double weight);
 const char *path_grid_edit_cells(PathGrid *grid, const PathEdit *edits, size_t count, PathEditKind kind);
 const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, size_t height, const PathTerrain *terrain);
-const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, GridPath *result);
+const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, double radius, bool collect, GridPath *result);
 /* Returns UINT32_MAX in next when there is no route. */
-const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, uint32_t *next);
-const char *path_grid_reachable(PathGrid *grid, Vec2 start, double max_cost, GridPath *result);
+const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, double radius, uint32_t *next);
+const char *path_grid_reachable(PathGrid *grid, Vec2 start, double max_cost, double radius, GridPath *result);
 const char *path_grid_line_clear(const PathGrid *grid, Vec2 start, Vec2 end, double radius, bool *clear);
-void path_grid_smooth(PathGrid *grid, GridPath *path);
+void path_grid_smooth(PathGrid *grid, GridPath *path, double radius);
 Vec2 path_grid_cell(const PathGrid *grid, uint32_t index);
 
 #endif

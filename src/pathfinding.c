@@ -6,6 +6,7 @@
 #include <string.h>
 
 static const double diagonal_cost = 1.4142135623730950488;
+static const char *const invalid_radius = "radius must be finite and nonnegative";
 static const char *const invalid_cell = "expected an integral coordinate inside the path grid";
 static const char *const invalid_weight = "path terrain weight must be in 0.000001..1000000";
 
@@ -20,11 +21,23 @@ typedef struct {
 typedef struct {
     uint32_t x, y;
     double max_cost;
+    double radius;
     bool directed;
     bool reverse;
 } SearchTarget;
 
+typedef struct {
+    int x, y;
+} StepOffset;
+
+typedef struct {
+    StepOffset *offsets;
+    size_t capacity, straight, count;
+    double radius;
+} StepMask;
+
 struct PathGrid {
+    StepMask steps;
     double *weights;
     uint8_t *blocked;
     SearchNode *nodes;
@@ -36,6 +49,7 @@ struct PathGrid {
     size_t weighted_cells;
     size_t light_cells;
     double heuristic_weight;
+    double reverse_radius;
     Vec2 origin;
     uint32_t generation;
     uint32_t reverse_goal;
@@ -67,6 +81,7 @@ const char *path_grid_create(int64_t width, int64_t height, bool diagonals, Path
 void path_grid_destroy(PathGrid *grid)
 {
     if (grid) {
+        free(grid->steps.offsets);
         free(grid->weights);
         free(grid->blocked);
         free(grid->nodes);
@@ -438,14 +453,117 @@ static bool open_node(PathGrid *grid, uint32_t cell, uint32_t parent, double cos
     return queue_push(grid, cell);
 }
 
-static bool diagonal_open(const PathGrid *grid, uint32_t x, uint32_t y, uint32_t next_x, uint32_t next_y)
+static bool diagonal_open(const PathGrid *grid, uint32_t x, uint32_t y, uint32_t next_x, uint32_t next_y, PathCorners corners)
 {
-    if (grid->corners == PATH_CORNERS_ALLOW) {
+    if (corners == PATH_CORNERS_ALLOW) {
         return true;
     }
     bool across_x = is_blocked(grid, y * grid->width + next_x);
     bool across_y = is_blocked(grid, next_y * grid->width + x);
-    return grid->corners == PATH_CORNERS_STRICT ? !across_x && !across_y : !across_x || !across_y;
+    return corners == PATH_CORNERS_STRICT ? !across_x && !across_y : !across_x || !across_y;
+}
+
+static bool disc_touches_cell(Vec2 point, double x, double y, double radius);
+static bool sweep_touches_cell(Vec2 a, Vec2 b, double x, double y, double radius);
+
+static double contact_radius(double radius)
+{
+    return radius + 4 * DBL_EPSILON * fmax(1, radius);
+}
+
+// The starting disc already fits. For each one-cell step only its newly
+// covered cells need testing. Store one horizontal and one diagonal sweep,
+// then rotate or reflect these offsets to match the direction of travel.
+static bool prepare_steps(PathGrid *grid, double radius)
+{
+    if (!grid->blocked || radius < 0.5 || grid->steps.radius == radius) {
+        return true;
+    }
+    StepMask *mask = &grid->steps;
+    // A valid start bounds the radius by half the smaller grid dimension.
+    int reach = (int)(radius + 0.5);
+    if (reach - 0.5 > radius) {
+        --reach;
+    }
+    mask->radius = 0;
+    mask->straight = 0;
+    mask->count = (size_t)reach * 2 + 1;
+    if (!reserve(&mask->offsets, &mask->capacity, mask->count, sizeof *mask->offsets)) {
+        return false;
+    }
+    // At most one new layer around the disc. As the half-width decreases,
+    // the row above supplies the outer bound, including diagonal grazes.
+    int span = reach;
+    Vec2 origin = {0, 0}, diagonal = {1, 1};
+    for (int y = 0; y <= reach + 1; ++y) {
+        int outer = span + 1;
+        while (span >= 0 && !disc_touches_cell(origin, span, y, radius)) {
+            --span;
+        }
+        if (span >= 0) {
+            mask->offsets[mask->straight++] = (StepOffset){span + 1, y};
+            if (y) {
+                mask->offsets[mask->straight++] = (StepOffset){span + 1, -y};
+            }
+        }
+        if (!grid->diagonals) {
+            continue;
+        }
+        for (int x = span + 1; x <= outer; ++x) {
+            for (int i = 0; i < (x ? 2 : 1); ++i) {
+                for (int j = 0; j < (y ? 2 : 1); ++j) {
+                    int u = i ? -x : x, v = j ? -y : y;
+                    if (sweep_touches_cell(origin, diagonal, u, v, radius)) {
+                        if (!reserve(&mask->offsets, &mask->capacity, mask->count + 1, sizeof *mask->offsets)) {
+                            return false;
+                        }
+                        mask->offsets[mask->count++] = (StepOffset){u, v};
+                    }
+                }
+            }
+        }
+    }
+    mask->radius = radius;
+    return true;
+}
+
+static bool step_fits(const PathGrid *grid, uint32_t cell, int x, int y, int dx, int dy, double radius)
+{
+    int width = (int)grid->width;
+    if (x + 0.5 <= radius || y + 0.5 <= radius ||
+        width - 0.5 - x <= radius || grid->height - 0.5 - y <= radius) {
+        return false;
+    }
+    if (!grid->blocked) {
+        return true;
+    }
+    const StepMask *mask = &grid->steps;
+    bool diagonal = dx && dy;
+    int across = dx ? dx : dy * width;
+    int down = diagonal ? dy * width : (dx ? width : 1);
+    size_t begin = diagonal ? mask->straight : 0;
+    size_t end = diagonal ? mask->count : mask->straight;
+    for (size_t i = begin; i < end; ++i) {
+        StepOffset d = mask->offsets[i];
+        int index = (int)cell + d.x * across + d.y * down;
+        if (is_blocked(grid, (uint32_t)index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Search coordinates and radii have already been validated.
+static bool clear_move(const PathGrid *grid, uint32_t a, uint32_t b, double radius)
+{
+    bool clear = false;
+    path_grid_line_clear(grid, path_grid_cell(grid, a), path_grid_cell(grid, b), radius, &clear);
+    return clear;
+}
+
+static bool fits(const PathGrid *grid, uint32_t cell, double radius)
+{
+    return !is_blocked(grid, cell) && (radius < 0.5 - 4 * DBL_EPSILON || clear_move(grid, cell, cell, radius));
 }
 
 static bool visit_neighbors(PathGrid *grid, uint32_t cell, SearchTarget target)
@@ -467,8 +585,10 @@ static bool visit_neighbors(PathGrid *grid, uint32_t cell, SearchTarget target)
         if (is_blocked(grid, neighbor)) {
             continue;
         }
+        // A positive disc cannot pass through a blocked side at a corner.
         bool diagonal = i >= 4;
-        if (diagonal && !diagonal_open(grid, (uint32_t)x, (uint32_t)y, (uint32_t)next_x, (uint32_t)next_y)) {
+        if (diagonal && !diagonal_open(grid, (uint32_t)x, (uint32_t)y, (uint32_t)next_x, (uint32_t)next_y,
+                                       target.radius > 0 ? PATH_CORNERS_STRICT : grid->corners)) {
             continue;
         }
         double weight = target.reverse ? incoming : cell_weight(grid, neighbor);
@@ -479,6 +599,10 @@ static bool visit_neighbors(PathGrid *grid, uint32_t cell, SearchTarget target)
         // Avoid evaluating the heuristic for routes that cannot improve this cell.
         const SearchNode *known = grid->nodes + neighbor;
         if (known->generation == grid->generation && known->cost <= cost) {
+            continue;
+        }
+        if (target.radius >= 0.5 &&
+            !step_fits(grid, cell, next_x, next_y, steps[i][0], steps[i][1], target.radius)) {
             continue;
         }
         double remaining = target.directed ? heuristic(grid, (uint32_t)next_x, (uint32_t)next_y, target.x, target.y) : 0;
@@ -520,7 +644,7 @@ static const char *single_cell(PathGrid *grid, uint32_t cell, GridPath *result)
     return NULL;
 }
 
-static const char *start_search(PathGrid *grid, uint32_t first, double remaining)
+static const char *start_search(PathGrid *grid, uint32_t first, double remaining, double radius)
 {
     size_t cells = (size_t)grid->width * grid->height;
     if (!grid->nodes) {
@@ -530,6 +654,9 @@ static const char *start_search(PathGrid *grid, uint32_t first, double remaining
         }
     }
     grid->reverse_goal = UINT32_MAX;
+    if (!prepare_steps(grid, radius)) {
+        return "out of memory preparing path clearance";
+    }
     if (!++grid->generation) {
         memset(grid->nodes, 0, cells * sizeof *grid->nodes);
         ++grid->generation;
@@ -539,14 +666,17 @@ static const char *start_search(PathGrid *grid, uint32_t first, double remaining
            "out of memory opening the path search queue";
 }
 
-const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, GridPath *result)
+const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, double radius, bool collect, GridPath *result)
 {
     *result = (GridPath){0};
     if (!path_grid_contains(grid, start) || !path_grid_contains(grid, end)) {
         return invalid_cell;
     }
+    if (!isfinite(radius) || radius < 0) {
+        return invalid_radius;
+    }
     uint32_t first = cell_index(grid, start), goal = cell_index(grid, end);
-    if (is_blocked(grid, first) || is_blocked(grid, goal)) {
+    if (!fits(grid, first, radius) || !fits(grid, goal, radius)) {
         return NULL;
     }
     if (first == goal) {
@@ -556,8 +686,10 @@ const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, G
         *result = (GridPath){.found = true};
         return NULL;
     }
-    SearchTarget target = {(uint32_t)end.x, (uint32_t)end.y, INFINITY, true, false};
-    const char *failure = start_search(grid, first, heuristic(grid, (uint32_t)start.x, (uint32_t)start.y, target.x, target.y));
+    SearchTarget target = {.x = (uint32_t)end.x, .y = (uint32_t)end.y, .max_cost = INFINITY,
+                           .radius = radius > 0 ? contact_radius(radius) : 0, .directed = true};
+    double estimate = heuristic(grid, (uint32_t)start.x, (uint32_t)start.y, target.x, target.y);
+    const char *failure = start_search(grid, first, estimate, target.radius);
     if (failure) {
         return failure;
     }
@@ -573,30 +705,35 @@ const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, G
     return NULL;
 }
 
-const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, uint32_t *next)
+const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, double radius, uint32_t *next)
 {
     *next = UINT32_MAX;
     if (!path_grid_contains(grid, start) || !path_grid_contains(grid, end)) {
         return invalid_cell;
     }
+    if (!isfinite(radius) || radius < 0) {
+        return invalid_radius;
+    }
     uint32_t first = cell_index(grid, start), goal = cell_index(grid, end);
-    if (is_blocked(grid, first) || is_blocked(grid, goal)) {
+    if (!fits(grid, first, radius) || !fits(grid, goal, radius)) {
         return NULL;
     }
     if (first == goal) {
         *next = first;
         return NULL;
     }
-    if (grid->reverse_goal != goal) {
-        const char *failure = start_search(grid, goal, 0);
+    double clearance = radius > 0 ? contact_radius(radius) : 0;
+    if (grid->reverse_goal != goal || grid->reverse_radius != radius) {
+        const char *failure = start_search(grid, goal, 0, clearance);
         if (failure) {
             return failure;
         }
         grid->reverse_goal = goal;
+        grid->reverse_radius = radius;
     }
     // Resume Dijkstra until the requested start has a settled cost. Expand
     // it too so a later search can continue through this cell.
-    SearchTarget target = {.max_cost = INFINITY, .reverse = true};
+    SearchTarget target = {.max_cost = INFINITY, .radius = clearance, .reverse = true};
     const SearchNode *node = &grid->nodes[first];
     while (node->generation != grid->generation || node->queue_index != UINT32_MAX) {
         if (!grid->queue_count) {
@@ -612,7 +749,7 @@ const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, uint32_t *
     return NULL;
 }
 
-const char *path_grid_reachable(PathGrid *grid, Vec2 start, double max_cost, GridPath *result)
+const char *path_grid_reachable(PathGrid *grid, Vec2 start, double max_cost, double radius, GridPath *result)
 {
     *result = (GridPath){0};
     if (!path_grid_contains(grid, start)) {
@@ -622,17 +759,21 @@ const char *path_grid_reachable(PathGrid *grid, Vec2 start, double max_cost, Gri
         return "reachable cost budget must be finite and nonnegative";
     }
     uint32_t first = cell_index(grid, start);
-    if (is_blocked(grid, first)) {
+    if (!isfinite(radius) || radius < 0) {
+        return invalid_radius;
+    }
+    if (!fits(grid, first, radius)) {
         return NULL;
     }
     if (!max_cost) {
         return single_cell(grid, first, result);
     }
-    const char *failure = start_search(grid, first, 0);
+    double clearance = radius > 0 ? contact_radius(radius) : 0;
+    const char *failure = start_search(grid, first, 0, clearance);
     if (failure) {
         return failure;
     }
-    SearchTarget target = {.max_cost = max_cost};
+    SearchTarget target = {.max_cost = max_cost, .radius = clearance};
     size_t count = 0;
     while (grid->queue_count) {
         uint32_t cell = queue_pop(grid);
@@ -685,6 +826,19 @@ static bool sweep_touches_cell(Vec2 a, Vec2 b, double x, double y, double radius
     }
     Vec2 corner = minimum > 0 ? low : high;
     double distance = minimum > 0 ? minimum : -maximum;
+    // Collinear runs of grid steps must agree with testing each step.
+    // For these axes and diagonals the products are exact half-integers.
+    // Recover the gap in cell units without a length-dependent error bound.
+    if ((dx == 0 || dy == 0 || fabs(dx) == dy) &&
+        a.x == trunc(a.x) && a.y == trunc(a.y) && b.x == trunc(b.x) && b.y == trunc(b.y)) {
+        double gap = distance / fmax(fabs(dx), dy);
+        if (dx != 0 && dy != 0) {
+            gap = hypot(gap * 0.5, gap * 0.5);
+        }
+        return gap <= radius &&
+               dx * (corner.x - a.x) + dy * (corner.y - a.y) >= 0 &&
+               dx * (corner.x - b.x) + dy * (corner.y - b.y) <= 0;
+    }
     // Cancellation near a tangent can put a corner just outside the sweep.
     // Treat uncertainty in these products as contact, scaling with the terms.
     double limit = radius * hypot(dx, dy);
@@ -701,7 +855,7 @@ static bool sweep_touches_cell(Vec2 a, Vec2 b, double x, double y, double radius
 const char *path_grid_line_clear(const PathGrid *grid, Vec2 start, Vec2 end, double radius, bool *clear)
 {
     if (!isfinite(radius) || radius < 0) {
-        return "radius must be finite and nonnegative";
+        return invalid_radius;
     }
     if (!isfinite(start.x) || !isfinite(start.y) || !isfinite(end.x) || !isfinite(end.y)) {
         return "start and end must be finite grid positions";
@@ -710,7 +864,7 @@ const char *path_grid_line_clear(const PathGrid *grid, Vec2 start, Vec2 end, dou
     bool forward = start.y < end.y || (start.y == end.y && start.x <= end.x);
     Vec2 a = forward ? start : end, b = forward ? end : start;
     // Leave room for rounding when converting pixel distances to cells.
-    radius += 4 * DBL_EPSILON * fmax(1, radius);
+    radius = contact_radius(radius);
     if (a.y + 0.5 <= radius || grid->height - 0.5 - b.y <= radius ||
         fmin(a.x, b.x) + 0.5 <= radius || grid->width - 0.5 - fmax(a.x, b.x) <= radius) {
         return NULL;
@@ -771,7 +925,7 @@ static bool line_open(const PathGrid *grid, uint32_t start, uint32_t end)
         }
         if (is_blocked(grid, (uint32_t)next_y * grid->width + (uint32_t)next_x) ||
             (vertical == horizontal &&
-             !diagonal_open(grid, (uint32_t)x, (uint32_t)y, (uint32_t)next_x, (uint32_t)next_y))) {
+             !diagonal_open(grid, (uint32_t)x, (uint32_t)y, (uint32_t)next_x, (uint32_t)next_y, grid->corners))) {
             return false;
         }
         x = next_x;
@@ -780,7 +934,7 @@ static bool line_open(const PathGrid *grid, uint32_t start, uint32_t end)
     return true;
 }
 
-void path_grid_smooth(PathGrid *grid, GridPath *path)
+void path_grid_smooth(PathGrid *grid, GridPath *path, double radius)
 {
     if (path->count < 3) {
         return;
@@ -806,7 +960,8 @@ void path_grid_smooth(PathGrid *grid, GridPath *path)
     size_t packed = 1;
     for (size_t i = 0; i + 1 < count;) {
         size_t next = i + LOOKAHEAD < count ? i + LOOKAHEAD : count - 1;
-        while (next > i + 1 && !line_open(grid, cells[i], cells[next])) {
+        while (next > i + 1 && !(radius > 0 ? clear_move(grid, cells[i], cells[next], radius) :
+                                line_open(grid, cells[i], cells[next]))) {
             --next;
         }
         cells[packed++] = cells[next];
