@@ -307,4 +307,44 @@ fn check_vertices()
 end
 check_vertices()
 
+// Packed geometry can share a draw even when it mixes projection types.
+// An invalid vertex must leave earlier draws intact and emit no partial mesh.
+fn check_mapping_batch()
+    surface := canvas.create(12, 8, canvas.resolution.FIXED, window.filter.NEAREST)
+    tile := image.create(1, 1, #ff6600)
+    draw.target(surface)
+    draw.clear(#00000000)
+    points := corners()
+    runtime.measure()
+    for i in 32 then
+        blit.quad(tile, points)
+        blit.perspective(tile, points)
+        blit.mesh(tile, [vec2(8, 1), vec2(12, 1), vec2(8, 5)],
+                  [vec2(0, 0), vec2(1, 0), vec2(0, 1)])
+    end
+    try
+        blit.mesh(tile, [vec2(0, 0), vec2(2, 0), vec2(0, 2), vec2(1, 1), vec2(5, 1), vec2(1, 5)],
+                  [vec2(0), vec2(1), vec2(0), vec2(1), vec2(0), vec2(1000001)])
+        assert(false)
+    catch message
+        assert(message == "blit.mesh: invalid texture vertex position, UV, or weight")
+    end
+    image.set_pixel(tile, 0, 0, #55ccaa)
+    blit.quad(tile, [vec2(6, 5), vec2(9, 5), vec2(9, 8), vec2(6, 8)])
+    pixels := canvas.to_image(surface)
+    report := runtime.stats()
+    assert(report.batches == 2 and report.vertex_uploads == 2)
+    free(report)
+    runtime.measure(false)
+    assert(image.get_pixel(pixels, 0, 0).a == 0)
+    assert(image.get_pixel(pixels, 3, 3) == #ff6600)
+    assert(image.get_pixel(pixels, 8, 2) == #ff6600)
+    assert(image.get_pixel(pixels, 7, 6) == #55ccaa)
+    free(pixels)
+    free(points)
+    free(tile)
+    draw.target(nil)
+    free(surface)
+end
+check_mapping_batch()
 print("graphics_mapping verified")

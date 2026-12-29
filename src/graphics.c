@@ -99,6 +99,7 @@ struct Graphics {
     size_t index_count, index_capacity, indexed_vertices;
     GpuDrawSource sources[GPU_DRAW_SOURCES];
     size_t source_count;
+    int mapping_width, mapping_height;
     uint64_t generation;
     WindowPresentation presentation;
     ViewportFilter viewport_filter;
@@ -129,6 +130,7 @@ static void discard_batch(Graphics *graphics)
         gpu_texture_release(graphics->sources[i].texture);
     }
     graphics->source_count = 0;
+    graphics->mapping_width = graphics->mapping_height = 0;
     graphics->vertex_count = 0;
     graphics->index_count = graphics->indexed_vertices = 0;
 }
@@ -923,6 +925,15 @@ static const char *flush_effect(Graphics *graphics, const float *effect, GpuText
 
 static const char *flush_batch(Graphics *graphics)
 {
+    if (graphics->mapping_width) {
+        // Plain quads and meshes share only the source dimensions. UV
+        // bounds, sampler slot, perspective weight and tint are per vertex.
+        float effect[GPU_EFFECT_VECTORS][4] = {
+            {TEXTURE_PLAIN},
+            {(float)graphics->mapping_width, (float)graphics->mapping_height},
+        };
+        return flush_effect(graphics, &effect[0][0], NULL);
+    }
     return flush_effect(graphics, NULL, NULL);
 }
 
@@ -938,9 +949,12 @@ static const char *finish_draw(Graphics *graphics, const RenderSurface *surface)
     return failure;
 }
 
-static const char *reserve_batch(Graphics *graphics, size_t count, GpuTexture *texture, bool linear, uint32_t *source)
+static const char *reserve_vertices(Graphics *graphics, size_t count, GpuTexture *texture, bool linear,
+                                    int mapping_width, int mapping_height, uint32_t *source)
 {
-    if (graphics->vertex_count + count > VERTEX_BATCH_LIMIT) {
+    if (graphics->vertex_count + count > VERTEX_BATCH_LIMIT ||
+        (graphics->vertex_count && (graphics->mapping_width != mapping_width ||
+                                    graphics->mapping_height != mapping_height))) {
         const char *failure = flush_batch(graphics);
         if (failure) {
             return failure;
@@ -966,8 +980,15 @@ static const char *reserve_batch(Graphics *graphics, size_t count, GpuTexture *t
         gpu_texture_retain(texture);
         graphics->sources[graphics->source_count++] = (GpuDrawSource){texture, linear};
     }
+    graphics->mapping_width = mapping_width;
+    graphics->mapping_height = mapping_height;
     *source = (uint32_t)slot;
     return NULL;
+}
+
+static const char *reserve_batch(Graphics *graphics, size_t count, GpuTexture *texture, bool linear, uint32_t *source)
+{
+    return reserve_vertices(graphics, count, texture, linear, 0, 0, source);
 }
 
 static unsigned clip_edges(SDL_Rect clip, Vec2 point)
@@ -1161,6 +1182,21 @@ static bool sprite_region(const SpriteDraw *options, int width, int height, Rect
            region.width <= width - region.x && region.height <= height - region.y;
 }
 
+static const char *prepare_image(Graphics *graphics, GpuImage *gpu, ImageView backing)
+{
+    // A pending draw must see the pixels from before this upload.
+    if (gpu->texture && gpu->dirty) {
+        for (size_t slot = 0; slot < graphics->source_count; ++slot) {
+            if (graphics->sources[slot].texture == gpu->texture) {
+                const char *failure = flush_batch(graphics);
+                if (failure) return failure;
+                break;
+            }
+        }
+    }
+    return gpu_image_prepare(&graphics->drawing, gpu, backing) ? NULL : gpu_error(graphics);
+}
+
 static const char *blit_image_region(Graphics *graphics, Image *image, const SpriteDraw *options, Vec2 crop)
 {
     RenderSurface *surface = drawing_surface(graphics);
@@ -1211,19 +1247,9 @@ static const char *blit_image_region(Graphics *graphics, Image *image, const Spr
         return draw_sprite(graphics, surface, placed.texture, placed.page_size, placed.page_size,
                            region, placed.rotated, options, crop, points);
     }
-    if (gpu->texture && gpu->dirty) {
-        for (size_t slot = 0; slot < graphics->source_count; ++slot) {
-            if (graphics->sources[slot].texture == gpu->texture) {
-                failure = flush_batch(graphics);
-                if (failure) {
-                    return failure;
-                }
-                break;
-            }
-        }
-    }
-    if ((!resident || gpu->dirty) && !gpu_image_prepare(&graphics->drawing, gpu, backing)) {
-        return gpu_error(graphics);
+    if (!resident || gpu->dirty) {
+        failure = prepare_image(graphics, gpu, backing);
+        if (failure) return failure;
     }
     region.x += x;
     region.y += y;
@@ -1484,9 +1510,8 @@ static const char *texture_input(Graphics *graphics, TextureSource source, Textu
             y = placed.rectangle.y;
             width = height = placed.page_size;
         } else {
-            if (!gpu_image_prepare(&graphics->drawing, gpu, backing)) {
-                return gpu_error(graphics);
-            }
+            failure = prepare_image(graphics, gpu, backing);
+            if (failure) return failure;
             input->texture = gpu->texture;
         }
         input->width = view.width;
@@ -1560,7 +1585,8 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
         const char *failure = texture_source_error(graphics, source);
         return failure ? failure : texture_source_error(graphics, map);
     }
-    const char *failure = flush_batch(graphics);
+    bool plain = options->mode == TEXTURE_PLAIN;
+    const char *failure = plain ? NULL : flush_batch(graphics);
     TextureInput texture, displacement;
     if (!failure) {
         failure = texture_input(graphics, source, &texture);
@@ -1597,12 +1623,13 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
         return "ninepatch borders exceed source dimensions";
     }
     uint32_t texture_slot, map_slot = 0;
-    failure = reserve_batch(graphics, count, texture.texture, options->linear, &texture_slot);
+    failure = reserve_vertices(graphics, count, texture.texture, options->linear,
+                               plain ? texture.width : 0, plain ? texture.height : 0, &texture_slot);
     if (!failure && displacement.texture) {
         failure = reserve_batch(graphics, count, displacement.texture, options->map_linear, &map_slot);
     }
     if (failure) {
-        discard_batch(graphics);
+        if (!graphics->vertex_count) discard_batch(graphics);
         return failure;
     }
     effect[6][0] = (float)map_slot;
@@ -1613,7 +1640,8 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
         }
         if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9 && fabs(uv.x) <= 1e6 && fabs(uv.y) <= 1e6 &&
               points[i].weight > 0)) {
-            discard_batch(graphics);
+            // Only the completed draws precede vertex_count.
+            if (!graphics->vertex_count) discard_batch(graphics);
             return "invalid texture vertex position, UV, or weight";
         }
         point = raster_point(graphics, surface, point);
@@ -1621,9 +1649,10 @@ static const char *draw_texture_region(Graphics *graphics, TextureSource source,
         vertex.source = texture_slot;
         vertex.weight = points[i].weight;
         memcpy(vertex.bounds, texture.uv, sizeof texture.uv);
-        graphics->vertices[i] = vertex;
+        graphics->vertices[graphics->vertex_count + i] = vertex;
     }
-    graphics->vertex_count = count;
+    graphics->vertex_count += count;
+    if (plain) return finish_draw(graphics, surface);
     failure = flush_effect(graphics, &effect[0][0], NULL);
     if (failure) {
         discard_batch(graphics);
