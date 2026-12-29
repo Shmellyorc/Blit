@@ -6008,15 +6008,7 @@ static bool native_audio_render(Vm *vm, const Frame *frame, int64_t frames, Valu
     Span span = active_span(frame);
     AllocationSite site = {&frame->fn->module->source, span};
     size_t samples = (size_t)frames * AUDIO_CHANNELS;
-    HeapStatus status = heap_make_array(&vm->heap, TYPE_FLOAT, samples, frame->id, site, result);
-    if (status == HEAP_OK) {
-        for (size_t i = 0; status == HEAP_OK && i < samples; ++i) {
-            status = heap_array_set(&vm->heap, *result, i, (Value){VALUE_FLOAT, {.decimal = pcm[i]}});
-        }
-        if (status != HEAP_OK) {
-            heap_free(&vm->heap, *result);
-        }
-    }
+    HeapStatus status = heap_make_float_array(&vm->heap, pcm, samples, frame->id, site, result);
     free(pcm);
     if (!check_heap(vm, frame, span, status)) {
         return false;

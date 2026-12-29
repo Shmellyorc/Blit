@@ -1018,6 +1018,21 @@ HeapStatus heap_make_array(Heap *heap, Type element, size_t length, uint64_t fra
     return status;
 }
 
+HeapStatus heap_make_float_array(Heap *heap, const float *data, size_t length, uint64_t frame,
+                                 AllocationSite site, Value *result)
+{
+    HeapStatus status = heap_make_array(heap, TYPE_FLOAT, length, frame, site, result);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    // Only initialize fresh storage. Blit floats are binary64.
+    double *items = heap->objects[result->as.object.handle.index].array.data;
+    for (size_t i = 0; i < length; ++i) {
+        items[i] = data[i];
+    }
+    return HEAP_OK;
+}
+
 HeapStatus heap_make_dict(Heap *heap, Type key, Type element, bool typed, uint64_t frame,
                           AllocationSite site, Value *result)
 {

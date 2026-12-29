@@ -297,6 +297,8 @@ void heap_destroy(Heap *heap);
 
 HeapStatus heap_make_array(Heap *heap, Type element, size_t length, uint64_t frame,
                            AllocationSite site, Value *result);
+HeapStatus heap_make_float_array(Heap *heap, const float *data, size_t length, uint64_t frame,
+                                 AllocationSite site, Value *result);
 HeapStatus heap_take_bytes(Heap *heap, uint8_t *data, size_t size, size_t capacity,
                            uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_bytes(Heap *heap, Value array, uint8_t **data, size_t *size);

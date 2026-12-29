@@ -1,5 +1,7 @@
 #include "heap.h"
 
+#include <float.h>
+#include <math.h>
 #include <stdlib.h>
 
 #define REQUIRE(condition) do { \
@@ -103,6 +105,33 @@ static void packed(void)
     OK(heap_clear(&heap, bytes));
     REQUIRE(heap_array_get(&heap, bytes, 0, &value) == HEAP_BOUNDS);
     OK(heap_free(&heap, bytes));
+    heap_destroy(&heap);
+}
+
+static void float_array(void)
+{
+    Heap heap = {0};
+    float samples[] = {0.0f, -0.0f, 0.1f, -1.5f, FLT_MIN, FLT_MAX, INFINITY, -INFINITY, NAN};
+    size_t count = sizeof samples / sizeof samples[0];
+    Value values, item;
+    OK(heap_make_float_array(&heap, samples, count, 3, (AllocationSite){0}, &values));
+    for (size_t i = 0; i < count; ++i) {
+        double expected = samples[i];
+        samples[i] = 2.0f;
+        OK(heap_array_get(&heap, values, i, &item));
+        REQUIRE(item.kind == VALUE_FLOAT);
+        REQUIRE(isnan(expected) ? isnan(item.as.decimal) :
+                item.as.decimal == expected && signbit(item.as.decimal) == signbit(expected));
+    }
+    REQUIRE(heap_array_get(&heap, values, count, &item) == HEAP_BOUNDS);
+    OK(heap_array_set(&heap, values, 0, value_integer(7)));
+    REQUIRE(samples[0] == 2.0f);
+    OK(heap_free(&heap, values));
+    OK(heap_make_float_array(&heap, NULL, 0, 3, (AllocationSite){0}, &values));
+    REQUIRE(heap_array_get(&heap, values, 0, &item) == HEAP_BOUNDS);
+    OK(heap_free(&heap, values));
+    REQUIRE(heap_make_float_array(&heap, samples, SIZE_MAX, 3, (AllocationSite){0}, &values) == HEAP_TOO_LARGE);
+    REQUIRE(heap.live == 0);
     heap_destroy(&heap);
 }
 
@@ -312,6 +341,7 @@ int main(void)
     adoption();
     replacements();
     packed();
+    float_array();
     unwinding();
     scene_readers();
     journal_unwinding();
