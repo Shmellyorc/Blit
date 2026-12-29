@@ -186,6 +186,43 @@ print(count(pads))
 free(pads)
 ```
 
+### Show the active controller button
+
+Hold Space or the bottom face button to open the hatch. Moving a stick
+gradually also switches the hint to the controller. A small wobble around
+a held position leaves the hint alone.
+
+```blit
+import draw
+import input
+import window
+
+fn enter()
+    window.create(320, 180, "Open the hatch")
+    input.bind("open", ["key:Space", "pad:south"])
+end
+
+fn draw()
+    pad := input.device_gamepad()
+    label := "Space"
+    if pad != nil then
+        label = input.gamepad_label(pad, "south")
+    end
+    draw.clear(#14263a)
+    if input.action_down("open") then
+        draw.text("Hatch open", vec2(24, 72), size = 20)
+    else
+        draw.text("Hold {label} to open", vec2(24, 72), size = 20)
+    end
+end
+```
+
+`input.device_gamepad()` gives the ID of the last controller used, or
+`nil` for keyboard and mouse. Look up the button label on that controller
+so each player sees a familiar name. If the active controller disconnects,
+the hint falls back to Space. In a two-player game, use each player's
+assigned controller ID for separate hints.
+
 ## Input / Actions and contexts
 
 ### Share an action
