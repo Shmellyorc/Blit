@@ -58,7 +58,10 @@ float3 read_normal(float4 texel)
     // Stored RGB is premultiplied. Subtract the encoded zero before
     // normalizing so transparent edges cannot bias the direction.
     float3 v = texel.rgb * 255.0f - 128.0f * texel.a;
-    return dot(v, v) < 0.25f ? float3(0, 0, 1) : normalize(v);
+    // For an 8-bit neutral, all three channels are round(128 * alpha).
+    // Rounding can exceed half a unit in length, but never per channel.
+    bool neutral = v.x == v.y && v.x == v.z && abs(v.x) < 0.5f;
+    return neutral || dot(v, v) < 0.25f ? float3(0, 0, 1) : normalize(v);
 }
 
 float4 write_normal(float4 texel, uint tag, float2 axis)

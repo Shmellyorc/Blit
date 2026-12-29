@@ -718,7 +718,11 @@ with fixed feet and different top corners. Use a fractional clip with
 The normal canvas stores surface directions in world space. Each RGB
 channel encodes one component, with 128 neutral. Red points right,
 green down and blue toward the viewer. Use `#8080ff` for a flat surface.
-A neutral vector falls back to flat. `blit.normal` borrows an image,
+An exact neutral vector (`#808080`) also falls back to flat at every
+opacity. At low alpha, premultiplied storage can round different
+directions to the same bytes. Linear filtering can also mix a neutral
+vector with its neighbors. Use `#8080ff` for a reliable flat direction
+along filtered edges. `blit.normal` borrows an image,
 canvas or animation instance. It normalizes each vector, reflects the
 axes with negative scale and rotates by the sprite angle. Stretching
 changes the footprint without tilting the normals. Camera rotation

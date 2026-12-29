@@ -217,6 +217,54 @@ end
 free(messages)
 free(field)
 
+// The neutral byte rounds up or down when multiplied by alpha. Decode
+// the three equal channels as flat without swallowing a one-byte tilt.
+fn check_neutral_normals()
+    sheet := image.create(256, 3, #00000000)
+    for a in 256 then
+        image.set_pixel(sheet, a, 0, color(128, 128, 128, a))
+        image.set_pixel(sheet, a, 1, color(128, 128, 255, a))
+        image.set_pixel(sheet, a, 2, color(129, 128, 128, a))
+    end
+    field := canvas.create(256, 6, canvas.resolution.FIXED, window.filter.NEAREST)
+    target := canvas.create(256, 6, canvas.resolution.FIXED, window.filter.NEAREST)
+    for pass in 2 then
+        if pass == 1 then
+            canvas.set_filter(field, window.filter.LINEAR)
+            canvas.set_filter(target, window.filter.LINEAR)
+        end
+        draw.target(field)
+        draw.clear(#00000000)
+        draw.blit(sheet, vec2.ZERO)
+        blit.normal(sheet, vec2(0, 3))
+        draw.target(target)
+        draw.clear(#00000000)
+        blit.sun(0, 90, normals = field)
+        pixels := canvas.to_image(target)
+        for a in 256 then
+            for y in 2 then
+                assert(image.get_pixel(pixels, a, 3 * y).a == a)
+                assert(image.get_pixel(pixels, a, 3 * y + 1).a == a)
+            end
+        end
+        free(pixels)
+        draw.clear(#00000000)
+        blit.sun(0, 0, normals = field)
+        pixels = canvas.to_image(target)
+        for y in 2 then
+            assert(image.get_pixel(pixels, 255, 3 * y + 2) == #ffffff)
+            assert(image.get_pixel(pixels, 254, 3 * y + 2).a > 100)
+            assert(image.get_pixel(pixels, 254, 3 * y).a == 0)
+        end
+        free(pixels)
+    end
+    draw.target(nil)
+    free(sheet)
+    free(field)
+    free(target)
+end
+check_neutral_normals()
+
 // Pack a nonzero region with adjacent guard colors. Store world-space
 // normals, then mix lights and an ordinary sprite without a clip or mask.
 strip := image.create(3, 1, #ff00ff)

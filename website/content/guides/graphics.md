@@ -1430,6 +1430,12 @@ uses upward green. A sun at 0 degrees sits to the right. The direction
 of a cone instead describes where its beam shines.
 
 Start the normal canvas with opaque flat `#8080ff` for a solid world.
+Use the same blue for flat areas of a normal sheet, especially with
+linear filtering. Blit treats an exact neutral gray (`#808080`) as flat
+at any opacity. Rounding at low alpha or interpolating adjacent pixels
+can make weak directions indistinguishable. The blue channel in
+`#8080ff` gives the surface a clear direction toward the viewer.
+
 Transparent normal pixels mask out light. Painting the same translucent
 edge over transparent black in both canvases can dim it twice. For glass
 or fog over a textured wall, light the wall first and composite the
