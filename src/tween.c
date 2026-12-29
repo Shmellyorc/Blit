@@ -69,6 +69,8 @@ static double mix_decimal(long double from, long double to, double ratio)
     // Back and Elastic can overshoot. Leave headroom for both weighted
     // terms even where long double has the same exponent range as double.
     if (fabsl(from) > DBL_MAX / 4 || fabsl(to) > DBL_MAX / 4) {
+        if (ratio == 0) return (double)from;
+        if (ratio == 1) return (double)to;
         from /= 4;
         to /= 4;
         // Starting at the nearer endpoint preserves small changes between
