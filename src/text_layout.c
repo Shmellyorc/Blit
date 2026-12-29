@@ -889,6 +889,67 @@ const char *text_layout(const Font *font, Text input, const TextLayoutOptions *o
     return layout_text(font, input, options, result, NULL, NULL);
 }
 
+// Keep one short layout for a measurement followed by drawing, or repeated
+// labels. The glyphs refer to faces owned by this revision of the font.
+typedef struct TextLayoutCache {
+    uint64_t revision;
+    TextLayoutOptions options;
+    TextLayout layout;
+    size_t length;
+    char bytes[INITIAL_TEXT_CAPACITY];
+} TextLayoutCache;
+
+void text_layout_forget(const Font *font)
+{
+    FontStore *store = font->primary->store;
+    if (store && store->last_layout && store->last_layout->revision == font_revision(font)) {
+        text_layout_destroy(&store->last_layout->layout);
+        free(store->last_layout);
+        store->last_layout = NULL;
+    }
+}
+
+static bool same_options(const TextLayoutOptions *a, const TextLayoutOptions *b)
+{
+    return a->size == b->size && a->width == b->width && a->height == b->height &&
+           a->bounded == b->bounded && a->legacy == b->legacy && a->spacing == b->spacing &&
+           a->line_spacing == b->line_spacing && a->align == b->align && a->direction == b->direction;
+}
+
+const char *text_display_layout(const Font *font, Text input, const TextLayoutOptions *options,
+                                TextLayout *scratch, const TextLayout **result)
+{
+    *result = scratch;
+    FontStore *store = font->primary->store;
+    if (!store || !input.length || input.length > INITIAL_TEXT_CAPACITY) {
+        return text_layout(font, input, options, scratch);
+    }
+    TextLayoutCache *cache = store->last_layout;
+    if (cache && cache->revision == font_revision(font) && same_options(&cache->options, options) &&
+        text_equal((Text){cache->bytes, cache->length}, input)) {
+        *result = &cache->layout;
+        return NULL;
+    }
+
+    const char *failure = text_layout(font, input, options, scratch);
+    if (failure || scratch->capacity > INITIAL_TEXT_CAPACITY) return failure;
+    if (!cache) {
+        cache = malloc(sizeof *cache);
+        if (!cache) return NULL;
+        store->last_layout = cache;
+    } else {
+        text_layout_destroy(&cache->layout);
+    }
+    memcpy(cache->bytes, input.data, input.length);
+    cache->length = input.length;
+    cache->revision = font_revision(font);
+    cache->options = *options;
+    cache->layout = *scratch;
+    *scratch = (TextLayout){0};
+    *result = &cache->layout;
+    return NULL;
+}
+
 const char *text_reveal_layout(const Font *font, Text input, const TextLayoutOptions *options,
                                TextLayout *result, int64_t *visible)
 {

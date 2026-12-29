@@ -4615,12 +4615,13 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
         destroy_styled_text(&styled);
         return false;
     }
-    TextLayout layout = {0};
+    TextLayout scratch = {0};
+    const TextLayout *layout = &scratch;
     const Slot *effects = drawing ? layout_args + 4 : NULL;
     int64_t visible = effects && effects[4].bound ? effects[4].value.as.integer : INT64_MAX;
     if (!failure) {
-        failure = visible == INT64_MAX ? text_layout(font, styled.text, &options, &layout)
-                                       : text_reveal_layout(font, styled.text, &options, &layout, &visible);
+        failure = visible == INT64_MAX ? text_display_layout(font, styled.text, &options, &scratch, &layout)
+                                       : text_reveal_layout(font, styled.text, &options, &scratch, &visible);
     }
     if (!failure && drawing) {
         double outline = effects[0].bound ? effects[0].value.as.decimal : 0;
@@ -4628,7 +4629,7 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
         Vec2 shadow = effects[2].bound ? effects[2].value.as.vec2 : (Vec2){0, 0};
         uint32_t shadow_color = effects[3].bound ? effects[3].value.as.color : UINT32_C(0x0000009f);
         bool sdf = effects[5].bound && effects[5].value.as.boolean;
-        origin.y += layout.offset_y;
+        origin.y += layout->offset_y;
         Vec2 target;
         if (!graphics_target_size(vm->graphics, &target)) {
             failure = "no window or canvas is available";
@@ -4637,22 +4638,22 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
         } else {
             if (shadow.x != 0 || shadow.y != 0) {
                 Vec2 position = {origin.x + shadow.x, origin.y + shadow.y};
-                failure = text_draw_styled(vm->graphics, &layout, position, shadow_color, NULL, 0,
+                failure = text_draw_styled(vm->graphics, layout, position, shadow_color, NULL, 0,
                                            true, (uint64_t)visible, 0, sdf);
             }
             if (!failure && outline > 0) {
-                failure = text_draw_styled(vm->graphics, &layout, origin, outline_color, NULL, 0,
+                failure = text_draw_styled(vm->graphics, layout, origin, outline_color, NULL, 0,
                                            false, (uint64_t)visible, outline, false);
             }
             if (!failure) {
-                failure = text_draw_styled(vm->graphics, &layout, origin, color, styled.data, styled.count,
+                failure = text_draw_styled(vm->graphics, layout, origin, color, styled.data, styled.count,
                                            false, (uint64_t)visible, 0, sdf);
             }
         }
     } else if (!failure) {
-        *result = value_vec2(layout.width, layout.height);
+        *result = value_vec2(layout->width, layout->height);
     }
-    text_layout_destroy(&layout);
+    text_layout_destroy(&scratch);
     destroy_styled_text(&styled);
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "%s: %s", operation_name, failure);
 }

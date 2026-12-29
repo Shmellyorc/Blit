@@ -21,6 +21,7 @@ typedef struct {
     void *graphemes;
     FontBacking *faces;
     Font *builtin;
+    struct TextLayoutCache *last_layout;
     AssetCache *idle;
 } FontStore;
 

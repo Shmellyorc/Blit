@@ -1,4 +1,5 @@
 #include "font_internal.h"
+#include "text_layout.h"
 
 #include "blit_default_font.h"
 
@@ -86,6 +87,7 @@ static void release_face(FontBacking *face)
 void font_destroy(Font *font)
 {
     if (font) {
+        text_layout_forget(font);
         release_face(font->primary);
         for (size_t i = 0; i < font->fallback_count; ++i) {
             release_face(font->fallbacks[i]);
@@ -146,6 +148,7 @@ const char *font_add_fallback(Font *font, const Font *fallback)
         return "font has reached its fallback limit";
     }
     retain_face(face);
+    text_layout_forget(font);
     font->fallbacks[font->fallback_count++] = face;
     font->revision = next_font_revision();
     return NULL;

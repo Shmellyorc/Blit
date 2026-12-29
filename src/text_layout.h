@@ -77,6 +77,11 @@ typedef struct {
 } TextCaretMap;
 
 const char *text_layout(const Font *font, Text input, const TextLayoutOptions *options, TextLayout *result);
+// The result borrows scratch or the font store's last layout until the next
+// display layout or font change. Always destroy scratch after using the result.
+const char *text_display_layout(const Font *font, Text input, const TextLayoutOptions *options,
+                                TextLayout *scratch, const TextLayout **result);
+void text_layout_forget(const Font *font);
 // Adjust the visible character count to the last complete grapheme.
 const char *text_reveal_layout(const Font *font, Text input, const TextLayoutOptions *options,
                                TextLayout *result, int64_t *visible);

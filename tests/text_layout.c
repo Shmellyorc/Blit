@@ -12,6 +12,65 @@
     } \
 } while (0)
 
+static bool display_layout_reuse(void)
+{
+    bool ok = false;
+    FontStore store = {0};
+    Font *font = NULL, *other = NULL;
+    TextLayout scratch = {0};
+    const TextLayout *view;
+    TextLayoutOptions options = {.size = 18};
+    char label[] = "WWW";
+    CHECK(!font_default(&store, &font));
+    CHECK(!font_clone(font, &other));
+    CHECK(!text_display_layout(font, text_from_cstr(label), &options, &scratch, &view));
+    CHECK(view != &scratch && !scratch.glyphs && view->count == 3);
+    const TextGlyph *first = view->glyphs;
+    double width = view->width;
+    memcpy(label, "iii", 3);
+    CHECK(!text_display_layout(font, text_from_cstr("WWW"), &options, &scratch, &view));
+    CHECK(view->glyphs == first && view->width == width);
+    CHECK(!text_display_layout(font, text_from_cstr(label), &options, &scratch, &view));
+    CHECK(view->width < width);
+    double narrow = view->width;
+    options.spacing = 2;
+    CHECK(!text_display_layout(font, text_from_cstr(label), &options, &scratch, &view));
+    CHECK(view->width == narrow + 4);
+    options.bounded = true;
+    options.width = narrow + 4;
+    options.height = 100;
+    options.align = TEXT_ALIGN_BOTTOM_RIGHT;
+    CHECK(!text_display_layout(font, text_from_cstr(label), &options, &scratch, &view));
+    CHECK(view->offset_y == 100 - view->height);
+    options.width = 1;
+    CHECK(!text_display_layout(font, text_from_cstr(label), &options, &scratch, &view));
+    CHECK(view->height == 3 * view->line_height);
+    options.size = -1;
+    CHECK(text_display_layout(font, text_from_cstr(label), &options, &scratch, &view));
+    options = (TextLayoutOptions){.size = 18};
+    char large[1024];
+    memset(large, 'i', sizeof large);
+    CHECK(!text_display_layout(font, (Text){large, sizeof large}, &options, &scratch, &view));
+    CHECK(view == &scratch && view->count == sizeof large);
+    text_layout_destroy(&scratch);
+    CHECK(!text_display_layout(other, text_from_cstr(label), &options, &scratch, &view));
+    CHECK(view->width == narrow);
+    font_destroy(font);
+    font = NULL;
+    CHECK(store.last_layout);
+    font_destroy(other);
+    other = NULL;
+    CHECK(!store.last_layout);
+    ok = true;
+
+done:
+    text_layout_destroy(&scratch);
+    font_destroy(other);
+    font_destroy(font);
+    font_store_destroy(&store);
+    return ok;
+}
+
 static bool texture_font_reuse(void)
 {
     bool ok = false;
@@ -20,13 +79,22 @@ static bool texture_font_reuse(void)
     Font *regular = NULL, *first = NULL, *same = NULL, *spaced = NULL, *reordered = NULL, *edited = NULL;
     TextureFontOptions options = {0};
     Text letters = text_from_cstr("AB");
+    TextLayout scratch = {0};
+    const TextLayout *view;
+    TextLayoutOptions settings = {.size = 16};
+    Text omega = text_from_cstr("Ω");
     uint32_t pixel;
     CHECK(!image_create(5, 3, UINT32_C(0xff00ffff), &sheet));
     CHECK(!image_set_pixel(sheet, 1, 1, UINT32_C(0x111111ff)));
     CHECK(!image_set_pixel(sheet, 3, 1, UINT32_C(0x222222ff)));
     CHECK(!font_default(&store, &regular));
     CHECK(!font_texture(&store, sheet, letters, options, &first));
+    CHECK(!text_display_layout(first, omega, &settings, &scratch, &view));
+    CHECK(view->count == 1 && view->glyphs[0].face == first->primary);
     CHECK(!font_add_fallback(first, regular));
+    CHECK(!store.last_layout);
+    CHECK(!text_display_layout(first, omega, &settings, &scratch, &view));
+    CHECK(view->count == 1 && view->glyphs[0].face == regular->primary);
     CHECK(!font_texture(&store, sheet, letters, options, &same));
     CHECK(first != same && first->primary == same->primary && same->fallback_count == 0);
     CHECK(!font_texture(&store, sheet, letters, (TextureFontOptions){.spacing = 1}, &spaced));
@@ -42,11 +110,14 @@ static bool texture_font_reuse(void)
     first = NULL;
     CHECK(!image_get_pixel(same->primary->bitmap[0].image, 0, 0, &pixel) && pixel == UINT32_C(0x111111ff));
     CHECK(!image_get_pixel(edited->primary->bitmap[0].image, 0, 0, &pixel) && pixel == UINT32_MAX);
+    CHECK(!text_display_layout(same, omega, &settings, &scratch, &view));
+    CHECK(view->count == 1 && view->glyphs[0].face == same->primary);
     CHECK(!font_add_fallback(same, regular));
     CHECK(same->fallback_count == 1);
     ok = true;
 
 done:
+    text_layout_destroy(&scratch);
     font_destroy(edited);
     font_destroy(reordered);
     font_destroy(spaced);
@@ -218,6 +289,7 @@ int main(void)
     CHECK(!text_layout(font, text_from_cstr("hello hello"), &options, &layout));
     CHECK(layout.count == 10 && fabs(layout.height - height * 2) < 0.001);
     CHECK(layout.glyphs[0].x == 3 && layout.glyphs[5].x == 3);
+    CHECK(display_layout_reuse());
     CHECK(texture_font_reuse());
     CHECK(editing_carets(font));
     CHECK(reveal_limits(font));
