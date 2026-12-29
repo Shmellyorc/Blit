@@ -17,6 +17,7 @@ typedef enum {
 
 typedef struct {
     uint64_t sprites;
+    uint64_t filter_allocations;
     uint64_t gpu_submissions;
     uint64_t gpu_timed;
     uint64_t gpu_completion_ns;

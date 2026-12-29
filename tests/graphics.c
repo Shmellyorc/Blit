@@ -184,6 +184,57 @@ done:
     return passed;
 }
 
+static bool mixed_filter_sizes(Graphics **graphics)
+{
+    Canvas *target = NULL;
+    Image *light = NULL, *scene = NULL, *raster = NULL;
+    bool passed = false;
+    char error[256];
+    GraphicsMetrics metrics = {0};
+    CHECK(canvas_create(graphics, 360, 224, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &target, error, sizeof error));
+    OK(graphics_set_target(*graphics, target));
+    OK(image_create(320, 180, 0x224488ff, &scene));
+    OK(image_create(24, 24, 0xffcc00ff, &light));
+    graphics_metrics(*graphics, &metrics);
+    for (int i = 0; i < 4; ++i) {
+        OK(graphics_clear(*graphics, 0));
+        // Only the larger scene radius exceeds the small target limit.
+        BlurOptions blur = {.radius = i % 2 ? 4 : 12, .tint = UINT32_MAX, .intensity = 1};
+        OK(graphics_blur_texture(*graphics, (TextureSource){.image = scene}, (Rect){20, 20, 320, 180}, blur));
+        for (int j = 0; j < 2; ++j) {
+            blur.radius = j ? 6 : 2;
+            OK(graphics_blur_texture(*graphics, (TextureSource){.image = light}, (Rect){40 + j * 64, 40, 24, 24}, blur));
+        }
+        CHECK(metrics.filter_allocations == 3);
+    }
+    OK(canvas_to_image(target, &raster));
+    CHECK(patch_pixel(raster, 52, 52, 0xffcc00ff));
+    CHECK(patch_pixel(raster, 116, 52, 0xffcc00ff));
+    CHECK(patch_pixel(raster, 160, 100, 0x224488ff));
+
+    // A scaled pass needs its exact backing. It must leave the large target
+    // available for the next full-size pass, even if a sprite intervenes.
+    BlurOptions blur = {.radius = 4, .tint = UINT32_MAX, .intensity = 1};
+    OK(graphics_blur_texture(*graphics, (TextureSource){.image = scene}, (Rect){0, 0, 160, 90}, blur));
+    CHECK(metrics.filter_allocations == 4);
+    blur.radius = 6;
+    OK(graphics_blur_texture(*graphics, (TextureSource){.image = light}, (Rect){104, 40, 24, 24}, blur));
+    blur.radius = 12;
+    OK(graphics_blur_texture(*graphics, (TextureSource){.image = scene}, (Rect){20, 20, 320, 180}, blur));
+    CHECK(metrics.filter_allocations == 4);
+    passed = true;
+done:
+    graphics_metrics(*graphics, NULL);
+    if (target) {
+        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
+        canvas_destroy(target);
+    }
+    image_destroy(light);
+    image_destroy(scene);
+    image_destroy(raster);
+    return passed;
+}
+
 static bool ninepatch_rendering(Graphics **graphics)
 {
     Canvas *canvas = NULL;
@@ -877,6 +928,7 @@ int main(int argc, char **argv)
     CHECK(light_intersections());
     CHECK(ninepatch_rendering(&graphics));
     CHECK(sprite_visibility(&graphics));
+    CHECK(mixed_filter_sizes(&graphics));
     status = 0;
 
 done:

@@ -80,8 +80,10 @@ struct Graphics {
     Viewport viewport;
     SDL_Rect screen_area; // Drawable pixel coordinates of the window raster.
     Canvas *canvas;
-    Canvas filter;
-    Canvas filter_spare;
+    Canvas large_filter;
+    Canvas small_filters[2];
+    unsigned small_filter_index;
+    unsigned large_filter_lifetime;
     CameraTransform transform;
     SDL_GPUCommandBuffer *commands;
     uint64_t first_command_draw;
@@ -105,7 +107,7 @@ struct Graphics {
 
 static const char *no_window = "no window is open";
 
-enum { D3D12_SAMPLER_HEAP_SIZE = 2048, BLUR_SPARE_PIXEL_LIMIT = 256 * 256 };
+enum { D3D12_SAMPLER_HEAP_SIZE = 2048, SMALL_FILTER_PIXELS = 256 * 256, LARGE_FILTER_FRAMES = 60 };
 static const char *flush_batch(Graphics *graphics);
 static void drop_window(Graphics *graphics);
 static const char *configure_screen(Graphics *graphics, int width, int height, ViewportMode mode);
@@ -499,8 +501,9 @@ void graphics_destroy(Graphics *graphics)
         }
         discard_batch(graphics);
         drop_window(graphics);
-        release_surface(&graphics->filter.surface);
-        release_surface(&graphics->filter_spare.surface);
+        release_surface(&graphics->large_filter.surface);
+        release_surface(&graphics->small_filters[0].surface);
+        release_surface(&graphics->small_filters[1].surface);
         gpu_texture_release(graphics->shadow.texture);
         gpu_texture_release(graphics->shadow_spare.texture);
         atlas_destroy(&graphics->atlas);
@@ -2054,22 +2057,11 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
     vertical.count = sizeof quad / sizeof quad[0];
     Canvas *previous = graphics->canvas;
     CameraTransform transform = graphics->transform;
-    Canvas *scratch = &graphics->filter;
-    if ((width != scratch->logical_width || height != scratch->logical_height) &&
-        (size_t)width * (size_t)height <= BLUR_SPARE_PIXEL_LIMIT &&
-        (size_t)scratch->logical_width * (size_t)scratch->logical_height <= BLUR_SPARE_PIXEL_LIMIT) {
-        // Reuse the other small size without retaining a second large render target.
-        Canvas prior = *scratch;
-        *scratch = graphics->filter_spare;
-        graphics->filter_spare = prior;
-    }
-    scratch->graphics = graphics;
-    scratch->resolution = CANVAS_FIXED;
-    // Radius changes add the same padding on both axes. Keep the largest
-    // backing seen within that range without retaining a second large texture.
+    // Keep scene effects independent of the two small sprite sizes. Padding
+    // can cross the size limit, so try the larger backing before choosing a slot.
+    Canvas *scratch = &graphics->large_filter;
     int extra = scratch->logical_width - width;
-    bool fits = extra > 0 && extra <= 64 && scratch->logical_height - height == extra &&
-                (size_t)scratch->logical_width * (size_t)scratch->logical_height > BLUR_SPARE_PIXEL_LIMIT;
+    bool fits = extra > 0 && extra <= 64 && scratch->logical_height - height == extra;
     // Changing the backing size shifts rounding at texel boundaries. Only
     // reuse a larger texture for pixel-aligned, one-to-one nearest sampling.
     if (fits) {
@@ -2079,8 +2071,22 @@ const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect
                vertical.bounds.height * surface->scale.y == height &&
                floor(origin.x) == origin.x && floor(origin.y) == origin.y;
     }
-    if (!fits) {
+    if (fits || (size_t)width * (size_t)height > SMALL_FILTER_PIXELS) {
+        graphics->large_filter_lifetime = LARGE_FILTER_FRAMES;
+    } else {
+        scratch = &graphics->small_filters[graphics->small_filter_index];
+        if (scratch->logical_width != width || scratch->logical_height != height) {
+            graphics->small_filter_index ^= 1;
+            scratch = &graphics->small_filters[graphics->small_filter_index];
+        }
+    }
+    if (!fits && (width != scratch->logical_width || height != scratch->logical_height)) {
+        scratch->graphics = graphics;
+        scratch->resolution = CANVAS_FIXED;
         failure = canvas_resize(scratch, width, height);
+        if (!failure && graphics->metrics) {
+            ++graphics->metrics->filter_allocations;
+        }
     }
     if (!failure) {
         failure = graphics_set_target(graphics, scratch);
@@ -2551,6 +2557,11 @@ const char *graphics_present(Graphics *graphics)
     const char *submission = submit(graphics);
     if (!submission && !failure) {
         atlas_maintain(&graphics->atlas);
+        // A scene change can leave only sprite effects using the cache.
+        if (graphics->large_filter_lifetime && --graphics->large_filter_lifetime == 0) {
+            release_surface(&graphics->large_filter.surface);
+            graphics->large_filter = (Canvas){0};
+        }
     }
     return submission ? submission : failure;
 }
