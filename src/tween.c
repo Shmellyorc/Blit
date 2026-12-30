@@ -41,6 +41,8 @@ struct Tween {
     ObjectHandle signal;
     TweenOptions options;
     TweenState state;
+    uint16_t first_property;
+    bool multiple_targets;
     bool callbacks;
     bool updating;
     bool retired;
@@ -537,8 +539,36 @@ static bool target_alive(const TweenSpec *spec, const TweenHost *host)
     return spec->kind != TWEEN_PROPERTY || host->alive(host->context, spec->target);
 }
 
+// Targets are fixed once the tracks have been copied and sorted. Classify
+// them on first playback so unused child timelines need no extra scan.
+static void classify_targets(Tween *tween)
+{
+    _Static_assert(TWEEN_TRACK_LIMIT <= UINT16_MAX, "property index must fit");
+    size_t i = 0;
+    while (i < tween->track_count && tween->tracks[i].spec.kind != TWEEN_PROPERTY) {
+        ++i;
+    }
+    tween->first_property = (uint16_t)i;
+    if (i == tween->track_count) return;
+
+    const Value *target = &tween->tracks[i].spec.target;
+    for (++i; i < tween->track_count; ++i) {
+        const TweenSpec *spec = &tween->tracks[i].spec;
+        if (spec->kind == TWEEN_PROPERTY &&
+            (spec->target.kind != target->kind ||
+             !object_handle_equal(spec->target.as.object.handle, target->as.object.handle))) {
+            tween->multiple_targets = true;
+            return;
+        }
+    }
+}
+
 static bool targets_live(const Tween *tween, const TweenHost *host)
 {
+    if (!tween->multiple_targets) {
+        return tween->first_property == tween->track_count ||
+               target_alive(&tween->tracks[tween->first_property].spec, host);
+    }
     for (size_t i = 0; i < tween->track_count; ++i) {
         if (!target_alive(&tween->tracks[i].spec, host)) {
             return false;
@@ -681,6 +711,7 @@ bool tween_play(Tween *tween, const GameClock *clock, const TweenHost *host,
     tween->next_boundary = 0;
     tween->next_track = 0;
     tween->active_count = 0;
+    if (tween->state == TWEEN_IDLE) classify_targets(tween);
     tween->state = TWEEN_PLAYING;
     return update_tween(tween, host, 0, failure);
 }

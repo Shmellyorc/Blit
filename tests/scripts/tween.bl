@@ -131,6 +131,41 @@ fn check_delayed_tracks()
 end
 check_delayed_tracks()
 
+// A callback can retire a shared target between samples in the same update.
+tiles := [0, 0]
+fn replace_tiles(phase : int)
+    if phase == 1 then
+        free(tiles)
+        tiles = [7, 8]
+    end
+end
+wave := tween.parallel([
+    tween.callback(0, 2, 0.25, replace_tiles),
+    tween.property(tiles, 0, 4, 0.25),
+    tween.property(tiles, 1, 6, 0.25)
+], automatic = false)
+tween.play(wave)
+tween.update(wave, 0.125)
+assert(tween.status(wave) == tween.state.CANCELED)
+tween.play(wave)
+assert(tween.status(wave) == tween.state.CANCELED)
+assert(tiles[0] == 7 and tiles[1] == 8)
+free(wave)
+
+// A future target still participates in cancellation while the group is paused.
+late := [0]
+queued := tween.sequence([
+    tween.property(tiles, 0, 5, 1),
+    tween.property(tiles, 1, 4, 1),
+    tween.property(late, 0, 3, 1)
+], automatic = false)
+tween.play(queued)
+tween.pause(queued)
+free(late)
+assert(tween.status(queued) == tween.state.CANCELED and tiles[0] == 7)
+free(queued)
+free(tiles)
+
 transient := { value := 0.0 }
 removed := tween.property(transient, "value", 1.0, 1, automatic = false)
 tween.finished(removed).connect(complete)
