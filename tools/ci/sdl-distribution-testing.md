@@ -27,3 +27,30 @@ The daily release check qualifies newer immutable blit-sdl3 releases in a
 separate platform workflow. It downloads and verifies the prospective SDK
 for the test run. A pin update requires an explicit source change and release
 qualification.
+
+## Linux source qualification
+
+The Linux source qualification workflow runs on the dedicated
+`qualification/0.4.0-linux` branch. It checks out the reviewed
+`Shmellyorc/blit-sdl3` commit at a depth of 20 to verify the upstream
+base, the 18 replayed changes and the Vulkan correction. It checks the
+production pin and upstream notice, builds the committed tree with the
+distribution and Blit presets, and exercises Vulkan before linking Blit.
+Both Linux architectures use that exact static library. A mismatch fails
+qualification. The workflow records per-run checksums and publishes no SDK.
+
+To reproduce the dependency check locally, run the following from the
+Blit root with a Vulkan driver, Git, CMake, Ninja and glslc available.
+Use a fresh output directory outside both source trees.
+
+```sh
+bash tools/ci/qualify_sdl_source.sh "$SDL_CHECKOUT" "$SDL_ROOT"
+```
+
+Configure a separate Blit build with
+`-DBLIT_SDL3_CONFIG_DIR="$SDL_ROOT/install/lib/cmake/SDL3"` and
+`-DBLIT_SDL3_VERSION=3.4.22`. After installation, run
+`bash tools/ci/replay_linux_sdl.sh "$SDK" linux-x64 "$REPLAY"` with a
+fresh output directory, substituting `linux-arm64` on ARM64.
+To return to the production control, use a fresh build directory with
+the default Blit profile and omit both overrides.

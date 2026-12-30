@@ -1,0 +1,118 @@
+name: Linux qualification with reviewed blit-sdl3 source
+
+on:
+  push:
+    branches: [qualification/0.4.0-linux]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    if: github.repository == 'Shmellyorc/Blit' && github.ref == 'refs/heads/qualification/0.4.0-linux'
+    name: ${{ matrix.target }} source qualification
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: linux-x64, runner: ubuntu-24.04, triplet: x64-linux, arch: x86_64}
+          - {target: linux-arm64, runner: ubuntu-24.04-arm, triplet: arm64-linux, arch: aarch64}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VCPKG_REVISION: d07e37a8b507a250a09696253b41e1a82df0240e
+      SDL_AUDIO_DRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      CTEST_OUTPUT_ON_FAILURE: '1'
+      TARGET: ${{ matrix.target }}
+      TRIPLET: ${{ matrix.triplet }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Shmellyorc/blit-sdl3
+          ref: be72d62fd03dcbda8bd4f38e35ce5e254d73ab0c
+          fetch-depth: 20
+          persist-credentials: false
+          path: reviewed-sdl
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Prepare native build and Vulkan test environment
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          sudo apt-get update
+          sudo apt-get install -y autoconf autoconf-archive automake libtool pkg-config ninja-build linux-libc-dev \
+            mesa-vulkan-drivers libvulkan1 glslc xvfb xauth xdotool x11-xkb-utils zenity xclip \
+            libasound2-dev libpulse-dev libdbus-1-dev libudev-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxfixes-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols \
+            libdecor-0-dev libdrm-dev libgbm-dev libgl-dev libegl-dev libgles-dev
+          icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -f "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          echo "SDL_ROOT=$RUNNER_TEMP/blit-sdl" >> "$GITHUB_ENV"
+          python3 -m pip install --only-binary=:all: Pillow==13.0.0
+          python3 -c "from PIL import features; assert features.check_feature('xcb')"
+      - name: Verify the downstream patch and test the source build
+        run: bash tools/ci/qualify_sdl_source.sh reviewed-sdl "$SDL_ROOT"
+      - name: Prepare Blit build dependencies
+        run: |
+          git init external-vcpkg
+          git -C external-vcpkg fetch --depth 1 https://github.com/microsoft/vcpkg.git "$VCPKG_REVISION"
+          git -C external-vcpkg checkout --detach FETCH_HEAD
+          test "$(git -C external-vcpkg rev-parse HEAD)" = "$VCPKG_REVISION"
+          ./external-vcpkg/bootstrap-vcpkg.sh -disableMetrics
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/blit-vcpkg
+          key: blit-vcpkg-${{ matrix.runner }}-${{ matrix.triplet }}-${{ env.VCPKG_REVISION }}-${{ hashFiles('tools/ci/vcpkg.json') }}
+      - name: Link the reviewed static library
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/blit-vcpkg
+          VCPKG_BINARY_SOURCES: clear;default,read
+        run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          (cd "$SDL_ROOT"; sha256sum --check SHA256SUMS && sha256sum --quiet --check install.sha256)
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \
+            "-DVCPKG_MANIFEST_DIR=$PWD/tools/ci" "-DVCPKG_TARGET_TRIPLET=$TRIPLET" \
+            -DBLIT_ENABLE_MIR=ON -DBLIT_GPU_TESTS=ON -DBLIT_REQUIRE_INTEROP_TESTS=ON -DBLIT_DESKTOP_TESTS=ON \
+            -DBLIT_SDL3_RELEASE_PROFILE=Blit -DBLIT_SDL3_VERSION=3.4.22 \
+            "-DBLIT_SDL3_CONFIG_DIR=$SDL_ROOT/install/lib/cmake/SDL3"
+          cmake --build build --parallel 3
+          for app in blit blit-player; do
+            ninja -C build -t commands "$app" | tail -n 1 | grep -F "$SDL_ROOT/install/lib/libSDL3.a" >/dev/null
+          done
+          (cd "$SDL_ROOT"; sha256sum --check SHA256SUMS && sha256sum --quiet --check install.sha256)
+      - name: Run compiler, runtime, developer tools, graphics and desktop suites
+        run: |
+          ctest --test-dir build -LE 'gpu|desktop|audio-device' --timeout 55 --no-tests=error --output-junit "$PWD/native.xml"
+          SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan build/blit_graphics_tests --probe-device
+          SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan ctest --test-dir build -L gpu \
+            --timeout 55 --no-tests=error --output-junit "$PWD/graphics.xml"
+          ctest --test-dir build -L desktop --timeout 55 --no-tests=error --output-junit "$PWD/desktop.xml"
+      - name: Verify SDK packaging, installed player and standalone games
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/sdk"
+          sdk="$RUNNER_TEMP/sdk"
+          python3 tools/ci/dependency_notices.py "build/vcpkg_installed/$TRIPLET" "$sdk/DEPENDENCIES.txt"
+          cp "$sdk/DEPENDENCIES.txt" "$sdk/share/blit/targets/$TARGET/DEPENDENCIES.txt"
+          python3 -B tools/package_texture_font_editor.py --sdk "$sdk" --target "$TARGET"
+          bash tools/ci/replay_linux_sdl.sh "$sdk" "$TARGET" "$RUNNER_TEMP/replay"
+          (cd "$SDL_ROOT"; sha256sum --check SHA256SUMS && sha256sum --quiet --check install.sha256)
+          {
+            echo "### $TARGET"
+            echo "Blit $GITHUB_SHA with blit-sdl3 $(git -C reviewed-sdl rev-parse HEAD)"
+            echo '~~~'
+            cat "$SDL_ROOT/SHA256SUMS" "$RUNNER_TEMP/replay/SHA256SUMS"
+            (cd "$sdk"; sha256sum bin/blit bin/blit-player)
+            sha256sum native.xml graphics.xml desktop.xml
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
