@@ -151,8 +151,8 @@ bool program_prepare_lifecycles(Program *program, Diagnostic *diag)
     return true;
 }
 
-bool program_callbacks(const Program *program, Module *module, const Symbol **callbacks,
-                           bool scene, Diagnostic *diag)
+static bool program_callbacks(const Program *program, Module *module, const Symbol **callbacks,
+                              bool scene, Diagnostic *diag)
 {
     static const char *const names[SCENE_CALLBACK_COUNT] = {
         "enter", "fixed_update", "update", "draw", "exit", "pause", "resume",
@@ -197,6 +197,20 @@ bool program_callbacks(const Program *program, Module *module, const Symbol **ca
         callbacks[role] = symbol;
     }
     return true;
+}
+
+bool program_entry_callbacks(Program *program, bool xpack, Diagnostic *diag)
+{
+    // A pack can select a data-bearing scene as its first or only script.
+    // Keep the existing entry checks for previously supported pack images.
+    if (xpack && program->entry) {
+        const Symbol *enter = module_symbol(program->entry, text_from_cstr("enter"));
+        if (enter && enter->function != NO_INDEX && program->functions.data[enter->function]->parameter_count) {
+            const Symbol *callbacks[SCENE_CALLBACK_COUNT] = {0};
+            return program_scene_callbacks(program, program->entry, callbacks, diag);
+        }
+    }
+    return program_callbacks(program, program->entry, program->lifecycle, false, diag);
 }
 
 bool program_scene_callbacks(const Program *program, Module *module,

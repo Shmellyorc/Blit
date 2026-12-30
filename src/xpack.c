@@ -247,7 +247,7 @@ bool xpack_image(const XPack *pack, const char *root, Program *program, Diagnost
     if (error) {
         diagnostic_set(diag, NULL, (Span){0}, "BL4101", "cannot open XPack code: %s", error);
     } else {
-        ok = program_image_read(program, &bytes, root, diag);
+        ok = program_image_read(program, &bytes, root, true, diag);
     }
     free(bytes.data);
     return ok;

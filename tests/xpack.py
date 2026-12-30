@@ -238,7 +238,7 @@ def pack(source_root, bundle_root, label, pack_id, content,
     if encrypted:
         info["package"] = {"compression": False, "encryption": True}
     if code:
-        info["entry"] = "stage.bl"
+        info["entry"] = "supplies.bl" if label == "bonus" else "stage.bl"
         info["mode"] = "debug"
         project_file(source, "stage.bl", STAGE)
         project_file(source, "supplies.bl", """
@@ -302,6 +302,18 @@ with tempfile.TemporaryDirectory(prefix="blit xpacks ") as temporary:
                                     "game": "org.blit.game", "dependencies": {"org.blit.core": "> banana"}})
     assert b"valid version ranges" in command(BLIT, "build", "--xpack", cwd=invalid, status=1).stderr
     assert not (invalid / "build").exists()
+
+    single = source / "single"
+    manifest(single, "xpack.json", {"name": "Single", "id": "org.blit.single", "version": "1.0.0",
+                                    "game": "org.blit.game"})
+    project_file(single, "only.bl", "fn enter(level : int) print(level) end\n")
+    command(BLIT, "build", "--xpack", cwd=single)
+    game_error = command(BLIT, "--check", "only.bl", cwd=single, status=1)
+    assert b"entry callback enter must take 0 argument" in game_error.stderr, game_error
+    project_file(single, "only.bl", "fn enter(a, b) print(a, b) end\n")
+    pack_error = command(BLIT, "build", "--xpack", cwd=single, status=1)
+    assert b"scene callback enter must take zero or one argument" in pack_error.stderr, pack_error
+    shutil.rmtree(single)
 
     for published in bundles.glob("*.xpack"):
         shutil.copyfile(published, game / published.name)

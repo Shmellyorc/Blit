@@ -182,8 +182,7 @@ bool program_compile_modules(Program *program, Diagnostic *diag);
 bool program_prepare_lifecycles(Program *program, Diagnostic *diag);
 bool program_scene_callbacks(const Program *program, Module *module,
                              const Symbol *callbacks[SCENE_CALLBACK_COUNT], Diagnostic *diag);
-bool program_callbacks(const Program *program, Module *module, const Symbol **callbacks,
-                       bool scene, Diagnostic *diag);
+bool program_entry_callbacks(Program *program, bool xpack, Diagnostic *diag);
 Module *program_compiled_scene(const Program *program, Text path, Diagnostic *diag);
 bool program_stage_scene(Program *stage, const Program *base, const Types *live_types, Text path,
                          Module **entry, Diagnostic *diag);

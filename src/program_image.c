@@ -933,7 +933,7 @@ static bool validate_types(ImageCodec *codec)
     return true;
 }
 
-static bool validate_program(ImageCodec *codec, Diagnostic *diag)
+static bool validate_program(ImageCodec *codec, bool xpack, Diagnostic *diag)
 {
     Program *program = codec->program;
     if (!validate_types(codec)) {
@@ -1024,8 +1024,7 @@ static bool validate_program(ImageCodec *codec, Diagnostic *diag)
             return false;
         }
     }
-    return program_prepare_lifecycles(program, diag) &&
-           program_callbacks(program, program->entry, program->lifecycle, false, diag);
+    return program_prepare_lifecycles(program, diag) && program_entry_callbacks(program, xpack, diag);
 }
 
 static bool prepare_modules(ImageCodec *codec)
@@ -1216,7 +1215,7 @@ bool program_image_write(Program *program, FileBytes *image, Diagnostic *diag)
     return true;
 }
 
-bool program_image_read(Program *program, const FileBytes *image, const char *root, Diagnostic *diag)
+bool program_image_read(Program *program, const FileBytes *image, const char *root, bool xpack, Diagnostic *diag)
 {
     if (!image->data || image->count < sizeof image_magic + 4 || image->count > BLIT_IMAGE_LIMIT ||
         memcmp(image->data, image_magic, sizeof image_magic) != 0) {
@@ -1242,7 +1241,7 @@ bool program_image_read(Program *program, const FileBytes *image, const char *ro
         ok = fail(&codec, "trailing data in compiled program image");
     }
     if (ok) {
-        ok = validate_program(&codec, diag);
+        ok = validate_program(&codec, xpack, diag);
     }
     if (!ok && codec.error) {
         diagnostic_set(diag, NULL, (Span){0}, "BL4002", "%s", codec.error);

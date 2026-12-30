@@ -501,7 +501,10 @@ dependencies before the pack that requires them.
 The same asset and script discovery rules apply. `entry` is optional. For a
 pack with code, it selects the main module in the image. If omitted, the build
 selects the first explicit `scripts` entry or the first discovered script.
-The game chooses which compiled scene to start. Mounting installs assets.
+The game chooses which compiled scene to start. Even the first or only
+script in a pack can declare a scene callback such as
+`fn enter(difficulty : int)`. Use a matching player to load such packs.
+The main game still requires a zero-argument entry callback. Mounting installs assets.
 Loading a scene also requires permission to run the pack's code.
 
 ```blit

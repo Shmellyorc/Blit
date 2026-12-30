@@ -103,7 +103,7 @@ static int play_browser_image(const FileBytes *image, const char *root, VmOption
     BrowserProgram *game = calloc(1, sizeof *game);
     if (!game || !copy_browser_options(game, options)) {
         diagnostic_set(&diag, NULL, (Span){0}, "BL0001", "out of memory");
-    } else if (program_image_read(&game->program, image, root, &diag)) {
+    } else if (program_image_read(&game->program, image, root, false, &diag)) {
         game->options.debug_memory |= game->program.debug_info;
         bool deferred;
         int status = vm_run_browser(&game->program, stdout, stderr, &game->options,
@@ -127,7 +127,7 @@ static int play_image(const FileBytes *image, const char *path, const char *root
 #endif
     Diagnostic diag = {0};
     Program program = {0};
-    bool ready = program_image_read(&program, image, root, &diag);
+    bool ready = program_image_read(&program, image, root, false, &diag);
     if (!ready) {
         image_error_path(&diag, path);
     }

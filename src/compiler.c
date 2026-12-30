@@ -4074,6 +4074,5 @@ bool program_compile_modules(Program *program, Diagnostic *diag)
 
 bool program_compile(Program *program, Diagnostic *diag)
 {
-    return program_compile_modules(program, diag) &&
-           program_callbacks(program, program->entry, program->lifecycle, false, diag);
+    return program_compile_modules(program, diag) && program_entry_callbacks(program, false, diag);
 }

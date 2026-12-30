@@ -180,14 +180,14 @@ static bool compile_scene(Build *build, Text scene)
     return true;
 }
 
-static bool compile_project(Build *build)
+static bool compile_project(Build *build, bool xpack)
 {
     Program *program = &build->program;
     const PublishSettings *settings = build->settings;
     const char *entry = build->explicit_entry ? build->explicit_entry : build->resolved_entry;
     program->debug_info = settings->debug;
     if (!program_load(program, entry, build->root, &build->diag) ||
-        !program_compile(program, &build->diag)) {
+        !program_compile_modules(program, &build->diag) || !program_entry_callbacks(program, xpack, &build->diag)) {
         return false;
     }
     for (size_t i = 0; i < build->files.scripts.count; ++i) {
@@ -204,7 +204,7 @@ static bool compile_project(Build *build)
         diagnostic_print(stderr, &program->warnings.data[i]);
     }
     return program_image_write(program, &build->image, &build->diag) &&
-           program_image_read(&build->check, &build->image, build->root, &build->diag);
+           program_image_read(&build->check, &build->image, build->root, xpack, &build->diag);
 }
 
 static const char *add_asset(Archive *archive, const char *root, Text name, Text member)
@@ -778,7 +778,7 @@ static bool build_xpack(Build *build, BuildOptions options)
             return false;
         }
     }
-    if ((build->resolved_entry && !compile_project(build)) || !output_directory(build)) {
+    if ((build->resolved_entry && !compile_project(build, true)) || !output_directory(build)) {
         return false;
     }
     char *destination = NULL;
@@ -838,7 +838,7 @@ static bool build_game_targets(Build *build, BuildOptions options, unsigned targ
     }
     if (ok) {
         ok = publish_files_collect(build->root, build->settings, &build->files, &build->diag) &&
-             compile_project(build);
+             compile_project(build, false);
     }
     if (ok) {
         ok = output_directory(build);

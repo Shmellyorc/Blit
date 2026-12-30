@@ -47,7 +47,7 @@ static bool load_program(Program *program, Diagnostic *diag, AotModule *aot, con
     if (failure) {
         diagnostic_set(diag, NULL, (Span){0}, "BL4002", "cannot read '%s': %s", entry, strerror(failure));
     }
-    bool loaded = !failure && program_image_read(program, &image, root ? root : directory, diag);
+    bool loaded = !failure && program_image_read(program, &image, root ? root : directory, false, diag);
     if (loaded && native) {
         const char *error = aot_open(aot, native, program, &image);
         if (error) {
