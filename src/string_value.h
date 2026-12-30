@@ -11,8 +11,6 @@ typedef struct {
 typedef enum { STRING_UPPER, STRING_LOWER, STRING_FOLD } StringCase;
 
 Text string_text(const String *string);
-void string_retain(String *string);
-void string_release(String *string);
 bool string_builder_append(StringBuilder *builder, Text part);
 Value string_builder_finish(StringBuilder *builder);
 void string_builder_destroy(StringBuilder *builder);

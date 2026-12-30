@@ -1,4 +1,6 @@
 #include "heap.h"
+#include "closure.h"
+#include "string_value.h"
 
 #include <float.h>
 #include <math.h>
@@ -18,6 +20,43 @@ static Value array(Heap *heap, uint64_t frame)
     Value value;
     OK(heap_make_array(heap, TYPE_ANY, 0, frame, (AllocationSite){0}, &value));
     return value;
+}
+
+static void counted_values(void)
+{
+    Text text = text_from_cstr("gate 17");
+    StringBuilder builder = {0};
+    REQUIRE(string_builder_append(&builder, text));
+    Value string = string_builder_finish(&builder);
+    REQUIRE(string.kind == VALUE_DYNAMIC_STRING);
+    value_retain(string);
+    value_release(string);
+
+    // A bound callback can outlive the variable holding its original text.
+    Value method = {VALUE_STRING_METHOD, {.string_method = {
+        .text = value_string_text(string), .storage = string.as.dynamic_string}}};
+    value_retain(method);
+    value_release(string);
+    REQUIRE(text_equal(method.as.string_method.text, text));
+
+    Closure *closure = closure_create(0, 1);
+    REQUIRE(closure);
+    closure->cells[0] = cell_create(method, TYPE_FN, (RootLocation){0});
+    REQUIRE(closure->cells[0]);
+    cell_close(closure->cells[0]);
+    value_release(method);
+    Value callback = {VALUE_CLOSURE, {.closure = closure}};
+    value_retain(callback);
+    REQUIRE(closure->ref.references == 2);
+    value_release(callback);
+    REQUIRE(closure->ref.references == 1);
+    REQUIRE(text_equal(closure->cells[0]->value.as.string_method.text, text));
+    value_release(callback);
+
+    // Literal text has no backing allocation to retain.
+    Value literal = {VALUE_STRING_METHOD, {.string_method = {.text = text}}};
+    value_retain(literal);
+    value_release(literal);
 }
 
 static void checked_values(void)
@@ -364,6 +403,7 @@ static void record_shape(void)
 
 int main(void)
 {
+    counted_values();
     checked_values();
     adoption();
     replacements();

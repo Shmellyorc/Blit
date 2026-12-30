@@ -86,28 +86,6 @@ Text value_string_text(Value value)
                                                 value.as.string;
 }
 
-void value_retain(Value value)
-{
-    if (value.kind == VALUE_DYNAMIC_STRING) {
-        string_retain(value.as.dynamic_string);
-    } else if (value.kind == VALUE_CLOSURE) {
-        closure_retain(value.as.closure);
-    } else if (value.kind == VALUE_STRING_METHOD && value.as.string_method.storage) {
-        string_retain(value.as.string_method.storage);
-    }
-}
-
-void value_release(Value value)
-{
-    if (value.kind == VALUE_DYNAMIC_STRING) {
-        string_release(value.as.dynamic_string);
-    } else if (value.kind == VALUE_CLOSURE) {
-        closure_release(value.as.closure);
-    } else if (value.kind == VALUE_STRING_METHOD && value.as.string_method.storage) {
-        string_release(value.as.string_method.storage);
-    }
-}
-
 Value value_function(uint32_t function)
 {
     return value_scene_function(function, 0);

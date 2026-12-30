@@ -190,6 +190,35 @@ static inline bool value_is_managed(Value value)
     }
 }
 
+// Ordinary copies only adjust references for strings, closures and bound
+// string methods. Managed objects keep their separate heap ownership.
+void string_retain(String *string);
+void string_release(String *string);
+void closure_retain(Closure *closure);
+void closure_release(Closure *closure);
+
+static inline void value_retain(Value value)
+{
+    if (value.kind == VALUE_DYNAMIC_STRING) {
+        string_retain(value.as.dynamic_string);
+    } else if (value.kind == VALUE_CLOSURE) {
+        closure_retain(value.as.closure);
+    } else if (value.kind == VALUE_STRING_METHOD && value.as.string_method.storage) {
+        string_retain(value.as.string_method.storage);
+    }
+}
+
+static inline void value_release(Value value)
+{
+    if (value.kind == VALUE_DYNAMIC_STRING) {
+        string_release(value.as.dynamic_string);
+    } else if (value.kind == VALUE_CLOSURE) {
+        closure_release(value.as.closure);
+    } else if (value.kind == VALUE_STRING_METHOD && value.as.string_method.storage) {
+        string_release(value.as.string_method.storage);
+    }
+}
+
 const char *value_ninepatch(Ninepatch patch, Value *result);
 Ninepatch ninepatch_geometry(NinepatchValue value);
 Value value_integer(int64_t integer);
@@ -202,8 +231,6 @@ uint32_t value_script_function(Value value);
 uint64_t value_script_scene(Value value);
 Text value_string_text(Value value);
 Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY]);
-void value_retain(Value value);
-void value_release(Value value);
 bool integer_magnitude(Text text, uint64_t limit, uint64_t *number);
 bool value_decimal(const char *text, Value *result);
 Type value_type(Value value);

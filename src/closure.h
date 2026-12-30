@@ -27,8 +27,6 @@ struct Closure {
 };
 
 Closure *closure_create(uint32_t function, size_t captures);
-void closure_retain(Closure *closure);
-void closure_release(Closure *closure);
 Cell *cell_create(Value value, Type type, RootLocation location);
 void cell_retain(Cell *cell);
 void cell_release(Cell *cell);
