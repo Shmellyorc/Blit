@@ -226,6 +226,35 @@ static void check_terrain_refresh(void)
     path_grid_destroy(grid);
 }
 
+static void check_shared_clearance(void)
+{
+    PathGrid *grid;
+    CHECK(!path_grid_create(5, 5, false, PATH_CORNERS_STRICT, &grid));
+    Vec2 goal = {1, 1}, toll = {2, 1}, start = {2, 2};
+    uint32_t step;
+    CHECK(!path_grid_set_weight(grid, toll, 9));
+
+    // Expanding the toll queues start first. Its route improves through (1, 2).
+    CHECK(!path_grid_next_step(grid, toll, goal, 0.5, &step) && step == 6);
+    CHECK(!path_grid_next_step(grid, start, goal, 0.5, &step) && step == 11);
+    CHECK(!path_grid_next_step(grid, start, goal, 0.5, &step) && step == 11);
+    CHECK(!path_grid_next_step(grid, goal, goal, 0.5, &step) && step == 6);
+
+    // A new start on the border has no clearance. Changing radius permits it.
+    Vec2 edge = {0, 1};
+    CHECK(!path_grid_next_step(grid, edge, goal, 0.5, &step) && step == UINT32_MAX);
+    CHECK(!path_grid_next_step(grid, edge, goal, 0.49, &step) && step == 6);
+    CHECK(!path_grid_next_step(grid, start, goal, 0.5, &step) && step == 11);
+
+    // A neighboring obstacle can invalidate a reached cell without occupying it.
+    Vec2 wall = {3, 2};
+    CHECK(!path_grid_block(grid, wall, true));
+    CHECK(!path_grid_next_step(grid, start, goal, 0.5, &step) && step == UINT32_MAX);
+    CHECK(!path_grid_block(grid, wall, false));
+    CHECK(!path_grid_next_step(grid, start, goal, 0.5, &step) && step == 11);
+    path_grid_destroy(grid);
+}
+
 static void check_clearance(void)
 {
     PathGrid *grid;
@@ -429,6 +458,7 @@ int main(void)
     exercise_grids(true, PATH_CORNERS_ALLOW);
     check_repeated_neighbors();
     check_terrain_refresh();
+    check_shared_clearance();
     check_large_grid();
     check_clearance();
     check_disc_routes();

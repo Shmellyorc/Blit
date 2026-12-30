@@ -2264,7 +2264,11 @@ free(board)
 print(cell)
 ```
 
-Group calls by goal and radius. Repeating the same obstacle or weight
+Group calls by goal and radius. Walkers can reuse clearance checks for
+cells the search has already reached. On weighted terrain, `next_step`
+still checks for cheaper routes before returning a step.
+
+Repeating the same obstacle or weight
 values keeps the saved search, including when you refresh a gate with
 `tilemap.update_navigation`. Changing a cell's blocked state or movement
 cost discards the search, even if a later edit restores the original value.

@@ -785,7 +785,14 @@ const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, double rad
         return invalid_radius;
     }
     uint32_t first = cell_index(grid, start), goal = cell_index(grid, end);
-    if (!fits(grid, first, radius) || !fits(grid, goal, radius)) {
+    bool resume = grid->reverse_goal == goal && grid->reverse_radius == radius;
+    if (resume) {
+        // The goal and every cell reached by this search already fit, including queued cells.
+        if (grid->nodes[first].generation != grid->generation &&
+            (!grid->queue_count || !fits(grid, first, radius))) {
+            return NULL;
+        }
+    } else if (!fits(grid, first, radius) || !fits(grid, goal, radius)) {
         return NULL;
     }
     if (first == goal) {
@@ -793,7 +800,7 @@ const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, double rad
         return NULL;
     }
     double clearance = radius > 0 ? contact_radius(radius) : 0;
-    if (grid->reverse_goal != goal || grid->reverse_radius != radius) {
+    if (!resume) {
         const char *failure = start_search(grid, goal, 0, clearance);
         if (failure) {
             return failure;
@@ -805,7 +812,8 @@ const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, double rad
     // it too so a later search can continue through this cell.
     SearchTarget target = {.max_cost = INFINITY, .radius = clearance, .reverse = true};
     const SearchNode *node = &grid->nodes[first];
-    while (node->generation != grid->generation || node->queue_index != UINT32_MAX) {
+    bool settled = node->generation == grid->generation && node->queue_index == UINT32_MAX;
+    while (!settled) {
         if (!grid->queue_count) {
             return NULL;
         }
@@ -814,6 +822,7 @@ const char *path_grid_next_step(PathGrid *grid, Vec2 start, Vec2 end, double rad
             grid->reverse_goal = UINT32_MAX;
             return "out of memory growing the path search queue";
         }
+        settled = cell == first;
     }
     *next = node->parent;
     return NULL;
