@@ -2549,7 +2549,16 @@ const char *graphics_trail_run(Graphics *graphics, bool enabled)
     return NULL;
 }
 
-const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color)
+static inline bool project_shape_point(const Graphics *graphics, const RenderSurface *surface, Vec2 point, Vec2 *result)
+{
+    if (graphics->transform.zoom != 0) point = camera_world_to_screen(&graphics->transform, point);
+    if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) return false;
+    *result = raster_point(graphics, surface, point);
+    return true;
+}
+
+static inline const char *submit_shape(Graphics *graphics, const Vec2 *points, size_t count,
+                                       uint32_t color, bool quad)
 {
     RenderSurface *surface = drawing_surface(graphics);
     if (!surface) {
@@ -2562,14 +2571,19 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
         return "invalid number of triangle vertices";
     }
     SDL_Rect clip = drawing_clip(graphics, surface);
+    // Reuse the corners visited by the clip test. As with arbitrary triangles,
+    // validate the remaining points only after reserving space in the batch.
+    const size_t point_count = quad ? 4 : count;
+    Vec2 corners[4];
+    size_t projected = 0;
     unsigned outside = 15u;
-    for (size_t i = 0; i < count; ++i) {
-        Vec2 point = graphics->transform.zoom != 0 ?
-            camera_world_to_screen(&graphics->transform, points[i]) : points[i];
-        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
+    for (size_t i = 0; i < point_count; ++i) {
+        Vec2 point;
+        if (!project_shape_point(graphics, surface, points[i], &point)) {
             return "drawing coordinate exceeds the supported range";
         }
-        outside &= clip_edges(clip, raster_point(graphics, surface, point));
+        if (quad) corners[projected++] = point;
+        outside &= clip_edges(clip, point);
         if (!outside && clip.w && clip.h) {
             break;
         }
@@ -2587,25 +2601,41 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
     }
     GpuVertex vertex = gpu_vertex((Vec2){0}, 0.5f, 0.5f, 1, 1, color);
     vertex.source = slot;
-    for (size_t i = 0; i < count; ++i) {
-        Vec2 point = graphics->transform.zoom != 0 ?
-            camera_world_to_screen(&graphics->transform, points[i]) : points[i];
-        if (!(fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9)) {
+    GpuVertex *out = graphics->vertices + graphics->vertex_count;
+    for (size_t i = 0; i < point_count; ++i) {
+        Vec2 point;
+        if (quad && i < projected) {
+            point = corners[i];
+        } else if (!project_shape_point(graphics, surface, points[i], &point)) {
             return "drawing coordinate exceeds the supported range";
         }
-        point = raster_point(graphics, surface, point);
         vertex.x = (float)(point.x * 2.0 / surface->width - 1.0);
         vertex.y = (float)(1.0 - point.y * 2.0 / surface->height);
-        graphics->vertices[graphics->vertex_count + i] = vertex;
+        out[quad && i == 3 ? 5 : i] = vertex;
+    }
+    if (quad) {
+        // Keep the original triangle order A B C, A C D.
+        out[3] = out[0];
+        out[4] = out[2];
     }
     if (graphics->trail_batch) {
         // Apply the same per-segment edge test as an individual backdrop copy.
-        SDL_Rect area = backdrop_region(surface, clip, graphics->vertices + graphics->vertex_count, count);
+        SDL_Rect area = backdrop_region(surface, clip, out, count);
         if (!SDL_RectEmpty(&area)) graphics->vertex_count += count;
         return NULL;
     }
     graphics->vertex_count += count;
     return finish_draw(graphics, surface);
+}
+
+const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color)
+{
+    return submit_shape(graphics, points, count, color, false);
+}
+
+const char *graphics_quad(Graphics *graphics, const Vec2 points[4], uint32_t color)
+{
+    return submit_shape(graphics, points, 6, color, true);
 }
 
 static bool composite_surface(Graphics *graphics, GpuTarget target, SDL_GPUTextureFormat format,

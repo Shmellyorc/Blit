@@ -626,8 +626,8 @@ static const char *draw_particle_rect(Graphics *graphics, Vec2 center, Vec2 half
     Vec2 b = {center.x + x.x - y.x, center.y + x.y - y.y};
     Vec2 c = {center.x + x.x + y.x, center.y + x.y + y.y};
     Vec2 d = {center.x - x.x + y.x, center.y - x.y + y.y};
-    Vec2 vertices[] = {a, b, c, a, c, d};
-    return graphics_triangles(graphics, vertices, sizeof vertices / sizeof *vertices, color);
+    Vec2 corners[] = {a, b, c, d};
+    return graphics_quad(graphics, corners, color);
 }
 
 static const char *draw_particle(const ParticleEmitter *emitter, const Particle *particle, Graphics *graphics,

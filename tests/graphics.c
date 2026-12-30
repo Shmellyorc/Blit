@@ -206,6 +206,62 @@ done:
     return passed;
 }
 
+static bool quad_projection(Graphics **graphics)
+{
+    Canvas *canvas = NULL;
+    Image *images[2] = {0};
+    RenderMetrics metrics[2] = {0};
+    char error[256];
+    bool passed = false;
+    CHECK(canvas_create(graphics, 32, 24, CANVAS_FIXED, VIEWPORT_FILTER_NEAREST, &canvas, error, sizeof error));
+    OK(graphics_set_target(*graphics, canvas));
+    Camera camera;
+    camera_init(&camera);
+    CHECK(camera_set_position(&camera, (Vec2){16, 12}));
+    CHECK(camera_set_zoom(&camera, 1.25));
+    CHECK(camera_set_rotation(&camera, 19));
+    OK(graphics_set_camera(*graphics, &camera));
+    for (int i = 0; i < 2; ++i) {
+        OK(graphics_clear(*graphics, 0));
+        graphics_render_metrics(*graphics, &metrics[i]);
+        // The fourth corner is the only one inside the canvas.
+        Vec2 p[] = {{-40, -30}, {50, -30}, {58, 0}, {16, 12}};
+        Vec2 expanded[] = {p[0], p[1], p[2], p[0], p[2], p[3]};
+        if (i == 0) {
+            OK(graphics_triangles(*graphics, expanded, 6, 0xffcc3380));
+        } else {
+            OK(graphics_quad(*graphics, p, 0xffcc3380));
+        }
+        // A late validation error cannot commit a partial quad.
+        Vec2 invalid[] = {{16, 12}, {18, 10}, {20, 12}, {1e10, 15}};
+        if (i == 1) CHECK(graphics_quad(*graphics, invalid, UINT32_MAX));
+        OK(draw_rect(*graphics, (Rect){15, 11, 3, 3}, true, 1, UINT32_MAX));
+        OK(canvas_to_image(canvas, &images[i]));
+        graphics_render_metrics(*graphics, NULL);
+        CHECK(patch_pixel(images[i], 16, 12, UINT32_MAX));
+        uint32_t sample;
+        OK(image_get_pixel(images[i], 16, 5, &sample));
+        CHECK((sample & 255) == 128);
+    }
+    ImageView a = image_view(images[0]), b = image_view(images[1]);
+    for (size_t y = 0; y < 24; ++y) {
+        CHECK(memcmp(a.pixels + y * a.stride, b.pixels + y * b.stride, 32 * 4) == 0);
+    }
+    CHECK(metrics[0].batches == 1 && metrics[1].batches == 1);
+    CHECK(metrics[0].upload_bytes == metrics[1].upload_bytes);
+    passed = true;
+done:
+    graphics_render_metrics(*graphics, NULL);
+    image_destroy(images[0]);
+    image_destroy(images[1]);
+    if (canvas) {
+        passed = graphics_set_camera(*graphics, NULL) == NULL && passed;
+        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
+        canvas_destroy(canvas);
+    }
+    return passed;
+}
+
 static bool paired_mappings(Graphics **graphics)
 {
     Canvas *target = NULL;
@@ -1207,6 +1263,7 @@ int main(int argc, char **argv)
     CHECK(clip_regions());
     CHECK(feathered_rectangles());
     CHECK(rectangle_clips(&graphics));
+    CHECK(quad_projection(&graphics));
     CHECK(paired_mappings(&graphics));
     status = 0;
 

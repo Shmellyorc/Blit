@@ -78,9 +78,8 @@ const char *draw_line(Graphics *graphics, Vec2 start, Vec2 finish, double width,
         return draw_rect(graphics, (Rect){start.x - half, start.y - half, width, width}, true, 1, color);
     }
     Vec2 offset = {-difference.y / length * half, difference.x / length * half};
-    Vec2 points[6];
-    quad(points, subtract(start, offset), subtract(finish, offset), add(finish, offset), add(start, offset));
-    return graphics_triangles(graphics, points, 6, color);
+    Vec2 points[4] = {subtract(start, offset), subtract(finish, offset), add(finish, offset), add(start, offset)};
+    return graphics_quad(graphics, points, color);
 }
 
 const char *draw_rect(Graphics *graphics, Rect bounds, bool filled, double thickness, uint32_t color)
@@ -94,9 +93,7 @@ const char *draw_rect(Graphics *graphics, Rect bounds, bool filled, double thick
     Vec2 outer[4];
     rect_corners(bounds, outer);
     if (filled || thickness * 2 >= fmin(bounds.width, bounds.height)) {
-        Vec2 points[6];
-        quad(points, outer[0], outer[1], outer[2], outer[3]);
-        return graphics_triangles(graphics, points, 6, color);
+        return graphics_quad(graphics, outer, color);
     }
     Vec2 inner[4];
     rect_corners((Rect){bounds.x + thickness, bounds.y + thickness, bounds.width - thickness * 2,

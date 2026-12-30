@@ -42,8 +42,8 @@ static const char *draw_grid_cell(Graphics *graphics, const NavigationOverlay *o
 {
     Vec2 a = grid_world(options, cell), b = grid_world(options, (Vec2){cell.x + 1, cell.y});
     Vec2 c = grid_world(options, (Vec2){cell.x + 1, cell.y + 1}), d = grid_world(options, (Vec2){cell.x, cell.y + 1});
-    Vec2 triangles[] = {a, b, c, a, c, d};
-    return graphics_triangles(graphics, triangles, sizeof triangles / sizeof *triangles, color);
+    Vec2 corners[] = {a, b, c, d};
+    return graphics_quad(graphics, corners, color);
 }
 
 const char *debug_draw_navigation(Graphics *graphics, const CameraTransform *camera, const PathGrid *grid,
