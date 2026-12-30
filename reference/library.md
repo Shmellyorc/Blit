@@ -2264,8 +2264,12 @@ free(board)
 print(cell)
 ```
 
-Group calls by goal and radius. Editing terrain, changing either value or
-using the workspace for another search discards the saved search.
+Group calls by goal and radius. Repeating the same obstacle or weight
+values keeps the saved search, including when you refresh a gate with
+`tilemap.update_navigation`. Changing a cell's blocked state or movement
+cost discards the search, even if a later edit restores the original value.
+Changing the goal or radius or using the workspace for another search
+also discards it.
 For an isolated trip across open ground or frequently alternating goals,
 `find_into` can be faster. Equal-cost paths can differ between the two
 calls. Walkers do not reserve cells or avoid each other automatically.

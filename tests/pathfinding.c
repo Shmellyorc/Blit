@@ -177,6 +177,55 @@ static void check_repeated_neighbors(void)
     path_grid_destroy(grid);
 }
 
+static void check_terrain_refresh(void)
+{
+    PathGrid *grid;
+    CHECK(!path_grid_create(37, 3, false, PATH_CORNERS_STRICT, &grid));
+    Vec2 start = {0, 0}, goal = {36, 0};
+    uint32_t step;
+
+    // Two unaligned rows span partial bytes and several complete bytes.
+    Rect wall = {3, 1, 31, 2};
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(!path_grid_edit_rect(grid, wall, PATH_EDIT_BLOCK, 0));
+        CHECK(!path_grid_next_step(grid, start, goal, 0, &step) && step == 1);
+    }
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 0; x < 37; ++x) {
+            bool blocked;
+            CHECK(!path_grid_is_blocked(grid, (Vec2){x, y}, &blocked));
+            CHECK(blocked == (y > 0 && x >= 3 && x < 34));
+        }
+    }
+
+    // Only the last bit of the second complete byte changes.
+    Rect strip = {8, 0, 16, 1};
+    CHECK(!path_grid_edit_rect(grid, strip, PATH_EDIT_BLOCK, 0));
+    CHECK(!path_grid_next_step(grid, start, goal, 0, &step) && step == UINT32_MAX);
+    CHECK(!path_grid_block(grid, (Vec2){23, 0}, false));
+    CHECK(!path_grid_block(grid, (Vec2){23, 1}, false));
+    CHECK(!path_grid_block(grid, (Vec2){23, 2}, false));
+    Vec2 below = {23, 2};
+    CHECK(!path_grid_next_step(grid, below, goal, 0, &step) && step == 60);
+    CHECK(!path_grid_edit_rect(grid, strip, PATH_EDIT_BLOCK, 0));
+    CHECK(!path_grid_next_step(grid, below, goal, 0, &step) && step == UINT32_MAX);
+    CHECK(!path_grid_edit_rect(grid, (Rect){0, 0, 37, 3}, PATH_EDIT_OPEN, 0));
+    CHECK(!path_grid_next_step(grid, start, goal, 0, &step) && step == 1);
+
+    // Refresh the same weighted gate by dense and sparse updates, then reopen it.
+    PathTerrain patch[4] = {0};
+    patch[1].weight = 9;
+    CHECK(!path_grid_apply_terrain(grid, start, 2, 2, patch, 4));
+    CHECK(!path_grid_next_step(grid, start, goal, 0, &step) && step == 37);
+    PathTerrain gate = {.weight = 9, .offset = 1};
+    CHECK(!path_grid_apply_terrain(grid, start, 2, 2, &gate, 1));
+    CHECK(!path_grid_next_step(grid, start, goal, 0, &step) && step == 37);
+    gate.weight = 1;
+    CHECK(!path_grid_apply_terrain(grid, start, 2, 2, &gate, 1));
+    CHECK(!path_grid_next_step(grid, start, goal, 0, &step) && step == 1);
+    path_grid_destroy(grid);
+}
+
 static void check_clearance(void)
 {
     PathGrid *grid;
@@ -379,6 +428,7 @@ int main(void)
     exercise_grids(true, PATH_CORNERS_ONE_OPEN);
     exercise_grids(true, PATH_CORNERS_ALLOW);
     check_repeated_neighbors();
+    check_terrain_refresh();
     check_large_grid();
     check_clearance();
     check_disc_routes();

@@ -134,30 +134,52 @@ static bool is_blocked(const PathGrid *grid, uint32_t cell)
     return grid->blocked && (grid->blocked[cell / 8] & (1u << (cell % 8))) != 0;
 }
 
-static void set_blocked(PathGrid *grid, uint32_t index, bool blocked)
+// Return the bits that changed so a batch can invalidate the shared search once.
+static uint8_t set_blocked_mask(uint8_t *byte, uint8_t mask, bool blocked)
 {
-    uint8_t bit = (uint8_t)(1u << (index % 8));
-    if (blocked) {
-        grid->blocked[index / 8] |= bit;
-    } else {
-        grid->blocked[index / 8] &= (uint8_t)~bit;
-    }
+    uint8_t target = blocked ? UINT8_MAX : 0;
+    uint8_t changed = (uint8_t)((*byte ^ target) & mask);
+    *byte ^= changed;
+    return changed;
+}
+
+static uint8_t set_blocked(uint8_t *bits, uint32_t index, bool blocked)
+{
+    return set_blocked_mask(&bits[index / 8], (uint8_t)(1u << (index % 8)), blocked);
 }
 
 static void set_blocked_span(PathGrid *grid, uint32_t index, uint32_t count, bool blocked)
 {
-    while (count && index % 8) {
-        set_blocked(grid, index++, blocked);
-        --count;
+    uint8_t changed = 0;
+    uint32_t offset = index % 8;
+    if (offset) {
+        uint32_t head = 8 - offset;
+        if (head > count) {
+            head = count;
+        }
+        uint8_t mask = (uint8_t)(((1u << head) - 1) << offset);
+        changed = set_blocked_mask(&grid->blocked[index / 8], mask, blocked);
+        index += head;
+        count -= head;
     }
     uint32_t bytes = count / 8;
     if (bytes) {
-        memset(grid->blocked + index / 8, blocked ? UINT8_MAX : 0, bytes);
+        uint8_t *span = grid->blocked + index / 8;
+        uint8_t value = blocked ? UINT8_MAX : 0;
+        // A uniform span starts with the expected byte and equals itself shifted by one.
+        if (changed || grid->reverse_goal == UINT32_MAX || span[0] != value ||
+            (bytes > 1 && memcmp(span, span + 1, bytes - 1) != 0)) {
+            changed = 1;
+            memset(span, value, bytes);
+        }
         index += bytes * 8;
         count %= 8;
     }
-    while (count--) {
-        set_blocked(grid, index++, blocked);
+    if (count) {
+        changed |= set_blocked_mask(&grid->blocked[index / 8], (uint8_t)((1u << count) - 1), blocked);
+    }
+    if (changed) {
+        grid->reverse_goal = UINT32_MAX;
     }
 }
 
@@ -185,6 +207,7 @@ static void store_weight(PathGrid *grid, uint32_t index, double weight)
     double previous = grid->weights[index];
     weight = weight == 1 ? 0 : weight;
     if (previous != weight) {
+        grid->reverse_goal = UINT32_MAX;
         grid->weighted_cells = grid->weighted_cells - (previous != 0) + (weight != 0);
         grid->light_cells = grid->light_cells - (previous > 0 && previous < 1) + (weight > 0 && weight < 1);
         grid->weights[index] = weight;
@@ -217,8 +240,6 @@ static const char *prepare_edit(PathGrid *grid, bool needs_blocked, bool needs_w
             return "out of memory storing path terrain weights";
         }
     }
-    // Every terrain edit passes here after validation and before its first write.
-    grid->reverse_goal = UINT32_MAX;
     grid->blocked = blocked;
     grid->weights = weights;
     return NULL;
@@ -290,8 +311,12 @@ const char *path_grid_edit_cells(PathGrid *grid, const PathEdit *edits, size_t c
         }
         update_minimum(grid, minimum, false);
     } else if (!changing_weights && grid->blocked) {
+        uint8_t changed = 0;
         for (size_t i = 0; i < count; ++i) {
-            set_blocked(grid, cell_index(grid, edits[i].cell), kind == PATH_EDIT_BLOCK);
+            changed |= set_blocked(grid->blocked, cell_index(grid, edits[i].cell), kind == PATH_EDIT_BLOCK);
+        }
+        if (changed) {
+            grid->reverse_goal = UINT32_MAX;
         }
     }
     return NULL;
@@ -339,7 +364,9 @@ const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, si
     if (failure || (!grid->blocked && !grid->weights)) {
         return failure;
     }
+    uint8_t *bits = grid->blocked;
     uint32_t index = cell_index(grid, start);
+    uint8_t changed = 0;
     if (sparse) {
         for (size_t i = 0; i < count; ++i) {
             uint32_t offset = terrain[i].offset;
@@ -347,27 +374,34 @@ const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, si
             if (width != grid->width) {
                 cell += (offset / (uint32_t)width) * (grid->width - (uint32_t)width);
             }
-            if (grid->blocked) {
-                set_blocked(grid, cell, terrain[i].blocked);
+            if (bits) {
+                changed |= set_blocked(bits, cell, terrain[i].blocked);
             }
             if (grid->weights) {
                 store_weight(grid, cell, terrain[i].weight);
             }
+        }
+        if (changed) {
+            grid->reverse_goal = UINT32_MAX;
         }
         // Unchanged cells can still carry a lower weight, even for a full-grid scan.
         update_minimum(grid, min_weight, false);
         return NULL;
     }
     for (size_t y = 0; y < height; ++y, index += grid->width) {
-        for (size_t x = 0; x < width; ++x) {
-            PathTerrain cell = terrain[y * width + x];
-            if (grid->blocked) {
-                set_blocked(grid, index + (uint32_t)x, cell.blocked);
+        const PathTerrain *row = terrain + y * width;
+        for (uint32_t x = 0; x < width; ++x) {
+            PathTerrain cell = row[x];
+            if (bits) {
+                changed |= set_blocked(bits, index + x, cell.blocked);
             }
             if (grid->weights) {
-                store_weight(grid, index + (uint32_t)x, cell.weight);
+                store_weight(grid, index + x, cell.weight);
             }
         }
+    }
+    if (changed) {
+        grid->reverse_goal = UINT32_MAX;
     }
     update_minimum(grid, min_weight, width == grid->width && height == grid->height);
     return NULL;
