@@ -593,6 +593,8 @@ physics.snap Distance to check for a floor below the character.
 physics.up Direction to treat as up when checking for floors.
 physics.world Physics world containing the bodies.
 scene.add.data Startup value passed to the new scene's enter callback. Collections are copied for the instance.
+scene.replace.data Startup value passed to the new scene's enter callback. Collections are copied for the instance.
+xpack.add_scene.data Startup value passed to the new scene's enter callback. Collections are copied for the instance.
 scene.block_size Size of the blocks in the transition.
 scene.delta Elapsed time in seconds for this update.
 scene.direction Direction in which the transition moves.

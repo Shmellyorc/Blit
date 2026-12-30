@@ -61,6 +61,8 @@ physics.joint.limits Omit for no explicit limits.
 resource.preload.images Omit when there are no images to preload.
 resource.preload.sounds Omit when there are no sounds to preload.
 scene.add.data Omit for a zero-argument enter callback or to use its declared default.
+scene.replace.data Omit for a zero-argument enter callback or to use its declared default.
+xpack.add_scene.data Omit for a zero-argument enter callback or to use its declared default.
 scene.replace.* Omit to inherit the replaced instance's setting.
 scene.configure.* Omit to keep the current setting.
 scene.transition.bounds Omit to use the drawing surface.
