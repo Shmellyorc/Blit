@@ -42,7 +42,7 @@ def main():
         command = ["readelf", "-d"]
         forbidden = r"(?i)NEEDED.*libSDL3"
     suffix = ".exe" if system == "Windows" else ""
-    for name in ("blit", "blit-player", "blitls", "blitfmt", "blitdbg"):
+    for name in ("blit", "blit-player", "blitls", "blitfmt", "blitdbg", "blitprof"):
         executable = sdk / "bin" / (name + suffix)
         imports = subprocess.check_output([*command, executable], text=True)
         match = re.search(forbidden, imports)

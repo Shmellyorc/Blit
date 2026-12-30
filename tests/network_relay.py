@@ -33,7 +33,7 @@ def stop(process):
         process.kill()
 
 
-def run_match(server_command, client_command, *, startup_timeout=5, simulate=False):
+def run_match(server_command, client_command, *, startup_timeout=5, simulate=False, before_match=None):
     env = {**os.environ, "SDL_VIDEODRIVER": "blit_headless"}
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
@@ -43,6 +43,8 @@ def run_match(server_command, client_command, *, startup_timeout=5, simulate=Fal
                                      env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8"))
         stack.callback(stop, server)
         port = readiness(server, port_file, startup_timeout)
+        if before_match is not None:
+            before_match(port)
         ports = [port, port]
         if simulate:
             from network_sim import local_relay

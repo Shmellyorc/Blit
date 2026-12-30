@@ -51,8 +51,10 @@ FLAC, Ogg Vorbis and MP3 fixtures. FFmpeg is used to regenerate those inputs.
 
 Use the [publishing reference](publishing.md) to stage a target bundle and run
 `blit build`. The release sample suite builds the example artifacts,
-removes the source projects, runs their graphical smoke paths, and exercises
-the headless multiplayer server and two clients.
+removes the source projects and runs their graphical smoke paths, including
+three scene changes in Island Ferry. The graphical Relay Circuit client
+joins the local server and draws its first confirmed move. Two headless
+clients then each deliver a charge. The server verifies both deliveries.
 
 ```sh
 python3 -B tests/release_examples.py /path/to/blit-sdk/bin/blit . /path/to/release-examples

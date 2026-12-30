@@ -22,7 +22,17 @@ notices : array[string] = []
 zone_name := ""
 const map_position := vec2(738, 24)
 
-minimap := canvas.create(192, 116)
+fn is_smoke_test() -> bool
+    args := system.arguments()
+    defer free(args)
+    return find(args, "--smoke") != nil
+end
+
+// Smoke checks sample exact pixels on both the minimap and its target.
+smoke := is_smoke_test()
+resolution := canvas.resolution.WINDOW_DENSITY
+if smoke then resolution = canvas.resolution.FIXED end
+minimap := canvas.create(192, 116, resolution)
 position := landing
 clock := 0.0
 zone := -1
@@ -30,7 +40,6 @@ zone_deadline := 0.0
 samples := 0
 uploaded := false
 map_dirty := true
-smoke := false
 smoke_step := 0
 
 fn set_zone(next : int)
@@ -182,7 +191,7 @@ end
 
 fn verify_rendering()
     if map_dirty then paint_minimap() end
-    target := canvas.create(width, height)
+    target := canvas.create(width, height, canvas.resolution.FIXED)
     draw.target(target)
     draw.clear(#102a34)
     paint_hud()
@@ -223,9 +232,6 @@ fn qualify_hud()
 end
 
 export fn enter()
-    args := system.arguments()
-    smoke = find(args, "--smoke") != nil
-    free(args)
     window.create(width, height, "Tidelight Survey", logical_width = width, logical_height = height, hidden = smoke)
     reset()
 end

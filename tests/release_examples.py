@@ -23,6 +23,7 @@ GAMES = {
     "observatory-console": ("observatory", "observatory language switch and scan verified"),
     "switchback-mine": ("mine", "mine digging and room streaming verified"),
     "tidelight": ("tidelight", "Tidelight pickups, relay, minimap and inventory verified"),
+    "ferry": ("ferry", "three ferry crossings complete"),
     "beacon-crossing": ("grid_entities", "Beacon Crossing registry, movement, rendering and removal verified"),
 }
 
@@ -42,7 +43,7 @@ def copy_project(project, source_files):
         shutil.copyfile(source, to)
 
 
-def publish(blit, project, name, source_files, artifact_dir, *, console=False):
+def prepare_project(project, name, source_files, *, console=False):
     copy_project(project, source_files)
     manifest = project / "blit.project"
     data = (json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else
@@ -50,8 +51,25 @@ def publish(blit, project, name, source_files, artifact_dir, *, console=False):
     if console:
         data["windows"] = {"console": True}
     manifest.write_text(json.dumps(data), encoding="utf-8")
+
+
+def publish(blit, project, name, source_files, artifact_dir, *, console=False):
+    prepare_project(project, name, source_files, console=console)
     artifact = Path(run([blit, "build"], project).strip())
     install(artifact, artifact_dir / name)
+
+
+def game_files(root, source):
+    directory = root / "examples" / source
+    files = [(path, path.relative_to(directory)) for path in sorted(directory.rglob("*")) if path.is_file()]
+    if not files:
+        files = [(root / "examples" / f"{source}.bl", "main.bl")]
+    if source == "platformer":
+        files.append((root / "examples/assets/signal-ridge.ldtk", "assets/signal-ridge.ldtk"))
+    if source == "observatory":
+        files.extend((root / "examples" / asset, asset)
+                     for asset in ("assets/observatory-en.json", "assets/observatory-fr.json"))
+    return files
 
 
 def build_examples(blit, root, output):
@@ -59,15 +77,7 @@ def build_examples(blit, root, output):
     with tempfile.TemporaryDirectory(prefix="blit-release-examples-") as temporary:
         work = Path(temporary)
         for name, (source, _) in GAMES.items():
-            directory = root / "examples" / source
-            files = [(path, path.relative_to(directory)) for path in sorted(directory.rglob("*")) if path.is_file()]
-            if not files:
-                files = [(root / "examples" / f"{source}.bl", "main.bl")]
-            if source == "platformer":
-                files.append((root / "examples/assets/signal-ridge.ldtk", "assets/signal-ridge.ldtk"))
-            if source == "observatory":
-                files.extend((root / "examples" / asset, asset)
-                             for asset in ("assets/observatory-en.json", "assets/observatory-fr.json"))
+            files = game_files(root, source)
             publish(blit, work / name, name, files, output)
         rules = root / "examples/multiplayer/rules.bl"
         publish(blit, work / "server", "relay-server",
@@ -118,7 +128,15 @@ def verify_examples(output, *, headless=False, video_driver=None, graphics_timeo
             if GAMES[name][1] not in text:
                 raise RuntimeError(f"Example {name} did not report the expected completion\n{text}")
             print(text.rstrip(), flush=True)
-    run_match([executable(server)], [executable(bot)])
+
+        def join_board(port):
+            text = run([executable(client), "127.0.0.1", str(port), "--smoke"], output,
+                       environment=env, timeout=graphics_timeout)
+            if "Relay Circuit connection, movement and board verified" not in text:
+                raise RuntimeError(f"Graphical relay client failed to move\n{text}")
+            print(text.rstrip(), flush=True)
+
+    run_match([executable(server)], [executable(bot)], before_match=None if headless else join_board)
     print(f"Verified example artifacts in {output}", flush=True)
     print(f"Interactive Relay Circuit client: {client}", flush=True)
 
