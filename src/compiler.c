@@ -292,7 +292,7 @@ static uint32_t emit(Compiler *c, Span span, Opcode op, uint32_t a, uint32_t b, 
         error(c, span, "BL2002", "function contains too many instructions");
         return NO_INDEX;
     }
-    Instruction ins = {a, b, d, (uint8_t)op, (uint8_t)operation};
+    Instruction ins = {a, b, d, (uint8_t)op, (uint8_t)operation, false};
     if (!VECTOR_PUSH(&c->fn->instructions, ins) || !VECTOR_PUSH(&c->fn->spans, span)) {
         error(c, span, "BL0001", "out of memory");
         return NO_INDEX;
@@ -1661,7 +1661,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         if (guard->a == NO_INDEX) {
             // Only saved startup receivers need the extended lifetime. Mark
             // the existing guard so older players reject the whole image.
-            if (mode != CALL_PLAIN) guard->op = OP_GUARD_SCENE_INPUT;
+            guard->scene_input = mode != CALL_PLAIN;
             uint32_t owner = reg(c, node->span);
             guard->a = c->fn->instructions.data[ip - 1].a = owner;
             uint8_t argument = guard->operation;

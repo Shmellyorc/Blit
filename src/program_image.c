@@ -662,13 +662,19 @@ static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
     }
     for (size_t i = 0; i < fn->instructions.count && !codec->error; ++i) {
         Instruction *instruction = &fn->instructions.data[i];
-        instruction->op = (uint8_t)word(codec, 1, instruction->op);
+        // The extra identifier is only a format boundary. Execute the
+        // ordinary indexed guard and preserve the marker on re-encoding.
+        uint8_t op = (uint8_t)word(codec, 1, instruction->scene_input ? OP_GUARD_SCENE_INPUT : instruction->op);
+        if (codec->input) {
+            instruction->scene_input = op == OP_GUARD_SCENE_INPUT;
+            instruction->op = instruction->scene_input ? OP_GUARD_INPUT : op;
+        }
         instruction->operation = (uint8_t)word(codec, 1, instruction->operation);
         instruction->a = u32(codec, instruction->a);
         instruction->b = instruction->op == OP_ENUM_METHOD ? type_id(codec, instruction->b) : u32(codec, instruction->b);
         instruction->c = instruction->op == OP_BIND ? type_id(codec, instruction->c) : u32(codec, instruction->c);
         fn->spans.data[i] = span(codec, fn->spans.data[i], length);
-        if (codec->input && (instruction->op >= codec->opcode_count ||
+        if (codec->input && (op >= codec->opcode_count ||
             (instruction->op == OP_NATIVE && instruction->b >= codec->native_count) ||
             (instruction->op == OP_ENUM_METHOD && instruction->c >= codec->native_count))) {
             return fail(codec, "instruction or native identifier is unavailable in this compiled image version");
@@ -1071,7 +1077,7 @@ static uint32_t image_opcode_count(const Program *program, uint32_t version)
         const Instructions *instructions = &program->functions.data[i]->instructions;
         for (size_t ip = 0; ip < instructions->count; ++ip) {
             Opcode op = (Opcode)instructions->data[ip].op;
-            if (op == OP_GUARD_SCENE_INPUT) return OP_COUNT;
+            if (instructions->data[ip].scene_input) return OP_COUNT;
             if (op == OP_GUARD_INPUT || op == OP_RELEASE_INPUT) count = OP_GUARD_SCENE_INPUT;
             if (op == OP_GUARD_CHILDREN && count < OP_GUARD_INPUT) count = OP_GUARD_INPUT;
             if (op == OP_ITER_BEGIN_REVERSE && count < OP_GUARD_CHILDREN) count = OP_GUARD_CHILDREN;

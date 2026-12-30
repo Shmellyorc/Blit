@@ -31,6 +31,7 @@ typedef struct {
     uint32_t c;
     uint8_t op;
     uint8_t operation;
+    bool scene_input; // Encode OP_GUARD_INPUT as OP_GUARD_SCENE_INPUT in compiled images.
 } Instruction;
 
 typedef struct {
