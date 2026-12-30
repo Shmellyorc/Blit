@@ -1,4 +1,5 @@
 #include "program.h"
+#include "paths.h"
 #include "asset_paths.h"
 #include "game_value.h"
 #include "date.h"
@@ -411,14 +412,59 @@ static bool static_compatible(Type expected, Type actual)
         (type_is_number(expected) && type_is_number(actual));
 }
 
+// Short type names are normally enough. When two enums share a name,
+// insert the caller's import alias inside any surrounding array brackets.
+static const char *enum_origin(const Compiler *c, Type type, const char *name, char *buffer, size_t size)
+{
+    const Types *types = &c->program->types;
+    size_t prefix = 0;
+    while (type_base(type) == TYPE_ARRAY) {
+        type = types_element(types, type);
+        prefix += sizeof "array[" - 1;
+    }
+    if (type_base(type) != TYPE_ENUM || prefix >= size) return name;
+    const Module *owner = types_nominal_module(types, type);
+    if (!owner || owner == c->fn->module) return name;
+    for (const Import *import = c->fn->module->imports; import; import = import->next) {
+        if (import->module == owner) {
+            snprintf(buffer, size, "%.*s%.*s.%s", (int)prefix, name,
+                     (int)import->alias.length, import->alias.data, name + prefix);
+            return buffer;
+        }
+    }
+    // A function can return a type from a transitive import.
+    const char *path = owner->source.path;
+    if (!path) return name;
+    if (c->program->root && path_contains(c->program->root, path)) {
+        path += strlen(c->program->root);
+        if (*path == '/') ++path;
+    }
+    Text file = text_from_cstr(path);
+    Text suffix = path_diagnostic_suffix(file, 128);
+    snprintf(buffer, size, "%s (from %s%.*s)", name, file.length == suffix.length ? "" : "...",
+             (int)suffix.length, suffix.data);
+    return buffer;
+}
+
+static bool type_mismatch(Compiler *c, Span span, Type expected, Type actual)
+{
+    const char *wanted = types_name(&c->program->types, expected);
+    const char *given = types_name(&c->program->types, actual);
+    char left[240], right[240];
+    if (strcmp(wanted, given) == 0) {
+        wanted = enum_origin(c, expected, wanted, left, sizeof left);
+        given = enum_origin(c, actual, given, right, sizeof right);
+    }
+    return error(c, span, "BL2001", "expected %s, got %s", wanted, given);
+}
+
 static bool require_type(Compiler *c, Span span, Type expected, Expr actual)
 {
     if (c->diag->code) {
         return false;
     }
     if (!static_compatible(expected, actual.type)) {
-        return error(c, span, "BL2001", "expected %s, got %s",
-                     types_name(&c->program->types, expected), types_name(&c->program->types, actual.type));
+        return type_mismatch(c, span, expected, actual.type);
     }
     if (actual.constant && expected != TYPE_INFER) {
         Value result;

@@ -652,6 +652,30 @@ end
     _, [event] = run(entry, "--check")
     assert event["code"] == "BL2001" and event["location"]["start"]["line"] == 4, event
 
+    assert event["message"] == "expected first.mode, got second.mode", event
+
+    for expected, expression, actual in (
+        ("east.mode", "items[0]", "west.mode"),
+        ("array[east.mode]", "items", "array[west.mode]"),
+        ("array[array[east.mode]]", "pages", "array[array[west.mode]]"),
+        ("mode", "items[0]", "west.mode"),
+    ):
+        entry = fixture(root, "enum_origins.bl",
+                        'import "./first" as west\nimport "./second" as east\n'
+                        'mode := enum { START = 7 }\nitems := west.mode.values()\npages := [items]\n'
+                        f'choice : {expected} = {expression}\n')
+        _, [event] = run(entry, "--check")
+        assert event["code"] == "BL2001" and event["location"]["start"]["line"] == 6, event
+        assert event["message"] == f"expected {expected}, got {actual}", event
+
+    fixture(root, "bridge.bl",
+            'import "./first" as api\nexport fn choices() -> array[api.mode]\n    return api.mode.values()\nend\n')
+    entry = fixture(root, "indirect.bl",
+                    'import "./bridge" as bridge\nimport "./second" as east\n'
+                    'items := bridge.choices()\nchoice : east.mode = items[0]\n')
+    _, [event] = run(entry, "--check")
+    assert event["message"] == "expected east.mode, got mode (from first.bl)", event
+
     for text, code, message in (
         ('mode := enum { OFF }\nfn mode.create() end', "BL2002", "requires a named dictionary"),
         ('model := dict {}\nfn outer() fn model.create() end end', "BL2002", "require module scope"),

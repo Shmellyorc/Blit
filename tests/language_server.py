@@ -235,6 +235,20 @@ free(labels)
                                  (5, "label", "label : string")]:
         hover = client.query("textDocument/hover", choose(lists_uri, lists, line, word))
         assert hover["contents"]["value"] == expected, hover
+    for side in ("east", "west"):
+        (root / f"{side}.bl").write_text("export Mode := enum { START = 7 }\n", encoding="utf-8")
+    for version, (target, value, actual) in enumerate([
+        ("second.Mode", "members[0]", "first.Mode"),
+        ("array[second.Mode]", "members", "array[first.Mode]"),
+    ], 2):
+        enum_source = ('import "east.bl" as first\nimport "west.bl" as second\n'
+                       f'members := first.Mode.values()\nchoice : {target} = {value}\n')
+        client.send("textDocument/didChange", {"textDocument": {"uri": lists_uri, "version": version},
+                                               "contentChanges": [{"text": enum_source}]})
+        [diagnostic] = client.diagnostics(lists_uri, version)
+        assert diagnostic["code"] == "BL2001", diagnostic
+        assert diagnostic["message"] == f"expected {target}, got {actual}", diagnostic
+        assert diagnostic["range"]["start"] == position(enum_source, 3, value), diagnostic
     client.send("textDocument/didClose", {"textDocument": document(lists_uri)})
 
     reverse_uri = (root / "reverse.bl").as_uri()
