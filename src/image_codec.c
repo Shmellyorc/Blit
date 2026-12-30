@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool blit_png_canceled(void);
+static bool blit_stbi_canceled(void);
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_STDIO
@@ -25,13 +25,13 @@ static bool blit_png_canceled(void);
 #include <webp/encode.h>
 #include <plutosvg.h>
 
-// stb_image has no caller context inside its PNG loops. Only the thread
+// stb_image has no caller context inside its PNG and JPEG loops. Only the thread
 // doing this decode may observe the batch flag, which the worker pins.
-static STBI_THREAD_LOCAL SDL_AtomicInt *png_canceled;
+static STBI_THREAD_LOCAL SDL_AtomicInt *stbi_canceled;
 
-static bool blit_png_canceled(void)
+static bool blit_stbi_canceled(void)
 {
-    return png_canceled && SDL_GetAtomicInt(png_canceled);
+    return stbi_canceled && SDL_GetAtomicInt(stbi_canceled);
 }
 
 static bool webp_signature(FileBytes encoded)
@@ -196,10 +196,10 @@ const char *image_decode_rgba(FileBytes encoded, struct SDL_AtomicInt *canceled,
     if (!image_dimensions(*width, *height)) {
         return "decoded image exceeds its dimension or pixel limit";
     }
-    SDL_AtomicInt *previous = png_canceled;
-    png_canceled = canceled;
+    SDL_AtomicInt *previous = stbi_canceled;
+    stbi_canceled = canceled;
     *rgba = stbi_load_from_memory(encoded.data, (int)encoded.count, width, height, &components, STBI_rgb_alpha);
-    png_canceled = previous;
+    stbi_canceled = previous;
     if (!*rgba && canceled && SDL_GetAtomicInt(canceled)) {
         return "image decoding canceled";
     }

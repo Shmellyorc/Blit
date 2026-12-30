@@ -90,7 +90,7 @@ static bool images(void)
     return true;
 }
 
-static bool webp_preload(bool lossless)
+static bool image_preload(ImageFormat format, bool lossless)
 {
     enum { WIDTH = 321, HEIGHT = 229 };
     static uint8_t pixels[WIDTH * HEIGHT * 4];
@@ -102,7 +102,7 @@ static bool webp_preload(bool lossless)
     Image *source, *reference, *decoded = NULL;
     FileBytes encoded;
     CHECK(!image_from_pixels(WIDTH, HEIGHT, pixels, sizeof pixels, &source));
-    CHECK(!image_encode(source, IMAGE_WEBP, 90, lossless, &encoded));
+    CHECK(!image_encode(source, format, 90, lossless, &encoded));
     image_destroy(source);
     CHECK(encoded.count > 2048);
     SDL_AtomicInt canceled = {0};
@@ -116,11 +116,13 @@ static bool webp_preload(bool lossless)
     CHECK(!memcmp(a.pixels, b.pixels, sizeof pixels));
     image_destroy(reference);
     image_destroy(decoded);
-    decoded = NULL;
-    // An incremental decoder can finish the pixels before seeing a missing
-    // final byte. A truncated RIFF must still fail the complete-file check.
-    --encoded.count;
-    CHECK(image_decode(encoded, &canceled, &decoded) && !decoded);
+    if (format == IMAGE_WEBP) {
+        decoded = NULL;
+        // An incremental decoder can finish the pixels before seeing a missing
+        // final byte. A truncated RIFF must still fail the complete-file check.
+        --encoded.count;
+        CHECK(image_decode(encoded, &canceled, &decoded) && !decoded);
+    }
     free(encoded.data);
     return true;
 }
@@ -354,6 +356,7 @@ static bool fonts(const char *path)
 int main(int argc, char **argv)
 {
     return argc != 3 || !pressure_and_expiration() || !images() ||
-           !webp_preload(false) || !webp_preload(true) || !resampled_capacity() || !decoded_sounds(argv[1]) ||
+           !image_preload(IMAGE_JPEG, false) || !image_preload(IMAGE_WEBP, false) ||
+           !image_preload(IMAGE_WEBP, true) || !resampled_capacity() || !decoded_sounds(argv[1]) ||
            !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) || !fonts(argv[2]);
 }
