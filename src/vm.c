@@ -12284,9 +12284,12 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         vm->fiber->rpc.destination = destination;
         return true;
     }
-    heap_root_scope(&vm->heap, result, active_scope(vm)->id);
-    bool completed = caller->fn->constructs_result ||
-                     check_heap(vm, caller, active_span(caller), heap_lifecycle_complete(&vm->heap, result));
+    bool completed = true;
+    if (value_is_managed(result)) {
+        heap_root_scope(&vm->heap, result, active_scope(vm)->id);
+        completed = caller->fn->constructs_result ||
+                    check_heap(vm, caller, active_span(caller), heap_lifecycle_complete(&vm->heap, result));
+    }
     if (completed && destination != NO_INDEX) {
         write_value(vm, caller, destination, result);
         // Record the actual producer before the index expression can change
@@ -12889,16 +12892,18 @@ static bool execute_return(Vm *vm, Frame frame, Value value)
     }
     if (vm->fiber->frames.count > 1) {
         const Frame *caller = &vm->fiber->frames.data[vm->fiber->frames.count - 2];
-        if (!check_heap(vm, &frame, active_span(&frame),
-                        heap_return(&vm->heap, frame.id, caller->id, result, &result))) {
-            value_release(result);
-            return false;
-        }
-        heap_root_scope(&vm->heap, result, active_scope(vm)->id);
-        if (!caller->fn->constructs_result &&
-            !check_heap(vm, &frame, active_span(&frame), heap_lifecycle_complete(&vm->heap, result))) {
-            value_release(result);
-            return false;
+        if (value_is_managed(result)) {
+            if (!check_heap(vm, &frame, active_span(&frame),
+                            heap_return(&vm->heap, frame.id, caller->id, result, &result))) {
+                value_release(result);
+                return false;
+            }
+            heap_root_scope(&vm->heap, result, active_scope(vm)->id);
+            if (!caller->fn->constructs_result &&
+                !check_heap(vm, &frame, active_span(&frame), heap_lifecycle_complete(&vm->heap, result))) {
+                value_release(result);
+                return false;
+            }
         }
         if (frame.destination != NO_INDEX) {
             write_value(vm, caller, frame.destination, result);

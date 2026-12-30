@@ -23,7 +23,19 @@ fn assert_match(check : fn)
     assert(check("Gate 7"))
 end
 
+// The same return path can carry an owned list or a bound string method.
+fn selection(id : int) -> any
+    if id == 0 then return route.names() end
+    return ticket(id)
+end
+
 fn test()
+    names := selection(0)
+    match := selection(12)
+    assert(names[0] == "East" and match("Gate 12"))
+    free(names)
+    assert(not match("Gate 13"))
+
     first := ticket(7)
     second := ticket(8)
     assert(accepts(first, "GATE 7") and not first("GATE 7"))
