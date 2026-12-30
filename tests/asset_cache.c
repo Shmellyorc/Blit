@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 #define CHECK(expression) do { \
     if (!(expression)) { \
@@ -128,6 +129,57 @@ static bool decoded_sounds(const char *path)
     return true;
 }
 
+static bool preload_lock_lifetime(const char *path)
+{
+#ifndef __EMSCRIPTEN__
+    Vfs vfs = {0};
+    ImageCache images = {0};
+    PreloadService *service = NULL;
+    PreloadBatch *previous = NULL;
+    for (int i = 0; i < 3; ++i) {
+        PreloadSource source = {.kind = PRELOAD_IMAGE};
+        // The audio fixture fails image decoding, but still completes.
+        CHECK(!vfs_pin_file(&vfs, path, &source.file));
+        PreloadBatch *batch;
+        CHECK(!preload_create(&source, 1, &batch));
+        preload_reuse_images(batch, &images);
+        CHECK(!preload_start(&service, batch, false));
+        if (previous) {
+            CHECK(preload_progress(previous).completed == 1);
+            preload_cancel(previous);
+        }
+        if (i == 2) {
+            preload_cancel(batch);
+            CHECK(!images.lock);
+            break;
+        }
+        time_t start = time(NULL);
+        if (i == 0) {
+            // A game may keep a completed batch without polling it.
+            while (images.lock) {
+                CHECK(difftime(time(NULL), start) < 10);
+            }
+            while (!preload_progress(batch).completed) {
+                CHECK(difftime(time(NULL), start) < 10);
+            }
+        } else {
+            PreloadState state;
+            PreloadedAsset asset;
+            while (!preload_result(batch, 0, &state, &asset)) {
+                CHECK(state == PRELOAD_PENDING && difftime(time(NULL), start) < 10);
+            }
+            CHECK(state == PRELOAD_FAILED);
+        }
+        CHECK(!images.lock);
+        previous = batch;
+    }
+    preload_service_destroy(service);
+#else
+    (void)path;
+#endif
+    return true;
+}
+
 static bool repeated_preloads(const char *path)
 {
     Vfs vfs = {0};
@@ -202,5 +254,5 @@ static bool fonts(const char *path)
 int main(int argc, char **argv)
 {
     return argc != 3 || !pressure_and_expiration() || !images() || !decoded_sounds(argv[1]) ||
-           !repeated_preloads(argv[1]) || !fonts(argv[2]);
+           !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) || !fonts(argv[2]);
 }

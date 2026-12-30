@@ -101,25 +101,21 @@ static const char *new_image(int width, int height, uint8_t *pixels, Image **res
 
 // Only the game thread changes membership, edits pixels or manages idle
 // and GPU state. The preload worker may retain an already live backing.
-static void lock_cache(ImageCache *cache)
+static SDL_Mutex *lock_cache(ImageCache *cache)
 {
-    if (cache && cache->lock) {
-        SDL_LockMutex(cache->lock);
+    // The worker may finish between locking and unlocking. The game
+    // thread owns the batch reference that keeps this mutex alive.
+    SDL_Mutex *lock = cache ? atomic_load_explicit(&cache->lock, memory_order_acquire) : NULL;
+    if (lock) {
+        SDL_LockMutex(lock);
     }
+    return lock;
 }
 
-static void unlock_cache(ImageCache *cache)
+static void unlock_cache(SDL_Mutex *lock)
 {
-    if (cache && cache->lock) {
-        SDL_UnlockMutex(cache->lock);
-    }
-}
-
-void image_cache_end_preloads(ImageCache *cache)
-{
-    if (cache->lock) {
-        SDL_DestroyMutex(cache->lock);
-        cache->lock = NULL;
+    if (lock) {
+        SDL_UnlockMutex(lock);
     }
 }
 
@@ -150,10 +146,9 @@ static size_t backing_bytes(const ImageBacking *backing)
 static void destroy_backing(void *context)
 {
     ImageBacking *backing = context;
-    ImageCache *cache = backing->cache;
-    lock_cache(cache);
+    SDL_Mutex *lock = lock_cache(backing->cache);
     remove_from_cache(backing);
-    unlock_cache(cache);
+    unlock_cache(lock);
     atlas_forget(&backing->gpu);
     gpu_image_destroy(&backing->gpu);
     free(backing->pixels);
@@ -162,13 +157,12 @@ static void destroy_backing(void *context)
 
 static bool retain_backing(ImageBacking *backing)
 {
-    ImageCache *cache = backing->cache;
-    lock_cache(cache);
+    SDL_Mutex *lock = lock_cache(backing->cache);
     size_t previous = backing->references;
     if (previous < SIZE_MAX) {
         ++backing->references;
     }
-    unlock_cache(cache);
+    unlock_cache(lock);
     if (!previous) {
         asset_cache_reactivate(&backing->idle);
     }
@@ -178,9 +172,9 @@ static bool retain_backing(ImageBacking *backing)
 static void release_backing(ImageBacking *backing)
 {
     ImageCache *cache = backing->cache;
-    lock_cache(cache);
+    SDL_Mutex *lock = lock_cache(cache);
     bool last = !--backing->references;
-    unlock_cache(cache);
+    unlock_cache(lock);
     if (last && !(cache && asset_cache_keep(cache->idle, &backing->idle,
                                            backing_bytes(backing), backing, destroy_backing))) {
         destroy_backing(backing);
@@ -205,9 +199,9 @@ void image_swap_backing(Image *image, Image *replacement)
 size_t image_backing_references(const Image *image)
 {
     ImageCache *cache = image->backing->cache;
-    lock_cache(cache);
+    SDL_Mutex *lock = lock_cache(cache);
     size_t references = image->backing->references;
-    unlock_cache(cache);
+    unlock_cache(lock);
     return references;
 }
 
@@ -415,13 +409,12 @@ const char *image_clone_with_alpha(const Image *image, const Image *source, Imag
 static const char *prepare_edit(Image *image)
 {
     ImageBacking *backing = image->backing;
-    ImageCache *cache = backing->cache;
-    lock_cache(cache);
+    SDL_Mutex *lock = lock_cache(backing->cache);
     bool in_place = backing->references == 1 && image->width == backing->width && image->height == backing->height;
     if (in_place) {
         remove_from_cache(backing);
     }
-    unlock_cache(cache);
+    unlock_cache(lock);
     if (in_place) {
         atlas_forget(&backing->gpu);
         backing->gpu.dirty = true;
@@ -506,7 +499,6 @@ const char *image_preload_live(ImageCache *cache, const uint8_t hash[32], size_t
     *bytes = 0;
     *result = NULL;
     const char *error = NULL;
-    lock_cache(cache);
     ImageBacking *backing = find_image(cache, hash);
     if (backing && backing->references && backing->references < SIZE_MAX) {
         *bytes = byte_count(backing->width, backing->height);
@@ -521,13 +513,12 @@ const char *image_preload_live(ImageCache *cache, const uint8_t hash[32], size_t
             }
         }
     }
-    unlock_cache(cache);
     return error;
 }
 
 static void remember_image(ImageCache *cache, ImageBacking *backing, const uint8_t hash[32])
 {
-    lock_cache(cache);
+    SDL_Mutex *lock = lock_cache(cache);
     memcpy(backing->hash, hash, sizeof backing->hash);
     backing->cache = cache;
     backing->next = cache->head;
@@ -535,7 +526,7 @@ static void remember_image(ImageCache *cache, ImageBacking *backing, const uint8
         cache->head->previous = backing;
     }
     cache->head = backing;
-    unlock_cache(cache);
+    unlock_cache(lock);
 }
 
 void image_publish_preloaded(ImageCache *cache, Image *image, const uint8_t hash[32])

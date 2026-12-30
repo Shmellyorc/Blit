@@ -117,6 +117,16 @@ static void release_batch(PreloadBatch *batch)
     free(batch);
 }
 
+// Completion and cancellation both hold this batch locked. A completed
+// batch can outlive later submissions, so only detach its own lock.
+static void stop_sharing(PreloadBatch *batch)
+{
+    if (batch->images) {
+        SDL_Mutex *expected = batch->lock;
+        atomic_compare_exchange_strong(&batch->images->lock, &expected, NULL);
+    }
+}
+
 void preload_cancel(PreloadBatch *batch)
 {
     // A sibling handle may already use the game thread's cache or GPU.
@@ -124,6 +134,7 @@ void preload_cancel(PreloadBatch *batch)
     // even if the worker will be the last owner of the batch itself.
     SDL_LockMutex(batch->lock);
     SDL_SetAtomicInt(&batch->canceled, 1);
+    stop_sharing(batch);
     SDL_UnlockMutex(batch->lock);
     for (size_t i = 0; i < batch->progress.total; ++i) {
         destroy_asset(batch->items[i].asset);
@@ -220,6 +231,9 @@ static bool publish_result(PreloadBatch *batch, size_t index, PreloadedAsset ass
         ++index;
     } while (index < batch->progress.total && batch->items[index].first != index);
     batch->progress.completed = index;
+    if (index == batch->progress.total) {
+        stop_sharing(batch);
+    }
     return !io_error && !error;
 }
 
@@ -394,14 +408,6 @@ const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synch
         prepare_batch(batch);
         return NULL;
     }
-#ifndef __EMSCRIPTEN__
-    if (batch->images && !batch->images->lock) {
-        batch->images->lock = SDL_CreateMutex();
-        if (!batch->images->lock) {
-            batch->images = NULL; // Fall back to decoding without consulting live images.
-        }
-    }
-#endif
     PreloadService *service = *slot;
     if (!service) {
         service = calloc(1, sizeof *service);
@@ -436,6 +442,11 @@ const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synch
     if (service_busy(service)) {
         SDL_UnlockMutex(service->lock);
         return "another asset preload batch is still running";
+    }
+    // Only one game batch can publish at a time. Its recursive SDL mutex
+    // already guards every worker access to a live image, including copies.
+    if (batch->images) {
+        batch->images->lock = batch->lock;
     }
     PreloadBatch *discarded = service->pending;
     SDL_AtomicIncRef(&batch->references);

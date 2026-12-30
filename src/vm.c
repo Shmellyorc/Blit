@@ -16148,7 +16148,6 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
     input_trace_close(&vm->input_trace);
     asset_watches_destroy(&vm->watches);
     preload_service_destroy(vm->preloads);
-    image_cache_end_preloads(&vm->images);
     asset_cache_close(&vm->asset_cache);
     steam_unload(&vm->steam);
     free(vm->steam_actions);
