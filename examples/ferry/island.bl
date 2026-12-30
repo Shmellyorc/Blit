@@ -1,0 +1,39 @@
+import draw
+import resource
+import time
+import "crossing.bl"
+
+view : any = nil
+title := ""
+
+fn load_chart(path : string)
+    batch := resource.preload([path])
+    defer free(batch)
+    try
+        for view == nil then
+            view = resource.take_preloaded(batch, 0)
+            if view == nil then await time.frame() end
+        end
+    catch message
+        print(message)
+        title = "Chart unavailable"
+    end
+    // Reveal the fallback on failure so the next crossing is still playable.
+    crossing.ready = true
+end
+
+fn enter(path : string)
+    title = "Sunrise Point"
+    if path == "dusk.svg" then title = "Lantern Bay" end
+    load_chart(path)
+end
+
+fn draw()
+    if view != nil then draw.blit(view, vec2.ZERO) end
+    draw.text(title, vec2(22, 18), size = 22, color = #fff5d9)
+    draw.text("Space   Cross the channel       Esc   Quit", vec2(22, 239), size = 13, color = #ffefd3)
+end
+
+fn exit()
+    if view != nil then free(view) end
+end

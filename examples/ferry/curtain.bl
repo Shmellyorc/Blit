@@ -1,0 +1,33 @@
+import draw
+import scene
+import time
+import tween
+import "crossing.bl"
+
+route : any = nil
+opacity : int = 0
+
+fn cross()
+    await tween.value(opacity, 255, 0.35, unscaled = true)
+    crossing.destination = route[0]
+    crossing.chart = route[1]
+    for crossing.destination != "" or not crossing.ready then
+        await time.frame()
+    end
+    await tween.value(opacity, 0, 0.35, unscaled = true)
+    crossing.changing = false
+    scene.remove(scene.current())
+end
+
+fn enter(paths : array[string])
+    route = paths
+    cross()
+end
+
+fn draw()
+    draw.rect(rect(0, 0, 480, 270), color(12, 22, 46, opacity))
+end
+
+fn exit()
+    free(route)
+end

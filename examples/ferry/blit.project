@@ -1,0 +1,8 @@
+{
+    "name": "Island Ferry",
+    "id": "org.blit.ferry",
+    "version": "1.0.0",
+    "entry": "main.bl",
+    "scripts": ["island.bl", "curtain.bl"],
+    "assets": {"include": ["*.svg"]}
+}

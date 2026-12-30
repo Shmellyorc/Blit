@@ -2736,7 +2736,7 @@ import has a separate ordinary module state.
 | `scene.configure(instance, layer, active, visible, input_enabled)` | Changes supplied settings. Layer changes take effect at the next callback boundary. |
 | `scene.current() -> any`, `scene.alive(instance) -> bool` | Read the current scene's handle, or nil in the host. Test whether an instance is pending or live. |
 | `scene.remove(instance) -> bool`, `scene.clear()` | Queue removal of one instance or every existing instance. Removal immediately stops further update and draw calls. It returns false for an already removed handle. |
-| `scene.flush()` | Applies queued lifecycle changes from the host. Inside a scene callback or signal dispatch, changes wait for the next safe boundary. |
+| `scene.flush()` | Applies queued lifecycle changes from the host. From a scene callback, signal dispatch or detached coroutine, changes wait for the next safe host boundary. |
 | `scene.fixed_update(delta)`, `scene.update(delta)`, `scene.draw()` | Drive the corresponding phases from the host's manual loop. Deltas are finite nonnegative seconds. The automatic loop drives scenes after the host callback for each phase. |
 
 `scene.get` resolves paths the same way as `scene.add`, within the project or
@@ -2768,6 +2768,34 @@ release until the iterator closes. Scene callbacks and closures carry an
 instance identity, so an exported callback saved past removal raises a clear
 runtime error. Scene source is loaded from the project filesystem in a
 development run. Compilation caches previously loaded files for that run.
+
+### Hand off a preload between scenes
+
+When the new scene submits a preload in `enter`, release the previous
+batch first. A single `scene.replace` or a removal and addition queued
+together can enter a lower layer before the old scene's tasks are canceled.
+A removed handle stops being alive immediately, even while cleanup is pending.
+
+1. Give one scene task ownership of the batch. Put `defer free(batch)`
+   immediately after `resource.preload`. It runs on completion, failure or
+   cancellation. Keep any taken image or sound under its own owner.
+2. In the foreground host, call `scene.remove(old)` and `scene.flush()`
+   before queuing the new scene. The flush cancels the outgoing task and
+   runs its cleanup. An iterator reading an old scene collection can still
+   delay `exit` and release of the globals. Freeing the batch only in
+   `exit` would leave the loader occupied in that case.
+3. After a successful flush, call `scene.add` with the new startup data
+   and flush again. The loader accepts the next batch even if the worker
+   is finishing canceled work. Keep other preload producers idle during
+   the handoff. Use the result or progress of the new batch to decide
+   when to reveal the scene.
+
+Run both flushes outside scene callbacks, signal dispatch and detached
+tasks. A transition coroutine can ask the host to do this in its next
+`update`. This sequence removes the old scene before validating the new
+one. Plan a fallback if the path or startup data can be invalid. If
+`enter` throws, handle the error and flush the failed scene's removal
+before retrying. See `examples/ferry` for a complete transition.
 
 ### Startup data
 

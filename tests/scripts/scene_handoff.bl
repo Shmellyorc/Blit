@@ -1,0 +1,33 @@
+import scene
+import "scenes/shared.bl"
+
+path := "tests/scripts/scenes/loading.bl"
+current := scene.add(path, data = [1, 2])
+scene.flush()
+for layer in [-1, -1, 0] then
+    shared.reset_history()
+    old := shared.tracked_values()
+    for id in old then
+        if id == old[0] then
+            scene.remove(current)
+            scene.flush()
+            assert(shared.history() == "cancel{id} ")
+            data := [id + 1, id + 2]
+            current = scene.add(path, layer = layer, data = data)
+            data[0] = 0
+            free(data)
+            scene.flush()
+            assert(shared.history() == "cancel{id} start{id + 1} ")
+        else
+            assert(id == shared.tracked_values()[0])
+        end
+    end
+    scene.flush()
+    next := shared.tracked_values()[0]
+    assert(shared.history() == "cancel{next - 1} start{next} exit{next - 1} ")
+end
+shared.reset_history()
+scene.remove(current)
+scene.flush()
+assert(shared.history() == "cancel4 exit4 ")
+print("scene preload handoff verified")

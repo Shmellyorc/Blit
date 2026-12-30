@@ -248,6 +248,28 @@ can edit or free its own copy immediately. Nested owned values are copied and
 internal aliases keep their relationships. External managed borrows cause an
 error. Free the scene's copy when finished with it, for example in `exit`.
 
+### Cross between levels that preload assets
+
+Run `blit examples/ferry/main.bl` from the source tree. Press Space to
+travel between Sunrise Point and Lantern Bay. Press Escape to quit.
+The example moves the island to a lower layer, the same layer and a
+higher layer on successive crossings.
+
+The curtain keeps a copy of the route after the host frees its array.
+It awaits a fade to full opacity, then asks the host to swap islands.
+The foreground host calls `scene.remove(island)` and `scene.flush()`
+before calling `scene.add` and flushing again. Putting both scenes in one
+flush could start the lower layer's preload first. Calling `scene.flush()`
+inside the curtain task would leave the changes queued.
+
+Each island's loading task uses `defer free(batch)` so cancellation gives
+the loader back even if a reader keeps the island alive until a later
+`exit`. The island separately owns the image it takes from the batch.
+Once the host has handled the request and the new island has an image
+or a fallback message, the curtain awaits the fade back out. No timing
+estimate is needed. Virtual time prepares batches synchronously, so also
+test the transition with the real clock.
+
 ## Layered scenes / Canvas transitions
 
 ### Preview a wipe

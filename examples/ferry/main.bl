@@ -1,0 +1,62 @@
+import draw
+import input
+import scene
+import system
+import window
+import "crossing.bl"
+
+island : any = nil
+trip := 0
+smoke := false
+
+// Repeat a lower layer, the same layer, then a higher layer.
+fn island_layer(crossings : int) -> int
+    if crossings % 3 == 0 then return 0 end
+    return -1
+end
+
+fn enter()
+    args := system.arguments()
+    smoke = find(args, "--smoke") != nil
+    free(args)
+    window.create(960, 540, "Island Ferry", logical_width = 480, logical_height = 270, hidden = smoke)
+    island = scene.add("island.bl", data = "dawn.svg")
+end
+
+fn update(dt : number)
+    if input.key_pressed("Escape") then
+        window.close()
+        return
+    end
+
+    if crossing.destination != "" then
+        // The foreground host cancels the old task before queuing the new scene.
+        scene.remove(island)
+        scene.flush()
+
+        trip += 1
+        crossing.ready = false
+        island = scene.add(crossing.destination, layer = island_layer(trip), data = crossing.chart)
+        scene.flush()
+        crossing.destination = ""
+    end
+
+    if crossing.changing or not crossing.ready then return end
+    if smoke and trip == 3 then
+        print("three ferry crossings complete")
+        window.close()
+        return
+    end
+    if smoke or input.key_pressed("Space") then
+        chart := "dusk.svg"
+        if trip % 2 == 1 then chart = "dawn.svg" end
+        route := ["island.bl", chart]
+        crossing.changing = true
+        scene.add("curtain.bl", layer = 100, data = route)
+        free(route)
+    end
+end
+
+fn draw()
+    draw.clear(#101c36)
+end

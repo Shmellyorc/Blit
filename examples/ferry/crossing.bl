@@ -1,0 +1,5 @@
+// Ordinary modules are shared by the host and the scenes.
+export changing := false
+export destination := ""
+export chart := ""
+export ready := false

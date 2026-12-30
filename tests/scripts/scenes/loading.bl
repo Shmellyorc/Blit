@@ -1,0 +1,26 @@
+import resource
+import time
+import "shared.bl"
+
+route : any = nil
+
+fn load(id : number)
+    batch := resource.preload(["tests/fixtures/images/badge.svg"])
+    defer then
+        free(batch)
+        shared.record("cancel{id}")
+    end
+    shared.record("start{id}")
+    for true then await time.frame() end
+end
+
+fn enter(data : array[number])
+    route = data
+    shared.track(route)
+    load(route[0])
+end
+
+fn exit()
+    shared.record("exit{route[0]}")
+    free(route)
+end
