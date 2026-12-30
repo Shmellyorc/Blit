@@ -386,6 +386,62 @@ Use a positive placed ID, even if the artwork is animated. Pass `region`
 to limit the scan. If a bridge was removed, refresh its cell without the
 filter because the bridge ID is gone.
 
+### Check a guard’s view past a slope
+
+A runner is hiding behind a sliding door. The guard’s sight line
+crosses the empty corner of a sloped tile before it reaches the door.
+Use `tilemap.raycast` to find the first occupied **cell**. Use
+`physics.raycast` on the generated walls to find the first **shape**
+that blocks the view.
+
+This example builds the walls once and refreshes the door’s chunk
+when the door opens. The guard can then see the runner. The world
+contains only the obstacles, so the guard cannot hit its own body.
+
+```blit
+import image
+import physics
+import tilemap
+
+map := tilemap.create(9, 6, 16, 16)
+sheet := image.create(32, 16, #7997a8)
+slope := tilemap.add_tileset(map, sheet)
+free(sheet)
+door := slope + 1
+tilemap.set_collision(map, slope, [vec2(0, 1), vec2(1, 1), vec2(1, 0)])
+tilemap.set_collision(map, door, rect(0.375, 0, 0.25, 1))
+tilemap.set(map, 3, 2, slope)
+tilemap.set(map, 5, 1, door)
+
+guard := vec2(8, 52)
+runner := vec2(120, 10)
+cell := tilemap.raycast(map, guard, runner)
+assert(cell.cell == vec2(3, 2))
+free(cell)
+
+world := physics.world(automatic = false)
+walls := tilemap.build_collision(map, "Ground", world)
+hit := physics.raycast(guard, runner, world)
+assert(hit != nil and hit.point.x > 80)
+free(hit)
+
+tilemap.set(map, 5, 1, 0)
+tilemap.update_collision(walls, cell = vec2(5, 1))
+assert(physics.raycast(guard, runner, world) == nil)
+free(walls)
+free(world)
+free(map)
+```
+
+In a shared world, put obstacles on a collision layer and pass its
+bit to `physics.raycast` as `mask`. Free each hit before rebuilding
+the walls. The body in the result belongs to the collision group.
+
+For thin shutters, check that the shape is large enough at your world’s
+`pixels_per_meter` scale. A series of point checks can skip a narrow
+gap or wall between samples. A navigation grid can also block an entire
+cell even when the guard can see over its slope.
+
 ### Light a tiled floor
 
 The tiles have transparent gutters and bevels on their left and right edges.

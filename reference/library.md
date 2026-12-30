@@ -2032,6 +2032,13 @@ physics world or scene context, pass those values in `arguments`.
 
 ### Generated physics collision
 
+Use `tilemap.raycast` to find a placed tile, including a decoration
+with no collision shape. Read `hit.cell` directly. Converting
+`hit.position` back to a cell can select the other side of a boundary.
+For a sight line past a slope or through an open door, cast against
+the generated walls with `physics.raycast` in world coordinates.
+Refresh the walls after editing the map.
+
 `tilemap.build_collision(map, layer, world, position = vec2(0, 0),
 material = nil, values = nil) -> tile_collision` creates an owned group of
 static Box2D bodies in the supplied physics world. Pass a layer name or

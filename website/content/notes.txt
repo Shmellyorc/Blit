@@ -115,6 +115,7 @@ tilemap.background_image Return an owned background image or nil if absent.
 tilemap.entities Return imported entity records from the chosen layer in an owned array.
 tilemap.register_entity Save a function for an entity identifier. This does not call the function. Registering the same identifier again replaces the previous function.
 tilemap.instantiate Call the registered function with the entity record and any extra arguments, in order. If no function matches the identifier, return `nil`.
+tilemap.raycast Find the first occupied cell, including decorations. Free the hit if present. Use physics.raycast on generated walls to test collision shapes.
 tilemap.build_collision Generate collision geometry for a layer in the chosen physics world.
 tilemap.update_collision Rebuild generated collision after a map edit. Supply a cell to limit the update.
 tilemap.frame_tile Return the currently displayed tile ID. The placed tile and its collision shapes stay unchanged.
