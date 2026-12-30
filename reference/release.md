@@ -76,6 +76,22 @@ python3 -B tests/release_examples.py --build-only /path/to/blit-sdk/bin/blit . /
 python3 -B tests/release_examples.py --verify-only /path/to/release-examples
 ```
 
+For browser qualification, use the installed SDK with both browser targets,
+Python with Playwright and Pillow, and a sandboxed Chromium browser. The
+Linux software checks run the browser lifecycle and memory profiles, then
+package and replay the single-player examples. The test server supplies
+`--smoke` to the example launchers in memory. Island Ferry uses the original
+launcher and keyboard input for three crossings. The test verifies the
+active graphics context, game results and shutdown.
+
+```sh
+export CHROMIUM=/path/to/chromium
+for target in web-wasm32 web-wasm64; do
+    bash tools/ci/qualify_browser.sh /path/to/blit-sdk "$target" webgpu
+    bash tools/ci/qualify_browser.sh /path/to/blit-sdk "$target" webgl2
+done
+```
+
 For device qualification, enable `BLIT_GPU_TESTS` at configuration time and
 run `ctest --test-dir build-release -C Release -V -L '^gpu$'` from a graphical
 session with the target driver. Set `SDL_GPU_DRIVER` to `vulkan` on Linux,

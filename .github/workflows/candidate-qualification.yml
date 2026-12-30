@@ -1,0 +1,138 @@
+name: Integrated candidate qualification
+
+on:
+  push:
+    branches: [qualification/0.4.0-linux]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  platforms:
+    if: github.repository == 'Shmellyorc/Blit' && github.ref == 'refs/heads/qualification/0.4.0-linux'
+    uses: ./.github/workflows/qualification.yml
+    with:
+      sdl_release: ''
+      sdl_profile: Blit
+
+  installed:
+    needs: platforms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {suite: webgpu, target: web-wasm32}
+          - {suite: webgpu, target: web-wasm64}
+          - {suite: webgl2, target: web-wasm32}
+          - {suite: webgl2, target: web-wasm64}
+          - {suite: audio, target: linux-x64}
+          - {suite: editors, target: linux-x64}
+          - {suite: documentation, target: linux-x64}
+    name: ${{ matrix.target }} installed ${{ matrix.suite }}
+    env:
+      TARGET: ${{ matrix.target }}
+      SUITE: ${{ matrix.suite }}
+      CHROMIUM: google-chrome
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: blit-linux-x64-sdk
+          path: packages
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: blit-linux-x64-release
+          path: packages
+      - name: Verify the assembled SDK from this run
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          (cd packages && sha256sum -c SHA256SUMS)
+          tar -xzf packages/blit-linux-x64-sdk.tar.gz
+          python3 -B tools/ci/check_sdk.py "$PWD/sdk"
+      - name: Prepare browser tests
+        if: matrix.suite != 'audio' && matrix.suite != 'editors'
+        run: |
+          python3 -m pip install --only-binary=:all: Pillow==13.0.0 playwright==1.66.0
+          google-chrome --version
+          echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: matrix.suite == 'editors'
+        with:
+          repository: yegappan/lsp
+          ref: c6bf81c9e28c47fd8b16a358376db447ed4577ae
+          path: plugins/vim-lsp
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: matrix.suite == 'editors'
+        with:
+          repository: puremourning/vimspector
+          ref: 66bb71d563256949fa2f758b53d2da440bf60156
+          path: plugins/vimspector
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: matrix.suite == 'editors'
+        with:
+          repository: mfussenegger/nvim-dap
+          ref: 04ce47fc5a6ef2b717f33c320fc003091cebac40
+          path: plugins/nvim-dap
+          persist-credentials: false
+      - name: Run Vim, Neovim, Vimspector and VS Code integrations
+        if: matrix.suite == 'editors'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y vim-nox xvfb xauth
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o code.deb \
+            https://packages.microsoft.com/repos/code/pool/c/code/code_1.150.0-1796795979_amd64_62f0f3444fd6da00.deb
+          echo '62f0f3444fd6da00b5cbb5112e35c32d974913be7d19aa9c3b42eafc20dd706e  code.deb' | sha256sum -c -
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y ./code.deb
+          release=https://api.github.com/repos/neovim/neovim/releases/tags/v0.11.5
+          archive=nvim-linux-x86_64.tar.gz
+          digest=$(curl -fsSL --retry 3 "$release" | jq -er --arg name "$archive" \
+            '.assets[] | select(.name == $name) | .digest | select(startswith("sha256:"))')
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/neovim/neovim/releases/download/v0.11.5/$archive"
+          echo "${digest#sha256:}  $archive" | sha256sum -c -
+          tar -xzf "$archive"
+          export PATH="$PWD/nvim-linux-x86_64/bin:$PATH"
+          cd "$GITHUB_WORKSPACE"
+          nvim --version
+          xvfb-run -a python3 -B tools/ci/qualify_editors.py "$PWD/sdk" "$PWD/plugins"
+      - name: Check playback on an isolated monitor
+        if: matrix.suite == 'audio'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pulseaudio pulseaudio-utils
+          bash tools/ci/with_test_audio.sh python3 -B tests/audio_device.py "$PWD/sdk/bin/blit"
+      - name: Replay browser memory profiles and standalone games
+        if: matrix.suite == 'webgpu' || matrix.suite == 'webgl2'
+        run: bash tools/ci/qualify_browser.sh "$PWD/sdk" "$TARGET" "$SUITE"
+      - name: Exercise the local site and its downloadable examples
+        if: matrix.suite == 'documentation'
+        env:
+          SDL_AUDIO_DRIVER: dummy
+          SDL_VIDEO_DRIVER: x11
+          SDL_GPU_DRIVER: vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool mesa-vulkan-drivers libvulkan1 pulseaudio pulseaudio-utils
+          export VK_DRIVER_FILES=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -f "$VK_DRIVER_FILES"
+          python3 -m pip install -r website/requirements.txt websockets==15.0.1
+          python3 -B website/build.py
+          python3 -B website/validate.py
+          python3 -B website/test_snippets.py "$PWD/sdk/bin/blit"
+          xvfb-run -a python3 -B website/test_programs.py "$PWD/sdk/bin/blit" --xvfb
+          bash tools/ci/with_test_audio.sh xvfb-run -a python3 -B website/test_guides.py "$PWD/sdk/bin/blit"
+          python3 -B website/browser_test.py
