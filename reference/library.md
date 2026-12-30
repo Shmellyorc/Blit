@@ -271,8 +271,12 @@ target. Canvases work without an open window when the host provides a GPU
 renderer.
 
 `system.screenshot() -> image` captures the window at its logical viewport
-dimensions and samples the rendered raster at logical pixel centers. In an
-extreme cropped viewport, regions beyond the retained raster are transparent.
+dimensions and samples the rendered raster at logical pixel centers.
+At different display densities, the nearest raster pixel can fall on
+different sides of a thin edge. For a pixel test with a fixed sampling
+grid, draw to a canvas with `canvas.resolution.FIXED` and read it with
+`canvas.to_image()`. In an extreme cropped viewport, regions beyond the
+retained raster are transparent.
 Use `image.save(snapshot, "screenshot.png")` to save a PNG and free the snapshot
 when finished. `system.notify(until_focused = false) -> void` requests window
 attention when the host provides it.

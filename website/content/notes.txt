@@ -69,7 +69,7 @@ date.minute Minutes past the hour.
 date.second Seconds past the minute.
 date.offset_seconds Display offset from UTC in seconds.
 system.notify Request the user’s attention for the game window.
-system.screenshot Capture the logical window surface as an owned image. Free it after saving.
+system.screenshot Sample the rendered window at logical pixel centers. Edge pixels can vary with display density. Free the returned image after use.
 draw.camera Apply a camera to subsequent draws. Pass nil to return to screen coordinates.
 draw.text Lay out text in a rectangle or around a point, then draw it using the selected font and color.
 draw.polygon Fill or outline a simple convex or concave polygon. Accepts either winding and closes the contour automatically.

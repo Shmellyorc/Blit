@@ -1437,6 +1437,44 @@ free(gate)
 window.present()
 ```
 
+### Check a shadow at a fixed resolution
+
+A lamp at (24, 48) shines toward a wall. The wall blocks the light at the
+second test point. The red channel reads 255 in front of the wall and
+0 behind it.
+
+```blit
+import blit
+import canvas
+import draw
+import image
+
+field := canvas.create(144, 96, canvas.resolution.FIXED)
+draw.target(field)
+draw.clear(#000000)
+blit.light(vec2(24, 48), 128, falloff = 0,
+    blockers = [rect(64, 32, 8, 32)], shadow_radius = 4, shadow_samples = 8)
+draw.target(nil)
+
+snapshot := canvas.to_image(field)
+print(image.get_pixel(snapshot, 40, 48).r)
+print(image.get_pixel(snapshot, 96, 48).r)
+free(snapshot)
+free(field)
+```
+
+`system.screenshot()` returns an image at the logical window size. If the window
+renders a 144×96 scene at 960×640, each logical pixel spans about 6.67
+raster pixels along each axis. A screenshot samples that finer grid.
+Near a shadow edge, the selected pixel can change when the window
+resizes. A fixed canvas keeps the sampling grid at 144×96. Exact edge
+ties can still vary across graphics drivers.
+
+Reading an image back waits for queued drawing and copies pixels to the
+CPU. Use this check when testing a scene. For a guard deciding whether
+it can see the player every frame, test the line of sight against the
+game’s obstacles.
+
 ### Sweep a searchlight across a pier
 
 Draw the pier once. Each frame, fill a second canvas with the ambient
