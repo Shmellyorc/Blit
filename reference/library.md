@@ -2530,6 +2530,9 @@ and emitters. Deep copies of owners containing an emitter are unsupported.
 An emitter retains shared image pixels and animation definitions, so a
 source owner's release or later copy-on-write image edit leaves the
 emitter's visuals available. Style and curve updates apply to live particles.
+A trail can cross the view even when its particle is offscreen.
+`particles.drawn` counts submitted particles, excluding their trail
+segments. A clip can still hide a submitted particle.
 Trail reconfiguration resets history at the current positions. Histories
 interpolate positions between simulation samples. Elastic collisions with
 constant velocity fold across any number of wall hits. For accelerated or

@@ -671,22 +671,40 @@ static const char *draw_particle(const ParticleEmitter *emitter, const Particle 
     return draw_particle_rect(graphics, position, half, rotation, look.color);
 }
 
+static bool trail_axis_visible(double a, double b, double margin, double start, double size)
+{
+    return (a > b ? a : b) + margin > start && (a < b ? a : b) - margin < start + size;
+}
+
 static const char *draw_particle_trail(const ParticleEmitter *emitter, const Particle *particle, Graphics *graphics, Rect view)
 {
-    const Vec2 *points = emitter->trails + (size_t)particle->trail_slot * emitter->trail_points;
-    Vec2 offset = emitter->local ? emitter->position : (Vec2){0, 0};
-    size_t oldest = (particle->trail_head + emitter->trail_points - particle->trail_count) % emitter->trail_points;
     uint32_t color = sample_curve(emitter, &particle->state).color;
     unsigned alpha = color & 255u;
+    if (!alpha) {
+        return NULL;
+    }
+    const Vec2 *points = emitter->trails + (size_t)particle->trail_slot * emitter->trail_points;
+    Vec2 offset = emitter->local ? emitter->position : (Vec2){0, 0};
+    const size_t count = particle->trail_count;
+    const size_t length = emitter->trail_points;
+    // The head is the next write slot. Step back by at most one full ring.
+    size_t index = particle->trail_head;
+    if (index < count) {
+        index += length;
+    }
+    index -= count;
     double margin = emitter->trail_width * 0.5;
-    Vec2 a = {points[oldest].x + offset.x, points[oldest].y + offset.y};
-    for (size_t i = 1; i <= particle->trail_count; ++i) {
-        Vec2 point = i < particle->trail_count ? points[(oldest + i) % emitter->trail_points] : particle->state.position;
+    Vec2 a = {points[index].x + offset.x, points[index].y + offset.y};
+    for (size_t i = 1; i <= count; ++i) {
+        if (++index == length) {
+            index = 0;
+        }
+        Vec2 point = i < count ? points[index] : particle->state.position;
         Vec2 b = {point.x + offset.x, point.y + offset.y};
-        if (alpha && (a.x != b.x || a.y != b.y) && fmax(a.x, b.x) + margin > view.x &&
-            fmin(a.x, b.x) - margin < view.x + view.width && fmax(a.y, b.y) + margin > view.y &&
-            fmin(a.y, b.y) - margin < view.y + view.height) {
-            uint32_t faded = (color & UINT32_C(0xffffff00)) | (uint32_t)(alpha * i / particle->trail_count);
+        if ((a.x != b.x || a.y != b.y) &&
+            trail_axis_visible(a.x, b.x, margin, view.x, view.width) &&
+            trail_axis_visible(a.y, b.y, margin, view.y, view.height)) {
+            uint32_t faded = (color & UINT32_C(0xffffff00)) | (uint32_t)(alpha * i / count);
             const char *failure = draw_line(graphics, a, b, emitter->trail_width, faded);
             if (failure) {
                 return failure;
