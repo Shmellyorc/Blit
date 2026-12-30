@@ -304,6 +304,27 @@ jobs:
           else
             cmake --build build --config Release --parallel 3
           fi
+      - name: Isolate Windows file and package fixtures
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          # The runner's shared temp directory may grant public writes.
+          # Keep Blit's normal directory checks for saves and staged output.
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+          $policy = [Security.AccessControl.DirectorySecurity]::new()
+          $policy.SetAccessRuleProtection($true, $false)
+          $policy.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+          $path = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetRandomFileName())
+          $dir = [IO.Directory]::CreateDirectory($path, $policy)
+          $acl = Get-Acl -LiteralPath $dir.FullName
+          $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+          if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $sid) {
+            throw 'Expected a private test directory'
+          }
+          foreach ($key in 'TEMP', 'TMP', 'TMPDIR') {
+            [IO.File]::AppendAllText($env:GITHUB_ENV, "$key=$($dir.FullName)`n")
+          }
       - name: Qualify headless runtime and tools
         run: |
           exclude=()
