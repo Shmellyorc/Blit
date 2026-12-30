@@ -2731,13 +2731,11 @@ const char *graphics_present(Graphics *graphics)
 #endif
     {
         Uint32 pixel_width, pixel_height;
-#ifdef __EMSCRIPTEN__
-        acquired = SDL_AcquireGPUSwapchainTexture(graphics->commands, graphics->window,
-                                                  &swapchain, &pixel_width, &pixel_height);
-#else
+        // WebGPU can return no texture while its queue is full. Submitting
+        // another offscreen frame then keeps the display starved. SDL yields
+        // to the browser while waiting for the queued work to finish.
         acquired = SDL_WaitAndAcquireGPUSwapchainTexture(graphics->commands, graphics->window,
                                                          &swapchain, &pixel_width, &pixel_height);
-#endif
         drawable = acquired && swapchain;
         if (drawable) {
             width = (int)pixel_width;

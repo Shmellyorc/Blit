@@ -330,6 +330,11 @@ the browser cannot supply a WebGPU device. Players need a browser and graphics
 driver that can initialize one of these APIs. The browser package uses the
 VM and a separate, unencrypted archive.
 
+When the WebGPU queue fills, the player yields to the browser until a
+display texture is available. On a slower GPU the frame rate can drop while
+the browser continues to process input. Use the elapsed time passed to
+`update` for movement instead of assuming a fixed number of frames per second.
+
 For local preview, serve the output directory with
 `python3 -m http.server --bind 127.0.0.1` and open
 `http://127.0.0.1:8000/`. Use **Play** to start the game and grant the
