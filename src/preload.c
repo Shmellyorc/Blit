@@ -163,6 +163,34 @@ static int read_source(const PreloadSource *source, FileBytes *bytes)
     return failure ? failure : closed;
 }
 
+bool preload_hash(PreloadedAsset *asset, FileBytes encoded, SDL_AtomicInt *canceled)
+{
+    // Bound work between cancellation checks on the shared loader without
+    // changing the content identity used by direct image and sound loads.
+    enum { CHUNK = 128 * 1024 };
+    if (SDL_GetAtomicInt(canceled)) {
+        return false;
+    }
+    if (encoded.count <= CHUNK) {
+        crypto_blake2b(asset->hash, sizeof asset->hash, encoded.data, encoded.count);
+        return true;
+    }
+    crypto_blake2b_ctx context;
+    crypto_blake2b_init(&context, sizeof asset->hash);
+    size_t offset = 0;
+    while (encoded.count - offset > CHUNK) {
+        crypto_blake2b_update(&context, encoded.data + offset, CHUNK);
+        offset += CHUNK;
+        if (SDL_GetAtomicInt(canceled)) {
+            crypto_wipe(&context, sizeof context);
+            return false;
+        }
+    }
+    crypto_blake2b_update(&context, encoded.data + offset, encoded.count - offset);
+    crypto_blake2b_final(&context, asset->hash);
+    return true;
+}
+
 static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes, SDL_AtomicInt *canceled)
 {
     const char *error;
@@ -250,13 +278,12 @@ static bool prepare_next(PreloadBatch *batch)
     FileBytes encoded = {0};
     int io_error = read_source(&item->source, &encoded);
     vfs_release_source(&item->source.file);
-    if (SDL_GetAtomicInt(&batch->canceled)) {
-        free(encoded.data);
-        return false;
-    }
     const char *error = NULL;
     if (!io_error && encoded.count) {
-        crypto_blake2b(asset.hash, sizeof asset.hash, encoded.data, encoded.count);
+        if (!preload_hash(&asset, encoded, &batch->canceled)) {
+            free(encoded.data);
+            return false;
+        }
         if (asset.kind == PRELOAD_IMAGE ? batch->images != NULL : batch->sounds != NULL) {
             // A retained hit belongs to the game thread. Publish it before
             // cancellation can drop the batch, without releasing it here.

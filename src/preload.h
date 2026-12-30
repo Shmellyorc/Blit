@@ -34,6 +34,8 @@ typedef struct {
     size_t failed;
 } PreloadProgress;
 
+// Only writes the content identity after processing the complete input.
+bool preload_hash(PreloadedAsset *asset, FileBytes encoded, struct SDL_AtomicInt *canceled);
 // Consumes pinned sources and optional diagnostic labels on success.
 const char *preload_create(PreloadSource *sources, size_t count, PreloadBatch **result);
 // Set before starting a game batch. Watches never opt into cache lookup.

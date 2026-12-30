@@ -104,12 +104,27 @@ static bool image_preload(ImageFormat format, bool lossless)
     CHECK(!image_from_pixels(WIDTH, HEIGHT, pixels, sizeof pixels, &source));
     CHECK(!image_encode(source, format, 90, lossless, &encoded));
     image_destroy(source);
-    CHECK(encoded.count > 2048);
+    CHECK(encoded.count > 2048 && (!lossless || encoded.count > 256 * 1024));
     SDL_AtomicInt canceled = {0};
     SDL_SetAtomicInt(&canceled, 1);
     CHECK(image_decode(encoded, &canceled, &decoded) && !decoded);
+    // A canceled check must not supply a cache key. A completed one must
+    // find the direct load even when verification took multiple updates.
+    PreloadedAsset asset = {.kind = PRELOAD_IMAGE, .hash = {1}};
+    CHECK(!preload_hash(&asset, encoded, &canceled));
+    CHECK(!memcmp(asset.hash, (uint8_t[32]){1}, sizeof asset.hash));
     SDL_SetAtomicInt(&canceled, 0);
-    CHECK(!image_load(NULL, encoded, &reference));
+    ImageCache images = {0};
+    CHECK(!image_load(&images, encoded, &reference));
+    CHECK(preload_hash(&asset, encoded, &canceled));
+    CHECK(!image_preload_live(&images, asset.hash, SIZE_MAX, &asset.bytes, &asset.image));
+    CHECK(asset.image && image_backing_references(reference) == 2);
+    image_destroy(asset.image);
+    encoded.data[encoded.count - 1] ^= 1;
+    CHECK(preload_hash(&asset, encoded, &canceled));
+    encoded.data[encoded.count - 1] ^= 1;
+    CHECK(!image_preload_live(&images, asset.hash, SIZE_MAX, &asset.bytes, &asset.image));
+    CHECK(!asset.image && !asset.bytes);
     CHECK(!image_decode(encoded, &canceled, &decoded));
     ImageView a = image_view(reference), b = image_view(decoded);
     CHECK(a.width == WIDTH && a.height == HEIGHT && b.width == WIDTH && b.height == HEIGHT);
