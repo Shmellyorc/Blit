@@ -92,6 +92,12 @@ Use `--debug-memory` to retain allocation and release sites across handle reuse.
 Stale-reference diagnostics can then identify both sites. Shutdown leak warnings
 can report the location of a still-live allocation in either output format.
 
+The debugger also enables this history. Blit keeps a record of each release
+until the runtime shuts down. A loop that repeatedly creates and frees objects
+can therefore increase process memory even when the live object count stays
+flat. For a representative memory measurement, run outside the debugger
+without `--debug-memory`.
+
 ## Formatting
 
 `blitfmt FILE.bl` prints formatted source. Use `blitfmt -` for standard input.

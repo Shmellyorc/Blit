@@ -179,6 +179,24 @@ Run the same file with allocation history enabled when investigating a lifetime 
 blit --debug-memory main.bl
 ```
 
+With this option, Blit keeps a record of each release for the rest of the run.
+The debugger also records this history. To measure memory across level changes,
+run `blit main.bl` outside the debugger and repeat the same route.
+
+Import `runtime` once at the top of the file. Take a snapshot at the same
+point in each level and free it after reading it.
+
+```blit
+import runtime
+
+stats := runtime.stats()
+print(stats.managed_allocations, stats.managed_bytes)
+free(stats)
+```
+
+These values describe live managed allocations. Your operating system also
+counts memory used by other parts of the process, including debug history.
+
 ## Crash reports
 
 ### Record a clean exit
