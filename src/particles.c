@@ -676,7 +676,8 @@ static bool trail_axis_visible(double a, double b, double margin, double start, 
     return (a > b ? a : b) + margin > start && (a < b ? a : b) - margin < start + size;
 }
 
-static const char *draw_particle_trail(const ParticleEmitter *emitter, const Particle *particle, Graphics *graphics, Rect view)
+static const char *draw_particle_trail(const ParticleEmitter *emitter, const Particle *particle,
+                                       Graphics *graphics, Rect view, bool batch)
 {
     uint32_t color = sample_curve(emitter, &particle->state).color;
     unsigned alpha = color & 255u;
@@ -694,6 +695,8 @@ static const char *draw_particle_trail(const ParticleEmitter *emitter, const Par
     }
     index -= count;
     double margin = emitter->trail_width * 0.5;
+    int run = 0;
+    size_t last = 0;
     Vec2 a = {points[index].x + offset.x, points[index].y + offset.y};
     for (size_t i = 1; i <= count; ++i) {
         if (++index == length) {
@@ -704,13 +707,35 @@ static const char *draw_particle_trail(const ParticleEmitter *emitter, const Par
         if ((a.x != b.x || a.y != b.y) &&
             trail_axis_visible(a.x, b.x, margin, view.x, view.width) &&
             trail_axis_visible(a.y, b.y, margin, view.y, view.height)) {
+            // Adjacent horizontal or vertical quads advancing in one direction
+            // share an edge but cover distinct pixels. Flush on turns and gaps.
+            if (batch) {
+                int axis = a.y == b.y ? (a.x < b.x ? 1 : -1) :
+                           a.x == b.x ? (a.y < b.y ? 2 : -2) : 0;
+                if (axis != run || (run && last + 1 != i)) {
+                    const char *failure = graphics_trail_run(graphics, axis != 0);
+                    if (failure) return failure;
+                    run = axis;
+                }
+                last = i;
+            }
             uint32_t faded = (color & UINT32_C(0xffffff00)) | (uint32_t)(alpha * i / count);
             const char *failure = draw_line(graphics, a, b, emitter->trail_width, faded);
             if (failure) {
+                if (run) graphics_trail_run(graphics, false);
                 return failure;
             }
         }
         a = b;
+    }
+    return run ? graphics_trail_run(graphics, false) : NULL;
+}
+
+static inline const char *draw_trails(const ParticleEmitter *emitter, Graphics *graphics, Rect view, bool batch)
+{
+    for (size_t i = 0; i < emitter->active; ++i) {
+        const char *failure = draw_particle_trail(emitter, emitter->pool + i, graphics, view, batch);
+        if (failure) return failure;
     }
     return NULL;
 }
@@ -729,9 +754,10 @@ const char *particles_draw(ParticleEmitter *emitter, Graphics *graphics, const C
     Rect view = camera_world_bounds(camera, size);
     size_t submitted = 0;
     if (emitter->trail_points) {
-        for (size_t i = 0; i < emitter->active && !failure; ++i) {
-            failure = draw_particle_trail(emitter, emitter->pool + i, graphics, view);
-        }
+        // Select the loop once so ordinary trails keep their simple inner path.
+        bool batch_axes = emitter->style.blend == BLEND_ADD && (!camera || camera->sine == 0);
+        failure = batch_axes ? draw_trails(emitter, graphics, view, true) :
+                               draw_trails(emitter, graphics, view, false);
     }
     for (size_t i = 0; i < emitter->active && !failure; ++i) {
         failure = draw_particle(emitter, emitter->pool + i, graphics, view, &submitted);

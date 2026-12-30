@@ -2533,6 +2533,10 @@ emitter's visuals available. Style and curve updates apply to live particles.
 A trail can cross the view even when its particle is offscreen.
 `particles.drawn` counts submitted particles, excluding their trail
 segments. A clip can still hide a submitted particle.
+With additive blending and an unrotated camera, consecutive horizontal
+or vertical segments moving in the same direction can share one draw.
+Turns, reversals and separate particles still blend in order. This can
+reduce the draw and upload counts in `runtime.stats()`.
 Trail reconfiguration resets history at the current positions. Histories
 interpolate positions between simulation samples. Elastic collisions with
 constant velocity fold across any number of wall hits. For accelerated or

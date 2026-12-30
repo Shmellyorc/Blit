@@ -5,6 +5,7 @@ import canvas
 import draw
 import image
 import particles
+import runtime
 
 sheet := image.create(4, 2, #ff0000)
 for y in 2 then
@@ -162,5 +163,62 @@ readback = canvas.to_image(surface)
 assert(image.get_pixel(readback, 12, 6).r > 0)
 free(readback)
 free(beam)
+
+// Adjacent pieces share edges. The return trip must blend over the outward one.
+rail := particles.create(1, vec2(4, 8), automatic = false)
+particles.motion(rail, speed = vec2(64, 64))
+particles.style(rail, color = #400000, blend = blit.blend_mode.ADD)
+particles.trail(rail, 8, interval = 0.125, width = 2)
+particles.collision(rail, rect(4, 0, 24, 16))
+assert(particles.burst(rail, 1) == 1)
+for tick in 5 then
+    particles.update(rail, 0.125)
+end
+draw.clear(#000000)
+runtime.measure()
+particles.draw(rail)
+totals := runtime.stats()
+assert(totals.batches == 3)
+free(totals)
+runtime.measure(false)
+readback = canvas.to_image(surface)
+assert(image.get_pixel(readback, 6, 8).r < 16)
+for column in 15..28 then
+    strength := image.get_pixel(readback, column, 8).r
+    assert(strength >= 73 and strength <= 76)
+end
+assert(image.get_pixel(readback, 28, 8) == #000000)
+free(readback)
+free(rail)
+
+// A failed third segment leaves the first two visible and ends their batch.
+limit := camera.create(vec2(999999984, 10))
+draw.camera(limit)
+far := particles.create(1, vec2(999999980, 12), automatic = false)
+particles.motion(far, speed = vec2(64, 64))
+particles.style(far, color = #ff0000, blend = blit.blend_mode.ADD)
+particles.trail(far, 8, interval = 0.125, width = 2)
+assert(particles.burst(far, 1) == 1)
+particles.update(far, 0.375)
+draw.clear(#000000)
+blit.blend(blit.blend_mode.ADD)
+try
+    particles.draw(far)
+    assert(false)
+catch message
+    assert(message == "particles.draw: line position exceeds the supported range")
+end
+draw.camera(nil)
+draw.rect(rect(8, 4, 4, 4), #0000ff)
+draw.rect(rect(8, 4, 4, 4), #00ff00)
+blit.blend(blit.blend_mode.ALPHA)
+readback = canvas.to_image(surface)
+assert(image.get_pixel(readback, 8, 4) == #00ffff)
+assert(image.get_pixel(readback, 22, 12) == #3f0000)
+assert(image.get_pixel(readback, 30, 12) == #7f0000)
+assert(image.get_pixel(readback, 38, 12) == #000000)
+free(readback)
+free(far)
+free(limit)
 free(surface)
 print("particle visuals and curves verified")

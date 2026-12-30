@@ -79,6 +79,7 @@ struct Graphics {
     SDL_Window *window;
     SDL_DisplayID display;
     bool defer_close;
+    bool trail_batch;
     SDL_Cursor *cursor;
     SDL_GPUDevice *device;
     RenderSurface screen;
@@ -756,11 +757,10 @@ static const char *ensure_surface(Graphics *graphics, RenderSurface *surface)
     return surface->generation == graphics->generation ? record(graphics) : clear_surface(graphics, surface, 0);
 }
 
-static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, SDL_Rect clip, bool *visible)
+static SDL_Rect backdrop_region(const RenderSurface *surface, SDL_Rect clip, const GpuVertex *vertices, size_t count)
 {
-    const GpuVertex *vertices = graphics->vertices;
     float left = vertices[0].x, right = left, top = vertices[0].y, bottom = top;
-    for (size_t i = 1; i < graphics->vertex_count; ++i) {
+    for (size_t i = 1; i < count; ++i) {
         left = fminf(left, vertices[i].x);
         right = fmaxf(right, vertices[i].x);
         top = fmaxf(top, vertices[i].y);
@@ -771,7 +771,13 @@ static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, SDL_Rect c
     Uint32 y = (Uint32)floor(fmax(clip.y, fmin(clip.y + clip.h, (1.0 - top) * yscale)));
     Uint32 end_x = (Uint32)ceil(fmax(clip.x, fmin(clip.x + clip.w, (1.0 + right) * xscale)));
     Uint32 end_y = (Uint32)ceil(fmax(clip.y, fmin(clip.y + clip.h, (1.0 - bottom) * yscale)));
-    *visible = x < end_x && y < end_y;
+    return (SDL_Rect){(int)x, (int)y, (int)(end_x - x), (int)(end_y - y)};
+}
+
+static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, SDL_Rect clip, bool *visible)
+{
+    SDL_Rect area = backdrop_region(surface, clip, graphics->vertices, graphics->vertex_count);
+    *visible = !SDL_RectEmpty(&area);
     if (!*visible) {
         return true;
     }
@@ -788,7 +794,7 @@ static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, SDL_Rect c
     }
 #ifdef __EMSCRIPTEN__
     if (graphics->drawing.webgl) {
-        webgl_copy(surface->texture, surface->backdrop, (int)x, (int)y, (int)(end_x - x), (int)(end_y - y));
+        webgl_copy(surface->texture, surface->backdrop, area.x, area.y, area.w, area.h);
         return true;
     }
 #endif
@@ -796,9 +802,9 @@ static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, SDL_Rect c
     if (!copy) {
         return false;
     }
-    SDL_GPUTextureLocation from = {.texture = surface->texture->handle, .x = x, .y = y};
-    SDL_GPUTextureLocation to = {.texture = surface->backdrop->handle, .x = x, .y = y};
-    SDL_CopyGPUTextureToTexture(copy, &from, &to, end_x - x, end_y - y, 1, false);
+    SDL_GPUTextureLocation from = {.texture = surface->texture->handle, .x = (Uint32)area.x, .y = (Uint32)area.y};
+    SDL_GPUTextureLocation to = {.texture = surface->backdrop->handle, .x = from.x, .y = from.y};
+    SDL_CopyGPUTextureToTexture(copy, &from, &to, (Uint32)area.w, (Uint32)area.h, 1, false);
     SDL_EndGPUCopyPass(copy);
     return true;
 }
@@ -2530,6 +2536,18 @@ const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uin
     return NULL;
 }
 
+const char *graphics_trail_run(Graphics *graphics, bool enabled)
+{
+    // Each run reads one backdrop. Commit it before a turn or another trail.
+    if (graphics->trail_batch) {
+        graphics->trail_batch = false;
+        const char *failure = finish_draw(graphics, drawing_surface(graphics));
+        if (failure) return failure;
+    }
+    graphics->trail_batch = enabled;
+    return NULL;
+}
+
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color)
 {
     RenderSurface *surface = drawing_surface(graphics);
@@ -2578,6 +2596,12 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
         vertex.x = (float)(point.x * 2.0 / surface->width - 1.0);
         vertex.y = (float)(1.0 - point.y * 2.0 / surface->height);
         graphics->vertices[graphics->vertex_count + i] = vertex;
+    }
+    if (graphics->trail_batch) {
+        // Apply the same per-segment edge test as an individual backdrop copy.
+        SDL_Rect area = backdrop_region(surface, clip, graphics->vertices + graphics->vertex_count, count);
+        if (!SDL_RectEmpty(&area)) graphics->vertex_count += count;
+        return NULL;
     }
     graphics->vertex_count += count;
     return finish_draw(graphics, surface);

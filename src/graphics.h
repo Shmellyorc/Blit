@@ -195,6 +195,8 @@ const char *graphics_poll_traced(Graphics *graphics, Input *input, VideoEvents *
 const char *graphics_clear(Graphics *graphics, uint32_t color);
 double graphics_shape_scale(Graphics *graphics);
 const char *graphics_shape_bounds(Graphics *graphics, const Vec2 corners[4], uint32_t color, bool *visible);
+// End the current run, optionally starting the next before drawing its first segment.
+const char *graphics_trail_run(Graphics *graphics, bool enabled);
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color);
 const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options);
 const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options);
