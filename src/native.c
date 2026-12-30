@@ -1546,11 +1546,12 @@ static const ParameterInfo asset_unwatch_parameters[] = {GAME_PARAMETER("asset",
 static const ParameterInfo xpack_scene_parameters[] = {
     GAME_PARAMETER("mount", TYPE_INT), GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("layer", TYPE_INT),
     GAME_PARAMETER("active", TYPE_BOOL), GAME_PARAMETER("visible", TYPE_BOOL),
-    GAME_PARAMETER("input_enabled", TYPE_BOOL),
+    GAME_PARAMETER("input_enabled", TYPE_BOOL), GAME_PARAMETER("data", TYPE_ANY),
 };
 static const ParameterInfo scene_replace_parameters[] = {
     GAME_PARAMETER("instance", TYPE_SCENE), GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("layer", TYPE_INT),
-    GAME_PARAMETER("active", TYPE_BOOL), GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("input_enabled", TYPE_BOOL),
+    GAME_PARAMETER("active", TYPE_BOOL), GAME_PARAMETER("visible", TYPE_BOOL),
+    GAME_PARAMETER("input_enabled", TYPE_BOOL), GAME_PARAMETER("data", TYPE_ANY),
 };
 static const ParameterInfo scene_handle_parameters[] = {GAME_PARAMETER("instance", TYPE_SCENE)};
 static const ParameterInfo scene_configure_parameters[] = {
@@ -2473,7 +2474,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PARTICLES_COLLISION] = {TEXT("collision"), particles_collision_parameters, 1, 4, TYPE_VOID},
     [NATIVE_PARTICLES_TRAIL] = {TEXT("trail"), particles_trail_parameters, 2, 4, TYPE_VOID},
     [NATIVE_SCENE_ADD] = {TEXT("add"), scene_add_parameters, 1, 6, TYPE_SCENE},
-    [NATIVE_SCENE_REPLACE] = {TEXT("replace"), scene_replace_parameters, 2, 6, TYPE_SCENE},
+    [NATIVE_SCENE_REPLACE] = {TEXT("replace"), scene_replace_parameters, 2, 7, TYPE_SCENE},
     [NATIVE_SCENE_REMOVE] = {TEXT("remove"), scene_handle_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_SCENE_CLEAR] = {TEXT("clear"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_SCENE_CONFIGURE] = {TEXT("configure"), scene_configure_parameters, 1, 5, TYPE_VOID},
@@ -2548,7 +2549,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TEST_RUN] = {TEXT("run"), test_parameters, 2, 2, TYPE_VOID},
     [NATIVE_XPACK_MOUNT] = {TEXT("mount"), xpack_mount_parameters, 1, 4, TYPE_INT},
     [NATIVE_XPACK_UNMOUNT] = {TEXT("unmount"), xpack_id_parameters, 1, 1, TYPE_VOID},
-    [NATIVE_XPACK_ADD_SCENE] = {TEXT("add_scene"), xpack_scene_parameters, 2, 6, TYPE_SCENE},
+    [NATIVE_XPACK_ADD_SCENE] = {TEXT("add_scene"), xpack_scene_parameters, 2, 7, TYPE_SCENE},
     [NATIVE_XPACK_INSPECT] = {TEXT("inspect"), archive_open_parameters, 1, 2, TYPE_DICT},
     [NATIVE_XPACK_MOUNTED] = {TEXT("mounted"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_STEAM_INIT] = {TEXT("init"), NULL, 0, 0, TYPE_VOID},

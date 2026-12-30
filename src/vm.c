@@ -12275,7 +12275,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             heap_release_temporary_collection(&vm->heap, caller->id, extra);
             // A rejected indirect call can supply data twice, once by
             // position and once by name. Neither may consume a binding.
-            if (ok || native_id != NATIVE_SCENE_ADD || next == site.count) break;
+            if (ok || !native_scene_startup((NativeId)native_id) || next == site.count) break;
             extra = temporary_argument(vm, caller, &natives[native_id], parameter, site, captured, &next);
         }
         const NativeDiscard *discard = destination == NO_INDEX ? native_discard_result((NativeId)native_id) : NULL;
@@ -14307,7 +14307,7 @@ static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const S
 {
     if (operation == NATIVE_XPACK_ADD_SCENE) {
         return scene_available(vm, frame) &&
-               xpack_add_scene(vm, frame, args[0].value.as.integer, args + 1, (Value){0}, NULL, result);
+               xpack_add_scene(vm, frame, args[0].value.as.integer, args + 1, args[6].value, NULL, result);
     }
     if (operation == NATIVE_XPACK_UNMOUNT) {
         const char *error = xpack_unmount(&vm->xpacks, &vm->vfs, args[0].value.as.integer);
@@ -15182,7 +15182,7 @@ static bool native_scene(Vm *vm, const Frame *frame, NativeId operation, const S
         if (!previous || previous->retiring) {
             return runtime_error(vm, frame, "scene.replace: scene instance has been removed");
         }
-        if (!scene_add(vm, frame, args + 1, (Value){0}, previous, result)) {
+        if (!scene_add(vm, frame, args + 1, args[6].value, previous, result)) {
             return false;
         }
         previous->retiring = true;

@@ -243,7 +243,8 @@ render the old and new views to separate canvases and composite them with
 
 ### Give a scene its startup data
 
-Pass `data` to `scene.add` for a scene that declares one parameter in
+Pass `data` to `scene.add`, `scene.replace` or `xpack.add_scene` for a scene
+that declares one parameter in
 `enter`. For example, queue a transition with
 `scene.add("scenes/transition.bl", layer = 100, data = ["scenes/game.bl", "scenes/hud.bl"])`.
 The transition can declare `fn enter(items : array[string])` and keep the

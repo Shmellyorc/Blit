@@ -42,8 +42,18 @@ accepts `--virtual-time`, `--debug-memory`, `--diagnostics=json`, and
 
 Images contain indexed bytecode and VM metadata in little-endian encoding. The
 loader checks the format version, engine tables, checksum, operand references and
-register dataflow. The player reads compatible images from versions 3 through 6.
-The compiler writes version 6 when any function declares default parameters.
+register dataflow. The player reads compatible images from versions 3 through 7.
+
+The compiler writes version 7 for a statically identified `scene.replace` or
+`xpack.add_scene` call that supplies `data`, by name or by position. Players
+that predate this extension reject the image with `BL4002` before it runs.
+Calls that omit `data` keep their previous format. If the target is only
+known at runtime, as with a function parameter, an older player can run
+earlier code and then reject the argument. Even catching that error can
+leave a named child of an indexed temporary unusable. Recompile these
+calls and use the matching player to get the full ownership protections.
+
+Otherwise, the compiler writes version 6 when any function declares default parameters.
 These images include the default counts and the bytecode that initializes
 omitted arguments. Without parameter defaults, programs that define named
 dictionary receiver methods use version 5. Other programs use version 4,
@@ -497,7 +507,8 @@ Loading a scene also requires permission to run the pack's code.
 ```blit
 import xpack
 expansion := xpack.mount("expansion.xpack", allow_scripts = true)
-level := xpack.add_scene(expansion, "scenes/level.bl")
+// The level declares fn enter(difficulty : int).
+level := xpack.add_scene(expansion, "scenes/level.bl", data = 2)
 ```
 
 Use `allow_scripts = true` only for authors you trust. Pack code has the same

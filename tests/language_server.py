@@ -322,6 +322,26 @@ free(player)
         client.send("textDocument/didOpen", {"textDocument": {
             "uri": uri, "languageId": "blit", "version": 1, "text": code}})
         assert client.diagnostics(uri, 1) == []
+    startup_uri = (root / "scene_data.bl").as_uri()
+    startup = """import scene
+import xpack
+fn load(previous : scene_instance, mount : int, path : string)
+    scene.replace(previous, path, data = [2])
+    xpack.add_scene(mount, path, data = [3])
+end
+"""
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": startup_uri, "languageId": "blit", "version": 1, "text": startup}})
+    assert client.diagnostics(startup_uri, 1) == []
+    for line, name in ((3, "replace"), (4, "add_scene")):
+        point = choose(startup_uri, startup, line, "data =", True)
+        hint = client.query("textDocument/signatureHelp", point)
+        assert hint["activeParameter"] == 6 and hint["signatures"][0]["parameters"][-1]["label"] == "data", hint
+        assert "data : any" in client.query("textDocument/hover", choose(startup_uri, startup, line, name))["contents"]["value"]
+        choices = client.query("textDocument/completion", choose(startup_uri, startup, line, ".", True))
+        detail = next(i["detail"] for i in choices if i["label"] == name)
+        assert "data : any" in detail, detail
+
     receiver = choose(defaults_uri, calls, 2, "heal(", True)
     hint = client.query("textDocument/signatureHelp", receiver)
     assert hint["signatures"][0]["label"] == "fn heal(amount : int = 10) -> any", hint

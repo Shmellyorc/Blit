@@ -1438,12 +1438,13 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         uint32_t slot = reg(c, arg->value->span);
         uint32_t first = next_ip(c);
         bool save_value = parameter == native_snapshot_parameter(operation);
-        bool startup = operation == NATIVE_SCENE_ADD && save_value;
+        bool startup = native_scene_startup(operation) && save_value;
+        if (startup && operation != NATIVE_SCENE_ADD) c->program->extended_scene_data = true;
         if (target.callable == NO_INDEX) {
             // The guard checks the actual callee before protecting a literal.
             uint32_t data = native_snapshot_parameter(NATIVE_SCENE_ADD);
             startup = arg->name.length ? text_equal(arg->name, natives[NATIVE_SCENE_ADD].parameters[data].name) :
-                                         i == data;
+                                         i == data || i == native_snapshot_parameter(NATIVE_SCENE_REPLACE);
             save_value = startup || (arg->name.length ?
                 text_equal(arg->name, natives[NATIVE_BINARY_ENCODE].parameters[0].name) : i < 2);
         }
@@ -1465,11 +1466,20 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                  (parameter < 32 && (native_indexed_inputs(operation) & (1u << parameter))));
             if (indexed && mode != CALL_PLAIN && target.callable == NO_INDEX && inputs.callee == callee) {
                 // A function parameter can also refer to a different native reader.
-                // Leave a non-callable guard target unless this is scene.add.
+                // Only scene startup can extend an indexed input across the call.
+                const NativeId readers[] = {NATIVE_SCENE_ADD, NATIVE_SCENE_REPLACE, NATIVE_XPACK_ADD_SCENE};
+                enum { READER_COUNT = sizeof(readers) / sizeof(readers[0]) };
+                uint32_t matched[READER_COUNT - 1];
                 inputs.callee = reg(c, arg->value->span);
-                instruction(c, node->span, OP_NATIVE, inputs.callee, NATIVE_SCENE_ADD, 0);
-                emit(c, node->span, OP_BINARY, inputs.callee, inputs.callee, callee, TOK_EQ);
+                for (uint32_t j = 0; j < READER_COUNT; ++j) {
+                    instruction(c, node->span, OP_NATIVE, inputs.callee, readers[j], 0);
+                    emit(c, node->span, OP_BINARY, inputs.callee, inputs.callee, callee, TOK_EQ);
+                    if (j + 1 < READER_COUNT) {
+                        matched[j] = instruction(c, node->span, OP_JUMP_TRUE, inputs.callee, NO_INDEX, 0);
+                    }
+                }
                 uint32_t skip = instruction(c, node->span, OP_JUMP_FALSE, inputs.callee, NO_INDEX, 0);
+                for (uint32_t j = 0; j + 1 < READER_COUNT; ++j) patch(c, matched[j], next_ip(c));
                 instruction(c, node->span, OP_MOVE, inputs.callee, callee, 0);
                 patch(c, skip, next_ip(c));
             }

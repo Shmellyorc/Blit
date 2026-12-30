@@ -10,6 +10,11 @@ round_data.score.points = 20
 scene.flush()
 print("Host score", round_data.score.points)
 
-scene.remove(round_id)
+// The next round copies the current score and keeps the same host callback.
+next_round := scene.replace(round_id, "round.bl", data = round_data)
+scene.flush()
+print("Host score", round_data.score.points)
+
+scene.remove(next_round)
 scene.flush()
 free(round_data)

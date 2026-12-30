@@ -2792,7 +2792,7 @@ import has a separate ordinary module state.
 | --- | --- |
 | `scene.add(path, layer = 0, active = true, visible = true, input_enabled = true, data) -> scene_instance` | Queues an instance with optional startup data. Syntax, type and callback signature failures are reported from this call. |
 | `scene.get(path : string) -> any` | Returns the unique instance for the path, or `nil` if none is found. Raises an ambiguity error if multiple instances match. |
-| `scene.replace(instance, path, layer, active, visible, input_enabled) -> scene_instance` | Queues a replacement for the specified instance. Omitted settings inherit from that instance. A compile failure leaves it in place. |
+| `scene.replace(instance, path, layer, active, visible, input_enabled, data) -> scene_instance` | Queues a replacement with optional startup data. Omitted layer and flags inherit from the outgoing scene. A compile or startup validation failure leaves it in place. |
 | `scene.configure(instance, layer, active, visible, input_enabled)` | Changes supplied settings. Layer changes take effect at the next callback boundary. |
 | `scene.current() -> any`, `scene.alive(instance) -> bool` | Read the current scene's handle, or nil in the host. Test whether an instance is pending or live. |
 | `scene.remove(instance) -> bool`, `scene.clear()` | Queue removal of one instance or every existing instance. Removal immediately stops further update and draw calls. It returns false for an already removed handle. |
@@ -2859,11 +2859,15 @@ before retrying. See `examples/ferry` for a complete transition.
 
 ### Startup data
 
-Pass `data` to a scene whose `enter` declares one parameter. The parameter
+Use the optional final argument `data` with `scene.add`, `scene.replace` or
+`xpack.add_scene` when the scene declares one parameter in `enter`. The parameter
 can have a type and a default. Omit `data` for a scene with zero parameters
 or to use a declared default. Passing data to a scene without a parameter,
 omitting required data, or passing a value of the wrong type raises an
-error from `scene.add`.
+error from the call. A replacement checks the new scene and copies its
+data before retiring the outgoing instance. It never inherits the old
+startup data. If an initializer or `enter` later fails during activation,
+the outgoing scene is not restored.
 
 ```blit startup-host.bl
 import scene
@@ -2892,7 +2896,7 @@ fn exit()
 end
 ```
 
-The caller keeps its original collection. At `scene.add`, the runtime makes
+The caller keeps its original collection. When the call runs, Blit makes
 a separate deep copy for that instance. Owned descendants are copied, and
 aliases between collection entries refer to the copies. A collection entry
 that borrows a managed value outside the tree is rejected. Values such as
@@ -2917,12 +2921,14 @@ If two pending calls need the same child, give each its own copy. Borrowing
 a child from another pending container still fails the snapshot check.
 
 Recompile older programs to get this cleanup. When a deferred or awaited
-`scene.add` needs to keep a temporary receiver alive across an index or field
+startup call needs to keep a temporary receiver alive across an index or field
 lookup, the compiler marks that guard in the bytecode. This includes calls
-through a function value that could be `scene.add`. Older players reject the
-whole marked program with `BL4002` before it runs. Rebuild the player and
-packed game together. Ordinary calls, named receivers and inline data without
-such a lookup keep their previous format. New players accept older programs.
+through a function value that could be a scene startup call. Players
+predating the guard reject marked programs with `BL4002` before execution.
+
+Supplying `data` to a known `scene.replace` or `xpack.add_scene` also requires
+a [version 7 player](publishing.md#compiled-programs), even for a direct call.
+Build the game, packs and player together. New players accept older images.
 
 The copy is ready at the normal entry boundary, including for a scene
 queued inactive. Removing a queued scene releases its copy. Startup files
@@ -2943,7 +2949,8 @@ In the [round example](../examples/scene_callbacks/main.bl),
 `options.award_host(5)` adds five points to the host's score. To change
 the scene's own score, call `options.score.award(2)` directly. The round
 starts at 10 and finishes at 12. The host changes its score to 20 before
-entry and finishes at 25.
+entry and reaches 25. The replacement takes a fresh snapshot at 25. Its
+local award brings its score to 27 and the stored method takes the host to 30.
 
 ### Canvas transitions
 
@@ -3919,7 +3926,7 @@ Pass a packed `array[byte]` containing exactly 32 bytes as `key` to create a pro
 | `xpack.inspect(path, key) -> dict` | Read an XPack's metadata through the VFS before mounting. Supply the 32-byte `key` when encrypted. |
 | `xpack.mounted() -> array` | Return an owned snapshot of mounted pack metadata in mount order. |
 | `xpack.mount(path, overlay = false, allow_scripts = false, key = omitted) -> int` | Mount an XPack from the VFS. Returns its mount ID. Checks the game identity and version, dependency versions, duplicate IDs, and mount conflicts. Supply `key` as an `array[byte]` of exactly 32 bytes for an encrypted pack. |
-| `xpack.add_scene(mount, path, layer = 0, active = true, visible = true, input_enabled = true) -> scene_instance` | Add a compiled scene relative to the pack's script root. Script access requires `allow_scripts = true` at mount. The scene participates in the normal `scene` lifecycle and layer order. |
+| `xpack.add_scene(mount, path, layer = 0, active = true, visible = true, input_enabled = true, data) -> scene_instance` | Add a compiled scene relative to the pack's script root. Optional [startup data](#startup-data) follows the same rules as `scene.add`. Script access requires `allow_scripts = true` at mount. The scene participates in the normal `scene` lifecycle and layer order. |
 | `xpack.unmount(mount)` | Remove the asset mount and disable new scene loads from it. Remove dependent packs first. Use `scene.remove` for any active scenes you want to stop. |
 
 An isolated mount shadows other files at its mount prefix. At a shared prefix,

@@ -568,6 +568,11 @@ static inline uint32_t native_byte_parameter(NativeId operation)
     }
 }
 
+static inline bool native_scene_startup(NativeId operation)
+{
+    return operation == NATIVE_SCENE_ADD || operation == NATIVE_SCENE_REPLACE || operation == NATIVE_XPACK_ADD_SCENE;
+}
+
 // Snapshot consumers need the complete ownership graph until copying
 // finishes. Restore named children before releasing an anonymous argument.
 static inline uint32_t native_snapshot_parameter(NativeId operation)
@@ -576,6 +581,7 @@ static inline uint32_t native_snapshot_parameter(NativeId operation)
     case NATIVE_BINARY_ENCODE: return 0;
     case NATIVE_BINARY_SAVE: return 1;
     case NATIVE_SCENE_ADD: return 5;
+    case NATIVE_SCENE_REPLACE: case NATIVE_XPACK_ADD_SCENE: return 6;
     default: return NO_INDEX;
     }
 }

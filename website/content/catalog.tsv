@@ -788,7 +788,7 @@ particles	drawn	function	int	emitter : particle_emitter
 particles	collision	function	void	emitter : particle_emitter	?bounds : any	?mode : particle_collision_mode	?restitution : float
 particles	trail	function	void	emitter : particle_emitter	samples : int	?interval : float	?width : float
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool	?data : any
-scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
+scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool	?data : any
 scene	remove	function	bool	instance : scene_instance
 scene	clear	function	void
 scene	configure	function	void	instance : scene_instance	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
@@ -885,7 +885,7 @@ locale	has_text	function	bool	key : string
 test	run	function	void	name : string	callback : fn
 xpack	mount	function	int	path : string	?overlay : bool	?allow_scripts : bool	?key : array
 xpack	unmount	function	void	mount : int
-xpack	add_scene	function	scene_instance	mount : int	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
+xpack	add_scene	function	scene_instance	mount : int	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool	?data : any
 xpack	inspect	function	dict	path : string	?key : array
 xpack	mounted	function	array
 monitor	count	function	int

@@ -349,4 +349,75 @@ shared.reset_history()
 throwing_startup("scenes/startup_dict.bl", false)
 throwing_startup("scenes/absent.bl", true)
 assert(allocations() == initial)
+fn replace_startup(swap : fn)
+    shared.reset_history()
+    old := scene.add("scenes/startup_default.bl", active = false)
+    scene.flush()
+    path := "scenes/startup_dict.bl"
+    stock := ["game"]
+    alias := stock
+    try
+        scene.replace(old, path, data = [stock])
+        assert(false)
+    catch message
+        assert(text.starts_with(message, "scene.add: enter expects dict"))
+    end
+    try
+        swap(old, path, 0, true, true, true, [stock], data = [alias])
+        assert(false)
+    catch message
+        assert(message == "wrong number of arguments")
+    end
+    outside := [17]
+    borrowed := { extra := [] }
+    add(borrowed.extra, outside, adopt = false)
+    try
+        scene.replace(old, path, data = borrowed)
+        assert(false)
+    catch message
+        assert(text.ends_with(message, "borrowed value outside the collection"))
+    end
+    free(borrowed)
+    free(outside)
+    scene.flush()
+    assert(scene.alive(old) and alias[0] == "game" and shared.history() == "value-9 ")
+    next := scene.replace(old, path, data = { items := stock, alias := alias, fail := false })
+    assert(not scene.alive(old) and scene.alive(next))
+    alias[0] = "changed"
+    scene.flush()
+    assert(shared.history() == "value-9 dict-enter ")
+    stock[0] = "game"
+    if true then
+        defer swap(next, path, 0, true, true, true, [[{ items := stock, alias := alias, fail := false }]][0][0])
+    end
+    assert(not scene.alive(next))
+    scene.flush()
+    next = scene.get(path)
+    await swap(next, path, data = [{ items := stock, alias := alias, fail := false }][0])
+    free(stock)
+    scene.flush()
+    scene.clear()
+    scene.flush()
+    assert(shared.history() == "value-9 dict-enter dict-exit dict-enter dict-exit dict-enter dict-exit ")
+    shared.reset_history()
+    old = scene.add("scenes/startup_default.bl")
+    pending := scene.replace(old, "scenes/startup_array.bl", 1, true, true, true, ["never", "entered"])
+    assert(scene.remove(pending))
+    scene.flush()
+    assert(shared.history() == "")
+    old = scene.add("scenes/startup_default.bl")
+    scene.flush()
+    failed := scene.replace(old, "scenes/startup_init_failure.bl", data = ["discard"])
+    try
+        scene.flush()
+        assert(false)
+    catch message
+        assert(message == "scene initializer failed")
+    end
+    assert(not scene.alive(failed))
+    scene.flush()
+end
+
+await replace_startup(scene.replace)
+assert(allocations() == initial)
 print("scene startup data and cleanup verified")

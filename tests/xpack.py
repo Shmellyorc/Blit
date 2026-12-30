@@ -93,6 +93,27 @@ xpack.unmount(secret)
 live : any = { packed := [55, 66] }
 bonus = xpack.mount("bonus.xpack", allow_scripts = true)
 second := xpack.mount("second.xpack", allow_scripts = true)
+fn packed_startup(launch : fn, mount : int)
+    stock := ["host"]
+    alias := stock
+    path := "supplies.bl"
+    expect_failure(fn() xpack.add_scene(mount, path, data = [stock]) end,
+                   "scene.add: enter expects dict startup data: incompatible value type")
+    assert(alias[0] == "host")
+    pending := xpack.add_scene(mount, path, data = { items := alias, same := stock })
+    assert(scene.remove(pending))
+    if true then
+        defer launch(mount, path, 1, true, true, true, [{ items := alias, same := stock }][0])
+    end
+    await launch(mount, path, data = [[{ items := alias, same := stock }]][0][0])
+    alias[0] = "changed"
+    scene.flush()
+    assert(stock[0] == "changed")
+    free(stock)
+    scene.clear()
+    scene.flush()
+end
+await packed_startup(xpack.add_scene, bonus)
 one := xpack.add_scene(bonus, "stage.bl")
 two := xpack.add_scene(second, "stage.bl", layer = 2)
 scene.flush()
@@ -220,6 +241,15 @@ def pack(source_root, bundle_root, label, pack_id, content,
         info["entry"] = "stage.bl"
         info["mode"] = "debug"
         project_file(source, "stage.bl", STAGE)
+        project_file(source, "supplies.bl", """
+fn enter(data : dict)
+    assert(data.items[0] == "host")
+    data.items[0] = "pack"
+    assert(data.same[0] == "pack")
+    print("supplies")
+    free(data)
+end
+""")
         project_file(source, "state.bl", f"""
 count := 0
 export fn label() -> string return "{label}" end
@@ -285,7 +315,7 @@ with tempfile.TemporaryDirectory(prefix="blit xpacks ") as temporary:
     assert not list(work.rglob("*.bl"))
     packaged = command(launcher, cwd=work)
     assert not packaged.stderr and not source_result.stderr, (packaged, source_result)
-    expected = ["aux bonus", "aux second", "bonus 1 0.25", "second 1 0.25",
+    expected = ["supplies", "supplies", "aux bonus", "aux second", "bonus 1 0.25", "second 1 0.25",
                 "bonus 2 0.5", "second 2 0.5", "aux bonus", "bonus 1 1.0", "xpacks verified"]
     assert packaged.stdout.decode().splitlines() == expected and packaged.stdout == source_result.stdout, (
         packaged, source_result)

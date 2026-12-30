@@ -26,6 +26,7 @@ enum {
     IMAGE_VERSION = 4,
     RECEIVER_IMAGE_VERSION = 5,
     DEFAULT_IMAGE_VERSION = 6,
+    SCENE_DATA_IMAGE_VERSION = 7,
     VERSION_3_IMAGE_VERSION = 3,
     VERSION_3_NATIVE_COUNT = 739,
     VERSION_3_OPCODE_COUNT = 48,
@@ -1059,6 +1060,7 @@ static bool prepare_modules(ImageCodec *codec)
 
 static uint32_t image_version(const Program *program)
 {
+    if (program->extended_scene_data) return SCENE_DATA_IMAGE_VERSION;
     for (size_t i = 0; i < program->functions.count; ++i) {
         if (program->functions.data[i]->default_count) return DEFAULT_IMAGE_VERSION;
     }
@@ -1072,7 +1074,7 @@ static uint32_t image_version(const Program *program)
 static uint32_t image_opcode_count(const Program *program, uint32_t version)
 {
     // Keep the previous table size when the program needs no newer opcodes.
-    uint32_t count = version == DEFAULT_IMAGE_VERSION ? OP_ITER_BEGIN_REVERSE : OP_JUMP_BOUND;
+    uint32_t count = version >= DEFAULT_IMAGE_VERSION ? OP_ITER_BEGIN_REVERSE : OP_JUMP_BOUND;
     for (size_t i = 0; i < program->functions.count; ++i) {
         const Instructions *instructions = &program->functions.data[i]->instructions;
         for (size_t ip = 0; ip < instructions->count; ++ip) {
@@ -1146,11 +1148,11 @@ static bool image_body(ImageCodec *codec)
     }
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
         opcode_count == OP_COUNT || opcode_count == OP_GUARD_SCENE_INPUT || opcode_count == OP_GUARD_INPUT ||
-        opcode_count == OP_GUARD_CHILDREN || (version == DEFAULT_IMAGE_VERSION ?
+        opcode_count == OP_GUARD_CHILDREN || (version >= DEFAULT_IMAGE_VERSION ?
         opcode_count == OP_ITER_BEGIN_REVERSE :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_JUMP_BOUND);
     if ((!version_3 && version != IMAGE_VERSION && version != RECEIVER_IMAGE_VERSION &&
-         version != DEFAULT_IMAGE_VERSION) ||
+         version != DEFAULT_IMAGE_VERSION && version != SCENE_DATA_IMAGE_VERSION) ||
         !valid_tables || !valid_opcodes || flags > IMAGE_DEBUG) {
         return fail(codec, "compiled image version or VM instruction set does not match this player");
     }
@@ -1159,7 +1161,8 @@ static bool image_body(ImageCodec *codec)
     codec->type_count = type_count;
     codec->version_3 = version_3;
     codec->receiver_methods = version >= RECEIVER_IMAGE_VERSION;
-    codec->parameter_defaults = version == DEFAULT_IMAGE_VERSION;
+    codec->parameter_defaults = version >= DEFAULT_IMAGE_VERSION;
+    program->extended_scene_data = version == SCENE_DATA_IMAGE_VERSION;
     program->debug_info = (flags & IMAGE_DEBUG) != 0;
     if (!IMAGE_VECTOR(codec, program->order, 60) || program->order.count > MODULE_LIMIT ||
         !IMAGE_VECTOR(codec, program->types, 17) || !IMAGE_VECTOR(codec, program->constants, 4) ||

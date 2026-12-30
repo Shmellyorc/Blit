@@ -140,6 +140,28 @@ free(named)
             rejected = command(PLAYER, "--diagnostics=json", "--bytecode", alternate, status=1)
             assert json.loads(rejected.stderr)["code"] == "BL4002" and not rejected.stdout, rejected
 
+    # Only statically identified calls supplying the extension need version 7.
+    for call, expected_version in (
+        ('scene.replace(current, "room.bl")', 4),
+        ('xpack.add_scene(1, "room.bl", 2, false, true, false)', 4),
+        ('scene.replace(current, "room.bl", data = 7)', 7),
+        ('scene.replace(current, "room.bl", 2, true, true, false, 7)', 7),
+        ('xpack.add_scene(1, "room.bl", data = 7)', 7),
+        ('xpack.add_scene(1, "room.bl", 0, true, true, true, 7)', 7),
+        ('action(current, "room.bl", data = 7)', 4),
+    ):
+        startup.write_text(f"""import scene
+import xpack
+fn visit(current : any, action : fn)
+    {call}
+end
+print("compiled")
+""", encoding="utf-8")
+        command(EMITTER, startup, alternate)
+        assert struct.unpack_from("<I", alternate.read_bytes(), 8)[0] == expected_version, call
+        played = command(PLAYER, "--bytecode", alternate)
+        assert played.stdout.splitlines() == [b"compiled"] and not played.stderr, played
+
     prior_count = 1010  # Earlier version 4 native table.
     # Historical tables before static geometry and subsequent drawing effects.
     for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114), (1103, 114), (1104, 114),
