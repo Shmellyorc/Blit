@@ -202,8 +202,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ runner.temp }}/blit-vcpkg
-          key: blit-vcpkg-${{ matrix.runner }}-${{ matrix.triplet }}-${{ env.VCPKG_REVISION }}-${{ hashFiles('tools/ci/vcpkg.json') }}
-          restore-keys: blit-vcpkg-${{ matrix.runner }}-${{ matrix.triplet }}-${{ env.VCPKG_REVISION }}-
+          key: blit-vcpkg-${{ matrix.runner }}-${{ matrix.triplet }}-${{ runner.os == 'macOS' && 'min13-' || '' }}${{ env.VCPKG_REVISION }}-${{ hashFiles('tools/ci/vcpkg.json') }}
+          restore-keys: blit-vcpkg-${{ matrix.runner }}-${{ matrix.triplet }}-${{ runner.os == 'macOS' && 'min13-' || '' }}${{ env.VCPKG_REVISION }}-
       - name: Configure release
         env:
           BLIT_TRIPLET: ${{ matrix.triplet }}
@@ -222,7 +222,20 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             options+=(-A "$BLIT_ARCH" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded)
           elif [[ "$RUNNER_OS" == macOS ]]; then
-            options+=("-DCMAKE_OSX_ARCHITECTURES=$BLIT_ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
+            # vcpkg builds its ports separately from the main CMake project.
+            # Inherit the pinned triplet, including architecture and linkage.
+            export MACOSX_DEPLOYMENT_TARGET=13.0
+            overlay="$RUNNER_TEMP/blit-triplets"
+            mkdir -p "$overlay"
+            triplet="external-vcpkg/triplets/$BLIT_TRIPLET.cmake"
+            if [[ ! -f "$triplet" ]]; then
+              triplet="external-vcpkg/triplets/community/$BLIT_TRIPLET.cmake"
+            fi
+            cp "$triplet" "$overlay/$BLIT_TRIPLET.cmake"
+            printf '\nset(VCPKG_OSX_DEPLOYMENT_TARGET %s)\nset(ENV{MACOSX_DEPLOYMENT_TARGET} %s)\n' \
+              "$MACOSX_DEPLOYMENT_TARGET" "$MACOSX_DEPLOYMENT_TARGET" >> "$overlay/$BLIT_TRIPLET.cmake"
+            options+=("-DCMAKE_OSX_ARCHITECTURES=$BLIT_ARCH" "-DCMAKE_OSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET"
+                      "-DVCPKG_OVERLAY_TRIPLETS=$overlay")
           else
             options+=(-G Ninja)
             if [[ "$BLIT_QUICK_CHECK" != true ]]; then
@@ -280,7 +293,17 @@ jobs:
           key: ${{ steps.dependency-cache.outputs.cache-primary-key }}
       - name: Build release
         run: |
-          cmake --build build --config Release --parallel 3
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            # Final executable headers alone do not reveal newer archive members.
+            log="$RUNNER_TEMP/blit-link.log"
+            cmake --build build --config Release --parallel 3 2>&1 | tee "$log"
+            if grep -Eq "built for newer .*macOS.*than being linked" "$log"; then
+              echo "::error::A linked object requires a newer macOS deployment target"
+              exit 1
+            fi
+          else
+            cmake --build build --config Release --parallel 3
+          fi
       - name: Qualify headless runtime and tools
         run: |
           exclude=()
