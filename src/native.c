@@ -3196,6 +3196,8 @@ Text native_input_option(NativeId id, size_t parameter, size_t index)
 
 const NativeEnum *native_enum(Type type)
 {
+    // Primitive values, custom enum types and compound IDs have no native enum entry.
+    if (type < TYPE_FILE_MODE || type == TYPE_ENUM || type >= TYPE_BUILTIN_COUNT) return NULL;
     size_t count;
     const NativeEnum *enums = native_enums(&count);
     for (size_t i = 0; i < count; ++i) {

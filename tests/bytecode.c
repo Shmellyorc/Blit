@@ -36,8 +36,35 @@ static void validate(Instruction *instructions, size_t count, uint32_t registers
     validate_sites(instructions, count, registers, spans, NULL, expected_fragment);
 }
 
+static void validate_native_methods(void)
+{
+    Diagnostic diag = {0};
+    size_t count;
+    const NativeEnum *enums = native_enums(&count);
+    const NativeEnum *first[TYPE_BUILTIN_COUNT] = {0};
+    for (size_t i = 0; i < count; ++i) {
+        Type type = enums[i].type;
+        REQUIRE(type < TYPE_BUILTIN_COUNT);
+        // Aliases share a type. The first declared group remains canonical.
+        if (!first[type]) first[type] = &enums[i];
+        REQUIRE(native_method(type, text_from_cstr("name")) == NATIVE_ENUM_NAME);
+    }
+    for (Type type = 0; type < TYPE_BUILTIN_COUNT; ++type) {
+        REQUIRE(native_enum(type) == first[type]);
+    }
+    REQUIRE(!native_enum(TYPE_REFERENCE));
+    REQUIRE(!native_enum(UINT32_MAX));
+    REQUIRE(native_method(TYPE_ENUM, text_from_cstr("name")) == NATIVE_ENUM_NAME);
+    REQUIRE(native_method(TYPE_STRING, text_from_cstr("equals")) == NATIVE_STRING_EQUALS);
+    REQUIRE(native_method(TYPE_VEC2, text_from_cstr("reflect")) == NATIVE_VEC2_REFLECT);
+    REQUIRE(native_method(TYPE_VEC2, text_from_cstr("reflec")) == NATIVE_COUNT);
+    REQUIRE(native_method(TYPE_VEC2, text_from_cstr("reflects")) == NATIVE_COUNT);
+    REQUIRE(native_method(TYPE_VEC2, text_from_cstr("REFLECT")) == NATIVE_COUNT);
+}
+
 int main(void)
 {
+    validate_native_methods();
     Span spans[5] = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 4}};
     IterationSite site = {.collection = 0, .index = NO_INDEX, .value = 2};
     Instruction loop[] = {
