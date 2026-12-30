@@ -567,12 +567,24 @@ static inline uint32_t native_byte_parameter(NativeId operation)
     }
 }
 
+// Snapshot consumers need the complete ownership graph until copying
+// finishes. Restore named children before releasing an anonymous argument.
+static inline uint32_t native_snapshot_parameter(NativeId operation)
+{
+    switch (operation) {
+    case NATIVE_BINARY_ENCODE: return 0;
+    case NATIVE_BINARY_SAVE: return 1;
+    case NATIVE_SCENE_ADD: return 5;
+    default: return NO_INDEX;
+    }
+}
+
 static inline unsigned native_indexed_inputs(NativeId operation)
 {
     // These readers already handle their immediate arguments separately.
     if (operation == NATIVE_BLIT_LIGHT) return 1u << 10;
-    if (operation == NATIVE_BINARY_ENCODE) return 1;
-    if (operation == NATIVE_BINARY_SAVE) return 1u << 1;
+    uint32_t snapshot = native_snapshot_parameter(operation);
+    if (snapshot != NO_INDEX) return 1u << snapshot;
     uint32_t bytes = native_byte_parameter(operation);
     return bytes == NO_INDEX ? native_temporary_inputs(operation) : 1u << bytes;
 }

@@ -1,4 +1,5 @@
 import runtime
+import text
 import scene
 import "scenes/shared.bl"
 import "scenes/startup_counter.bl"
@@ -135,5 +136,108 @@ end
 
 shared.reset_history()
 callback_snapshots()
+assert(allocations() == initial)
+
+fn fail_start() -> bool
+    throw "later option"
+end
+
+fn invalid_startup(launch : fn)
+    first := [25]
+    second := [31]
+    try
+        launch("scenes/startup_dict.bl", 0, true, true, true, [first], data = [{ item := second }])
+        assert(false)
+    catch message
+        assert(message == "wrong number of arguments")
+    end
+    try
+        launch("scenes/startup_dict.bl", "bad layer", data = [first, second])
+        assert(false)
+    catch message
+        assert(text.starts_with(message, "expected int"))
+    end
+    assert(first[0] == 25 and second[0] == 31)
+    free(first)
+    free(second)
+end
+
+fn temporary_startup()
+    items := ["game"]
+    alias := items
+    other := alias
+    launch := scene.add
+    path := "scenes/startup_dict.bl"
+    first := scene.add(path, data = { items := items, alias := alias, fail := false })
+    assert(other[0] == "game")
+    second := launch(path, 1, true, true, true, { items := other, alias := items, fail := false })
+    items[0] = "caller"
+    scene.flush()
+    assert(scene.remove(first) and scene.remove(second))
+    scene.flush()
+    assert(alias[0] == "caller" and shared.history() == "dict-enter dict-enter dict-exit dict-exit ")
+    shared.reset_history()
+
+    items[0] = "game"
+    pending := launch(path, data = { items := items, alias := alias, fail := false })
+    assert(scene.remove(pending))
+    scene.flush()
+    assert(other[0] == "game" and shared.history() == "")
+    failing := launch(path, data = { items := items, alias := other, fail := true })
+    try
+        scene.flush()
+        assert(false)
+    catch message
+        assert(message == "startup failed")
+    end
+    scene.flush()
+    assert(not scene.alive(failing) and items[0] == "game")
+    shared.reset_history()
+
+    nested := scene.add("scenes/startup_nested.bl", data = [{ inventory := alias }, items, ["temporary"]])
+    scene.flush()
+    assert(scene.remove(nested))
+    scene.flush()
+    assert(other[0] == "game")
+
+    external := [7]
+    borrowed := external
+    try
+        scene.add(path, data = { nested := [items, ["temp"]], loan := borrowed })
+        assert(false)
+    catch message
+        assert(message == "cannot copy startup data containing a borrowed value outside the collection")
+    end
+    free(external)
+    try
+        launch("scenes/absent.bl", data = [[items, alias], ["temporary"]])
+        assert(false)
+    catch message
+        assert(text.starts_with(message, "scene.add: cannot resolve scene") and other[0] == "game")
+    end
+    try
+        scene.add("scenes/worker.bl", data = [items, alias])
+        assert(false)
+    catch message
+        assert(message == "scene.add: startup data requires a scene enter callback with one parameter")
+    end
+    try
+        launch(path, data = { nested := [items] }, visible = fail_start())
+        assert(false)
+    catch message
+        assert(message == "later option" and alias[0] == "game")
+    end
+    try
+        scene.add(path, data = { nested := [{ child := items }], fail := fail_start() })
+        assert(false)
+    catch message
+        assert(message == "later option" and other[0] == "game")
+    end
+    free(items)
+end
+
+shared.reset_history()
+invalid_startup(scene.add)
+temporary_startup()
 assert(allocations() == initial)
 print("scene startup data and cleanup verified")

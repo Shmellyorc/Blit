@@ -2870,6 +2870,14 @@ a separate deep copy for that instance. Owned descendants are copied, and
 aliases between collection entries refer to the copies. A collection entry
 that borrows a managed value outside the tree is rejected. Values such as
 strings and numbers are passed as values.
+
+When you pass an inline array or dictionary, Blit copies the startup data
+before releasing the temporary container. A named child that you still own
+and its aliases remain usable, even if the call fails. For example, after
+`scene.add("shop.bl", data = { stock := inventory })`, you can still edit
+and free `inventory`. Ordinary collection literals assigned to a variable
+keep their usual ownership rules.
+
 The copy is ready at the normal entry boundary, including for a scene
 queued inactive. Removing a queued scene releases its copy. Startup files
 named only in data strings follow the ordinary rules for publishing

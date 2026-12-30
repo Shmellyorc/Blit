@@ -12172,16 +12172,16 @@ static bool indexed_input(Value callee, CallSite site, uint32_t argument)
     return index < 32 && (mask & (1u << index));
 }
 
-// Retrieve the original container even if binding another argument fails.
-static Value borrowed_arguments(Vm *vm, const Frame *frame, NativeId operation, CallSite site, const Value *captured)
+// Find the original container even if binding another argument fails.
+// Positional arguments precede named ones, including in indirect calls.
+static Value temporary_argument(Vm *vm, const Frame *frame, const Native *native, uint32_t parameter,
+                                CallSite site, const Value *captured, uint32_t *next)
 {
-    uint32_t parameter = operation == NATIVE_TILEMAP_REGISTER_ENTITY ? 3 : operation == NATIVE_BLIT_LIGHT ? 10 :
-                         operation == NATIVE_BINARY_SAVE ? 1 : 0;
-    Text name = natives[operation].parameters[parameter].name;
-    uint32_t positional = 0;
-    for (uint32_t i = 0; i < site.count; ++i) {
+    Text name = native->parameters[parameter].name;
+    while (*next < site.count) {
+        uint32_t i = (*next)++;
         CallArgument arg = site.arguments[i];
-        if (arg.name.length ? text_equal(arg.name, name) : positional++ == parameter) {
+        if (arg.name.length ? text_equal(arg.name, name) : i == parameter) {
             if (!captured) get_register(vm, frame, arg.reg)->pending_children = false;
             return captured ? captured[i] : read_value(vm, frame, arg.reg);
         }
@@ -12240,9 +12240,14 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ? ARGUMENT_INSPECT : ARGUMENT_SHARE;
         bool borrows_entries = native_id == NATIVE_TILEMAP_REGISTER_ENTITY || native_id == NATIVE_BLIT_LIGHT ||
                                native_id == NATIVE_TWEEN_SEQUENCE || native_id == NATIVE_TWEEN_PARALLEL;
-        bool saving = native_id == NATIVE_BINARY_ENCODE || native_id == NATIVE_BINARY_SAVE;
-        Value extra = borrows_entries || saving ?
-            borrowed_arguments(vm, caller, (NativeId)native_id, site, captured) : (Value){.kind = VALUE_NIL};
+        uint32_t parameter = native_snapshot_parameter((NativeId)native_id);
+        bool snapshot = parameter != NO_INDEX;
+        if (borrows_entries) {
+            parameter = native_id == NATIVE_TILEMAP_REGISTER_ENTITY ? 3 : native_id == NATIVE_BLIT_LIGHT ? 10 : 0;
+        }
+        uint32_t next = 0;
+        Value extra = parameter != NO_INDEX ?
+            temporary_argument(vm, caller, &natives[native_id], parameter, site, captured, &next) : (Value){.kind = VALUE_NIL};
         bool ok = (!borrows_entries || extra.kind != VALUE_ARRAY || check_heap(vm, caller, active_span(caller),
                     heap_borrow_temporary_arguments(&vm->heap, extra, caller->id, read_live_root, vm))) &&
                   bind_arguments(vm, caller, site, native->parameters, required, count, args, access, captured) &&
@@ -12252,15 +12257,21 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             ok = instantiate ? tilemap_instantiate(vm, *caller, args, destination) :
                 execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, receiver);
         }
-        // Serialize while the graph is intact. Restoring a named child
-        // before encoding would turn it into an external borrow.
-        if (saving && !check_heap(vm, caller, active_span(caller),
-                                  heap_restore_temporary_bindings(&vm->heap, extra, caller->id, read_live_root, vm))) {
-            ok = false;
+        // A save or scene snapshot needs owned children during the copy.
+        // Restore them even when binding, validation or copying failed.
+        for (;;) {
+            if (snapshot && !check_heap(vm, caller, active_span(caller),
+                                        heap_restore_temporary_bindings(&vm->heap, extra, caller->id, read_live_root, vm))) {
+                ok = false;
+            }
+            heap_release_temporary_collection(&vm->heap, caller->id, extra);
+            // A rejected indirect call can supply data twice, once by
+            // position and once by name. Neither may consume a binding.
+            if (ok || native_id != NATIVE_SCENE_ADD || next == site.count) break;
+            extra = temporary_argument(vm, caller, &natives[native_id], parameter, site, captured, &next);
         }
-        heap_release_temporary_collection(&vm->heap, caller->id, extra);
         const NativeDiscard *discard = destination == NO_INDEX ? native_discard_result((NativeId)native_id) : NULL;
-        if ((saving && (!ok || vm->fiber->diag.code)) || (discard && result.kind == discard->kind)) {
+        if ((snapshot && (!ok || vm->fiber->diag.code)) || (discard && result.kind == discard->kind)) {
             heap_release_temporary_collection(&vm->heap, caller->id, result);
             result = (Value){.kind = VALUE_VOID};
             ok = ok && !vm->fiber->diag.code;
@@ -13328,7 +13339,7 @@ static bool register_defer(Vm *vm, const Frame *frame, Instruction ins)
     for (uint32_t i = 0; i < site.count; ++i) {
         Value value = read_value(vm, frame, site.arguments[i].reg);
         value_retain(value);
-        // A deferred save must keep its full graph until serialization.
+        // A deferred snapshot must keep its full graph until the call.
         Slot *slot = get_register(vm, frame, site.arguments[i].reg);
         if (slot->pending_nested) slot->pending_children = false;
         vm->fiber->captures.data[vm->fiber->captures.count++] = value;
@@ -13550,7 +13561,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             if (callee.kind != VALUE_NATIVE || slot->bound || slot->cell) break;
             bool indexed = ins.op == OP_GUARD_INPUT;
             if (indexed && !indexed_input(callee, frame->fn->calls.data[ins.c], ins.operation)) break;
-            bool nested = indexed || callee.as.function == NATIVE_BINARY_ENCODE || callee.as.function == NATIVE_BINARY_SAVE;
+            bool nested = indexed || native_snapshot_parameter((NativeId)callee.as.function) != NO_INDEX;
             bool array = !indexed && !ins.c && (callee.as.function == NATIVE_TWEEN_SEQUENCE ||
                                     callee.as.function == NATIVE_TWEEN_PARALLEL || callee.as.function == NATIVE_BLIT_LIGHT);
             if (((nested || array) && slot->value.kind == VALUE_ARRAY) || (nested && slot->value.kind == VALUE_DICT)) {

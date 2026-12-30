@@ -1374,10 +1374,15 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         uint32_t slot = reg(c, arg->value->span);
         uint32_t first = next_ip(c);
-        bool save_value = (operation == NATIVE_BINARY_ENCODE && parameter == 0) ||
-                          (operation == NATIVE_BINARY_SAVE && parameter == 1) ||
-                          (target.callable == NO_INDEX && (arg->name.length ?
-                           text_equal(arg->name, natives[NATIVE_BINARY_ENCODE].parameters[0].name) : i < 2));
+        bool save_value = parameter == native_snapshot_parameter(operation);
+        if (target.callable == NO_INDEX) {
+            // The guard checks the actual callee before protecting a literal.
+            uint32_t data = native_snapshot_parameter(NATIVE_SCENE_ADD);
+            save_value = arg->name.length ?
+                text_equal(arg->name, natives[NATIVE_BINARY_ENCODE].parameters[0].name) ||
+                text_equal(arg->name, natives[NATIVE_SCENE_ADD].parameters[data].name) :
+                i < 2 || i == data;
+        }
         Type scalar = operation == NATIVE_CONVERT && parameter == 1 ? conversion_builtin(c, arg->value) : TYPE_INFER;
         if (c->diag->code) return expression_type(TYPE_INFER);
         Expr value;

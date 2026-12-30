@@ -256,6 +256,11 @@ are copied and aliases between entries keep their relationships. A borrowed
 entry pointing outside the collection causes an error. Free the scene's copy
 when finished with it, for example in `exit`.
 
+You can pass a named list inside an inline dictionary such as
+`data = { stock := inventory }`. The caller keeps `inventory` and any
+aliases to it. The scene can edit or free its copy independently.
+If the scene path is missing, the caller still owns the list.
+
 A stored method still acts on its original receiver. A closure also keeps its
 original captures. If a callback needs an object owned by the caller, keep
 that object alive until the last call. To change a copied dictionary, call

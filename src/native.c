@@ -1712,8 +1712,6 @@ unsigned native_temporary_inputs(NativeId operation)
     case NATIVE_BLIT_PALETTE_LERP:
     case NATIVE_GEOMETRY_POLYGON_POLYGON: case NATIVE_RESOURCE_PRELOAD:
         return 3;
-    case NATIVE_SCENE_ADD:
-        return 1u << 5; // startup collection is copied before the call returns
     case NATIVE_ANIMATION_SET_CLIP:
         return (1u << 2) | (1u << 5);
     case NATIVE_ANIMATION_ADD:

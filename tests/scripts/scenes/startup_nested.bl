@@ -1,0 +1,5 @@
+fn enter(data : array)
+    data[0].inventory[0] = "received"
+    assert(data[1][0] == "received" and data[2][0] == "temporary")
+    free(data)
+end
