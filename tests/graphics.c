@@ -192,6 +192,32 @@ static bool sprite_visibility(Graphics **graphics)
     OK(canvas_to_image(canvas, &raster));
     CHECK(patch_pixel(raster, 0, 14, 0xffff00ff));
     CHECK(patch_pixel(raster, 23, 14, 0xffff00ff));
+
+    // Neither opposite corner is inside the clip. A mirrored sprite can
+    // span it completely, even on a translated camera at fractional zoom.
+    image_destroy(raster);
+    raster = NULL;
+    OK(graphics_clear(*graphics, 0));
+    CHECK(camera_set_rotation(&camera, 0));
+    CHECK(camera_set_zoom(&camera, 1.25));
+    CHECK(camera_set_position(&camera, (Vec2){800000000.5, -500000000.25}));
+    OK(graphics_set_camera(*graphics, &camera));
+    OK(graphics_set_scissor(*graphics, &clip));
+    draw = (SpriteDraw){.position = {800000000.5, -500000000.25}, .scale = {-4, -4},
+                        .origin = {3, 2}, .tint = 0x33ccffff};
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    draw.position.x += 40;
+    OK(graphics_blit_image(*graphics, sprite, &draw));
+    draw.position.x = -800000000;
+    CHECK(graphics_blit_image(*graphics, sprite, &draw) != NULL);
+    OK(graphics_set_scissor(*graphics, NULL));
+    OK(graphics_set_camera(*graphics, NULL));
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(submitted.sprites == 5);
+    CHECK(patch_pixel(raster, 7, 7, 0));
+    CHECK(patch_pixel(raster, 8, 0, 0x33ccffff));
+    CHECK(patch_pixel(raster, 11, 15, 0x33ccffff));
+    CHECK(patch_pixel(raster, 12, 7, 0));
     passed = true;
 done:
     graphics_metrics(*graphics, NULL);

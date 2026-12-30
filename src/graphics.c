@@ -1066,11 +1066,18 @@ static const char *sprite_points(const Graphics *graphics, const RenderSurface *
     Vec2 first = {-options->origin.x * options->scale.x, -options->origin.y * options->scale.y};
     Vec2 last = {(dimensions.x - options->origin.x) * options->scale.x,
                  (dimensions.y - options->origin.y) * options->scale.y};
-    if (options->rotation == 0 && graphics->transform.zoom == 0) {
+    // With both axes independent, opposite corners determine the entire
+    // rectangle, including mirrored scales and offscreen extents.
+    bool aligned = options->rotation == 0 && (graphics->transform.zoom == 0 || graphics->transform.sine == 0);
+    if (aligned) {
         first.x += options->position.x;
         first.y += options->position.y;
         last.x += options->position.x;
         last.y += options->position.y;
+        if (graphics->transform.zoom != 0) {
+            first = camera_world_to_screen(&graphics->transform, first);
+            last = camera_world_to_screen(&graphics->transform, last);
+        }
         if (!(fabs(first.x) <= 1e9 && fabs(first.y) <= 1e9 && fabs(last.x) <= 1e9 && fabs(last.y) <= 1e9)) {
             return "sprite coordinate exceeds the supported range";
         }
@@ -1115,8 +1122,10 @@ static const char *sprite_points(const Graphics *graphics, const RenderSurface *
     }
     SDL_Rect clip = drawing_clip(graphics, surface);
     unsigned outside = clip_edges(clip, points[0]);
-    for (size_t i = 1; i < 4 && outside; ++i) {
-        outside &= clip_edges(clip, points[i]);
+    if (outside) outside &= clip_edges(clip, points[2]);
+    if (outside && !aligned) {
+        outside &= clip_edges(clip, points[1]);
+        outside &= clip_edges(clip, points[3]);
     }
     *visible = !outside && clip.w && clip.h;
     return NULL;
@@ -1139,23 +1148,6 @@ static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface,
                                int texture_width, int texture_height, Rect source, bool rotated,
                                const SpriteDraw *options, Vec2 crop, const Vec2 points[4])
 {
-    Vec2 start = {source.x / texture_width, source.y / texture_height};
-    Vec2 end = {(source.x + source.width) / texture_width, (source.y + source.height) / texture_height};
-    Vec2 right_top = {end.x, start.y};
-    Vec2 left_bottom = {start.x, end.y};
-    Vec2 uv[] = {
-        rotated ? right_top : start, rotated ? end : right_top,
-        rotated ? left_bottom : end, rotated ? start : left_bottom,
-    };
-    // Shorten the quad and its UVs while keeping the full sampling bounds.
-    if (crop.x > 0 || crop.y > 0) {
-        double x = crop.x > 0 ? crop.x : 1;
-        double y = crop.y > 0 ? crop.y : 1;
-        uv[1] = (Vec2){uv[0].x + (uv[1].x - uv[0].x) * x, uv[0].y + (uv[1].y - uv[0].y) * x};
-        uv[3] = (Vec2){uv[0].x + (uv[3].x - uv[0].x) * y, uv[0].y + (uv[3].y - uv[0].y) * y};
-        uv[2] = (Vec2){uv[1].x + uv[3].x - uv[0].x, uv[1].y + uv[3].y - uv[0].y};
-    }
-    GpuVertex vertices[4];
     GpuVertex base = gpu_vertex((Vec2){0, 0}, 0, 0, 1, 1, options->tint);
     if (options->distance_field) {
         double camera_zoom = graphics->transform.zoom == 0 ? 1 : graphics->transform.zoom;
@@ -1164,18 +1156,7 @@ static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface,
                        camera_zoom;
         base.distance_smoothing = (float)fmin(0.49, fmax(1.0 / 255.0, 1.0 / (32 * scale)));
     }
-    for (size_t i = 0; i < 4; ++i) {
-        Vec2 point = points[i];
-        vertices[i] = base;
-        vertices[i].x = (float)(point.x * 2.0 / surface->width - 1.0);
-        vertices[i].y = (float)(1.0 - point.y * 2.0 / surface->height);
-        vertices[i].u = (float)uv[i].x;
-        vertices[i].v = (float)uv[i].y;
-    }
-    double inset_x = fmin(0.5, source.width * 0.5) / texture_width;
-    double inset_y = fmin(0.5, source.height * 0.5) / texture_height;
-    float bounds[] = {(float)(start.x + inset_x), (float)(start.y + inset_y),
-                      (float)(end.x - inset_x), (float)(end.y - inset_y)};
+    Vec2 uv[4];
     uint32_t slot;
     const char *failure = reserve_batch(graphics, 6, texture, options->linear, &slot);
     if (failure) {
@@ -1196,25 +1177,51 @@ static const char *draw_sprite(Graphics *graphics, const RenderSurface *surface,
         source.width == floor(source.width) && source.height == floor(source.height)) {
         slot |= SPRITE_TEXELS;
         if (rotated) slot |= SPRITE_ROTATED;
-        bounds[0] = (float)source.x;
-        bounds[1] = (float)source.y;
-        bounds[2] = (float)source.width;
-        bounds[3] = (float)source.height;
-        float w = (float)(crop.x > 0 ? crop.x : 1);
-        float h = (float)(crop.y > 0 ? crop.y : 1);
-        for (size_t i = 0; i < 4; ++i) {
-            vertices[i].u = i == 1 || i == 2 ? w : 0;
-            vertices[i].v = i >= 2 ? h : 0;
+        base.bounds[0] = (float)source.x;
+        base.bounds[1] = (float)source.y;
+        base.bounds[2] = (float)source.width;
+        base.bounds[3] = (float)source.height;
+        Vec2 extent = {crop.x > 0 ? crop.x : 1, crop.y > 0 ? crop.y : 1};
+        uv[0] = (Vec2){0, 0};
+        uv[1] = (Vec2){extent.x, 0};
+        uv[2] = extent;
+        uv[3] = (Vec2){0, extent.y};
+    } else {
+        Vec2 start = {source.x / texture_width, source.y / texture_height};
+        Vec2 end = {(source.x + source.width) / texture_width, (source.y + source.height) / texture_height};
+        Vec2 right_top = {end.x, start.y};
+        Vec2 left_bottom = {start.x, end.y};
+        uv[0] = rotated ? right_top : start;
+        uv[1] = rotated ? end : right_top;
+        uv[2] = rotated ? left_bottom : end;
+        uv[3] = rotated ? start : left_bottom;
+        // Shorten the quad and its UVs while keeping the full sampling bounds.
+        if (crop.x > 0 || crop.y > 0) {
+            double x = crop.x > 0 ? crop.x : 1;
+            double y = crop.y > 0 ? crop.y : 1;
+            uv[1] = (Vec2){uv[0].x + (uv[1].x - uv[0].x) * x, uv[0].y + (uv[1].y - uv[0].y) * x};
+            uv[3] = (Vec2){uv[0].x + (uv[3].x - uv[0].x) * y, uv[0].y + (uv[3].y - uv[0].y) * y};
+            uv[2] = (Vec2){uv[1].x + uv[3].x - uv[0].x, uv[1].y + uv[3].y - uv[0].y};
         }
+        double inset_x = fmin(0.5, source.width * 0.5) / texture_width;
+        double inset_y = fmin(0.5, source.height * 0.5) / texture_height;
+        float bounds[] = {(float)(start.x + inset_x), (float)(start.y + inset_y),
+                          (float)(end.x - inset_x), (float)(end.y - inset_y)};
+        memcpy(base.bounds, bounds, sizeof bounds);
     }
-    float angle = options->normal ? drawing_angle(options->rotation) : 1;
+    base.weight = options->normal ? drawing_angle(options->rotation) : 1;
+    base.source = slot;
+    GpuVertex *out = graphics->vertices + graphics->vertex_count;
     for (size_t i = 0; i < 4; ++i) {
-        vertices[i].weight = angle;
-        vertices[i].source = slot;
-        memcpy(vertices[i].bounds, bounds, sizeof bounds);
+        GpuVertex vertex = base;
+        vertex.x = (float)(points[i].x * 2.0 / surface->width - 1.0);
+        vertex.y = (float)(1.0 - points[i].y * 2.0 / surface->height);
+        vertex.u = (float)uv[i].x;
+        vertex.v = (float)uv[i].y;
+        out[i == 3 ? 5 : i] = vertex;
     }
-    GpuVertex quad[] = {vertices[0], vertices[1], vertices[2], vertices[0], vertices[2], vertices[3]};
-    memcpy(graphics->vertices + graphics->vertex_count, quad, sizeof quad);
+    out[3] = out[0];
+    out[4] = out[2];
     graphics->vertex_count += 6;
     if (graphics->metrics) {
         ++graphics->metrics->sprites;
