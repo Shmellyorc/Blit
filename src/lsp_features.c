@@ -1753,7 +1753,17 @@ static void signature_help(const Program *program, const Source *source, size_t 
     wire_int(out, alternate_active ? 1 : 0);
     if (sig.count && sig.count != NO_INDEX) {
         wire_raw(out, ",\"activeParameter\":");
-        wire_int(out, (int64_t)active_parameter(source, call, sig, offset));
+        size_t active = active_parameter(source, call, sig, offset);
+        // After the first named argument of a two-parameter call, only
+        // the other parameter can follow. Leave completion lookup alone.
+        if (sig.count == 2 && sig.parameters && !call.argument_tokens && !call.positional &&
+            call.argument_start > call.open.span.end) {
+            Diagnostic ignore = {0};
+            Lexer args = {.source = source, .cursor = call.open.span.end, .diag = &ignore};
+            Token first = lexer_next(&args);
+            if (text_equal(token_text(source, first), sig.parameters[0].name)) active = 1;
+        }
+        wire_int(out, (int64_t)active);
     }
     wire_raw(out, "}");
 }
@@ -2416,7 +2426,7 @@ static char *repair_conversion(Source *source, size_t offset, size_t error)
 
 // A bare argument at the end of a line can make the next statement
 // part of the call. Keep its name intact while resolving earlier locals.
-static char *repair_argument(Source *source, size_t offset, size_t *comma)
+static char *repair_argument(Source *source, size_t offset, size_t *comma, bool signature)
 {
     Span word = word_at(source, offset);
     size_t before = word.start;
@@ -2441,6 +2451,19 @@ static char *repair_argument(Source *source, size_t offset, size_t *comma)
     Diagnostic diag = {0};
     Lexer lexer = {.source = source, .cursor = word.start, .diag = &diag};
     Token name = lexer_next(&lexer);
+    // Before a block terminator an unfinished call can hide local bindings.
+    // Analyze just the supplied arguments and keep the original cursor.
+    if (signature) {
+        if (name.kind != TOK_END || word.start != offset) return NULL;
+        CallContext call = enclosing_call(source, offset);
+        if (!call.call || call.argument_start != before) return NULL;
+        char *view = insert_closing(source, offset, ")");
+        if (view && view[before - 1] == ',') {
+            *comma = before - 1;
+            view[*comma] = ' ';
+        }
+        return view;
+    }
     if (name.kind != TOK_NAME || name.span.start != word.start || name.span.end < offset) return NULL;
     Token next = lexer_next(&lexer);
     if (next.kind != TOK_NAME || !memchr(source->data + name.span.end, '\n', next.span.start - name.span.end)) return NULL;
@@ -2621,11 +2644,11 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     char *closed = NULL;
     size_t comma = SIZE_MAX;
     size_t syntax_error = doc->syntax_error;
-    if (is_completion && syntax_error != SIZE_MAX) {
-        closed = repair_conversion(&source, offset, syntax_error);
+    if ((is_completion || is_signature) && syntax_error != SIZE_MAX) {
+        if (is_completion) closed = repair_conversion(&source, offset, syntax_error);
         if (closed) syntax_error = SIZE_MAX;
         else {
-            closed = repair_argument(&source, offset, &comma);
+            closed = repair_argument(&source, offset, &comma, is_signature);
             if (closed && syntax_error >= offset) syntax_error = SIZE_MAX;
         }
     }
@@ -2641,8 +2664,8 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         repaired = repair_statement(server, &source, offset, &program, &diag, syntax_error, is_completion ? &omitted : NULL);
         if (repaired) ref = symbol_at(&program, &source, offset);
     }
+    if (comma != SIZE_MAX) (repaired ? repaired : closed)[comma] = ',';
     if (is_completion) {
-        if (comma != SIZE_MAX) (repaired ? repaired : closed)[comma] = ',';
         bool unresolved = !repaired && (omitted.names[0].end || omitted.names[1].end) &&
                           after_member_dot(&source, word_at(&source, offset).start);
         // Retry the same bare member only if statement recovery changed its context.

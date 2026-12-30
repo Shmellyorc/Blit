@@ -195,6 +195,18 @@ end
     assert not client.query("textDocument/signatureHelp", choose(callbacks_uri, callbacks, 20, "saved(", True))
     definition = client.query("textDocument/definition", choose(callbacks_uri, callbacks, 4, "alias"))
     assert definition["range"]["start"] == position(callbacks, 3, "alias"), definition
+    for version, (partial, parameter) in enumerate([
+        ("matches(", 0), ('matches("gate", ', 1), ('matches(other = "gate", ', 1),
+        ('matches("gate", )', 1), ('matches(ignore_case = true, ', 0),
+    ], 2):
+        unfinished = f'fn enter_gate()\n    matches := "Gate".equals\n    {partial}\nend\n'
+        client.send("textDocument/didChange", {"textDocument": {"uri": callbacks_uri, "version": version},
+                                               "contentChanges": [{"text": unfinished}]})
+        assert client.diagnostics(callbacks_uri, version)
+        at = choose(callbacks_uri, unfinished, 2, partial.rstrip(")"), True)
+        hint = client.query("textDocument/signatureHelp", at)
+        assert hint and hint["activeParameter"] == parameter, (partial, hint)
+        assert hint["signatures"][0]["label"].startswith("fn matches(other : string"), hint
     client.send("textDocument/didClose", {"textDocument": document(callbacks_uri)})
     reverse_uri = (root / "reverse.bl").as_uri()
     reverse_loops = """scenes : dict[string, int] = { first := 1, last := 2 }
