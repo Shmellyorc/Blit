@@ -212,6 +212,33 @@ assert(tail[14] == 0 and tail[15] == 0.09375)
 free(tail)
 free(overlap)
 audio.bus_remove("Track")
+
+// At maximum room feedback even a finite stereo sum can overflow when
+// reflections combine. The individual delay lines must stay usable.
+loud := audio.load("loud.wav")
+for damping in [0.0, 0.5, 1.0] then
+    audio.bus_create("Hall")
+    audio.bus_reverb("Hall", room = 1, damping = damping, wet = 1, dry = 0)
+    voice := audio.play(loud, bus = "Hall", loop = true)
+    free(audio.render(12000))
+    audio.stop(voice)
+    audio.bus_mute("Hall", true)
+    audio.play(pilot)
+    clean := audio.render(32)
+    assert(clean[2] == 0.25 and clean[3] == 0.125)
+    free(clean)
+    audio.bus_mute("Hall", false)
+    ring := audio.render(2048)
+    audible := false
+    for x in ring then
+        assert(x > -3.403e38 and x < 3.403e38)
+        if x != 0 then audible = true end
+    end
+    assert(audible)
+    free(ring)
+    audio.bus_remove("Hall")
+end
+free(loud)
 free(pilot)
 print("finite audio verified")
 """
@@ -248,6 +275,7 @@ def main():
         impulses = [(0, 0)] * 16
         impulses[0] = impulses[4] = (2.6e38, 0.125)
         write_float(root / "overlap.wav", impulses)
+        write_float(root / "loud.wav", [(3.4028234e38, 0)] * 256)
         program.write_text(OVERFLOW)
         result = subprocess.run([sys.argv[1], program], text=True, capture_output=True, timeout=20)
         if result.returncode or result.stdout != "finite audio verified\n" or result.stderr:

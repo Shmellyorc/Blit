@@ -181,9 +181,19 @@ file(WRITE "${OUTPUT}" "${miniaudio}")
 get_filename_component(root "${SOURCE}" DIRECTORY)
 get_filename_component(destination "${OUTPUT}" DIRECTORY)
 file(READ "${root}/extras/nodes/ma_reverb_node/verblib.h" miniaudio)
+# Blit uses the stereo sum with the default input width. Once the sum
+# is finite, each comb receives at most 0.015 * FLT_MAX. Damping blends
+# two stored values and feedback is at most 0.7 + 0.28. Thus each comb
+# stays below 0.76 * FLT_MAX, even allowing for rounding. Check the sum
+# and allpass stages, without rechecking each comb on every frame.
+foreach(setting IN ITEMS "fixedgain 0.015f" "scaleroom 0.28f" "offsetroom 0.7f"
+        "initialinputwidth 0.0f" "scaledamp 0.8f")
+    string(FIND "${miniaudio}" "#define verblib_${setting}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "Recheck the reverb feedback bounds for this revision")
+    endif()
+endforeach()
 foreach(expr IN ITEMS "-input + bufout" "input + ( bufout * allpass->feedback )"
-        "( output * comb->damp2 ) + ( comb->filterstore * comb->damp1 )"
-        "input + ( comb->filterstore * comb->feedback )"
         "( input_buffer[0] + input_buffer[1] ) * verb->gain")
     patch_sound("= ${expr};" "= blit_audio_finite(${expr});")
 endforeach()
