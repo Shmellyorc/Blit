@@ -430,7 +430,7 @@ Start by testing the game without Steam. Once that path works, load a bridge bui
 
 The local bridge and a running client serve different roles. Having the library on disk does not guarantee an active session.
 
-## Migrating to Blit 0.3.0
+## Migrating Blit projects
 
 Make a copy of the project before updating it. Run the compiler on the entry file, fix the first error and repeat. Then play through startup, a scene change and shutdown.
 

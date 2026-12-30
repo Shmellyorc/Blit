@@ -1,4 +1,4 @@
-## Migrating to Blit 0.3.0 / Source and package compatibility
+## Migrating Blit projects / Source and package compatibility
 
 If you called a variable `switch`, give it a descriptive name such as `lever`. You can now use `switch` to branch on it.
 
@@ -10,7 +10,7 @@ switch lever
 end
 ```
 
-## Migrating to Blit 0.3.0 / Typed defaults
+## Migrating Blit projects / Typed defaults
 
 Create two separate players. Only the first one collects a coin, so this prints `1 0`.
 
@@ -24,7 +24,7 @@ free(first)
 free(second)
 ```
 
-## Migrating to Blit 0.3.0 / Lifecycle and shutdown
+## Migrating Blit projects / Lifecycle and shutdown
 
 Run this entry without a window. Blit calls `exit` on normal shutdown, so the scores array gets released.
 
@@ -58,7 +58,7 @@ record.data = data
 free(record)
 ```
 
-## Migrating to Blit 0.3.0 / Native execution
+## Migrating Blit projects / Native execution
 
 Compare the output of a script under automatic execution and the interpreter. Then package the same project for the VM.
 
@@ -68,7 +68,7 @@ blit --no-jit main.bl
 blit build --backend vm
 ```
 
-## Migrating to Blit 0.3.0 / Graphics enum options
+## Migrating Blit projects / Graphics enum options
 
 Encode a solid blue square as PNG data, then check the encoded byte count.
 
@@ -82,7 +82,7 @@ free(png)
 free(tile)
 ```
 
-## Migrating to Blit 0.3.0 / Audio enum options
+## Migrating Blit projects / Audio enum options
 
 Set a low-pass filter with a 500 Hz cutoff. Offline mixing lets you test this without a playback device.
 
@@ -96,7 +96,7 @@ print(count(samples))
 free(samples)
 ```
 
-## Migrating to Blit 0.3.0 / Input enum options
+## Migrating Blit projects / Input enum options
 
 Choose a button label for the last active device.
 
@@ -110,7 +110,7 @@ else
 end
 ```
 
-## Migrating to Blit 0.3.0 / Animation and tween enum options
+## Migrating Blit projects / Animation and tween enum options
 
 Advance a quadratic tween to its midpoint. It should still be running with `x` at `20`.
 
@@ -128,7 +128,7 @@ free(move)
 free(item)
 ```
 
-## Migrating to Blit 0.3.0 / Map and pathfinding enum options
+## Migrating Blit projects / Map and pathfinding enum options
 
 Create an isometric map with tiles twice as wide as they are high.
 
@@ -140,7 +140,7 @@ world := tilemap.create(8, 8, 32, 16,
 free(world)
 ```
 
-## Migrating to Blit 0.3.0 / Particle enum options
+## Migrating Blit projects / Particle enum options
 
 Emit four round particles from a circular region. The emission shape controls where they start, while the primitive controls how they look.
 
@@ -155,7 +155,7 @@ print(particles.count(sparks))
 free(sparks)
 ```
 
-## Migrating to Blit 0.3.0 / Scene transition options
+## Migrating Blit projects / Scene transition options
 
 Preview a rightward wipe at the halfway point. Changing `0.5` to `1.0` shows the entire second canvas.
 
@@ -186,7 +186,7 @@ fn exit()
 end
 ```
 
-## Migrating to Blit 0.3.0 / Localization plural forms
+## Migrating Blit projects / Localization plural forms
 
 Check both English forms with one loop.
 
@@ -202,7 +202,7 @@ for n in 1..3 then
 end
 ```
 
-## Migrating to Blit 0.3.0 / Networking options and states
+## Migrating Blit projects / Networking options and states
 
 Inspect the connection before polling either endpoint. The peer starts in the connecting state.
 
@@ -219,7 +219,7 @@ free(client)
 free(host)
 ```
 
-## Migrating to Blit 0.3.0 / File kinds and seek origins
+## Migrating Blit projects / File kinds and seek origins
 
 Save this as `main.bl`. Inspect the entry to distinguish a regular file from a directory.
 
@@ -231,7 +231,7 @@ print(entry.kind == fs.kind.FILE)
 free(entry)
 ```
 
-## Migrating to Blit 0.3.0 / Binary byte order
+## Migrating Blit projects / Binary byte order
 
 Read the same two bytes both ways in a raw buffer. A checked buffer rejects a mismatched byte order. The big-endian read returns `1` and the default little-endian read returns `256`.
 
@@ -245,7 +245,7 @@ print(binary.read_u16(bytes, 0))
 free(bytes)
 ```
 
-## Migrating to Blit 0.3.0 / Compression and archive formats
+## Migrating Blit projects / Compression and archive formats
 
 Encode with an explicit format. Let the decoder recognize the header and confirm that all 64 bytes came back.
 
@@ -262,7 +262,7 @@ free(data)
 free(raw)
 ```
 
-## Migrating to Blit 0.3.0 / Fractal noise
+## Migrating Blit projects / Fractal noise
 
 Sample the same point with the default Perlin generator and a simplex generator. Compare the two heights.
 

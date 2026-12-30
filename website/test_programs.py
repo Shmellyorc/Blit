@@ -54,6 +54,19 @@ def check(blit, display):
                         finally:
                             if proc.poll() is None:
                                 proc.terminate()
+                elif key == "scene_callbacks/main":
+                    assert run(file).splitlines() == [
+                        "Round score after host award 10",
+                        "Round score after local award 12",
+                        "Host score 25",
+                        "Round score after host award 25",
+                        "Round score after local award 27",
+                        "Host score 30",
+                    ]
+                elif key == "ferry/main":
+                    assert "three ferry crossings complete" in run(file, "--", "--smoke")
+                elif key == "tidelight/main":
+                    assert "Tidelight pickups, relay, minimap and inventory verified" in run(file, "--", "--smoke")
                 elif key in {
                     "platformer",
                     "isometric",

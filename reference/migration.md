@@ -1,4 +1,69 @@
-# Migrating to Blit 0.3.0
+# Migrating Blit projects
+
+## Moving from Blit 0.3.1 to 0.4.0
+
+Keep the stable 0.3.1 SDK alongside the 0.4.0 development SDK. Point your
+[editor](editors.md) and terminal at the same development SDK. Run
+`blit --check main.bl` on your entry file before rebuilding the game.
+
+### Check enum lists
+
+If your game catches a failed write to a list from `names()` or `values()`,
+check whether the compiler now reports `BL2001` before the game starts.
+Blit and BlitLS infer `array[string]` for names and an array of the specific
+enum for values. An empty list assigned back to the same variable keeps
+that element type. An explicit `array` declaration keeps the previous
+generic behavior. Free each list when you finish with it.
+[Types and numbers](language.md#types-and-numbers)
+
+### Pass data to the next scene
+
+You can now give `scene.add`, `scene.replace` and `xpack.add_scene` a
+`data` argument. The new scene receives a snapshot. If you store a bound
+method in the data, it still calls the original receiver. To change the
+copy, call the method on the copied dictionary inside the scene.
+[Layered scenes](library.md#layered-scenes)
+
+### Compare a saved frame
+
+Check a scene with distant lights and narrow gaps between shadows.
+Lighting now uses local coordinates to preserve the gaps as the camera
+moves. Check bottom-aligned texture fonts with fractional line spacing
+too. A line can move by a pixel. In imported dialogue, U+001C, U+001D,
+U+001E and U+0085 each start a new line and take one reveal step.
+[Texture mapping](library.md#texture-mapping) · [Fonts and text](library.md#fonts-and-text)
+
+When you pass a fresh anonymous image straight to `image.copy` or
+`image.with_alpha`, Blit releases the temporary input after the call.
+Keep freeing named inputs and the returned images yourself.
+[CPU images](library.md#cpu-images)
+
+### Rebuild the player and game together
+
+The 0.4.0 player reads compiled image formats 3 through 7. A known
+`scene.replace` or `xpack.add_scene` call with `data` needs format 7.
+Omitting the argument keeps the previous format. Certain deferred or
+awaited calls also need a player that can keep temporary startup data
+alive. Older players reject these marked images with `BL4002`. If the
+compiler cannot identify a call through a function parameter, the older
+player may reject it only when the call runs.
+[Compiled programs](publishing.md#compiled-programs)
+
+### Try the new tools in a level
+
+- For a day and night cycle, animate a [tween value](library.md#tween-timelines)
+  and use it to change the [color grade and glow](library.md#image-effects).
+  Add [lightmaps and ripples](library.md#texture-mapping) to a separate layer.
+- When a door opens, update the [tilemap](library.md#tilemaps) and check
+  the new [route](library.md#pathfinding). Use a [shape cast](library.md#rigid-body-physics)
+  to check whether the player fits.
+- [Consume a button press](library.md#input) when a menu opens so it
+  does not also select an item. Use [camera bounds](library.md#cameras)
+  to keep the view inside the level when play resumes.
+- Test a return trip with [asset preloading](library.md#resource-inspection)
+  and [positioned audio](library.md#audio-playback). Check a known save with
+  [binary decoding](library.md#binary-primitives) before you
+  [replace a file](library.md#files-and-streams).
 
 ## Upgrading from Blit 0.2.1
 

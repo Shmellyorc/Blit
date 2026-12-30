@@ -119,7 +119,7 @@ PROJECTS = {
         (
             "scene_callbacks/main",
             "Host and round scores",
-            "Compare a method bound to the host with a method called on the scene’s own copy. The host finishes with 25 points and the round finishes with 12.",
+            "Compare a bound method with a call on the scene’s copy. After the first round the host has 25 points and the round has 12. After replacement the scores are 30 and 27. Requires Blit 0.4.0 or later.",
         ),
         (
             "scene_transitions",
@@ -184,6 +184,16 @@ PROJECTS = {
     ],
     "Complete games": [
         (
+            "ferry/main",
+            "Island Ferry",
+            "Press Space to sail between Sunrise Point and Lantern Bay. A curtain covers the crossing while the next island loads. Press Escape to quit. Requires Blit 0.4.0 or later.",
+        ),
+        (
+            "tidelight/main",
+            "Tidelight Survey",
+            "Explore with the arrow keys or WASD. Collect three samples and follow the minimap to the eastern relay. Press I to move supplies between the depot and your pack.",
+        ),
+        (
             "grid_entities/main",
             "Beacon Crossing",
             "Use the arrow keys to cross the grid. The player, walkers, guard and sign share one registry. Named dictionary receiver methods handle movement for the actors.",
@@ -237,6 +247,8 @@ PROJECTS = {
     ],
 }
 EXTRA = {
+    "ferry/main": ["blit.project", "crossing.bl", "curtain.bl", "island.bl", "dawn.svg", "dusk.svg"],
+    "tidelight/main": ["blit.project", "inventory.bl", "README.md"],
     "scene_callbacks/main": ["round.bl", "score.bl", "blit.project"],
     "grove": ["grove.ldtk"],
     "grid_entities/main": ["actors.bl", "grid.bl", "blit.project", "README.md"],

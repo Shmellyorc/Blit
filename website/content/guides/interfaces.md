@@ -277,14 +277,16 @@ Recompile them to pick up the cleanup.
 A stored method still acts on its original receiver. A closure also keeps its
 original captures. If a callback needs an object owned by the caller, keep
 that object alive until the last call. To change a copied dictionary, call
-its method directly in the scene. In `examples/scene_callbacks/main.bl`,
+its method directly in the scene. In [Host and round scores](/examples/scene-callbacks-main/),
 `options.score.award(2)` changes the round's score and the previously bound
-`options.award_host(5)` changes the host's score. Run the example from the
-source tree with `blit examples/scene_callbacks/main.bl`.
+`options.award_host(5)` changes the host's score. Run `blit main.bl`
+in the extracted folder. The first round starts at 10. The replacement
+starts at 25 because it takes a fresh snapshot of the host's counter.
 
 ### Cross between levels that preload assets
 
-Run `blit examples/ferry/main.bl` from the source tree. Press Space to
+Download [Island Ferry](/examples/ferry-main/), unpack it and run
+`blit main.bl` in the project directory. Press Space to
 travel between Sunrise Point and Lantern Bay. Press Escape to quit.
 The example moves the island to a lower layer, the same layer and a
 higher layer on successive crossings.
