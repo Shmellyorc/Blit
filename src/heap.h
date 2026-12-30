@@ -196,7 +196,19 @@ const char *heap_coerce(Heap *heap, Value value, Type type, Value *result);
 Value heap_borrow(Value value);
 HeapStatus heap_lifecycle_complete(Heap *heap, Value owned);
 HeapStatus heap_lifecycle_explicit(Heap *heap, Value receiver, uint32_t function, bool *handled);
-HeapStatus heap_bind(Heap *heap, RootLocation location, Value prior, Value incoming, Value *result);
+HeapStatus heap_bind_general(Heap *heap, RootLocation location, Value prior, Value incoming, Value *result);
+
+// Reassigning the same non-managed kind cannot change a heap root.
+// The caller still handles reference counts for strings and closures.
+static inline HeapStatus heap_bind(Heap *heap, RootLocation location, Value prior, Value incoming, Value *result)
+{
+    if (prior.kind == incoming.kind && !value_is_managed(incoming)) {
+        *result = incoming;
+        return HEAP_OK;
+    }
+    return heap_bind_general(heap, location, prior, incoming, result);
+}
+
 HeapStatus heap_return(Heap *heap, uint64_t from, uint64_t caller, Value input, Value *result);
 void heap_root_scope(Heap *heap, Value value, uint64_t scope);
 HeapStatus heap_free(Heap *heap, Value value);

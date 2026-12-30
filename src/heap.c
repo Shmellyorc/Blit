@@ -1713,7 +1713,7 @@ TimerState *heap_timer(Heap *heap, ObjectHandle handle)
     return object && object->kind == VALUE_TIMER ? object->timer : NULL;
 }
 
-HeapStatus heap_bind(Heap *heap, RootLocation location, Value prior, Value incoming, Value *result)
+HeapStatus heap_bind_general(Heap *heap, RootLocation location, Value prior, Value incoming, Value *result)
 {
     if (heap_check(heap, incoming) != HEAP_OK) {
         return HEAP_STALE;

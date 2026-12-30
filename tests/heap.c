@@ -116,6 +116,31 @@ static void adoption(void)
     heap_destroy(&heap);
 }
 
+static void binding_transitions(void)
+{
+    Heap heap = {0};
+    RootLocation root = {.frame = 1, .slot = 2};
+    Value slot = value_integer(5);
+    OK(heap_bind(&heap, root, slot, value_integer(17), &slot));
+    REQUIRE(slot.kind == VALUE_BYTE && slot.as.byte == 17);
+
+    Value vector = {VALUE_VEC2, {.vec2 = {-1, 2}}};
+    OK(heap_bind(&heap, root, slot, vector, &slot));
+    OK(heap_bind(&heap, root, slot, (Value){VALUE_VEC2, {.vec2 = {3, 4}}}, &slot));
+    REQUIRE(slot.kind == VALUE_VEC2 && slot.as.vec2.x == 3 && slot.as.vec2.y == 4);
+
+    Value live = array(&heap, 1);
+    OK(heap_bind(&heap, root, slot, live, &slot));
+    Value stale = array(&heap, 1);
+    OK(heap_free(&heap, stale));
+    REQUIRE(heap_bind(&heap, root, slot, stale, &slot) == HEAP_STALE);
+    OK(heap_check(&heap, live));
+    OK(heap_bind(&heap, root, slot, value_integer(23), &slot));
+    REQUIRE(slot.kind == VALUE_BYTE && slot.as.byte == 23);
+    REQUIRE(heap_check(&heap, live) == HEAP_STALE && heap.live == 0);
+    heap_destroy(&heap);
+}
+
 static void replacements(void)
 {
     Heap heap = {0};
@@ -406,6 +431,7 @@ int main(void)
     counted_values();
     checked_values();
     adoption();
+    binding_transitions();
     replacements();
     packed();
     float_array();
