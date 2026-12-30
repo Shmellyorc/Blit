@@ -388,6 +388,42 @@ filter because the bridge ID is gone.
 
 ### Check a guard’s view past a slope
 
+The guard looks across the empty corner of a slope at a runner behind
+a thin shutter. Move the endpoints into map coordinates once. Opening
+the shutter changes the answer immediately, without a physics world or
+a refresh call.
+
+```blit
+import image
+import tilemap
+
+map := tilemap.create(9, 6, 16, 16)
+sheet := image.create(32, 16, #7997a8)
+slope := tilemap.add_tileset(map, sheet)
+free(sheet)
+door := slope + 1
+tilemap.set_collision(map, slope, [vec2(0, 1), vec2(1, 1), vec2(1, 0)])
+tilemap.set_collision(map, door, rect(0.4765625, 0, 0.046875, 1))
+tilemap.set(map, 3, 2, slope)
+tilemap.set(map, 5, 1, door)
+
+position := vec2(40, 20)
+guard := vec2(48, 72)
+runner := vec2(160, 30)
+a := guard - position
+b := runner - position
+assert(not tilemap.line_clear(map, a, b, layer = "Ground"))
+tilemap.set(map, 5, 1, 0)
+assert(tilemap.line_clear(map, a, b))
+free(map)
+```
+
+Use `tilemap.line_clear` when the guard needs a yes or no answer.
+Touching an edge counts as blocked. If a tile contains only artwork,
+the guard can see through it.
+
+### Find the first obstacle in a physics world
+
 A runner is hiding behind a sliding door. The guard’s sight line
 crosses the empty corner of a sloped tile before it reaches the door.
 Use `tilemap.raycast` to find the first occupied **cell**. Use

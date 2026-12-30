@@ -178,6 +178,10 @@ assert(snapshot[0][2] == vec2(-253.5, 8.75))
 capture := tilemap.collision_shapes
 both := capture(slopes, -1, area)
 assert(count(both) == 2 and both[1][0] == vec2(-256, 4))
+assert(not tilemap.line_clear(slopes, both[0][0], both[0][1], layer = 0))
+assert(tilemap.line_clear(slopes, vec2(-255, 4), vec2(-254, 4), "Ground"))
+assert(not tilemap.line_clear(slopes, vec2(-255, 4), vec2(-254, 4)))
+assert(not tilemap.line_clear(map = slopes, layer = hidden, start = vec2(-255, 4), finish = vec2(-254, 4)))
 both[0][0] = vec2.ZERO
 free(both)
 assert(tilemap.hit(slopes, vec2(-249, 7), "Ground"))
@@ -215,6 +219,25 @@ try
     assert(false)
 catch message
     assert(message == "tilemap.collision_shapes: tile collision must form a simple polygon with nonzero area in world coordinates")
+end
+try
+    tilemap.line_clear(slopes, vec2(-245, 5), vec2(-244, 5), "Ground")
+    assert(false)
+catch message
+    assert(message == "tilemap.line_clear: tile collision must form a simple polygon with nonzero area in world coordinates")
+end
+assert(tilemap.line_clear(slopes, vec2(-247.55, 3.5), vec2(-247, 3.5), 0))
+try
+    tilemap.line_clear(slopes, vec2.ZERO, vec2.ZERO, "Missing")
+    assert(false)
+catch message
+    assert(message == "tilemap.line_clear: tilemap layer name was not found")
+end
+try
+    tilemap.line_clear(slopes, vec2.ZERO, vec2.ZERO, -2)
+    assert(false)
+catch message
+    assert(message == "tilemap.line_clear: tilemap layer does not exist")
 end
 free(slopes)
 assert(snapshot[0][0] == vec2(-245.5, 8.75))

@@ -739,6 +739,7 @@ tilemap	remove_layer	function	void	map : tilemap	layer : any
 tilemap	move_layer	function	void	map : tilemap	layer : any	position : int
 tilemap	dirty_region	function	any	map : tilemap	?layer : any	?reset : bool
 tilemap	instantiate	function	any	registry : dict	entity : dict
+tilemap	line_clear	function	bool	map : tilemap	start : vec2	finish : vec2	?layer : any
 tilemap	raycast	function	any	map : tilemap	start : vec2	finish : vec2	?layer : any
 tilemap	set_normals	function	void	map : tilemap	first_tile : int	?sheet : image
 tilemap	draw_normals	function	void	map : tilemap	?position : vec2	?layer : any

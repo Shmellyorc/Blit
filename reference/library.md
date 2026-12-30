@@ -1617,6 +1617,7 @@ free(map)
 | `tilemap.set_collision(map, tile, bounds = rect(0, 0, 1, 1))` | Defines a rectangle or polygon of `vec2` points in normalized logical cell coordinates. Pass `nil` to clear it. A temporary polygon array is released after the call. |
 | `tilemap.solid(map, x, y, layer = -1)`, `tilemap.hit(map, world, layer = -1)` | Query whether a cell has a collision shape or whether a local world point intersects one. Point queries apply the cell transform and layer offset. Layer visibility and animation frames leave collision unchanged. |
 | `tilemap.collision_shapes(map, layer, cells, position = vec2.ZERO) -> array` | Returns an owned array of world-space polygons, one array of `vec2` vertices per collision shape. Use a layer name, index or `-1` for all layers. |
+| `tilemap.line_clear(map, start, finish, layer = -1) -> bool` | True when the closed segment misses all selected tile collision polygons. A touch, an overlap or a point inside a shape blocks sight. Returns a boolean without allocating a collection. |
 | `tilemap.raycast(map, start, finish, layer = 0)` | Finds the first occupied cell in the selected layer, including corner and boundary contacts. Uses map-world coordinates with the layer offset. Returns an owned dictionary with `cell`, `tile`, `layer`, `position` and segment `fraction`, or `nil`. |
 | `tilemap.properties(map, tile = 0, layer = -1)`, `tilemap.set_properties(map, properties, tile = 0, layer = -1)` | Read an owned dictionary snapshot or replace metadata. Use the defaults for map data, or select a tile or layer. Values must be JSON-compatible. The map copies the data and Blit releases a temporary properties dictionary after the call. |
 
@@ -2029,6 +2030,32 @@ that an instance needs to own independently. Manage update and draw timing
 in the game loop with ordinary functions or callbacks stored on the spawned
 values. Factory registration controls instantiation. For additional map,
 physics world or scene context, pass those values in `arguments`.
+
+### Sight lines through tiles
+
+For a guard looking across a slope, test the shapes in the map directly.
+Pass endpoints in map coordinates. If the map is drawn at `position`,
+subtract that placement from both world points. The query applies layer
+offsets, cell flips, rotations and isometric projection. Use a layer name,
+a zero-based index or `-1` for all layers, including hidden ones.
+
+```blit
+fn can_see(map : tilemap, position : vec2, guard : vec2, player : vec2) -> bool
+    return tilemap.line_clear(map, guard - position, player - position, layer = "Walls")
+end
+```
+
+The test reads current tile definitions and placements, so edits take
+effect immediately. Empty cells, decorations without collision and space
+outside the map are clear. A segment with identical endpoints tests
+that point, including shared edges and corners. A malformed polygon
+encountered in a crossed cell can raise an error. Use finite endpoints
+and keep rays within the grid traversal limits.
+
+Use `tilemap.raycast` for the first occupied cell, `pathfinding.line_clear`
+for navigation on a grid and `physics.raycast` for physics bodies, including
+moving objects. A sight line ignores drawing order, parallax, physics
+materials and objects outside the tile collision definitions.
 
 ### Generated physics collision
 

@@ -1,5 +1,6 @@
 #include "polygon.h"
 
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -22,6 +23,65 @@ static bool intersects(Vec2 a, Vec2 b, Vec2 c, Vec2 d, double ac, double ad)
     }
     return (ac == 0 && point_in_box(c, a, b)) || (ad == 0 && point_in_box(d, a, b)) ||
            (ca == 0 && point_in_box(a, c, d)) || (cb == 0 && point_in_box(b, c, d));
+}
+
+// Add one term to a nonoverlapping sum, retaining the rounding remainder
+// at each step. Six products contribute at most twelve nonzero terms.
+static size_t add_term(double terms[12], size_t count, double value)
+{
+    size_t used = 0;
+    for (size_t i = 0; i < count; ++i) {
+        double term = terms[i];
+        double sum = value + term;
+        double part = sum - value;
+        double error = (value - (sum - part)) + (term - part);
+        if (error != 0) terms[used++] = error;
+        value = sum;
+    }
+    if (value != 0) terms[used++] = value;
+    return used;
+}
+
+static int segment_side(Vec2 a, Vec2 b, Vec2 p)
+{
+    if ((a.x == p.x && a.y == p.y) || (b.x == p.x && b.y == p.y)) return 0;
+    double left = (b.x - a.x) * (p.y - a.y), right = (b.y - a.y) * (p.x - a.x);
+    double det = left - right;
+    // The two differences and product on each side can round. Use the
+    // fast sign only when the determinant exceeds the rounding bound.
+    if (fabs(det) > 4 * DBL_EPSILON * (fabs(left) + fabs(right))) return det > 0 ? 1 : -1;
+
+    // Re-evaluate from the original coordinates so a narrow gap does
+    // not turn into contact when a difference or product rounds.
+    double x[] = {a.x, b.x, p.x, -a.y, -b.y, -p.y};
+    double y[] = {b.y, p.y, a.y, b.x, p.x, a.x};
+    double terms[12];
+    size_t count = 0;
+    for (size_t i = 0; i < 6; ++i) {
+        double product = x[i] * y[i];
+        count = add_term(terms, count, fma(x[i], y[i], -product));
+        count = add_term(terms, count, product);
+    }
+    return !count ? 0 : terms[count - 1] > 0 ? 1 : -1;
+}
+
+bool polygon_intersects_segment(const Vec2 *points, size_t count, Vec2 start, Vec2 finish)
+{
+    // Crossing or touching an edge blocks the segment. If there is no
+    // crossing, one endpoint determines whether the whole segment is inside.
+    bool inside = false;
+    for (size_t i = 0, previous = count - 1; i < count; previous = i++) {
+        Vec2 a = points[previous], b = points[i];
+        int first = segment_side(a, b, start), last = segment_side(a, b, finish);
+        if ((!first && point_in_box(start, a, b)) || (!last && point_in_box(finish, a, b))) return true;
+        if (!first && !last && (point_in_box(a, start, finish) || point_in_box(b, start, finish))) return true;
+        if (first * last < 0) {
+            int u = segment_side(start, finish, a), v = segment_side(start, finish, b);
+            if (u * v <= 0) return true;
+        }
+        if ((a.y > start.y) != (b.y > start.y) && (first > 0) == (b.y > a.y)) inside = !inside;
+    }
+    return inside;
 }
 
 static bool is_ear(const Vec2 *polygon, const unsigned *indices, size_t count, size_t index, double sign)

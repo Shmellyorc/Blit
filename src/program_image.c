@@ -1125,6 +1125,7 @@ static bool image_body(ImageCodec *codec)
         {NATIVE_TILEMAP_COLLISION_SHAPES, TYPE_BUILTIN_COUNT},
         {NATIVE_TILEMAP_FRAME_TILE, TYPE_BUILTIN_COUNT},
         {NATIVE_NOISE_TEXTURE_WEIGHT, TYPE_BUILTIN_COUNT},
+        {NATIVE_TILEMAP_LINE_CLEAR, TYPE_BUILTIN_COUNT},
     };
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
         native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT;

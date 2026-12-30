@@ -828,7 +828,13 @@ window.set_viewport(320, 180, window.scale.FIT, filter = window.filter.NEAREST)
     )
     named_layers += 'shapes := tilemap.collision_shapes(map, layer, cells = rect(0, 0, 3, 2))\nfree(shapes)\n'
     named_layers += 'art : int = tilemap.frame_tile(map, tile = 1)\n'
+    named_layers += 'open_path : bool = tilemap.line_clear(map, vec2.ZERO, vec2(8, 5), layer = "Terrain")\n'
     assert replace(named_layers, version + 77) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, named_layers, 10, "layer ="))
+    label = hints["signatures"][0]["label"]
+    assert "line_clear(map : tilemap, start : vec2, finish : vec2" in label and "layer : any" in label and "-> bool" in label, hints
+    choices = client.query("textDocument/completion", choose(source_uri, named_layers, 10, "tilemap.line", True))
+    assert "line_clear" in {item["label"] for item in choices}, choices
     hints = client.query("textDocument/signatureHelp", choose(source_uri, named_layers, 9, "tile ="))
     assert "frame_tile(map : tilemap, tile : int) -> int" in hints["signatures"][0]["label"], hints
     choices = client.query("textDocument/completion", choose(source_uri, named_layers, 9, "tilemap.fra", True))

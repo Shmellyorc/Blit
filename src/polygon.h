@@ -20,6 +20,7 @@ typedef struct {
     int winding;
 } PolygonContour;
 
+bool polygon_intersects_segment(const Vec2 *points, size_t count, Vec2 start, Vec2 finish);
 PolygonStatus polygon_contour(const Vec2 *points, size_t length, double coordinate_limit, PolygonContour *contour);
 PolygonStatus polygon_partition(const Vec2 *points, size_t length, double coordinate_limit, size_t max_vertices,
                                 PolygonPart parts[POLYGON_PART_LIMIT], size_t *part_count);

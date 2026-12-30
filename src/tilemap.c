@@ -2,7 +2,9 @@
 #include "draw_geometry.h"
 #include "game_clock.h"
 #include "grid.h"
+#include "polygon.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1460,6 +1462,18 @@ typedef struct {
     const TileChunk *chunk;
 } RayChunk;
 
+static uint32_t cached_cell(const TileLayer *layer, RayChunk recent[2], int x, int y)
+{
+    // A ray on a chunk boundary alternates between two adjacent chunks.
+    // Keep both lookups for this traversal, including missing chunks.
+    int cx = chunk_coordinate(x), cy = chunk_coordinate(y);
+    RayChunk *entry = &recent[(cx ^ cy) & 1];
+    if (cx != entry->x || cy != entry->y) {
+        *entry = (RayChunk){cx, cy, lookup_chunk(layer, cx, cy)};
+    }
+    return entry->chunk ? entry->chunk->cells[cell_offset(entry->chunk, x, y)] : 0;
+}
+
 typedef struct {
     const Tilemap *map;
     const TileLayer *layer;
@@ -1480,17 +1494,7 @@ static bool ray_cell(void *context, int64_t x, int64_t y, double fraction)
     if (!tilemap_in_bounds(ray->map, x, y)) {
         return true;
     }
-    // A ray on a chunk boundary alternates between two adjacent chunks.
-    // Keep both lookups for this traversal, including missing chunks.
-    int cx = chunk_coordinate((int)x), cy = chunk_coordinate((int)y);
-    RayChunk *entry = &ray->recent[(cx ^ cy) & 1];
-    if (cx != entry->x || cy != entry->y) {
-        *entry = (RayChunk){cx, cy, lookup_chunk(ray->layer, cx, cy)};
-    }
-    if (!entry->chunk) {
-        return true;
-    }
-    uint32_t tile = entry->chunk->cells[cell_offset(entry->chunk, (int)x, (int)y)] & TILEMAP_CELL_ID;
+    uint32_t tile = cached_cell(ray->layer, ray->recent, (int)x, (int)y) & TILEMAP_CELL_ID;
     if (!tile) {
         return true;
     }
@@ -2190,6 +2194,129 @@ size_t tilemap_drawn(const Tilemap *map)
     return map->drawn;
 }
 
+const char *tilemap_validate_collision_polygon(const Vec2 *points, size_t count)
+{
+    PolygonContour contour;
+    if (polygon_contour(points, count, DBL_MAX, &contour) != POLYGON_OK) {
+        return "tile collision must form a simple polygon with nonzero area in world coordinates";
+    }
+    return NULL;
+}
+
+static const char *visit_cell_collision(const Tilemap *map, uint32_t cell, int x, int y, Vec2 origin,
+                                        TilePolygonVisitor visit, void *context)
+{
+    const Vec2 *polygon;
+    size_t count;
+    for (size_t k = 0; (count = tilemap_collision_polygon(map, cell, k, &polygon)) != 0; ++k) {
+        Vec2 points[TILEMAP_COLLISION_POINTS];
+        for (size_t p = 0; p < count; ++p) {
+            Vec2 point = tilemap_transform_cell_point(cell, polygon[p]);
+            Vec2 world = tilemap_to_world(map, (Vec2){x + point.x, y + point.y}, false);
+            points[p] = (Vec2){world.x + origin.x, world.y + origin.y};
+        }
+        const char *failure = visit(context, points, count);
+        if (failure) return failure;
+    }
+    return NULL;
+}
+
+typedef struct {
+    const Tilemap *map;
+    const TileLayer *layer;
+    RayChunk recent[2];
+    Vec2 start, finish;
+    int64_t previous_x, previous_y;
+    size_t remaining;
+    bool blocked;
+    const char *failure;
+} TileSight;
+
+static const char *test_sight(void *context, const Vec2 *points, size_t count)
+{
+    TileSight *line = context;
+    const char *failure = tilemap_validate_collision_polygon(points, count);
+    if (failure) return failure;
+    if (polygon_intersects_segment(points, count, line->start, line->finish)) line->blocked = true;
+    return NULL;
+}
+
+// A neighboring cell can be a candidate even when the segment misses
+// its bounds. Only report malformed data in cells the segment touches.
+static bool sight_touches_cell(const TileSight *line, int x, int y)
+{
+    Vec2 corners[] = {{x, y}, {x + 1, y}, {x + 1, y + 1}, {x, y + 1}};
+    Vec2 offset = line->layer->info.offset;
+    for (size_t i = 0; i < 4; ++i) {
+        Vec2 world = tilemap_to_world(line->map, corners[i], false);
+        corners[i] = (Vec2){world.x + offset.x, world.y + offset.y};
+    }
+    return polygon_intersects_segment(corners, 4, line->start, line->finish);
+}
+
+static bool sight_vertex(void *context, int64_t x, int64_t y, double fraction)
+{
+    (void)fraction;
+    TileSight *line = context;
+    if (!line->remaining) {
+        line->failure = "tilemap ray exceeds the number of cells that can be traversed";
+        return false;
+    }
+    --line->remaining;
+    // Search the four cells sharing this vertex. Skip cells already tested
+    // at the preceding vertex. Only a world-space intersection can block.
+    for (int64_t row = y - 1; row <= y; ++row) {
+        for (int64_t col = x - 1; col <= x; ++col) {
+            if (col <= line->previous_x && col >= line->previous_x - 1 &&
+                row <= line->previous_y && row >= line->previous_y - 1) continue;
+            if (!tilemap_in_bounds(line->map, col, row)) continue;
+            uint32_t cell = cached_cell(line->layer, line->recent, (int)col, (int)row);
+            if (!cell) continue;
+            line->failure = visit_cell_collision(line->map, cell, (int)col, (int)row, line->layer->info.offset,
+                                                 test_sight, line);
+            if (line->failure && !sight_touches_cell(line, (int)col, (int)row)) line->failure = NULL;
+            if (line->failure || line->blocked) return false;
+        }
+    }
+    line->previous_x = x;
+    line->previous_y = y;
+    return true;
+}
+
+static Vec2 sight_vertex_grid(const Tilemap *map, Vec2 point, Vec2 offset)
+{
+    // Rounding the inverse projection can put an exact touch on either
+    // side of an edge. Traverse regions centered on vertices instead.
+    Vec2 tile = fractional_cell(map, (Vec2){point.x - offset.x, point.y - offset.y});
+    return (Vec2){tile.x + 0.5, tile.y + 0.5};
+}
+
+const char *tilemap_line_clear(const Tilemap *map, int64_t layer, Vec2 start, Vec2 finish, bool *clear)
+{
+    size_t begin, end;
+    if (!layer_selection(map, layer, &begin, &end)) return "tilemap layer does not exist";
+    if (!isfinite(start.x) || !isfinite(start.y) || !isfinite(finish.x) || !isfinite(finish.y)) {
+        return "start and finish must be finite";
+    }
+    for (size_t i = begin; i < end; ++i) {
+        const TileLayer *item = &map->layers[i];
+        if (!item->count) continue;
+        TileSight line = {.map = map, .layer = item, .start = start, .finish = finish,
+                          .previous_x = INT64_MAX, .remaining = 8 * TILEMAP_COORDINATE_LIMIT,
+                          .recent = {{.x = TILEMAP_COORDINATE_LIMIT}, {.x = TILEMAP_COORDINATE_LIMIT}}};
+        Vec2 a = sight_vertex_grid(map, start, item->info.offset);
+        Vec2 b = sight_vertex_grid(map, finish, item->info.offset);
+        const char *failure = grid_traverse(a, b, sight_vertex, &line);
+        if (failure || line.failure) return failure ? failure : line.failure;
+        if (line.blocked) {
+            *clear = false;
+            return NULL;
+        }
+    }
+    *clear = true;
+    return NULL;
+}
+
 static const char *visit_layer_collision(Tilemap *map, const TileLayer *item, const int range[4], Vec2 origin,
                                          TilePolygonVisitor visit, void *context)
 {
@@ -2199,20 +2326,8 @@ static const char *visit_layer_collision(Tilemap *map, const TileLayer *item, co
     }
     for (size_t j = 0; j < map->visible_count; ++j) {
         const TileDraw *cell = map->visible + j;
-        const Vec2 *polygon;
-        size_t count;
-        for (size_t k = 0; (count = tilemap_collision_polygon(map, cell->cell, k, &polygon)) != 0; ++k) {
-            Vec2 points[TILEMAP_COLLISION_POINTS];
-            for (size_t p = 0; p < count; ++p) {
-                Vec2 point = tilemap_transform_cell_point(cell->cell, polygon[p]);
-                Vec2 world = tilemap_to_world(map, (Vec2){cell->x + point.x, cell->y + point.y}, false);
-                points[p] = (Vec2){world.x + origin.x, world.y + origin.y};
-            }
-            failure = visit(context, points, count);
-            if (failure) {
-                return failure;
-            }
-        }
+        failure = visit_cell_collision(map, cell->cell, cell->x, cell->y, origin, visit, context);
+        if (failure) return failure;
     }
     return NULL;
 }

@@ -5,7 +5,6 @@
 #include "physics.h"
 #include "polygon.h"
 
-#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,10 +76,8 @@ static const char *append_shape(void *context, const Vec2 *points, size_t count)
 {
     ShapeSnapshot *snapshot = context;
     TileImport *io = snapshot->io;
-    PolygonContour contour;
-    if (polygon_contour(points, count, DBL_MAX, &contour) != POLYGON_OK) {
-        return "tile collision must form a simple polygon with nonzero area in world coordinates";
-    }
+    const char *failure = tilemap_validate_collision_polygon(points, count);
+    if (failure) return failure;
     Value polygon;
     HeapStatus status = heap_make_array(io->heap, TYPE_VEC2, 0, io->frame, io->site, &polygon);
     if (status != HEAP_OK) {

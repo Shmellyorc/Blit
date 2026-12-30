@@ -172,6 +172,8 @@ typedef struct {
     double fraction;
 } TileRayHit;
 
+const char *tilemap_validate_collision_polygon(const Vec2 *points, size_t count);
+const char *tilemap_line_clear(const Tilemap *map, int64_t layer, Vec2 start, Vec2 finish, bool *clear);
 const char *tilemap_raycast(const Tilemap *map, int64_t layer, Vec2 start, Vec2 finish, TileRayHit *hit);
 Vec2 tilemap_transform_cell_point(uint32_t cell, Vec2 point);
 Vec2 tilemap_to_world(const Tilemap *map, Vec2 tile, bool center);

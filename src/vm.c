@@ -8941,6 +8941,16 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         return native_tilemap_edit(vm, frame, operation, map, args, result);
     case NATIVE_TILEMAP_TILE_TO_WORLD: case NATIVE_TILEMAP_WORLD_TO_TILE: case NATIVE_TILEMAP_PICK:
         return native_tilemap_point(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_LINE_CLEAR: {
+        int64_t layer;
+        if (!tilemap_resolve_layer(vm, frame, operation, map, args + 3, -1, &layer)) {
+            return false;
+        }
+        bool clear;
+        const char *failure = tilemap_line_clear(map, layer, args[1].value.as.vec2, args[2].value.as.vec2, &clear);
+        if (!failure) *result = value_bool(clear);
+        return tilemap_failure(vm, frame, operation, failure);
+    }
     case NATIVE_TILEMAP_RAYCAST: {
         int64_t layer;
         if (!tilemap_resolve_layer(vm, frame, operation, map, args + 3, 0, &layer)) {
@@ -11721,7 +11731,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_tween(vm, frame, id, args, result, awaited);
     }
     if ((id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) ||
-        id == NATIVE_TILEMAP_RAYCAST || id == NATIVE_TILEMAP_COLLISION_SHAPES || id == NATIVE_TILEMAP_FRAME_TILE ||
+        id == NATIVE_TILEMAP_LINE_CLEAR || id == NATIVE_TILEMAP_RAYCAST ||
+        id == NATIVE_TILEMAP_COLLISION_SHAPES || id == NATIVE_TILEMAP_FRAME_TILE ||
         (id >= NATIVE_TILEMAP_SET_NORMALS && id <= NATIVE_TILEMAP_FROM_GID)) {
         return native_tilemap(vm, frame, id, args, result);
     }

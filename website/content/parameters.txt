@@ -653,6 +653,9 @@ tilemap.collision_shapes.layer Layer name, zero-based index or -1 for all layers
 tilemap.collision_shapes.position World position added to the layer offset. Defaults to vec2.ZERO.
 tilemap.hit.world Point in local world pixels.
 tilemap.layer Layer name or zero-based index.
+tilemap.line_clear.start First point in map coordinates. Subtract the map placement from a world point.
+tilemap.line_clear.finish Last point in map coordinates. Both endpoints count.
+tilemap.line_clear.layer Layer name, zero-based index or -1 for all layers, including hidden ones.
 tilemap.layer.name Exact layer name, including capitalization.
 tilemap.layer_index.name Exact layer name, including capitalization.
 tilemap.level Level to select from the world catalog.
