@@ -195,7 +195,7 @@ free(item)
     shutil.copyfile(PROJECT / "tests/scripts/scene_startup.bl", scene_entry)
     shutil.copytree(PROJECT / "tests/scripts/scenes", scene_source / "scenes")
     scene_paths = tuple(f"scenes/{name}.bl" for name in (
-        "startup_array", "startup_dict", "startup_default", "startup_init_failure", "worker",
+        "startup_array", "startup_callbacks", "startup_dict", "startup_default", "startup_init_failure", "worker",
     ))
     command(EMITTER, scene_entry, alternate, *scene_paths)
     shutil.rmtree(scene_source)
