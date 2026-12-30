@@ -177,6 +177,36 @@ static bool interruptible_read(const char *path)
     return true;
 }
 
+static bool svg_preload(void)
+{
+    // Exercise nested references and a final partial group of conversion rows.
+    uint8_t data[] =
+        "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='7' height='65'>"
+        "<defs><g id='stripe'><rect width='7' height='1' fill='#305080'/></g></defs>"
+        "<g><use xlink:href='#stripe'/><g transform='translate(0 64)'><use xlink:href='#stripe'/></g></g></svg>";
+    FileBytes file = {.data = data, .count = sizeof data - 1};
+    SDL_AtomicInt canceled = {0};
+    Image *image = NULL, *direct = NULL;
+    SDL_SetAtomicInt(&canceled, 1);
+    const char *error = image_decode(file, &canceled, &image);
+    CHECK(error && !strcmp(error, "image decoding canceled") && !image);
+    CHECK(!image_decode(file, NULL, &direct));
+    SDL_SetAtomicInt(&canceled, 0);
+    CHECK(!image_decode(file, &canceled, &image));
+    ImageView a = image_view(image), b = image_view(direct);
+    CHECK(a.width == 7 && a.height == 65 && b.width == a.width && b.height == a.height);
+    const uint8_t stripe[] = {0x30, 0x50, 0x80, 255};
+    CHECK(!memcmp(a.pixels, stripe, sizeof stripe));
+    CHECK(a.pixels[32 * a.stride + 3] == 0);
+    CHECK(!memcmp(a.pixels + 64 * a.stride, stripe, sizeof stripe));
+    for (int y = 0; y < a.height; ++y) {
+        CHECK(!memcmp(a.pixels + (size_t)y * a.stride, b.pixels + (size_t)y * b.stride, 7 * 4));
+    }
+    image_destroy(image);
+    image_destroy(direct);
+    return true;
+}
+
 static bool bmp_rows(void)
 {
     // Three 24-bit pixels per row, then three bytes of padding. Negative
@@ -460,7 +490,7 @@ static bool fonts(const char *path)
 
 int main(int argc, char **argv)
 {
-    return argc != 3 || !pressure_and_expiration() || !images() || !bmp_rows() ||
+    return argc != 3 || !pressure_and_expiration() || !images() || !bmp_rows() || !svg_preload() ||
            !image_preload(IMAGE_JPEG, false) || !image_preload(IMAGE_WEBP, false) ||
            !image_preload(IMAGE_WEBP, true) || !resampled_capacity() || !decoded_sounds(argv[1]) ||
            !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) ||

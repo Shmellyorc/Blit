@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool blit_stbi_canceled(void);
+bool blit_image_decode_canceled(void);
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_STDIO
@@ -25,13 +25,13 @@ static bool blit_stbi_canceled(void);
 #include <webp/encode.h>
 #include <plutosvg.h>
 
-// stb_image has no caller context inside its pixel loops. Only the thread
-// doing this decode may observe the batch flag, which the worker pins.
-static STBI_THREAD_LOCAL SDL_AtomicInt *stbi_canceled;
+// The generated raster and SVG decoders share the current thread's flag.
+// The worker pins it until decoding returns, including cancellation cleanup.
+static STBI_THREAD_LOCAL SDL_AtomicInt *decode_canceled;
 
-static bool blit_stbi_canceled(void)
+bool blit_image_decode_canceled(void)
 {
-    return stbi_canceled && SDL_GetAtomicInt(stbi_canceled);
+    return decode_canceled && SDL_GetAtomicInt(decode_canceled);
 }
 
 static bool webp_signature(FileBytes encoded)
@@ -209,8 +209,22 @@ static bool svg_signature(FileBytes encoded)
     return i < encoded.count && encoded.data[i] == '<';
 }
 
+static bool convert_svg_pixels(uint8_t *pixels, int width, int height)
+{
+    int stride = width * 4;
+    while (height > 0) {
+        if (blit_image_decode_canceled()) return false;
+        int rows = decode_canceled && height > 32 ? 32 : height;
+        plutovg_convert_argb_to_rgba(pixels, pixels, width, rows, stride);
+        pixels += (size_t)rows * (size_t)stride;
+        height -= rows;
+    }
+    return !blit_image_decode_canceled();
+}
+
 static const char *decode_svg(FileBytes encoded, int *width, int *height, uint8_t **rgba)
 {
+    if (blit_image_decode_canceled()) return "image decoding canceled";
     plutosvg_document_t *document = plutosvg_document_load_from_data((const char *)encoded.data,
         (int)encoded.count, -1, -1, NULL, NULL);
     if (!document) return "invalid SVG image";
@@ -218,7 +232,9 @@ static const char *decode_svg(FileBytes encoded, int *width, int *height, uint8_
     float source_width = plutosvg_document_get_width(document), source_height = plutosvg_document_get_height(document);
     float columns = ceilf(source_width), rows = ceilf(source_height);
     const char *failure = "SVG image exceeds its dimension or pixel limit";
-    if (columns >= 1 && columns <= 16384 && rows >= 1 && rows <= 16384 &&
+    if (blit_image_decode_canceled()) {
+        failure = "image decoding canceled";
+    } else if (columns >= 1 && columns <= 16384 && rows >= 1 && rows <= 16384 &&
         image_dimensions((int)columns, (int)rows) &&
         isfinite(columns / source_width) && isfinite(rows / source_height)) {
         int w = (int)columns, h = (int)rows;
@@ -231,15 +247,14 @@ static const char *decode_svg(FileBytes encoded, int *width, int *height, uint8_
             bool rendered = plutosvg_document_render(document, NULL, canvas, NULL, NULL, NULL);
             plutovg_canvas_destroy(canvas);
             plutovg_surface_destroy(surface);
-            if (rendered) {
-                plutovg_convert_argb_to_rgba(pixels, pixels, w, h, w * 4);
+            if (rendered && convert_svg_pixels(pixels, w, h)) {
                 *width = w;
                 *height = h;
                 *rgba = pixels;
                 failure = NULL;
             } else {
                 free(pixels);
-                failure = "could not rasterize SVG image";
+                failure = rendered ? "image decoding canceled" : "could not rasterize SVG image";
             }
         }
     }
@@ -279,16 +294,20 @@ const char *image_decode_rgba(FileBytes encoded, struct SDL_AtomicInt *canceled,
         const char *failure = bmp_info(encoded, width, height);
         if (failure) return failure;
     } else if (!stbi_info_from_memory(encoded.data, (int)encoded.count, width, height, &components)) {
-        return svg_signature(encoded) ? decode_svg(encoded, width, height, rgba) :
-               "invalid or unsupported PNG, JPEG, BMP, WebP, or SVG image";
+        if (!svg_signature(encoded)) return "invalid or unsupported PNG, JPEG, BMP, WebP, or SVG image";
+        SDL_AtomicInt *previous = decode_canceled;
+        decode_canceled = canceled;
+        const char *failure = decode_svg(encoded, width, height, rgba);
+        decode_canceled = previous;
+        return failure;
     }
     if (!image_dimensions(*width, *height)) {
         return "decoded image exceeds its dimension or pixel limit";
     }
-    SDL_AtomicInt *previous = stbi_canceled;
-    stbi_canceled = canceled;
+    SDL_AtomicInt *previous = decode_canceled;
+    decode_canceled = canceled;
     *rgba = stbi_load_from_memory(encoded.data, (int)encoded.count, width, height, &components, STBI_rgb_alpha);
-    stbi_canceled = previous;
+    decode_canceled = previous;
     if (!*rgba && canceled && SDL_GetAtomicInt(canceled)) {
         return "image decoding canceled";
     }

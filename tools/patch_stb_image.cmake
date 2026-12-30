@@ -29,36 +29,36 @@ endfunction()
 insert_before("   char *zout = a->zout;" [=[   unsigned int blit_poll = 0;
 ]=])
 insert_before("      int z = stbi__zhuffman_decode(a, &a->z_length);" [=[      if (++blit_poll == 4096) {
-         if (blit_stbi_canceled()) return 0;
+         if (blit_image_decode_canceled()) return 0;
          blit_poll = 0;
       }
 ]=])
-insert_before("      final = stbi__zreceive(a,1);" [=[      if (blit_stbi_canceled()) return 0;
+insert_before("      final = stbi__zreceive(a,1);" [=[      if (blit_image_decode_canceled()) return 0;
 ]=])
-insert_before("      // cur/prior filter buffers alternate" [=[      if ((j & 15) == 0 && blit_stbi_canceled()) {
+insert_before("      // cur/prior filter buffers alternate" [=[      if ((j & 15) == 0 && blit_image_decode_canceled()) {
          all_ok = 0;
          break;
       }
 ]=])
 
 # JPEG component setup can allocate and clear a large coefficient plane.
-insert_before("      // number of effective pixels (e.g. for non-interleaved MCU)" [=[      if (blit_stbi_canceled()) return 0;
+insert_before("      // number of effective pixels (e.g. for non-interleaved MCU)" [=[      if (blit_image_decode_canceled()) return 0;
 ]=])
 
 # Check once per block row. The same loop occurs in both single-component
 # scans and in the void progressive reconstruction routine. Break from
 # the row loop and propagate cancellation at the two call sites below.
-insert_before("            for (i=0; i < w; ++i) {" [=[            if (blit_stbi_canceled()) break;
+insert_before("            for (i=0; i < w; ++i) {" [=[            if (blit_image_decode_canceled()) break;
 ]=] 3)
-insert_before("            for (i=0; i < z->img_mcu_x; ++i) {" [=[            if (blit_stbi_canceled()) return 0;
+insert_before("            for (i=0; i < z->img_mcu_x; ++i) {" [=[            if (blit_image_decode_canceled()) return 0;
 ]=] 2)
-insert_before("         if (j->marker == STBI__MARKER_none ) {" [=[         if (blit_stbi_canceled()) return 0;
+insert_before("         if (j->marker == STBI__MARKER_none ) {" [=[         if (blit_image_decode_canceled()) return 0;
 ]=])
-insert_before("   return got_data;" [=[   if (blit_stbi_canceled()) return 0;
+insert_before("   return got_data;" [=[   if (blit_image_decode_canceled()) return 0;
 ]=])
 
 # The final RGBA allocation is separate from the component buffers.
-insert_before("         stbi_uc *out = output + n * z->s->img_x * j;" [=[         if ((j & 15) == 0 && blit_stbi_canceled()) {
+insert_before("         stbi_uc *out = output + n * z->s->img_x * j;" [=[         if ((j & 15) == 0 && blit_image_decode_canceled()) {
             STBI_FREE(output);
             stbi__cleanup_jpeg(z);
             return NULL;
@@ -103,11 +103,11 @@ endforeach()
 # of rows and on both sides of the bottom-up flip.
 set(bmp_row "for (j=0; j < (int) s->img_y; ++j) {")
 replace_checked("${bmp_row}" [=[for (j=0; j < (int) s->img_y; ++j) {
-            if ((j & 15) == 0 && blit_stbi_canceled()) { STBI_FREE(out); return NULL; }]=] 3)
-insert_before("   if (flip_vertically)" [=[   if (blit_stbi_canceled()) { STBI_FREE(out); return NULL; }
+            if ((j & 15) == 0 && blit_image_decode_canceled()) { STBI_FREE(out); return NULL; }]=] 3)
+insert_before("   if (flip_vertically)" [=[   if (blit_image_decode_canceled()) { STBI_FREE(out); return NULL; }
    if (info.blit_top_down) flip_vertically = 0;
 ]=])
-insert_before("   if (req_comp && req_comp != target) {" [=[   if (blit_stbi_canceled()) { STBI_FREE(out); return NULL; }
+insert_before("   if (req_comp && req_comp != target) {" [=[   if (blit_image_decode_canceled()) { STBI_FREE(out); return NULL; }
 ]=])
 
 # Read a packed channel word with one bounds check instead of up to

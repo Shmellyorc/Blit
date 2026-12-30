@@ -212,7 +212,13 @@ FetchContent_MakeAvailable(blit_plutosvg blit_plutovg)
 # Include the decoder in the runtime archive so all player and AOT targets use it.
 set(BLIT_SVG_INCLUDES "${blit_plutosvg_SOURCE_DIR}/source" "${blit_plutovg_SOURCE_DIR}/include")
 set(BLIT_SVG_DEFINITIONS PLUTOSVG_BUILD_STATIC PLUTOVG_BUILD_STATIC)
-add_library(blit_svg OBJECT "${blit_plutosvg_SOURCE_DIR}/source/plutosvg.c")
+set(BLIT_SVG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/blit_plutosvg.c")
+add_custom_command(OUTPUT "${BLIT_SVG_SOURCE}"
+    COMMAND ${CMAKE_COMMAND} "-DSOURCE=${blit_plutosvg_SOURCE_DIR}/source/plutosvg.c"
+        "-DOUTPUT=${BLIT_SVG_SOURCE}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_plutosvg.cmake"
+    DEPENDS "${blit_plutosvg_SOURCE_DIR}/source/plutosvg.c" "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_plutosvg.cmake"
+    VERBATIM)
+add_library(blit_svg OBJECT "${BLIT_SVG_SOURCE}")
 foreach(source IN ITEMS blend canvas font matrix paint path rasterize surface ft-math ft-raster ft-stroker)
     target_sources(blit_svg PRIVATE "${blit_plutovg_SOURCE_DIR}/source/plutovg-${source}.c")
 endforeach()
