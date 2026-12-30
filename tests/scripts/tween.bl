@@ -107,6 +107,30 @@ fn check_parallel_intervals()
 end
 check_parallel_intervals()
 
+// Even when a single update crosses both ends, sample delayed tracks in source order.
+fn check_delayed_tracks()
+    trace := 0
+    fn record(value : int)
+        trace = trace * 10 + value
+    end
+    fn cue(a : int, b : int, span : number)
+        return tween.sequence([tween.wait(0.125), tween.callback(a, b, span, record)])
+    end
+    together := tween.parallel([cue(1, 3, 0.125), cue(2, 4, 0.125)], automatic = false)
+    tween.play(together)
+    assert(trace == 0)
+    tween.update(together, 0.25)
+    assert(trace == 1234 and tween.status(together) == tween.state.FINISHED)
+    free(together)
+    trace = 0
+    instant := tween.parallel([cue(1, 5, 0), cue(2, 6, 0)], automatic = false)
+    tween.play(instant)
+    tween.update(instant, 0.125)
+    assert(trace == 56 and tween.status(instant) == tween.state.FINISHED)
+    free(instant)
+end
+check_delayed_tracks()
+
 transient := { value := 0.0 }
 removed := tween.property(transient, "value", 1.0, 1, automatic = false)
 tween.finished(removed).connect(complete)

@@ -358,14 +358,25 @@ static void build_boundaries(Tween *tween)
     if (!tween->track_count) {
         return;
     }
+    const TweenTrack *first = tween->tracks;
+    bool ordered = true, uniform = true;
     for (size_t i = 0; i < tween->track_count; ++i) {
         const TweenTrack *track = tween->tracks + i;
         tween->boundaries[i * 2] = track->start;
         tween->boundaries[i * 2 + 1] = track->start + track->spec.duration;
         tween->callbacks |= track->spec.kind == TWEEN_CALLBACK;
+        if (track->start != first->start || track->spec.duration != first->spec.duration) {
+            uniform = false;
+        }
+        if (i && track->start < tween->boundaries[i * 2 - 1]) ordered = false;
+    }
+    if (uniform) {
+        // The first pair already contains every distinct boundary.
+        tween->boundary_count = first->spec.duration ? 2 : 1;
+        return;
     }
     size_t count = tween->track_count * 2;
-    qsort(tween->boundaries, count, sizeof *tween->boundaries, compare_times);
+    if (!ordered) qsort(tween->boundaries, count, sizeof *tween->boundaries, compare_times);
     tween->boundary_count = 1;
     for (size_t i = 1; i < count; ++i) {
         if (tween->boundaries[i] != tween->boundaries[tween->boundary_count - 1]) {
@@ -469,6 +480,7 @@ const char *tween_group(TweenSystem *system, Tween *const *children, size_t coun
         return "out of memory creating tween group";
     }
     group->duration = duration;
+    bool ordered = true;
     uint64_t offset = 0;
     for (size_t i = 0; i < count; ++i) {
         const Tween *child = children[i];
@@ -476,6 +488,8 @@ const char *tween_group(TweenSystem *system, Tween *const *children, size_t coun
             TweenTrack track = child->tracks[j];
             track.start += offset;
             track.order = group->track_count;
+            // Equal starts are already in source order, the secondary sort key.
+            if (track.order && group->tracks[track.order - 1].start > track.start) ordered = false;
             group->tracks[group->track_count++] = track;
             retain_track(&track);
         }
@@ -484,7 +498,7 @@ const char *tween_group(TweenSystem *system, Tween *const *children, size_t coun
         }
     }
     if (parallel && group->track_count) {
-        qsort(group->tracks, group->track_count, sizeof *group->tracks, compare_tracks);
+        if (!ordered) qsort(group->tracks, group->track_count, sizeof *group->tracks, compare_tracks);
         if (overlaps_property(group)) {
             release_tween(group);
             return "parallel tweens cannot overlap on the same property";
