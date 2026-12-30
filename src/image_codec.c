@@ -1,6 +1,7 @@
 #include "image_codec.h"
 
 #include <SDL3/SDL_atomic.h>
+#include <SDL3/SDL_endian.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,81 @@ static bool blit_png_canceled(void)
 static bool webp_signature(FileBytes encoded)
 {
     return encoded.count >= 12 && !memcmp(encoded.data, "RIFF", 4) && !memcmp(encoded.data + 8, "WEBP", 4);
+}
+
+#ifndef __EMSCRIPTEN__
+static uint32_t webp_word(const uint8_t *p)
+{
+    uint32_t value;
+    memcpy(&value, p, sizeof value);
+    return SDL_Swap32LE(value);
+}
+
+// WebPIUpdate can finish the pixels before it sees a truncated RIFF.
+// Only split complete containers. Let the normal decoder handle other layouts.
+static size_t webp_step(FileBytes encoded, size_t *start, size_t *end)
+{
+    if (webp_word(encoded.data + 4) != encoded.count - 8) {
+        return 0;
+    }
+    for (size_t offset = 12; offset <= encoded.count - 8;) {
+        const uint8_t *chunk = encoded.data + offset;
+        size_t size = webp_word(chunk + 4);
+        offset += 8;
+        if (size > encoded.count - offset) {
+            return 0;
+        }
+        *end = offset + size;
+        if (!memcmp(chunk, "VP8L", 4)) {
+            // Lossless decoding can replay header and transform work on
+            // partial input. Use fewer updates than for lossy blocks.
+            *start = offset;
+            return (size + 15) / 16;
+        }
+        if (!memcmp(chunk, "VP8 ", 4) && size >= 10) {
+            // Split the compressed rows. The alpha channel and first VP8
+            // partition can occupy almost the entire file on a flat sprite.
+            size_t header = 10 + ((webp_word(encoded.data + offset) & 0xffffffu) >> 5);
+            if (header >= size) {
+                return 0;
+            }
+            *start = offset + header;
+            return (size - header + 63) / 64;
+        }
+        offset += size + (size & 1);
+    }
+    return 0;
+}
+#endif
+
+static bool decode_webp(FileBytes encoded, SDL_AtomicInt *canceled, uint8_t *pixels, size_t length, int stride)
+{
+    if (canceled && SDL_GetAtomicInt(canceled)) {
+        return false;
+    }
+#ifndef __EMSCRIPTEN__
+    // Small images finish quickly without incremental decoder setup.
+    if (canceled && length > 256 * 256 * 4) {
+        size_t available = 0, end = 0;
+        size_t step = webp_step(encoded, &available, &end);
+        if (step) {
+            WebPIDecoder *decoder = WebPINewRGB(MODE_RGBA, pixels, length, stride);
+            if (!decoder) {
+                return false;
+            }
+            // Map the pinned bytes without copying. Include trailing metadata
+            // in the last update so it never extends the decoding loop.
+            VP8StatusCode status = VP8_STATUS_SUSPENDED;
+            while (status == VP8_STATUS_SUSPENDED && available < end && !SDL_GetAtomicInt(canceled)) {
+                available = step < end - available ? available + step : encoded.count;
+                status = WebPIUpdate(decoder, encoded.data, available);
+            }
+            WebPIDelete(decoder);
+            return status == VP8_STATUS_OK;
+        }
+    }
+#endif
+    return WebPDecodeRGBAInto(encoded.data, encoded.count, pixels, length, stride) != NULL;
 }
 
 static bool svg_signature(FileBytes encoded)
@@ -103,9 +179,9 @@ const char *image_decode_rgba(FileBytes encoded, struct SDL_AtomicInt *canceled,
         if (!decoded) {
             return "out of memory decoding WebP image";
         }
-        if (!WebPDecodeRGBAInto(encoded.data, encoded.count, decoded, length, features.width * 4)) {
+        if (!decode_webp(encoded, canceled, decoded, length, features.width * 4)) {
             free(decoded);
-            return "corrupt WebP image";
+            return canceled && SDL_GetAtomicInt(canceled) ? "image decoding canceled" : "corrupt WebP image";
         }
         *width = features.width;
         *height = features.height;

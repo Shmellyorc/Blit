@@ -6,6 +6,7 @@
 #include <SDL3/SDL_atomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #define CHECK(expression) do { \
@@ -85,6 +86,41 @@ static bool images(void)
     asset_cache_collect(&cache, 5 * ASSET_CACHE_IDLE_NS);
     CHECK(!images.head && !cache.bytes);
     asset_cache_close(&cache);
+    free(encoded.data);
+    return true;
+}
+
+static bool webp_preload(bool lossless)
+{
+    enum { WIDTH = 321, HEIGHT = 229 };
+    static uint8_t pixels[WIDTH * HEIGHT * 4];
+    unsigned seed = 19;
+    for (size_t i = 0; i < sizeof pixels; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        pixels[i] = (uint8_t)(seed >> 24);
+    }
+    Image *source, *reference, *decoded = NULL;
+    FileBytes encoded;
+    CHECK(!image_from_pixels(WIDTH, HEIGHT, pixels, sizeof pixels, &source));
+    CHECK(!image_encode(source, IMAGE_WEBP, 90, lossless, &encoded));
+    image_destroy(source);
+    CHECK(encoded.count > 2048);
+    SDL_AtomicInt canceled = {0};
+    SDL_SetAtomicInt(&canceled, 1);
+    CHECK(image_decode(encoded, &canceled, &decoded) && !decoded);
+    SDL_SetAtomicInt(&canceled, 0);
+    CHECK(!image_load(NULL, encoded, &reference));
+    CHECK(!image_decode(encoded, &canceled, &decoded));
+    ImageView a = image_view(reference), b = image_view(decoded);
+    CHECK(a.width == WIDTH && a.height == HEIGHT && b.width == WIDTH && b.height == HEIGHT);
+    CHECK(!memcmp(a.pixels, b.pixels, sizeof pixels));
+    image_destroy(reference);
+    image_destroy(decoded);
+    decoded = NULL;
+    // An incremental decoder can finish the pixels before seeing a missing
+    // final byte. A truncated RIFF must still fail the complete-file check.
+    --encoded.count;
+    CHECK(image_decode(encoded, &canceled, &decoded) && !decoded);
     free(encoded.data);
     return true;
 }
@@ -317,7 +353,7 @@ static bool fonts(const char *path)
 
 int main(int argc, char **argv)
 {
-    return argc != 3 || !pressure_and_expiration() || !images() || !resampled_capacity() ||
-           !decoded_sounds(argv[1]) || !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) ||
-           !fonts(argv[2]);
+    return argc != 3 || !pressure_and_expiration() || !images() ||
+           !webp_preload(false) || !webp_preload(true) || !resampled_capacity() || !decoded_sounds(argv[1]) ||
+           !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) || !fonts(argv[2]);
 }
