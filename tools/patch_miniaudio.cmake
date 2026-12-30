@@ -117,4 +117,74 @@ if(found EQUAL -1)
 endif()
 string(REPLACE "${browser_callback}" "${browser_callback_with_clock}" miniaudio "${miniaudio}")
 
+# Clear invalid float input before channel conversion or resampling.
+# Check decoded output on the loading path, before voice interpolation.
+set(cache_read "result = ma_data_source_read_pcm_frames(pDecoder->pBackend, pDecoder->pInputCache, pDecoder->inputCacheCap, &pDecoder->inputCacheRemaining);")
+patch_sound("${cache_read}" "${cache_read}
+                        if (internalFormat == ma_format_f32) {
+                            blit_audio_sanitize((float*)pDecoder->pInputCache, pDecoder->inputCacheRemaining * internalChannels);
+                        }")
+set(stack_read "result = ma_data_source_read_pcm_frames(pDecoder->pBackend, pIntermediaryBuffer, framesToReadThisIterationIn, &framesReadThisIterationIn);")
+patch_sound("${stack_read}" "${stack_read}
+                        if (internalFormat == ma_format_f32) {
+                            blit_audio_sanitize((float*)pIntermediaryBuffer, framesReadThisIterationIn * internalChannels);
+                        }")
+set(advance "pDecoder->readPointerInPCMFrames += totalFramesReadOut;")
+patch_sound("${advance}" "if (pFramesOut != NULL && pDecoder->outputFormat == ma_format_f32) {
+        blit_audio_sanitize((float*)pFramesOut, totalFramesReadOut * pDecoder->outputChannels);
+    }
+    ${advance}")
+
+# Only the first attachment can write directly to the graph buffer. Other
+# attachments must not replace a finite partial mix with an invalid sum.
+set(first_read "                    result = ma_node_read_pcm_frames(pOutputBus->pNode, pOutputBus->outputBusIndex, pRunningFramesOut, framesToRead, &framesJustRead, globalTime + framesProcessed);")
+patch_sound("${first_read}" "${first_read}
+                    const ma_node_base* source = (const ma_node_base*)pOutputBus->pNode;
+                    if ((source->vtable->flags & MA_NODE_FLAG_PASSTHROUGH) == 0) {
+                        blit_audio_sanitize(pRunningFramesOut, (ma_uint64)framesJustRead * inputChannels);
+                    }")
+patch_sound("ma_mix_pcm_frames_f32(pRunningFramesOut, pPreMixBuffer, framesJustRead, inputChannels, /*volume*/1);"
+    [=[for (ma_uint64 i = 0; i < (ma_uint64)framesJustRead * inputChannels; ++i) {
+                                    float sum = pRunningFramesOut[i] + pPreMixBuffer[i];
+                                    pRunningFramesOut[i] = isfinite(sum) ? sum : pRunningFramesOut[i];
+                                }]=])
+
+# Passthrough buses already received a finite mix. Only amplification
+# can overflow it. Use the same atomic volume read for both decisions.
+patch_sound("    ma_apply_volume_factor_f32(pFramesOut, totalFramesRead * ma_node_get_output_channels(pNodeBase, outputBusIndex), ma_node_output_bus_get_volume(&pNodeBase->pOutputBuses[outputBusIndex]));"
+    [=[    {
+        float volume = ma_node_output_bus_get_volume(&pNodeBase->pOutputBuses[outputBusIndex]);
+        ma_uint64 samples = (ma_uint64)totalFramesRead * ma_node_get_output_channels(pNodeBase, outputBusIndex);
+        if (volume > 1 && pFramesOut != NULL) {
+            for (ma_uint64 i = 0; i < samples; ++i) {
+                pFramesOut[i] = blit_audio_finite(pFramesOut[i] * volume);
+            }
+        } else {
+            ma_apply_volume_factor_f32(pFramesOut, samples, volume);
+        }
+    }]=])
+
+# A bad channel must not persist in the filter or reset its peers.
+patch_sound("        pY[c]           = y;
+        pBQ->pR1[c].f32 = r1;"
+    [=[        if (!isfinite(r1) || !isfinite(r2)) r1 = r2 = 0.0f;
+        pY[c]           = blit_audio_finite(y);
+        pBQ->pR1[c].f32 = r1;]=])
+foreach(filter IN ITEMS pLPF pHPF)
+    patch_sound("        pY[c]            = y;
+        ${filter}->pR1[c].f32 = y;"
+        "        pY[c] = ${filter}->pR1[c].f32 = blit_audio_finite(y);")
+endforeach()
 file(WRITE "${OUTPUT}" "${miniaudio}")
+
+# Keep the reverb's other taps and delay positions intact.
+get_filename_component(root "${SOURCE}" DIRECTORY)
+get_filename_component(destination "${OUTPUT}" DIRECTORY)
+file(READ "${root}/extras/nodes/ma_reverb_node/verblib.h" miniaudio)
+foreach(expr IN ITEMS "-input + bufout" "input + ( bufout * allpass->feedback )"
+        "( output * comb->damp2 ) + ( comb->filterstore * comb->damp1 )"
+        "input + ( comb->filterstore * comb->feedback )"
+        "( input_buffer[0] + input_buffer[1] ) * verb->gain")
+    patch_sound("= ${expr};" "= blit_audio_finite(${expr});")
+endforeach()
+file(WRITE "${destination}/blit_verblib.h" "${miniaudio}")

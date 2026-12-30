@@ -48,7 +48,8 @@ static void process_delay(ma_node *node, const float **input, ma_uint32 *frames_
         float sample = source[i];
         float delayed = delay->samples[delay->cursor];
         target[i] = delay->dry * sample + delay->wet * delayed;
-        delay->samples[delay->cursor] = sample + delay->feedback * delayed;
+        float feedback = sample + delay->feedback * delayed;
+        delay->samples[delay->cursor] = isfinite(feedback) ? feedback : 0.0f;
         if (++delay->cursor == delay->length) {
             delay->cursor = 0;
         }
@@ -73,8 +74,11 @@ static void process_dynamics(ma_node *node, const float **input, ma_uint32 *fram
         float time = target < gain ? dynamics->attack : dynamics->release;
         gain = target + (gain - target) * time;
         float applied = gain * dynamics->makeup;
-        stereo[0] *= applied;
-        stereo[1] *= applied;
+        // Dynamics is an in-place passthrough. Contain makeup gain
+        // overflow here, just as the graph does for bus amplification.
+        float left = stereo[0] * applied, right = stereo[1] * applied;
+        stereo[0] = isfinite(left) ? left : 0.0f;
+        stereo[1] = isfinite(right) ? right : 0.0f;
     }
     dynamics->gain = gain;
 }

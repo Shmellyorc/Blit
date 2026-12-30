@@ -1237,6 +1237,13 @@ configuring buses for offline rendering.
 | `audio.route(voice, bus)`, `audio.voice_bus(voice)` | Reroute an active voice or return its current bus name. |
 | `audio.bus_volume(bus, volume)`, `audio.bus_mute(bus, enabled)`, `audio.bus_solo(bus, enabled)` | Set gain from 0 through 16, mute a subtree, or solo a subtree. Multiple solos add their subtrees. An ancestor of a soloed bus passes its descendants while excluding its own voices. Mute takes precedence over solo. |
 
+The mixer treats a nonfinite source sample as silence. If a voice or bus
+would make a running channel sum infinite or NaN, the mixer keeps the
+finite sum already mixed for that channel. A muted bus cannot pass an
+invalid sample to its parent. An overflowing delay tap or filter state can
+lose its tail, but other channels and independent effects keep playing.
+Playback time and voice ownership are unchanged.
+
 A bus processes effects in the order added, then applies its gain and routes
 the result to its parent. Each addition returns an effect ID valid until the
 effect or its bus is removed. A bus holds up to 16 effects, with a total of

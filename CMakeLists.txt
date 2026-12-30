@@ -240,13 +240,15 @@ if(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
 endif()
 set(BLIT_MINIAUDIO_HEADER "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/miniaudio.h")
-add_custom_command(OUTPUT "${BLIT_MINIAUDIO_HEADER}"
+set(BLIT_REVERB_HEADER "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/blit_verblib.h")
+add_custom_command(OUTPUT "${BLIT_MINIAUDIO_HEADER}" "${BLIT_REVERB_HEADER}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/miniaudio"
     COMMAND ${CMAKE_COMMAND} "-DSOURCE=${blit_miniaudio_SOURCE_DIR}/miniaudio.h"
         "-DOUTPUT=${BLIT_MINIAUDIO_HEADER}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_miniaudio.cmake"
-    DEPENDS "${blit_miniaudio_SOURCE_DIR}/miniaudio.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_miniaudio.cmake"
+    DEPENDS "${blit_miniaudio_SOURCE_DIR}/extras/nodes/ma_reverb_node/verblib.h"
+        "${blit_miniaudio_SOURCE_DIR}/miniaudio.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_miniaudio.cmake"
     VERBATIM)
-add_library(blit_miniaudio STATIC src/miniaudio_backend.c "${BLIT_MINIAUDIO_HEADER}")
+add_library(blit_miniaudio STATIC src/miniaudio_backend.c "${BLIT_MINIAUDIO_HEADER}" "${BLIT_REVERB_HEADER}")
 target_include_directories(blit_miniaudio SYSTEM PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/miniaudio")
 target_include_directories(blit_miniaudio SYSTEM PUBLIC "${blit_miniaudio_SOURCE_DIR}/extras/nodes/ma_reverb_node")
 target_include_directories(blit_miniaudio SYSTEM PRIVATE "${blit_stb_SOURCE_DIR}")

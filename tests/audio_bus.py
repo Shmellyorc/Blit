@@ -1,6 +1,7 @@
 """Check routed voices, gain, mute, solo, and graph edits through mixed PCM."""
 
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -117,6 +118,112 @@ print("audio bus routing verified")
 """
 
 
+# Extreme float fixtures are generated only for this offline mixer test.
+OVERFLOW = """
+import audio
+audio.start(offline = true)
+assert(audio.backend() == "offline")
+pilot := audio.load("pilot.wav")
+hot := audio.load("hot.wav")
+audio.bus_create("Track")
+fn trial(first : bool, muted : bool)
+    audio.bus_mute("Track", muted)
+    if first then audio.play(pilot) end
+    audio.play(hot, volume = 16, bus = "Track")
+    if not first then audio.play(pilot) end
+    burst := audio.render(32)
+    // The left channel overflows. The independent right channel survives.
+    assert(burst[2] == 0.25)
+    if muted then
+        assert(burst[3] == 0.125)
+    else
+        assert(burst[3] == 0.625)
+    end
+    free(burst)
+    audio.bus_mute("Track", false)
+    audio.play(pilot, bus = "Track")
+    next := audio.render(32)
+    assert(next[2] == 0.25 and next[3] == 0.125)
+    free(next)
+end
+trial(true, true)
+trial(false, false)
+trial(true, false)
+
+// Both inputs are finite. Only the left channel sum overflows.
+audio.play(hot, volume = 10, bus = "Track")
+audio.play(hot, volume = 10, bus = "Track")
+pair := audio.render(32)
+assert(pair[2] > 2.5e38 and pair[2] < 2.7e38)
+assert(pair[3] == 0.625)
+free(pair)
+free(hot)
+
+// Nonfinite source samples must not bleed through interpolation into
+// adjacent frames or into the other channel.
+fn source(clip : sound)
+    audio.play(clip)
+    block := audio.render(32)
+    for i in 1..16 then
+        if i == 4 or i == 7 or i == 10 then
+            assert(block[2*i] == 0)
+        else
+            assert(block[2*i] == 0.25)
+        end
+        assert(block[2*i+1] == 0.125)
+    end
+    free(block)
+end
+decoded := audio.load("invalid.wav")
+source(decoded)
+free(decoded)
+streamed := audio.stream("invalid.wav")
+source(streamed)
+free(streamed)
+
+// Clear invalid input before sample rate conversion changes the filter history.
+fn converted(path : string)
+    clip := audio.load(path)
+    audio.play(clip)
+    free(clip)
+    return audio.render(64)
+end
+actual := converted("different.wav")
+expected := converted("silent.wav")
+for i in 128 then assert(actual[i] == expected[i]) end
+free(actual)
+free(expected)
+
+// Only the overflowing feedback slot should clear. A quiet delayed
+// channel must keep its tail, including across a split render.
+audio.bus_echo("Track", seconds = 4 / 48000, feedback = 0.5, wet = 1, dry = 0)
+audio.bus_mute("Track", true)
+overlap := audio.load("overlap.wav")
+audio.play(overlap, bus = "Track")
+cue := audio.play(pilot)
+during := audio.render(6)
+assert(during[10] == 0.25 and during[11] == 0.125)
+free(during)
+audio.stop(cue)
+audio.bus_mute("Track", false)
+tail := audio.render(32)
+assert(tail[6] == 0 and tail[7] == 0.1875)
+assert(tail[14] == 0 and tail[15] == 0.09375)
+free(tail)
+free(overlap)
+audio.bus_remove("Track")
+free(pilot)
+print("finite audio verified")
+"""
+
+
+def write_float(path, frames, rate=48000):
+    data = b"".join(struct.pack("<ff", *pair) for pair in frames)
+    header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ",
+                         16, 3, 2, rate, rate * 8, 8, 32, b"data", len(data))
+    path.write_bytes(header + data)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blit-audio-bus-") as temporary:
         root = Path(temporary)
@@ -125,6 +232,25 @@ def main():
         program.write_text(PROGRAM)
         result = subprocess.run([sys.argv[1], program], text=True, capture_output=True, timeout=20)
         if result.returncode or result.stdout != "audio bus routing verified\n" or result.stderr:
+            raise RuntimeError(f"Blit exited {result.returncode}\n{result.stdout}\n{result.stderr}")
+        print(result.stdout, end="")
+
+        pilot = [(0.25, 0.125)] * 16
+        write_float(root / "pilot.wav", pilot)
+        write_float(root / "hot.wav", [(2.6e37, 0.03125)] * 16)
+        for i, value in zip((3, 6, 9), (float("nan"), float("inf"), -float("inf"))):
+            pilot[i] = (value, 0.125)
+        write_float(root / "invalid.wav", pilot)
+        write_float(root / "different.wav", pilot, 44100)
+        for i in (3, 6, 9):
+            pilot[i] = (0, 0.125)
+        write_float(root / "silent.wav", pilot, 44100)
+        impulses = [(0, 0)] * 16
+        impulses[0] = impulses[4] = (2.6e38, 0.125)
+        write_float(root / "overlap.wav", impulses)
+        program.write_text(OVERFLOW)
+        result = subprocess.run([sys.argv[1], program], text=True, capture_output=True, timeout=20)
+        if result.returncode or result.stdout != "finite audio verified\n" or result.stderr:
             raise RuntimeError(f"Blit exited {result.returncode}\n{result.stdout}\n{result.stderr}")
         print(result.stdout, end="")
 

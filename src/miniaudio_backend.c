@@ -12,6 +12,18 @@ static unsigned int blit_audio_drain(struct ma_sound *sound, float *output, unsi
 #define BLIT_MIX_RATE_MILLIHZ 48000000
 static double blit_audio_rate(unsigned int rate, float pitch, float doppler);
 
+static inline float blit_audio_finite(float sample)
+{
+    return isfinite(sample) ? sample : 0.0f;
+}
+
+static void blit_audio_sanitize(float *samples, uint64_t count)
+{
+    for (uint64_t i = 0; i < count; ++i) {
+        samples[i] = blit_audio_finite(samples[i]);
+    }
+}
+
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio_backend.h"
 
@@ -129,4 +141,8 @@ static unsigned int blit_audio_drain(ma_sound *sound, float *output, unsigned in
 #undef STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
 
+#include "ma_reverb_node.h"
+#define VERBLIB_IMPLEMENTATION
+#include "blit_verblib.h"
+#undef VERBLIB_IMPLEMENTATION
 #include "ma_reverb_node.c"
