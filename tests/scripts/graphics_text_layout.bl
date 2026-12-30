@@ -136,4 +136,67 @@ fn check_wrapped_sign()
     paint.target(nil)
 end
 check_wrapped_sign()
+
+fn check_bottom_anchor()
+    tile := image.create(7, 7, #ff00ff)
+    for y in 1..6 then
+        for x in 1..6 then image.set_pixel(tile, x, y, #ffffff) end
+    end
+    face := font.from_image(tile, "A", spacing = 0, line_spacing = -1)
+    free(tile)
+    defer free(face)
+    area := rect(5, 14.5, 64, 49)
+    target := canvas.create(80, 80, canvas.resolution.FIXED)
+    defer free(target)
+    paint.target(target)
+    paint.clear(#000000)
+    paint.text("A\nA\nA", area, font = face, size = 11, align = font.align.BOTTOM_LEFT, line_spacing = 4)
+    paint.text("A", vec2(36, area.y + area.height), font = face, size = 11, align = font.align.BOTTOM_LEFT)
+    paint.target(nil)
+    shot := canvas.to_image(target)
+    defer free(shot)
+    // Both last rows end at the same half-pixel anchor.
+    for y in 51..66 then
+        assert(image.get_pixel(shot, 6, y) == image.get_pixel(shot, 37, y))
+    end
+    assert(image.get_pixel(shot, 6, 63) == #ffffff)
+    assert(image.get_pixel(shot, 6, 64) == #000000)
+
+    // The 7.2-pixel cell plus its 1.2-pixel gap puts the top at 42.5.
+    tile = image.create(8, 8, #ff00ff)
+    for y in 1..7 then
+        for x in 1..7 then image.set_pixel(tile, x, y, #ffffff) end
+    end
+    spaced := font.from_image(tile, "A", spacing = 0, line_spacing = 1)
+    free(tile)
+    defer free(spaced)
+    paint.target(target)
+    paint.clear(#000000)
+    paint.text("A", vec2(5, 50.9), font = spaced, size = 7.2, align = font.align.BOTTOM_LEFT)
+    paint.target(nil)
+    pixels := canvas.to_image(target)
+    defer free(pixels)
+    assert(image.get_pixel(pixels, 6, 42) == #000000)
+    assert(image.get_pixel(pixels, 6, 43) == #ffffff)
+
+    // The exact six-row span is 70, even though one advance is 35/3.
+    tile = image.create(5, 5, #ff00ff)
+    for y in 1..4 then
+        for x in 1..4 then image.set_pixel(tile, x, y, #ffffff) end
+    end
+    thirds := font.from_image(tile, "A", spacing = 0, line_spacing = 2)
+    free(tile)
+    defer free(thirds)
+    six := "A\nA\nA\nA\nA\nA"
+    assert(font.measure(six, vec2.ZERO, thirds, 7).y == 70)
+    paint.target(target)
+    paint.clear(#000000)
+    paint.text(six, vec2(5, 74.5), font = thirds, size = 7, align = font.align.BOTTOM_LEFT)
+    paint.target(nil)
+    rows := canvas.to_image(target)
+    defer free(rows)
+    assert(image.get_pixel(rows, 6, 4) == #000000)
+    assert(image.get_pixel(rows, 6, 5) == #ffffff)
+end
+check_bottom_anchor()
 print("graphics_text_layout verified")

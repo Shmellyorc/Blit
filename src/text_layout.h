@@ -43,6 +43,7 @@ typedef struct {
     uint32_t cluster;
     uint32_t through;
     bool rtl;
+    bool bottom_relative;
     double x;
     double y;
     double advance;

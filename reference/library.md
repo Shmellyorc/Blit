@@ -450,6 +450,12 @@ For an unscaled, axis-aligned glyph with nearest sampling, a position exactly
 halfway between raster pixels rounds to the higher coordinate. This keeps
 each row and column intact without changing the measured advance.
 
+For a bottom-aligned texture font, Blit 0.4 positions lines upward from
+the bottom of the rectangle or the supplied point. A trailing break
+leaves an empty row there. Fractional spacing is preserved until drawing.
+Earlier versions could move a line by one pixel near a rounding boundary
+when the text wrapped or the number of lines changed.
+
 For a texture font, the exact RGBA value of pixel `(0, 0)` defines the
 separator. Use it for the entire outside border. At load time, Blit uses a
 scanline flood fill to find groups of non-separator pixels connected by

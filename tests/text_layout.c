@@ -114,6 +114,29 @@ done:
     return ok;
 }
 
+static bool texture_carets(Font *font)
+{
+    bool ok = false;
+    TextLayout layout = {0};
+    TextCaretMap carets = {0};
+    TextLayoutOptions options = {.size = 10, .bounded = true, .width = 30, .height = 120,
+                                 .line_spacing = 0.8, .align = TEXT_ALIGN_BOTTOM_RIGHT};
+    CHECK(!text_edit_layout(font, text_from_cstr("A\nB\nA"), &options, &layout, &carets));
+    CHECK(layout.count == 3 && carets.count == 6);
+    CHECK(fabs(layout.height - 31.6) < 1e-12);
+    for (size_t i = 0; i < layout.count; ++i) {
+        double y = options.height - (double)(2 - i) * layout.line_height;
+        CHECK(layout.offset_y + layout.glyphs[i].y == y);
+        CHECK(carets.stops[i * 2].position.y == y && carets.stops[i * 2 + 1].position.y == y);
+    }
+    ok = true;
+
+done:
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+    return ok;
+}
+
 static bool texture_font_reuse(void)
 {
     bool ok = false;
@@ -133,6 +156,7 @@ static bool texture_font_reuse(void)
     CHECK(!font_default(&store, &regular));
     CHECK(!font_texture(&store, sheet, letters, options, &first));
     CHECK(hard_breaks(first));
+    CHECK(texture_carets(first));
     CHECK(!text_display_layout(first, omega, &settings, &scratch, &view));
     CHECK(view->count == 1 && view->glyphs[0].face == first->primary);
     int64_t visible = 1;

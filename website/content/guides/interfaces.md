@@ -148,6 +148,11 @@ end
 Use the button rectangle as the text area. `font.align.CENTER` centers
 each line horizontally and places the block in the middle vertically.
 
+For a scrolling message in a texture font, use `font.align.BOTTOM_LEFT`
+to keep the last line anchored as new lines wrap above it. Keep fractional
+line spacing. Blit measures the full block and positions each row from
+the bottom before snapping to the pixel grid with nearest filtering.
+
 ```blit
 import draw as paint
 import font

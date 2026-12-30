@@ -14,8 +14,12 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
     if (failure || !glyph.image) {
         return failure;
     }
+    // Combine the row offset and bearing before adding the bottom anchor.
+    // Rounding an intermediate baseline can move a half-pixel tie up a row.
+    double y = placement->bottom_relative ? origin.y + (placement->y - glyph.top)
+                                          : origin.y + placement->y - glyph.top;
     SpriteDraw drawing = {
-        .position = {origin.x + placement->x + glyph.left, origin.y + placement->y - glyph.top},
+        .position = {origin.x + placement->x + glyph.left, y},
         .scale = {glyph.scale, glyph.scale}, .tint = color,
         .linear = distance_field || (placement->face->face && glyph.scale != 1),
         .has_filter = placement->face->face != NULL, .distance_field = distance_field, .glyph = true,

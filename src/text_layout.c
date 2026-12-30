@@ -48,9 +48,11 @@ typedef struct {
     uint8_t break_bytes;
     CharacterCoverage *coverage;
     double baseline;
+    size_t lines;
     double line_height;
     double bitmap_ink_right;
     Text input;
+    bool bottom_texture;
     bool checked_boundaries;
     bool color_sequences;
 } LayoutState;
@@ -305,10 +307,18 @@ static double compact_bitmap_ink(const TextGlyph *glyph, double size)
     return image_view(cell->image).width * size / face->bitmap_height;
 }
 
+// For bottom-aligned texture text the number of lines is not yet known.
+// Keep the row number in bitmap placements and carets until wrapping is done.
+static double row_position(const LayoutState *state)
+{
+    return state->bottom_texture ? (double)state->lines : state->baseline;
+}
+
 static bool shape_bitmap(LayoutState *state, ShapeRun run, bool rtl, double *pen)
 {
     double scale = state->layout->size / run.face->bitmap_height;
     bool compact = run.face->bitmap_options.spacing < 0;
+    double y = row_position(state);
     for (size_t i = 0; i < run.end - run.first; ++i) {
         size_t position = rtl ? run.end - i - 1 : run.first + i;
         uint32_t cp = state->points[position];
@@ -318,8 +328,8 @@ static bool shape_bitmap(LayoutState *state, ShapeRun run, bool rtl, double *pen
         }
         double advance = (index ? run.face->bitmap[index - 1].advance : run.face->bitmap_options.legacy_space_width) * scale;
         advance += state->options->spacing;
-        TextGlyph glyph = {run.face, index, (uint32_t)position, (uint32_t)(position + 1), rtl,
-                           *pen, state->baseline, advance};
+        TextGlyph glyph = {run.face, index, (uint32_t)position, (uint32_t)(position + 1), rtl, state->bottom_texture,
+                           *pen, y, advance};
         if (!append_glyph(state->layout, glyph)) {
             return false;
         }
@@ -382,7 +392,7 @@ static const char *shape_font(LayoutState *state, ShapeRun run, bool rtl, size_t
             if (j + 1 == next) {
                 advance += state->options->spacing;
             }
-            TextGlyph glyph = {run.face, info[j].codepoint, cluster, through, rtl,
+            TextGlyph glyph = {run.face, info[j].codepoint, cluster, through, rtl, false,
                                *pen + offsets[j].x_offset / 64.0, state->baseline - offsets[j].y_offset / 64.0, advance};
             if (!append_glyph(state->layout, glyph)) {
                 return "text layout exceeds available glyph memory";
@@ -504,16 +514,17 @@ static void remember_line_break(LayoutState *state, size_t end, size_t after)
 static bool append_caret(LayoutState *state, GraphemeBoundary boundary, double x, bool leading, bool paragraph_rtl)
 {
     TextCaretMap *carets = state->carets;
+    double y = row_position(state);
     if (carets->count) {
         TextCaretStop *last = &carets->stops[carets->count - 1];
-        if (last->offset == boundary.offset && last->position.y == state->baseline && last->position.x == x) {
+        if (last->offset == boundary.offset && last->position.y == y && last->position.x == x) {
             last->leading |= leading;
             return true;
         }
     }
     if (carets->count == carets->capacity &&
         !reserve(&carets->stops, &carets->capacity, carets->count + 1, sizeof *carets->stops)) return false;
-    carets->stops[carets->count++] = (TextCaretStop){.position = {x, state->baseline}, .offset = boundary.offset,
+    carets->stops[carets->count++] = (TextCaretStop){.position = {x, y}, .offset = boundary.offset,
                                                    .leading = leading, .paragraph_rtl = paragraph_rtl};
     return true;
 }
@@ -655,6 +666,7 @@ static void finish_line(LayoutState *state, size_t glyph_start, size_t caret_sta
         if (state->break_bytes) mark_line_break(state, caret_start);
     }
     state->layout->width = fmax(state->layout->width, options->legacy ? width + extra : width);
+    ++state->lines;
     state->layout->height += state->line_height;
     state->baseline += state->line_height;
 }
@@ -809,6 +821,44 @@ static bool single_forward_run(Text input)
     return true;
 }
 
+// Texture advances scale linearly. Scale the entire span once so that a
+// fractional cell gap repeated over several rows can land on an exact pixel.
+static double texture_span(const LayoutState *state, double row, bool trailing_gap)
+{
+    double below = (double)(state->lines - 1) - row;
+    double cells = below + (trailing_gap ? 1 : 0);
+    double gaps = state->options->legacy ? cells : below;
+    double size = state->layout->size;
+    double distance = font_metrics(state->font->primary, cells * size).advance + gaps * state->options->line_spacing;
+    return trailing_gap ? distance : size + distance;
+}
+
+static void align_texture_bottom(LayoutState *state, double bottom, bool trailing_gap)
+{
+    TextLayout *layout = state->layout;
+    layout->offset_y = bottom;
+    double row = -1, y = 0;
+    for (size_t i = 0; i < layout->count; ++i) {
+        TextGlyph *glyph = &layout->glyphs[i];
+        if (glyph->bottom_relative) {
+            if (glyph->y != row) {
+                row = glyph->y;
+                y = layout->ascent - texture_span(state, row, trailing_gap);
+            }
+            glyph->y = y;
+        } else {
+            // Scalable fallbacks carry the shaper's vertical offset in pixels.
+            glyph->y -= layout->height;
+        }
+    }
+    if (state->carets) {
+        for (size_t i = 0; i < state->carets->count; ++i) {
+            Vec2 *point = &state->carets->stops[i].position;
+            point->y = bottom + (layout->ascent - texture_span(state, point->y, trailing_gap));
+        }
+    }
+}
+
 static const char *layout_text(const Font *font, Text input, const TextLayoutOptions *options,
                                TextLayout *result, TextCaretMap *carets, int64_t *visible)
 {
@@ -843,7 +893,8 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
     result->ascent = metrics.ascent;
     result->line_height = metrics.advance + options->line_spacing;
     LayoutState state = {.input = input, .font = font, .layout = result, .options = options, .carets = carets, .baseline = result->ascent,
-                         .line_height = result->line_height};
+                         .line_height = result->line_height,
+                         .bottom_texture = !font->primary->face && options->align >= TEXT_ALIGN_BOTTOM_LEFT};
     failure = decode_text(input, &state);
     size_t initial = state.length < INITIAL_TEXT_CAPACITY ? state.length : INITIAL_TEXT_CAPACITY;
     if (!failure && !reserve(&result->glyphs, &result->capacity, initial, sizeof *result->glyphs)) {
@@ -878,14 +929,22 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
         hb_buffer_destroy(state.buffer);
     }
     if (!failure) {
-        if (!options->legacy) result->height -= options->line_spacing;
-        if (!font->primary->face && font->primary->bitmap_options.line_spacing < 0) {
-            result->height = fmax(result->height, state.baseline - state.line_height);
+        double height = options->bounded ? options->height : 0;
+        double advance = options->legacy ? result->line_height : metrics.advance;
+        bool trailing_gap = advance > metrics.ascent;
+        if (!font->primary->face) {
+            // Tight spacing may overlap rows but never trims the last cell.
+            result->height = texture_span(&state, 0, trailing_gap);
+        } else if (!options->legacy) {
+            result->height -= options->line_spacing;
         }
-        double extra = (options->bounded ? options->height : 0) - result->height;
-        result->offset_y = extra * (options->align / 3) / 2;
-        if (carets && result->offset_y != 0) {
-            for (size_t i = 0; i < carets->count; ++i) carets->stops[i].position.y += result->offset_y;
+        if (state.bottom_texture) {
+            align_texture_bottom(&state, height, trailing_gap);
+        } else {
+            result->offset_y = (height - result->height) * (options->align / 3) / 2;
+            if (carets && result->offset_y != 0) {
+                for (size_t i = 0; i < carets->count; ++i) carets->stops[i].position.y += result->offset_y;
+            }
         }
     }
     // Reveal only complete graphemes without changing line shaping, glyph
