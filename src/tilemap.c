@@ -2254,6 +2254,24 @@ static bool sight_touches_cell(const TileSight *line, int x, int y)
     return polygon_intersects_segment(corners, 4, line->start, line->finish);
 }
 
+// Use the same projection and offset as the collision vertices. Transforms
+// keep them inside the cell, and equality can still be a blocking touch.
+static bool sight_outside_cell(const TileSight *line, int x, int y)
+{
+    const Tilemap *map = line->map;
+    Vec2 offset = line->layer->info.offset;
+    Vec2 low = tilemap_to_world(map, (Vec2){x, y}, false);
+    Vec2 high = tilemap_to_world(map, (Vec2){x + 1, y + 1}, false);
+    if (map->projection == TILEMAP_ISOMETRIC) {
+        low.x = tilemap_to_world(map, (Vec2){x, y + 1}, false).x;
+        high.x = tilemap_to_world(map, (Vec2){x + 1, y}, false).x;
+    }
+    return (line->start.y < low.y + offset.y && line->finish.y < low.y + offset.y) ||
+           (line->start.y > high.y + offset.y && line->finish.y > high.y + offset.y) ||
+           (line->start.x < low.x + offset.x && line->finish.x < low.x + offset.x) ||
+           (line->start.x > high.x + offset.x && line->finish.x > high.x + offset.x);
+}
+
 static bool sight_vertex(void *context, int64_t x, int64_t y, double fraction)
 {
     (void)fraction;
@@ -2272,6 +2290,8 @@ static bool sight_vertex(void *context, int64_t x, int64_t y, double fraction)
             if (!tilemap_in_bounds(line->map, col, row)) continue;
             uint32_t cell = cached_cell(line->layer, line->recent, (int)col, (int)row);
             if (!cell) continue;
+            const TileDefinition *tile = get_tile(line->map, cell & TILEMAP_CELL_ID);
+            if (!tile || !tile->collision_count || sight_outside_cell(line, (int)col, (int)row)) continue;
             line->failure = visit_cell_collision(line->map, cell, (int)col, (int)row, line->layer->info.offset,
                                                  test_sight, line);
             if (line->failure && !sight_touches_cell(line, (int)col, (int)row)) line->failure = NULL;
