@@ -1727,20 +1727,23 @@ unsigned native_temporary_inputs(NativeId operation)
     }
 }
 
-const NativeBytes native_byte_results[NATIVE_COUNT] = {
-    [NATIVE_BINARY_CREATE] = {.name = "binary.create"},
-    [NATIVE_BINARY_ENCODE] = {.name = "binary.encode"},
-    [NATIVE_CHECKED_RAW] = {.name = "checked_binary.raw"},
-    [NATIVE_CHECKED_READ_BYTES] = {.name = "checked_binary.read_bytes"},
-    [NATIVE_COMPRESS_ENCODE] = {.name = "compress.encode"},
-    [NATIVE_COMPRESS_DECODE] = {.name = "compress.decode"},
-    [NATIVE_FS_READ_BYTES] = {.name = "fs.read_bytes"},
-    [NATIVE_FS_READ] = {.name = "fs.read", .advances_stream = true},
-    [NATIVE_ARCHIVE_READ] = {.name = "archive.read"},
-    [NATIVE_IMAGE_ENCODE] = {.name = "image.encode"},
-    [NATIVE_IMAGE_PIXELS] = {.name = "image.pixels"},
-    [NATIVE_TCP_RECEIVE] = {.name = "tcp.receive", .advances_stream = true},
-    [NATIVE_STEAM_CLOUD_READ] = {.name = "steam.cloud_read"},
+const NativeDiscard native_discard_results[NATIVE_COUNT] = {
+    [NATIVE_BINARY_CREATE] = {.name = "binary.create", .kind = VALUE_ARRAY},
+    [NATIVE_BINARY_ENCODE] = {.name = "binary.encode", .kind = VALUE_ARRAY},
+    [NATIVE_CHECKED_RAW] = {.name = "checked_binary.raw", .kind = VALUE_ARRAY},
+    [NATIVE_CHECKED_READ_BYTES] = {.name = "checked_binary.read_bytes", .kind = VALUE_ARRAY},
+    [NATIVE_COMPRESS_ENCODE] = {.name = "compress.encode", .kind = VALUE_ARRAY},
+    [NATIVE_COMPRESS_DECODE] = {.name = "compress.decode", .kind = VALUE_ARRAY},
+    [NATIVE_FS_READ_BYTES] = {.name = "fs.read_bytes", .kind = VALUE_ARRAY},
+    [NATIVE_FS_READ] = {.name = "fs.read", .kind = VALUE_ARRAY, .silent = true},
+    [NATIVE_ARCHIVE_READ] = {.name = "archive.read", .kind = VALUE_ARRAY},
+    [NATIVE_IMAGE_ENCODE] = {.name = "image.encode", .kind = VALUE_ARRAY},
+    [NATIVE_IMAGE_PIXELS] = {.name = "image.pixels", .kind = VALUE_ARRAY},
+    [NATIVE_TCP_RECEIVE] = {.name = "tcp.receive", .kind = VALUE_ARRAY, .silent = true},
+    [NATIVE_STEAM_CLOUD_READ] = {.name = "steam.cloud_read", .kind = VALUE_ARRAY},
+    [NATIVE_AUDIO_RENDER] = {.name = "audio.render", .kind = VALUE_ARRAY, .silent = true},
+    [NATIVE_COLOR_TO_HSV] = {.name = "color.to_hsv", .kind = VALUE_DICT},
+    [NATIVE_STATIC_COLOR_TO_HSV] = {.name = "color.to_hsv", .kind = VALUE_DICT},
 };
 
 const Native natives[NATIVE_COUNT] = {

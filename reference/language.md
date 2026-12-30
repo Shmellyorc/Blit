@@ -434,6 +434,22 @@ the last copy of the callback is released. No `free()` is needed for the
 callback. The usual result ownership still applies. For example, store
 the dictionary returned by a saved `to_hsv` and call `free()` on it when done.
 
+```blit
+tint := #00ffff80
+inspect := tint.to_hsv
+channels := inspect()
+assert(channels.hue == 180 and channels.alpha == 128)
+free(channels)
+```
+
+If a statement discards the result of `tint.to_hsv()` or
+`color.to_hsv(tint)`, Blit runs the call and releases the fresh dictionary.
+This also works through a saved method, a function alias, `await`, `defer`
+or a signal listener whose return value is ignored. BL2004 warns when the
+compiler recognizes the discarded call. The runtime checks the actual
+built-in, so a function you write with the same name keeps its usual
+ownership rules.
+
 A parameter typed `fn` can call a saved method. APIs that specifically
 require a Blit function, such as collection predicates, still need a
 function wrapper. A named dictionary method still borrows its receiver.

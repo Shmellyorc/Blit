@@ -537,22 +537,18 @@ typedef struct {
     Type result;
 } Native;
 
-// Only native calls that return freshly owned bytes (or nil) belong here.
+// Only audited built-ins returning a fresh collection (or nil) belong here.
+// Calls that also advance a stream or playback clock can be useful on their own.
 typedef struct {
     const char *name;
-    bool advances_stream;
-} NativeBytes;
+    ValueKind kind;
+    bool silent;
+} NativeDiscard;
 
-extern const NativeBytes native_byte_results[NATIVE_COUNT];
-static inline const NativeBytes *native_byte_result(NativeId id)
+extern const NativeDiscard native_discard_results[NATIVE_COUNT];
+static inline const NativeDiscard *native_discard_result(NativeId id)
 {
-    return (unsigned)id < NATIVE_COUNT && native_byte_results[id].name ? &native_byte_results[id] : NULL;
-}
-
-// The VM checks the resolved native even for calls through mutable aliases.
-static inline bool native_release_discarded(NativeId id)
-{
-    return id == NATIVE_AUDIO_RENDER || native_byte_result(id) != NULL;
+    return (unsigned)id < NATIVE_COUNT && native_discard_results[id].name ? &native_discard_results[id] : NULL;
 }
 
 extern const Native native_tween_value_call;

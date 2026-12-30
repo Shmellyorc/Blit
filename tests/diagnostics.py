@@ -389,6 +389,80 @@ free(stats)
             assert "binary.encode" in event["message"] and "free" in event["help"], event
             assert event["location"]["start"]["column"] == 9, event
 
+    entry = fixture(root, "discard_hsv.bl", """import runtime
+
+counter := dict { calls : int = 0 }
+(self : counter) fn to_hsv() -> counter
+    self.calls += 1
+    return self
+end
+
+fn unwind(callback : fn)
+    defer callback()
+    throw "stop"
+end
+
+fn exercise()
+    paint := #00ffff80
+    read := paint.to_hsv
+    extract := color.to_hsv
+    held := read()
+    other := extract(paint)
+    held.hue = 12
+    seen := counter()
+    script := seen.to_hsv
+    signal tick
+    signal sample(input : color)
+    tick.connect(read)
+    tick.connect(script)
+    sample.connect(extract)
+    for i in 32 then
+        paint.to_hsv()
+        color.to_hsv(paint)
+        defer paint.to_hsv()
+        read()
+        extract(paint)
+        tick.emit()
+        sample.emit(paint)
+        try
+            unwind(read)
+            assert(false)
+        catch reason
+            assert(reason == "stop")
+        end
+    end
+    tick.disconnect(read)
+    free(tick)
+    free(sample)
+    read = script
+    read()
+    assert(seen.calls == 33)
+    assert(held.hue == 12 and other.hue == 180 and other.alpha == 128)
+    free(seen)
+    free(other)
+    free(held)
+end
+
+runtime.measure()
+exercise()
+await color.RED.to_hsv()
+s := runtime.stats()
+print(s.allocations, s.releases, s.managed_allocations, s.managed_bytes)
+free(s)
+""")
+    for options in (("--check",), ("--debug-memory",)):
+        output, events = run(entry, *options, status=0)
+        if "--debug-memory" in options:
+            # Two stored results, three explicit owners, eight calls per
+            # round and one awaited call. None of the calls may be skipped.
+            assert output.strip() == "262 262 0 0", output
+        starts = [event["location"]["start"] for event in events]
+        assert sorted((s["line"], s["column"]) for s in starts) == [(29, 9), (30, 9), (31, 9), (57, 1)], events
+        for event in events:
+            assert event["code"] == "BL2004" and event["severity"] == "warning", event
+            assert event["message"] == "unused color.to_hsv result. Blit releases the returned dictionary", event
+            assert "free" in event["help"], event
+
     entry = fixture(root, "discard.bl", """import archive
 import binary
 import compress

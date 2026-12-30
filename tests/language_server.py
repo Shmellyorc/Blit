@@ -408,7 +408,12 @@ print(outer())
     assert warning["code"] == "BL2004" and warning["severity"] == 2, warning
     assert warning["range"] == {"start": {"line": 1, "character": 0},
                                 "end": {"line": 1, "character": 16}}, warning
-    [warning] = replace('create("array")\n', 11)
+    hsv = 'paint := #001122\npaint.to_hsv()\nheld := paint.to_hsv()\nfree(held)\n'
+    [warning] = replace(hsv, 11)
+    assert warning["code"] == "BL2004" and "dictionary" in warning["message"], warning
+    assert warning["range"] == {"start": position(hsv, 1, "paint"),
+                                "end": position(hsv, 1, "paint.to_hsv()", True)}, warning
+    [warning] = replace('create("array")\n', 12)
     assert warning["code"] == "BL2003" and warning["severity"] == 2, warning
 
     (library / "Shapes.bl").write_text(
@@ -446,7 +451,7 @@ print(outer())
         ("fn draw_player()\n    local_point := rect(1, 2, 3, 4)\n    local_point.position.x = 8\n"
          "    local_point.position.\nend\n", "local_point.position.", vector_fields),
     ]
-    for version, (text, word, expected) in enumerate(cases, 12):
+    for version, (text, word, expected) in enumerate(cases, 13):
         replace(text, version)
         line = next(i for i, row in enumerate(text.splitlines()) if word in row)
         items = client.query("textDocument/completion", choose(source_uri, text, line, word, True))

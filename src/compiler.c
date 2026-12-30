@@ -81,7 +81,7 @@ typedef struct {
     bool native;
     bool constant;
     bool allocates_root;
-    const NativeBytes *byte_result;
+    const NativeDiscard *discard;
     Value value;
     Text literal;
 } Expr;
@@ -247,15 +247,18 @@ static bool error(Compiler *c, Span span, const char *code, const char *format, 
 
 static bool warn_discard(Compiler *c, Span span, Expr result)
 {
-    const NativeBytes *bytes = result.byte_result;
-    if ((!result.allocates_root && (!bytes || bytes->advances_stream)) || c->diag->code) {
+    const NativeDiscard *discard = result.discard;
+    if ((!result.allocates_root && (!discard || discard->silent)) || c->diag->code) {
         return !c->diag->code;
     }
     Diagnostic warning = {.warning = true};
-    if (bytes) {
-        warning.help = "Keep the bytes in a variable and free them when finished, or pass them to a byte consumer.";
+    if (discard) {
+        bool dictionary = discard->kind == VALUE_DICT;
+        warning.help = dictionary ? "Keep the dictionary in a variable and free it when finished." :
+            "Keep the bytes in a variable and free them when finished, or pass them to a byte consumer.";
         diagnostic_set(&warning, &c->fn->module->source, span, "BL2004",
-                       "unused %s result. Blit releases the returned bytes", bytes->name);
+                       "unused %s result. Blit releases the returned %s", discard->name,
+                       dictionary ? "dictionary" : "bytes");
     } else {
         warning.help = "Keep the returned owner and free it when it is no longer needed.";
         diagnostic_set(&warning, &c->fn->module->source, span, "BL2003",
@@ -1547,12 +1550,12 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         return expression_type(TYPE_INFER);
     }
     bool discarded = node == c->discarded_call || mode == CALL_DEFERRED;
-    const NativeBytes *bytes = discarded ? native_byte_result(operation) : NULL;
+    const NativeDiscard *discard = discarded ? native_discard_result(operation) : NULL;
     if (mode == CALL_DEFERRED) {
         instruction(c, node->span, OP_DEFER_CALL, callee, index, 0);
     } else {
         uint32_t ip = instruction(c, node->span, mode == CALL_AWAITED ? OP_AWAIT_CALL : OP_CALL, dst, callee, index);
-        if (ip != NO_INDEX && discarded && (native_release_discarded(operation) || target.callable == NO_INDEX)) {
+        if (ip != NO_INDEX && (discard || (discarded && target.callable == NO_INDEX))) {
             c->fn->instructions.data[ip].operation = CALL_DISCARD_RESULT;
         }
     }
@@ -1572,7 +1575,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     c->next_reg = mark;
     Expr expression = expression_type(result);
-    expression.byte_result = bytes;
+    expression.discard = discard;
     expression.allocates_root = target.native &&
         (target.callable == NATIVE_COPY || target.callable == NATIVE_CREATE);
     return expression;
