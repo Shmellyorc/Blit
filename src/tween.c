@@ -566,8 +566,12 @@ static void classify_targets(Tween *tween)
 
 static bool targets_live(const Tween *tween, const TweenHost *host)
 {
-    for (size_t i = tween->first_property; i < tween->property_end; ++i) {
-        if (!target_alive(&tween->tracks[i].spec, host)) {
+    size_t count = tween->property_end - tween->first_property;
+    const TweenTrack *track = tween->tracks;
+    if (!count) return true;
+    track += tween->first_property;
+    while (count--) {
+        if (!target_alive(&track++->spec, host)) {
             return false;
         }
     }
