@@ -261,6 +261,13 @@ You can pass a named list inside an inline dictionary such as
 aliases to it. The scene can edit or free its copy independently.
 If the scene path is missing, the caller still owns the list.
 
+An index can select a startup dictionary from a temporary list, as in
+`data = [{ stock := inventory }][0]`. A deferred call selects the dictionary
+immediately and copies it when the call runs. An awaited call keeps the
+list alive while later arguments finish. Keep `inventory` alive until the
+call finishes. The scene can then use its copy even after you free the
+original.
+
 A stored method still acts on its original receiver. A closure also keeps its
 original captures. If a callback needs an object owned by the caller, keep
 that object alive until the last call. To change a copied dictionary, call

@@ -238,8 +238,115 @@ fn temporary_startup()
     free(items)
 end
 
+fn start_index(mark : string) -> int
+    shared.record(mark)
+    return 0
+end
+
+fn postponed_startup(launch : fn)
+    path := "scenes/startup_dict.bl"
+    first := ["initial"]
+    alias := first
+    second := ["initial"]
+    try
+        defer scene.add(path, data = [[{ items := first, alias := alias, fail := false }]][start_index("a")][0])
+        defer shared.record("between")
+        defer launch(path, 0, true, true, true,
+                     { pages := [{ items := second, alias := second, fail := false }] }.pages[start_index("b")])
+        first[0] = "game"
+        second[0] = "game"
+        shared.record("registered")
+    catch message
+        throw message
+    end
+    assert(shared.history() == "a b registered between ")
+    assert(alias[0] == "game" and second[0] == "game")
+    free(first)
+    free(second)
+    shared.reset_history()
+    scene.flush()
+    scene.clear()
+    scene.flush()
+    assert(shared.history() == "dict-enter dict-enter dict-exit dict-exit ")
+    shared.reset_history()
+
+    stock := ["game"]
+    other := stock
+    await launch(path, data = [{ items := stock, alias := other, fail := false }][0])
+    other[0] = "caller"
+    scene.flush()
+    scene.clear()
+    scene.flush()
+    assert(stock[0] == "caller")
+    try
+        defer launch("scenes/absent.bl", data = [{ items := stock }][0])
+    catch message
+        assert(text.starts_with(message, "scene.add:"))
+        shared.record("missing")
+    end
+    try
+        await scene.add(path, data = [[{ items := stock }]][0][0], visible = fail_start())
+        assert(false)
+    catch message
+        assert(message == "later option")
+    end
+    assert(shared.history() == "dict-enter dict-exit missing " and other[0] == "caller")
+    shared.reset_history()
+    stock[0] = "game"
+    try
+        defer scene.add(path, data = [{ items := stock, alias := other, fail := false }][0])
+        throw "after registration"
+    catch message
+        assert(message == "after registration")
+    end
+    assert(other[0] == "game")
+    free(stock)
+    scene.flush()
+    scene.clear()
+    scene.flush()
+    assert(shared.history() == "dict-enter dict-exit ")
+end
+
+cleanup_token := dict { fail := false }
+(self : cleanup_token) fn exit()
+    if self.fail then throw "child exit" end
+end
+
+fn throwing_startup(path : string, missing : bool)
+    items := ["game"]
+    stock := [7]
+    try
+        defer scene.add(path, data = {
+            items := items, alias := items, fail := false,
+            a := [1, stock][0], b := [2, cleanup_token(fail = true)][0]
+        })
+    catch message
+        if missing then
+            assert(text.starts_with(message, "scene.add:"))
+        else
+            assert(message == "child exit")
+        end
+        shared.record("caught")
+    end
+    assert(shared.history() == "caught " and stock[0] == 7 and items[0] == "game")
+    free(stock)
+    free(items)
+    scene.flush()
+    scene.clear()
+    scene.flush()
+    if not missing then assert(shared.history() == "caught dict-enter dict-exit ") end
+    shared.reset_history()
+end
+
 shared.reset_history()
 invalid_startup(scene.add)
 temporary_startup()
+assert(allocations() == initial)
+shared.reset_history()
+await postponed_startup(scene.add)
+assert(allocations() == initial)
+shared.reset_history()
+throwing_startup("scenes/startup_dict.bl", false)
+throwing_startup("scenes/absent.bl", true)
 assert(allocations() == initial)
 print("scene startup data and cleanup verified")

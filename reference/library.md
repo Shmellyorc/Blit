@@ -2878,6 +2878,17 @@ and its aliases remain usable, even if the call fails. For example, after
 and free `inventory`. Ordinary collection literals assigned to a variable
 keep their usual ownership rules.
 
+This also applies when an index or field selects the startup value from a
+temporary collection. For example, `defer scene.add("shop.bl", data =
+[{ stock := inventory }][0])` evaluates the index at registration. The
+parent stays alive until the deferred call has copied the data. Changes to
+`inventory` before that call are visible in the copy. With `await scene.add`,
+the parent also survives suspension while evaluating a later argument.
+Failure or cancellation releases the temporary and preserves live caller
+bindings. Wait until the operation finishes before freeing the original.
+If two pending calls need the same child, give each its own copy. Borrowing
+a child from another pending container still fails the snapshot check.
+
 The copy is ready at the normal entry boundary, including for a scene
 queued inactive. Removing a queued scene releases its copy. Startup files
 named only in data strings follow the ordinary rules for publishing

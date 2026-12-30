@@ -1206,6 +1206,23 @@ static bool tween_setter(Compiler *c, Node *target, Type type, uint32_t dst)
     return closure.type == TYPE_FN && !c->diag->code;
 }
 
+// Register one cleanup before the call for each saved receiver. A throwing
+// child exit must not prevent the remaining owners from being restored.
+static void defer_input(Compiler *c, Span span, uint32_t owner, uint32_t callee, uint32_t site, uint8_t argument)
+{
+    uint32_t block = instruction(c, span, OP_DEFER_BLOCK, NO_INDEX, 0, 0);
+    uint32_t skip = instruction(c, span, OP_JUMP, NO_INDEX, 0, 0);
+    patch(c, block, next_ip(c));
+    uint32_t guard = instruction(c, span, OP_GUARD_INPUT, owner, callee, site);
+    if (guard != NO_INDEX) c->fn->instructions.data[guard].operation = argument;
+    instruction(c, span, OP_RELEASE_INPUT, owner, callee, c->fn->calls.data[site].arguments[argument].reg);
+    instruction(c, span, OP_DEFER_END, 0, 0, 0);
+    patch(c, skip, next_ip(c));
+    // A register write clears the construction guard. Until the cleanup
+    // runs, even an unwind must leave the graph intact for the snapshot.
+    instruction(c, span, OP_MOVE, owner, owner, 0);
+}
+
 static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode mode)
 {
     const Symbol *nominal = nominal_receiver(c, node->as.call.callee);
@@ -1421,13 +1438,14 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         uint32_t slot = reg(c, arg->value->span);
         uint32_t first = next_ip(c);
         bool save_value = parameter == native_snapshot_parameter(operation);
+        bool startup = operation == NATIVE_SCENE_ADD && save_value;
         if (target.callable == NO_INDEX) {
             // The guard checks the actual callee before protecting a literal.
             uint32_t data = native_snapshot_parameter(NATIVE_SCENE_ADD);
-            save_value = arg->name.length ?
-                text_equal(arg->name, natives[NATIVE_BINARY_ENCODE].parameters[0].name) ||
-                text_equal(arg->name, natives[NATIVE_SCENE_ADD].parameters[data].name) :
-                i < 2 || i == data;
+            startup = arg->name.length ? text_equal(arg->name, natives[NATIVE_SCENE_ADD].parameters[data].name) :
+                                         i == data;
+            save_value = startup || (arg->name.length ?
+                text_equal(arg->name, natives[NATIVE_BINARY_ENCODE].parameters[0].name) : i < 2);
         }
         Type scalar = operation == NATIVE_CONVERT && parameter == 1 ? conversion_builtin(c, arg->value) : TYPE_INFER;
         if (c->diag->code) return expression_type(TYPE_INFER);
@@ -1441,10 +1459,20 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             if (save_value) c->save = (SaveInput){arg->value, callee};
             InputGuard *previous = c->input;
             NodeKind kind = arg->value->kind;
-            bool indexed = mode == CALL_PLAIN && first_argument + i <= UINT8_MAX &&
+            bool indexed = (mode == CALL_PLAIN || startup) && first_argument + i <= UINT8_MAX &&
                 (kind == AST_INDEX || kind == AST_MEMBER || kind == AST_ARRAY || kind == AST_DICT) &&
                 (target.callable == NO_INDEX || operation == NATIVE_PRINT ||
                  (parameter < 32 && (native_indexed_inputs(operation) & (1u << parameter))));
+            if (indexed && mode != CALL_PLAIN && target.callable == NO_INDEX && inputs.callee == callee) {
+                // A function parameter can also refer to a different native reader.
+                // Leave a non-callable guard target unless this is scene.add.
+                inputs.callee = reg(c, arg->value->span);
+                instruction(c, node->span, OP_NATIVE, inputs.callee, NATIVE_SCENE_ADD, 0);
+                emit(c, node->span, OP_BINARY, inputs.callee, inputs.callee, callee, TOK_EQ);
+                uint32_t skip = instruction(c, node->span, OP_JUMP_FALSE, inputs.callee, NO_INDEX, 0);
+                instruction(c, node->span, OP_MOVE, inputs.callee, callee, 0);
+                patch(c, skip, next_ip(c));
+            }
             // Later arguments can need more scratch registers than the
             // original lookup, including nested calls in named arguments.
             bool tracking = indexed || inputs.guards != NO_INDEX;
@@ -1603,9 +1631,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     bool discarded = node == c->discarded_call || mode == CALL_DEFERRED;
     const NativeDiscard *discard = discarded ? native_discard_result(operation) : NULL;
-    if (mode == CALL_DEFERRED) {
-        instruction(c, node->span, OP_DEFER_CALL, callee, index, 0);
-    } else {
+    if (mode != CALL_DEFERRED) {
         uint32_t ip = instruction(c, node->span, mode == CALL_AWAITED ? OP_AWAIT_CALL : OP_CALL, dst, callee, index);
         if (ip != NO_INDEX && (discard || (discarded && target.callable == NO_INDEX))) {
             c->fn->instructions.data[ip].operation = CALL_DISCARD_RESULT;
@@ -1614,6 +1640,19 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     // Like loop receivers, place saved roots past the expression scratch
     // registers. Patch the call site only after nested calls have compiled.
     if (inputs.peak > c->next_reg) c->next_reg = inputs.peak;
+    if (mode == CALL_DEFERRED) {
+        // Defers run backwards. Register in construction order to keep
+        // the same release order as ordinary calls.
+        uint32_t head = NO_INDEX;
+        while (inputs.guards != NO_INDEX) {
+            uint32_t ip = inputs.guards;
+            Instruction *guard = &c->fn->instructions.data[ip];
+            inputs.guards = guard->c;
+            guard->c = head;
+            head = ip;
+        }
+        inputs.guards = head;
+    }
     while (inputs.guards != NO_INDEX) {
         uint32_t ip = inputs.guards;
         Instruction *guard = &c->fn->instructions.data[ip];
@@ -1622,9 +1661,16 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         if (guard->a == NO_INDEX) {
             uint32_t owner = reg(c, node->span);
             guard->a = c->fn->instructions.data[ip - 1].a = owner;
-            instruction(c, node->span, OP_RELEASE_INPUT, owner, callee, site.arguments[guard->operation].reg);
+            uint8_t argument = guard->operation;
+            if (mode == CALL_DEFERRED) {
+                defer_input(c, node->span, owner, inputs.callee, index, argument);
+                mark = c->next_reg;
+            } else {
+                instruction(c, node->span, OP_RELEASE_INPUT, owner, inputs.callee, site.arguments[argument].reg);
+            }
         }
     }
+    if (mode == CALL_DEFERRED) instruction(c, node->span, OP_DEFER_CALL, callee, index, 0);
     c->next_reg = mark;
     Expr expression = expression_type(result);
     expression.discard = discard;
