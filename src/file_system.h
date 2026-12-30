@@ -13,6 +13,7 @@ typedef enum { FILE_IDLE, FILE_READING, FILE_WRITING } FileDirection;
 typedef enum { FILE_ORIGIN_START, FILE_ORIGIN_CURRENT, FILE_ORIGIN_END, FILE_ORIGIN_COUNT } FileOrigin;
 typedef enum { FILE_REGULAR, FILE_DIRECTORY, FILE_OTHER, FILE_KIND_COUNT } FileKind;
 typedef struct ArchiveStream ArchiveStream;
+struct SDL_AtomicInt;
 
 typedef struct {
     FILE *stream;
@@ -53,6 +54,10 @@ int file_seek(FileStream *file, int64_t position, int origin);
 int file_tell(FileStream *file, int64_t *position);
 int file_flush(FileStream *file);
 int file_read(FileStream *file, size_t count, bool to_end, FileBytes *result);
+// A canceled read discards partial bytes. The caller still owns the stream
+// and must close it, as a disk read may already have advanced its position.
+int file_read_interruptible(FileStream *file, size_t count, bool to_end, struct SDL_AtomicInt *canceled,
+                            FileBytes *result);
 int file_read_into(FileStream *file, uint8_t *bytes, size_t count, size_t *read);
 int file_write(FileStream *file, const uint8_t *bytes, size_t count);
 int file_transfer(FileStream *input, FileStream *output);

@@ -4,6 +4,7 @@
 #include "preload.h"
 
 #include <SDL3/SDL_atomic.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -149,6 +150,30 @@ static bool read_asset(const char *path, FileBytes *bytes)
     int status = file_read(&stream, FILE_READ_LIMIT, true, bytes);
     int closed = file_close(&stream);
     CHECK(!status && !closed);
+    return true;
+}
+
+static bool interruptible_read(const char *path)
+{
+    FileStream stream;
+    CHECK(!file_open(path, FILE_MODE_READ, &stream));
+    FileBytes bytes = {0};
+    SDL_AtomicInt canceled = {0};
+    SDL_SetAtomicInt(&canceled, 1);
+    CHECK(file_read_interruptible(&stream, FILE_READ_LIMIT, true, &canceled, &bytes) == ECANCELED);
+    CHECK(!bytes.data && !bytes.count && !bytes.capacity);
+    int64_t position;
+    CHECK(!file_tell(&stream, &position) && position == 0);
+
+    SDL_SetAtomicInt(&canceled, 0);
+    CHECK(!file_read_interruptible(&stream, FILE_READ_LIMIT, true, &canceled, &bytes));
+    CHECK(!file_close(&stream));
+    FileBytes reference;
+    CHECK(read_asset(path, &reference));
+    CHECK(bytes.count > 65536 && bytes.count == reference.count);
+    CHECK(!memcmp(bytes.data, reference.data, bytes.count));
+    free(bytes.data);
+    free(reference.data);
     return true;
 }
 
@@ -373,5 +398,6 @@ int main(int argc, char **argv)
     return argc != 3 || !pressure_and_expiration() || !images() ||
            !image_preload(IMAGE_JPEG, false) || !image_preload(IMAGE_WEBP, false) ||
            !image_preload(IMAGE_WEBP, true) || !resampled_capacity() || !decoded_sounds(argv[1]) ||
-           !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) || !fonts(argv[2]);
+           !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) ||
+           !interruptible_read(argv[2]) || !fonts(argv[2]);
 }

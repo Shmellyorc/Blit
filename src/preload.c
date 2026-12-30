@@ -147,7 +147,7 @@ void preload_cancel(PreloadBatch *batch)
     release_batch(batch);
 }
 
-static int read_source(const PreloadSource *source, FileBytes *bytes)
+static int read_source(const PreloadSource *source, SDL_AtomicInt *canceled, FileBytes *bytes)
 {
     if (source->error) {
         return source->error;
@@ -158,7 +158,7 @@ static int read_source(const PreloadSource *source, FileBytes *bytes)
         return failure;
     }
     size_t limit = source->kind == PRELOAD_SOUND ? AUDIO_INPUT_LIMIT : IMAGE_FILE_LIMIT;
-    failure = file_read(&stream, limit, true, bytes);
+    failure = file_read_interruptible(&stream, limit, true, canceled, bytes);
     int closed = file_close(&stream);
     return failure ? failure : closed;
 }
@@ -276,7 +276,7 @@ static bool prepare_next(PreloadBatch *batch)
     PreloadItem *item = &batch->items[index];
     PreloadedAsset asset = {.kind = item->source.kind};
     FileBytes encoded = {0};
-    int io_error = read_source(&item->source, &encoded);
+    int io_error = read_source(&item->source, &batch->canceled, &encoded);
     vfs_release_source(&item->source.file);
     const char *error = NULL;
     if (!io_error && encoded.count) {

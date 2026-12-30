@@ -12,6 +12,7 @@
 #include "archive.h"
 #include "paths.h"
 
+#include <SDL3/SDL_atomic.h>
 #include <errno.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -241,8 +242,17 @@ int file_read_into(FileStream *file, uint8_t *bytes, size_t count, size_t *read)
 
 int file_read(FileStream *file, size_t count, bool to_end, FileBytes *result)
 {
+    return file_read_interruptible(file, count, to_end, NULL, result);
+}
+
+int file_read_interruptible(FileStream *file, size_t count, bool to_end, SDL_AtomicInt *canceled,
+                            FileBytes *result)
+{
+    if (canceled && SDL_GetAtomicInt(canceled)) {
+        return ECANCELED;
+    }
     if (file->archive) {
-        return archive_stream_read(file->archive, count, to_end, result);
+        return archive_stream_read(file->archive, count, to_end, canceled, result);
     }
     if (count > FILE_READ_LIMIT) {
         return EFBIG;
@@ -259,8 +269,15 @@ int file_read(FileStream *file, size_t count, bool to_end, FileBytes *result)
         errno = 0;
         size_t got = fread(bytes.data + bytes.count, 1, chunk, file->stream);
         bytes.count += got;
+        if (got < chunk && ferror(file->stream)) {
+            failure = io_error();
+            break;
+        }
+        if (canceled && SDL_GetAtomicInt(canceled)) {
+            failure = ECANCELED;
+            break;
+        }
         if (got < chunk) {
-            failure = ferror(file->stream) ? io_error() : 0;
             break;
         }
     }

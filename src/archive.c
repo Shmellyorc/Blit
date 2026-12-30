@@ -929,7 +929,9 @@ static const char *stream_chunk(ArchiveStream *stream, size_t index)
     return failure;
 }
 
-static const char *read_range(ArchiveStream *stream, uint8_t *buffer, size_t length)
+static const char read_canceled[] = "archive read canceled";
+
+static const char *read_range(ArchiveStream *stream, uint8_t *buffer, size_t length, SDL_AtomicInt *canceled)
 {
     uint64_t offset = stream->cursor;
     size_t written = 0;
@@ -947,6 +949,11 @@ static const char *read_range(ArchiveStream *stream, uint8_t *buffer, size_t len
         memcpy(buffer + written, stream->buffer.data + within, piece);
         written += piece;
         offset += piece;
+        // Finish each chunk as a unit. Cancellation during the last
+        // chunk must also discard the buffer without advancing the cursor.
+        if (canceled && SDL_GetAtomicInt(canceled)) {
+            return read_canceled;
+        }
     }
     stream->cursor = offset;
     return NULL;
@@ -957,7 +964,8 @@ static uint64_t stream_available(const ArchiveStream *stream)
     return stream->cursor < stream->entry->size ? stream->entry->size - stream->cursor : 0;
 }
 
-static const char *stream_range(ArchiveStream *stream, size_t count, bool to_end, FileBytes *result)
+static const char *stream_range(ArchiveStream *stream, size_t count, bool to_end, SDL_AtomicInt *canceled,
+                                FileBytes *result)
 {
     uint64_t available = stream_available(stream);
     if (count > FILE_READ_LIMIT || (to_end && available > count)) {
@@ -968,7 +976,7 @@ static const char *stream_range(ArchiveStream *stream, size_t count, bool to_end
     if (length && !buffer) {
         return "out of memory reading archive";
     }
-    const char *failure = read_range(stream, buffer, length);
+    const char *failure = read_range(stream, buffer, length, canceled);
     if (failure) {
         free(buffer);
         return failure;
@@ -990,7 +998,7 @@ const char *archive_read(Archive *archive, Text name, uint64_t offset, size_t co
         return "archive read offset is outside the entry";
     }
     ArchiveStream stream = {.archive = archive, .entry = entry, .cursor = offset, .cached = SIZE_MAX};
-    const char *failure = stream_range(&stream, count, to_end, result);
+    const char *failure = stream_range(&stream, count, to_end, NULL, result);
     free(stream.buffer.data);
     return failure;
 }
@@ -1014,13 +1022,15 @@ const char *archive_stream(Archive *archive, Text name, ArchiveStream **result)
     return NULL;
 }
 
-int archive_stream_read(ArchiveStream *stream, size_t count, bool to_end, FileBytes *result)
+int archive_stream_read(ArchiveStream *stream, size_t count, bool to_end, SDL_AtomicInt *canceled,
+                        FileBytes *result)
 {
     uint64_t available = stream_available(stream);
     if (count > FILE_READ_LIMIT || (to_end && available > count)) {
         return EFBIG;
     }
-    return stream_range(stream, count, to_end, result) ? EIO : 0;
+    const char *failure = stream_range(stream, count, to_end, canceled, result);
+    return failure == read_canceled ? ECANCELED : failure ? EIO : 0;
 }
 
 int archive_stream_read_into(ArchiveStream *stream, uint8_t *bytes, size_t count, size_t *read)
@@ -1028,7 +1038,7 @@ int archive_stream_read_into(ArchiveStream *stream, uint8_t *bytes, size_t count
     *read = 0;
     uint64_t available = stream_available(stream);
     size_t length = available < count ? (size_t)available : count;
-    if (read_range(stream, bytes, length)) {
+    if (read_range(stream, bytes, length, NULL)) {
         return EIO;
     }
     *read = length;

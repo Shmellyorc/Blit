@@ -31,7 +31,8 @@ Text archive_name(const Archive *archive, size_t index);
 bool archive_info(const Archive *archive, Text name, FileInfo *result);
 const char *archive_read(Archive *archive, Text name, uint64_t offset, size_t size, bool to_end, FileBytes *result);
 const char *archive_stream(Archive *archive, Text name, ArchiveStream **result);
-int archive_stream_read(ArchiveStream *stream, size_t count, bool to_end, FileBytes *result);
+int archive_stream_read(ArchiveStream *stream, size_t count, bool to_end, struct SDL_AtomicInt *canceled,
+                        FileBytes *result);
 int archive_stream_read_into(ArchiveStream *stream, uint8_t *bytes, size_t count, size_t *read);
 int archive_stream_seek(ArchiveStream *stream, int64_t offset, int origin);
 int archive_stream_tell(ArchiveStream *stream, int64_t *offset);
