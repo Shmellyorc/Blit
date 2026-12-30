@@ -856,7 +856,7 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
             state.coverage = coverage;
         }
         SBCodepointSequence sequence = {SBStringEncodingUTF32, state.points, state.length};
-        bool forward = !carets && !visible && options->direction != TEXT_DIRECTION_RTL &&
+        bool forward = !carets && options->direction != TEXT_DIRECTION_RTL &&
                        input.length == state.length && single_forward_run(input);
         SBAlgorithmRef algorithm = forward ? NULL : SBAlgorithmCreate(&sequence);
         state.buffer = hb_buffer_create();

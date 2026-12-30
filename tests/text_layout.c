@@ -316,9 +316,9 @@ done:
 static bool label_directions(Font *font)
 {
     bool ok = false;
-    TextLayout display = {0}, editor = {0};
+    TextLayout display = {0}, editor = {0}, reveal = {0};
     TextCaretMap carets = {0};
-    const char *labels[] = {"  +1,024.75% ", "[7] (0:42) -> ~", "office AV 123 / ffi",
+    const char *labels[] = {"~! [42] | Gate #7", "  +1,024.75% ", "[7] (0:42) -> ~", "office AV 123 / ffi",
                             "   ", "A\tB\r\n42", "code 42 אב (3)"};
     TextLayoutOptions options = {.size = 16, .spacing = 0.5, .line_spacing = 2,
                                  .align = TEXT_ALIGN_CENTER_RIGHT, .width = 45, .height = 120};
@@ -329,15 +329,25 @@ static bool label_directions(Font *font)
             for (int wrap = 0; wrap < 2; ++wrap) {
                 options.bounded = wrap != 0;
                 CHECK(!text_layout(font, input, &options, &display));
+                // A partial reveal still shapes the entire line. Compare
+                // against the editor path, which always resolves directions.
+                int64_t visible = 2;
+                CHECK(!text_reveal_layout(font, input, &options, &reveal, &visible));
+                CHECK(visible == 2);
                 CHECK(!text_edit_layout(font, input, &options, &editor, &carets));
-                CHECK(display.width == editor.width && display.height == editor.height &&
-                      display.offset_y == editor.offset_y && display.count == editor.count);
-                for (size_t j = 0; j < display.count; ++j) {
-                    TextGlyph a = display.glyphs[j], b = editor.glyphs[j];
-                    CHECK(a.face == b.face && a.index == b.index && a.cluster == b.cluster &&
-                          a.through == b.through && a.rtl == b.rtl && a.x == b.x && a.y == b.y &&
-                          a.advance == b.advance);
+                const TextLayout *views[] = {&display, &reveal};
+                for (size_t v = 0; v < sizeof views / sizeof *views; ++v) {
+                    const TextLayout *view = views[v];
+                    CHECK(view->width == editor.width && view->height == editor.height &&
+                          view->offset_y == editor.offset_y && view->count == editor.count);
+                    for (size_t j = 0; j < view->count; ++j) {
+                        TextGlyph a = view->glyphs[j], b = editor.glyphs[j];
+                        CHECK(a.face == b.face && a.index == b.index && a.cluster == b.cluster &&
+                              a.through == b.through && a.rtl == b.rtl && a.x == b.x && a.y == b.y &&
+                              a.advance == b.advance);
+                    }
                 }
+                text_layout_destroy(&reveal);
                 text_layout_destroy(&display);
                 text_layout_destroy(&editor);
                 text_caret_map_destroy(&carets);
@@ -346,6 +356,7 @@ static bool label_directions(Font *font)
     }
     ok = true;
 done:
+    text_layout_destroy(&reveal);
     text_layout_destroy(&display);
     text_layout_destroy(&editor);
     text_caret_map_destroy(&carets);
