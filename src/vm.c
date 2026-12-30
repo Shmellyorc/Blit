@@ -612,14 +612,19 @@ static void release_slot(Slot *slot)
     }
 }
 
+static bool numeric_kind(ValueKind kind)
+{
+    return kind >= VALUE_BYTE && kind <= VALUE_FLOAT;
+}
+
 static void write_value(Vm *vm, const Frame *frame, uint32_t index, Value value)
 {
     Slot *slot = get_register(vm, frame, index);
     // Numeric values store their payload inline and have no reference count.
-    if (!(value.kind >= VALUE_BYTE && value.kind <= VALUE_FLOAT)) {
+    if (!numeric_kind(value.kind)) {
         value_retain(value);
     }
-    if (slot->cell || !(slot->value.kind >= VALUE_BYTE && slot->value.kind <= VALUE_FLOAT)) {
+    if (slot->cell || !numeric_kind(slot->value.kind)) {
         release_slot(slot);
     }
     *slot = (Slot){.value = value};
@@ -668,15 +673,20 @@ static bool initialize_slot(Vm *vm, const Frame *frame, Span span, Slot *slot, T
         }
     }
     Value cast;
-    const char *failure = heap_coerce(&vm->heap, value, type, &cast);
-    if (failure) {
-        if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) {
-            return false;
+    // A number preserves the original representation, including exact 64-bit integers.
+    if (type == TYPE_NUMBER && numeric_kind(value.kind)) {
+        cast = value;
+    } else {
+        const char *failure = heap_coerce(&vm->heap, value, type, &cast);
+        if (failure) {
+            if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) {
+                return false;
+            }
+            Type actual = value_type(value);
+            heap_value_type(&vm->heap, value, &actual);
+            return vm_error(vm, frame, span, "BL5001", "expected %s, got %s: %s",
+                            types_name(&vm->heap.types, type), types_name(&vm->heap.types, actual), failure);
         }
-        Type actual = value_type(value);
-        heap_value_type(&vm->heap, value, &actual);
-        return vm_error(vm, frame, span, "BL5001", "expected %s, got %s: %s",
-                        types_name(&vm->heap.types, type), types_name(&vm->heap.types, actual), failure);
     }
     if (location && !check_heap(vm, frame, span,
                                 heap_bind(&vm->heap, *location, slot->value, cast, &cast))) {

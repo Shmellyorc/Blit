@@ -36,3 +36,25 @@ bits ^= 1
 assert(bits == 9)
 assert(1.0e-310 > 0)
 print(first, next, lowest, largest, decimal)
+
+fn assign_number(input : any, expected : number)
+    inferred := 0
+    inferred = input
+    typed : number = inferred
+    assert(inferred == expected and typed == expected)
+    invalid : any = "not a number"
+    try
+        typed = invalid
+        assert(false)
+    catch problem
+        assert(problem == "expected number, got string: incompatible value type")
+    end
+    assert(typed == expected)
+end
+
+assign_number(first, 255)
+assign_number(next, 65535)
+assign_number(lowest, -9223372036854775808)
+assign_number(largest, 9223372036854775807)
+assign_number(9007199254740993, 9007199254740993)
+assign_number(-0.25, -0.25)
