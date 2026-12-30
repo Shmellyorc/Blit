@@ -110,9 +110,15 @@ static bool light_intersections(void)
     OK(visibility_begin(&view, (Vec2){0}, 8));
     OK(visibility_rect(&view, (Rect){2, -16, 1, 32}));
     CHECK(view.sides[0].count == 1 && view.sides[0].data[0].left == 4 && view.sides[0].data[0].right == 4);
-    CHECK(view.sides[1].count == 2 && view.sides[1].data[0].left == 4 && view.sides[1].data[0].hi == -0.25);
+    CHECK(view.sides[1].count == 2 && view.sides[1].data[0].left == 4);
+    // The rounded ratio 3 / 3.5 gives the next lower double when the
+    // multiply and add in -1 + 0.875 * ratio are fused.
+    double split = view.sides[1].data[0].hi;
+    CHECK(split == -0.25 || split == nextafter(-0.25, -1.0));
+    CHECK(view.sides[1].data[1].lo == split);
     CHECK(view.sides[2].count == 1 && view.sides[2].data[0].left == 1);
     CHECK(view.sides[3].count == 2 && view.sides[3].data[1].right == 4 && view.sides[3].data[1].lo == 0.25);
+    CHECK(view.sides[3].data[0].hi == view.sides[3].data[1].lo);
 
     // A translation must not turn a representable gap into contact.
     for (int sign = -1; sign <= 1; sign += 2) {
