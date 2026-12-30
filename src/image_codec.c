@@ -118,7 +118,7 @@ static const char *bmp_info(FileBytes encoded, int *width, int *height)
             size_t profile = little_word(encoded.data + 126);
             size_t length = little_word(encoded.data + 130);
             size_t colors = info.blit_colors;
-            if (!colors && bits < 16) colors = 1u << bits;
+            if (!colors && bits < 16) colors = (size_t)1 << bits;
             if (profile < header || profile > size - 14 || colors > (profile - header) / 4 ||
                 !length || length > size - 14 - profile ||
                 (profile + 14 < offset + raster && profile + 14 + length > offset)) {
