@@ -77,6 +77,36 @@ end
 free(conflicting)
 free(overlap)
 
+// Parallel groups check each interval against the previous use of the same property.
+fn check_parallel_intervals()
+    board := array[int](128)
+    tracks : array[tween] = []
+    for i in 128 then
+        add(tracks, tween.property(board, i, 1, 0.125))
+    end
+    slot : byte = 97
+    add(tracks, tween.sequence([tween.wait(0.125), tween.property(board, slot, 2, 0.125)]))
+    add(tracks, tween.sequence([tween.wait(0.249999999), tween.property(board, 97, 3, 0.125)]))
+    try
+        tween.parallel(tracks)
+        assert(false)
+    catch message
+        assert(message == "tween.parallel: parallel tweens cannot overlap on the same property")
+    end
+    free(remove(tracks, 129))
+    add(tracks, tween.sequence([tween.wait(0.25), tween.property(board, 97, 3, 0.125)]))
+    group := tween.parallel(tracks, automatic = false)
+    free(tracks)
+    tween.play(group)
+    tween.update(group, 0.25)
+    assert(board[96] == 1 and board[97] == 2 and board[98] == 1)
+    tween.update(group, 0.125)
+    assert(board[97] == 3)
+    free(group)
+    free(board)
+end
+check_parallel_intervals()
+
 transient := { value := 0.0 }
 removed := tween.property(transient, "value", 1.0, 1, automatic = false)
 tween.finished(removed).connect(complete)

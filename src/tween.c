@@ -6,6 +6,7 @@
 #include <float.h>
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct {
     TweenSpec spec;
@@ -394,21 +395,51 @@ const char *tween_create(TweenSystem *system, const TweenSpec *spec, TweenOption
     return NULL;
 }
 
-static bool overlaps_property(const Tween *tween)
+static size_t property_slot(const TweenSpec *spec, size_t count)
 {
+    uint64_t id = spec->target.as.object.handle.index;
+    int64_t index;
+    // Equal numeric keys, including signed zero, must probe the same slot.
+    if (value_as_integer(spec->key, &index)) {
+        id = id * 33 + (uint64_t)index;
+    } else if (spec->key.kind == VALUE_FLOAT) {
+        uint64_t bits;
+        memcpy(&bits, &spec->key.as.decimal, sizeof bits);
+        id = id * 33 + bits;
+    } else if (spec->key.kind == VALUE_ENUM) {
+        id = id * 33 + (uint64_t)spec->key.as.enumeration.integer;
+    } else if (spec->key.kind == VALUE_STRING || spec->key.kind == VALUE_DYNAMIC_STRING) {
+        Text name = value_string_text(spec->key);
+        for (size_t i = 0; i < name.length; ++i) id = id * 33 + (unsigned char)name.data[i];
+    }
+    // Spread strided array indices across the table as well as consecutive ones.
+    id ^= id >> 32;
+    id *= UINT64_C(0x9e3779b97f4a7c15);
+    return (size_t)((id ^ (id >> 32)) % count);
+}
+
+static bool overlaps_property(Tween *tween)
+{
+    // The boundary buffer is unused until build_boundaries. Store one-based
+    // track indices here while checking properties, with at least half the slots free.
+    size_t count = 2 * tween->track_count;
+    uint64_t *slots = tween->boundaries;
+    memset(slots, 0, count * sizeof *slots);
     for (size_t i = 0; i < tween->track_count; ++i) {
         const TweenTrack *track = tween->tracks + i;
-        if (track->spec.kind != TWEEN_PROPERTY) {
-            continue;
-        }
-        uint64_t end = track->start + track->spec.duration;
-        for (size_t j = i + 1; j < tween->track_count && tween->tracks[j].start < end; ++j) {
-            const TweenTrack *other = tween->tracks + j;
-            if (other->spec.kind == TWEEN_PROPERTY && other->spec.duration && value_equal(track->spec.target, other->spec.target) &&
-                value_equal(track->spec.key, other->spec.key)) {
-                return true;
+        if (track->spec.kind != TWEEN_PROPERTY || !track->spec.duration) continue;
+        size_t slot = property_slot(&track->spec, count);
+        while (slots[slot]) {
+            const TweenTrack *previous = &tween->tracks[slots[slot] - 1];
+            if (value_equal(track->spec.target, previous->spec.target) &&
+                value_equal(track->spec.key, previous->spec.key)) {
+                // In start order, only the latest interval can still overlap.
+                if (track->start < previous->start + previous->spec.duration) return true;
+                break;
             }
+            if (++slot == count) slot = 0;
         }
+        slots[slot] = i + 1;
     }
     return false;
 }
