@@ -161,6 +161,26 @@ fn spatial_trip(origin : vec2, clip : sound)
     near_value(ordinary[1900], 0.125)
     near_value(ordinary[1901], 0.125)
     free(ordinary)
+    // These bounds remain distinct at mixer precision. A second
+    // orientation transform used to shrink the distance on both axes.
+    for axis in [vec2(0, 1), vec2(1, 0), vec2(-1, 0)] then
+        for far in [14.0, 10.000003814697266] then
+            for part in 5 then
+                distance := 10.0 + (far - 10.0) * part / 4
+                audio.spatial(beacon, origin + axis * distance, near = 10, far = far)
+                pcm := audio.render(1000)
+                fraction := 1.0 - part / 4
+                l := 0.25
+                r := 0.25
+                if axis.x > 0 then l = 0.1 r = 0.5 end
+                if axis.x < 0 then l = 0.5 r = 0.1 end
+                near_value(pcm[1900], l * fraction)
+                near_value(pcm[1901], r * fraction)
+                if part == 4 then assert(pcm[1900] == 0 and pcm[1901] == 0) end
+                free(pcm)
+            end
+        end
+    end
     audio.stop(beacon)
 end
 

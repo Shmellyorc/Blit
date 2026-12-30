@@ -1152,9 +1152,15 @@ of the built-in function.
 Pass world coordinates to both `audio.listener` and `audio.spatial`.
 Moving the listener updates positioned voices, including paused voices.
 Blit subtracts the listener position before converting to the mixer's
-precision. This keeps distant scenes in balance and can change rounding
-near attenuation boundaries compared with earlier versions. Fractions
-already lost in the supplied coordinates cannot be restored.
+precision. The mixer uses that relative vector directly. Earlier versions
+transformed it a second time, which could leave a voice audible at the
+far boundary. Correcting this can slightly change stereo levels between
+the boundaries. Fractions already lost in the supplied coordinates
+cannot be restored.
+
+The listener has a fixed orientation. Positive X is to the right.
+For a rotating viewpoint, rotate each source offset into listener space
+in the game and add it back to the listener position.
 
 If valid `near` and `far` distances round to the same mixer value, Blit
 keeps the closer endpoint there and moves the other to the adjacent
