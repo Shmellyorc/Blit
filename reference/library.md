@@ -2577,11 +2577,19 @@ a path string, the error identifies the argument and its zero-based array
 index, for example `sounds[1]`.
 
 When several entries request the same image or the same sound from the
-same source, Blit reads and decodes it once per batch. An image request
-and a sound request are always separate. Each index still gives you a
-separate handle. Editing one image leaves the other copies unchanged.
-The `backing_references` count can include handles awaiting collection.
-Submit a new batch to read an updated file.
+same source, Blit reads it once per batch. An image request and a sound
+request are always separate. Each index gives you an independent handle.
+
+A new batch reads the file again. When its bytes match an image still in
+use, Blit can share the decoded pixels and reuse an existing texture. A
+matching path, timestamp or size alone is insufficient. A missing or corrupt
+file still reports an error. Editing a loaded image leaves the file unchanged.
+
+Ready results can increase `resource.info(image).backing_references` before
+you call `resource.take_preloaded()`. Editing the original while a batch
+holds a reference can allocate a private copy sooner. The waiting results
+keep their original pixels even if you edit or free your handle. Freeing
+the batch releases its untaken results.
 
 Read `resource.info(batch)` during normal frames for the total, completed and
 failed request counts. Failed requests count toward completion.

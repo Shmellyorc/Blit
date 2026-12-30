@@ -16,6 +16,7 @@ typedef struct ImageBacking ImageBacking;
 
 typedef struct {
     ImageBacking *head;
+    struct SDL_Mutex *lock;
     AssetCache *idle;
 } ImageCache;
 
@@ -32,6 +33,9 @@ const char *image_create(int width, int height, uint32_t color, Image **result);
 const char *image_from_pixels(int width, int height, const uint8_t *pixels, size_t length, Image **result);
 const char *image_take_pixels(int width, int height, uint8_t *pixels, Image **result);
 const char *image_load(ImageCache *cache, FileBytes encoded, Image **result);
+void image_cache_end_preloads(ImageCache *cache);
+const char *image_preload_live(ImageCache *cache, const uint8_t hash[32], size_t available,
+                               size_t *bytes, Image **result);
 void image_publish_preloaded(ImageCache *cache, Image *image, const uint8_t hash[32]);
 const char *image_encode(const Image *image, ImageFormat format, int quality, bool lossless, FileBytes *result);
 const char *image_clone(const Image *image, Image **result);

@@ -175,6 +175,43 @@ index 2 and its path. Images come first in a mixed batch. To abandon a
 level change, free the unfinished batch before starting another one.
 Keep any handles you already took and free them when you finish using them.
 
+### Revisit a level
+
+Keep a shared background if you already know the next level uses it.
+When a level requests the file again, the loader reads its contents before
+reusing matching pixels. An updated file can load while the old level still
+uses its own image. Missing and corrupt files still report errors.
+
+```blit
+import image
+import resource
+import time
+
+paint := image.create(8, 8, #336699)
+image.save(paint, "harbor.png")
+free(paint)
+current := image.load("harbor.png")
+batch := resource.preload(["harbor.png"])
+for then
+    status := resource.info(batch)
+    ready := status.completed == 1
+    free(status)
+    if ready then break end
+    await time.frame()
+end
+image.set_pixel(current, 0, 0, #ff9922)
+next_level := resource.take_preloaded(batch, 0)
+free(batch)
+assert(image.get_pixel(next_level, 0, 0) == #336699)
+free(current)
+free(next_level)
+```
+
+A ready result can increase `resource.info(current).backing_references`
+before you take it. The edit above can allocate a private copy at that
+point. Each taken handle belongs to the game. Freeing a batch releases
+the results still in it.
+
 ## Resource inspection / Asset watches
 
 ### Watch a sprite

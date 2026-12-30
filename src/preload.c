@@ -26,6 +26,7 @@ struct PreloadBatch {
     SDL_AtomicInt references;
     SDL_AtomicInt canceled;
     PreloadProgress progress;
+    ImageCache *images;
     size_t label_bytes;
     size_t retained_bytes;
     PreloadItem items[];
@@ -157,7 +158,6 @@ static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes)
     } else {
         error = image_load(NULL, bytes, &asset->image);
         if (!error) {
-            crypto_blake2b(asset->hash, sizeof asset->hash, bytes.data, bytes.count);
             ImageView view = image_view(asset->image);
             asset->bytes = (size_t)view.width * (size_t)view.height * 4;
         }
@@ -165,8 +165,8 @@ static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes)
     return error;
 }
 
-// Make independent handles before publishing any of them. Only the game
-// thread can touch their shared backing once the batch lock is released.
+// Make independent handles before publishing any of them. A cache hit
+// already holds a live reference, so copies cannot reactivate an idle image.
 static void prepare_copies(PreloadBatch *batch, size_t index)
 {
     PreloadItem *first = &batch->items[index];
@@ -192,26 +192,11 @@ static void prepare_copies(PreloadBatch *batch, size_t index)
     }
 }
 
-static bool prepare_next(PreloadBatch *batch)
+// Caller holds the batch lock. Budget applies equally to reused and decoded images.
+static bool publish_result(PreloadBatch *batch, size_t index, PreloadedAsset asset, int io_error,
+                           const char *error)
 {
-    size_t index = batch->progress.completed;
     PreloadItem *item = &batch->items[index];
-    PreloadedAsset asset = {.kind = item->source.kind};
-    FileBytes encoded = {0};
-    int io_error = read_source(&item->source, &encoded);
-    vfs_release_source(&item->source.file);
-    if (SDL_GetAtomicInt(&batch->canceled)) {
-        free(encoded.data);
-        return false;
-    }
-    const char *error = io_error ? NULL : decode_asset(&asset, encoded);
-    free(encoded.data);
-    SDL_LockMutex(batch->lock);
-    if (SDL_GetAtomicInt(&batch->canceled)) {
-        SDL_UnlockMutex(batch->lock);
-        destroy_asset(asset);
-        return false;
-    }
     if (asset.bytes > PRELOAD_DECODED_LIMIT - batch->retained_bytes) {
         error = "preload batch exceeds its decoded data budget";
     }
@@ -235,8 +220,55 @@ static bool prepare_next(PreloadBatch *batch)
         ++index;
     } while (index < batch->progress.total && batch->items[index].first != index);
     batch->progress.completed = index;
+    return !io_error && !error;
+}
+
+static bool prepare_next(PreloadBatch *batch)
+{
+    size_t index = batch->progress.completed;
+    PreloadItem *item = &batch->items[index];
+    PreloadedAsset asset = {.kind = item->source.kind};
+    FileBytes encoded = {0};
+    int io_error = read_source(&item->source, &encoded);
+    vfs_release_source(&item->source.file);
+    if (SDL_GetAtomicInt(&batch->canceled)) {
+        free(encoded.data);
+        return false;
+    }
+    const char *error = NULL;
+    if (!io_error && asset.kind == PRELOAD_IMAGE && encoded.count && encoded.count <= IMAGE_FILE_LIMIT) {
+        crypto_blake2b(asset.hash, sizeof asset.hash, encoded.data, encoded.count);
+        if (batch->images) {
+            // A retained hit belongs to the game thread. Publish it before
+            // cancellation can drop the batch, without releasing it here.
+            SDL_LockMutex(batch->lock);
+            if (SDL_GetAtomicInt(&batch->canceled)) {
+                SDL_UnlockMutex(batch->lock);
+                free(encoded.data);
+                return false;
+            }
+            error = image_preload_live(batch->images, asset.hash, PRELOAD_DECODED_LIMIT - batch->retained_bytes,
+                                       &asset.bytes, &asset.image);
+            if (asset.bytes) {
+                publish_result(batch, index, asset, 0, error);
+                SDL_UnlockMutex(batch->lock);
+                free(encoded.data);
+                return true;
+            }
+            SDL_UnlockMutex(batch->lock);
+        }
+    }
+    error = io_error ? NULL : decode_asset(&asset, encoded);
+    free(encoded.data);
+    SDL_LockMutex(batch->lock);
+    if (SDL_GetAtomicInt(&batch->canceled)) {
+        SDL_UnlockMutex(batch->lock);
+        destroy_asset(asset);
+        return false;
+    }
+    bool published = publish_result(batch, index, asset, io_error, error);
     SDL_UnlockMutex(batch->lock);
-    if (io_error || error) {
+    if (!published) {
         destroy_asset(asset);
     }
     return true;
@@ -351,12 +383,25 @@ bool preload_busy(PreloadService *service)
 #endif
 }
 
+void preload_reuse_images(PreloadBatch *batch, ImageCache *images)
+{
+    batch->images = images;
+}
+
 const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synchronous)
 {
     if (synchronous || !batch->progress.total) {
         prepare_batch(batch);
         return NULL;
     }
+#ifndef __EMSCRIPTEN__
+    if (batch->images && !batch->images->lock) {
+        batch->images->lock = SDL_CreateMutex();
+        if (!batch->images->lock) {
+            batch->images = NULL; // Fall back to decoding without consulting live images.
+        }
+    }
+#endif
     PreloadService *service = *slot;
     if (!service) {
         service = calloc(1, sizeof *service);

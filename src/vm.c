@@ -2144,6 +2144,9 @@ static bool native_preload(Vm *vm, const Frame *frame, const Slot *args, Value *
     if (total && vm->watches.pending) {
         asset_watch_defer(&vm->watches);
     }
+    if (images) {
+        preload_reuse_images(batch, &vm->images);
+    }
     error = preload_start(&vm->preloads, batch, vm->options->virtual_time);
     if (error) {
         heap_free(&vm->heap, *result);
@@ -16145,6 +16148,7 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
     input_trace_close(&vm->input_trace);
     asset_watches_destroy(&vm->watches);
     preload_service_destroy(vm->preloads);
+    image_cache_end_preloads(&vm->images);
     asset_cache_close(&vm->asset_cache);
     steam_unload(&vm->steam);
     free(vm->steam_actions);

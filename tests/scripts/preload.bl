@@ -135,14 +135,60 @@ for attempt in 500 then
     if ready then break end
     await time.wait(0.002, unscaled = true)
 end
+// All three results share the live source before any take. Editing the
+// original must detach it even when no other game handle is still live.
+fn backing_count(value : image) -> int
+    snapshot := resource.info(value)
+    refs := snapshot.backing_references
+    free(snapshot)
+    return refs
+end
+assert(backing_count(original_image) == 4)
+image.set_pixel(original_image, 2, 1, #123456)
+assert(backing_count(original_image) == 1)
 last := resource.take_preloaded(replacement, 2)
+assert(backing_count(last) == 3 and image.get_pixel(last, 2, 1) == #336699)
 first := resource.take_preloaded(replacement, 0)
 image.set_pixel(first, 0, 0, #102030)
 assert(image.get_pixel(first, 0, 0) == #102030)
 free(first)
 free(replacement)
-assert(image.get_pixel(last, 0, 0) == #336699)
+assert(image.get_pixel(last, 0, 0) == #336699 and backing_count(last) == 1)
+
+// A slice may be the only owner. Reuse the full source, including pixels
+// beyond the slice, even through a different path with identical contents.
+part := image.slice(last, 1, 1, 1, 1)
 free(last)
+fs.copy("preload.png", "alias.png")
+group := resource.preload(["alias.png", "absent.png", "alias.png"])
+for attempt in 500 then
+    state := resource.info(group)
+    ready := state.completed == 3
+    free(state)
+    if ready then break end
+    await time.wait(0.002, unscaled = true)
+end
+assert(backing_count(part) == 3)
+free(part)
+whole := resource.take_preloaded(group, 2)
+assert(image.size(whole) == vec2(3, 2) and image.get_pixel(whole, 2, 1) == #336699)
+free(group)
+assert(backing_count(whole) == 1)
+image.fill(whole, #010203)
+unmodified := resource.preload(["alias.png"])
+for attempt in 500 then
+    state := resource.info(unmodified)
+    ready := state.completed == 1
+    free(state)
+    if ready then break end
+    await time.wait(0.002, unscaled = true)
+end
+restored := resource.take_preloaded(unmodified, 0)
+assert(image.get_pixel(restored, 0, 0) == #336699 and image.get_pixel(whole, 0, 0) == #010203)
+free(whole)
+free(restored)
+free(unmodified)
+fs.remove("alias.png")
 free(batch)
 assert(not resource.valid(batch))
 assert(image.get_pixel(loaded_image, 2, 1) == #ffffff and audio.length(loaded_sound) > 0)

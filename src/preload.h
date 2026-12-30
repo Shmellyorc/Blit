@@ -36,6 +36,8 @@ typedef struct {
 
 // Consumes pinned sources and optional diagnostic labels on success.
 const char *preload_create(PreloadSource *sources, size_t count, PreloadBatch **result);
+// Set before starting a game batch. Watches never opt into cache lookup.
+void preload_reuse_images(PreloadBatch *batch, ImageCache *images);
 const char *preload_start(PreloadService **service, PreloadBatch *batch, bool synchronous);
 bool preload_busy(PreloadService *service);
 void preload_service_destroy(PreloadService *service);

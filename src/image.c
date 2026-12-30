@@ -6,6 +6,7 @@
 
 #include <monocypher.h>
 #include <SDL3/SDL_endian.h>
+#include <SDL3/SDL_mutex.h>
 
 #if defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC))
 #include <emmintrin.h>
@@ -98,6 +99,30 @@ static const char *new_image(int width, int height, uint8_t *pixels, Image **res
     return NULL;
 }
 
+// Only the game thread changes membership, edits pixels or manages idle
+// and GPU state. The preload worker may retain an already live backing.
+static void lock_cache(ImageCache *cache)
+{
+    if (cache && cache->lock) {
+        SDL_LockMutex(cache->lock);
+    }
+}
+
+static void unlock_cache(ImageCache *cache)
+{
+    if (cache && cache->lock) {
+        SDL_UnlockMutex(cache->lock);
+    }
+}
+
+void image_cache_end_preloads(ImageCache *cache)
+{
+    if (cache->lock) {
+        SDL_DestroyMutex(cache->lock);
+        cache->lock = NULL;
+    }
+}
+
 static void remove_from_cache(ImageBacking *backing)
 {
     if (!backing->cache) {
@@ -125,25 +150,39 @@ static size_t backing_bytes(const ImageBacking *backing)
 static void destroy_backing(void *context)
 {
     ImageBacking *backing = context;
+    ImageCache *cache = backing->cache;
+    lock_cache(cache);
     remove_from_cache(backing);
+    unlock_cache(cache);
     atlas_forget(&backing->gpu);
     gpu_image_destroy(&backing->gpu);
     free(backing->pixels);
     free(backing);
 }
 
-static void retain_backing(ImageBacking *backing)
+static bool retain_backing(ImageBacking *backing)
 {
-    if (!backing->references++) {
+    ImageCache *cache = backing->cache;
+    lock_cache(cache);
+    size_t previous = backing->references;
+    if (previous < SIZE_MAX) {
+        ++backing->references;
+    }
+    unlock_cache(cache);
+    if (!previous) {
         asset_cache_reactivate(&backing->idle);
     }
+    return previous < SIZE_MAX;
 }
 
 static void release_backing(ImageBacking *backing)
 {
-    if (!--backing->references &&
-        !(backing->cache && asset_cache_keep(backing->cache->idle, &backing->idle,
-                                             backing_bytes(backing), backing, destroy_backing))) {
+    ImageCache *cache = backing->cache;
+    lock_cache(cache);
+    bool last = !--backing->references;
+    unlock_cache(cache);
+    if (last && !(cache && asset_cache_keep(cache->idle, &backing->idle,
+                                           backing_bytes(backing), backing, destroy_backing))) {
         destroy_backing(backing);
     }
 }
@@ -165,7 +204,11 @@ void image_swap_backing(Image *image, Image *replacement)
 
 size_t image_backing_references(const Image *image)
 {
-    return image->backing->references;
+    ImageCache *cache = image->backing->cache;
+    lock_cache(cache);
+    size_t references = image->backing->references;
+    unlock_cache(cache);
+    return references;
 }
 
 size_t image_backing_bytes(const Image *image)
@@ -175,15 +218,15 @@ size_t image_backing_bytes(const Image *image)
 
 const char *image_clone(const Image *image, Image **result)
 {
-    if (image->backing->references == SIZE_MAX) {
-        return "image backing reference limit exceeded";
-    }
     Image *clone = malloc(sizeof *clone);
     if (!clone) {
         return "out of memory allocating image handle";
     }
+    if (!retain_backing(image->backing)) {
+        free(clone);
+        return "image backing reference limit exceeded";
+    }
     *clone = *image;
-    retain_backing(clone->backing);
     *result = clone;
     return NULL;
 }
@@ -372,8 +415,14 @@ const char *image_clone_with_alpha(const Image *image, const Image *source, Imag
 static const char *prepare_edit(Image *image)
 {
     ImageBacking *backing = image->backing;
-    if (backing->references == 1 && image->width == backing->width && image->height == backing->height) {
+    ImageCache *cache = backing->cache;
+    lock_cache(cache);
+    bool in_place = backing->references == 1 && image->width == backing->width && image->height == backing->height;
+    if (in_place) {
         remove_from_cache(backing);
+    }
+    unlock_cache(cache);
+    if (in_place) {
         atlas_forget(&backing->gpu);
         backing->gpu.dirty = true;
         backing->gpu.dynamic = true;
@@ -441,7 +490,6 @@ const char *image_take_pixels(int width, int height, uint8_t *pixels, Image **re
 
 static ImageBacking *find_image(ImageCache *cache, const uint8_t hash[32])
 {
-    asset_cache_collect_now(cache->idle);
     for (ImageBacking *backing = cache->head; backing; backing = backing->next) {
         if (!memcmp(hash, backing->hash, sizeof backing->hash)) {
             return backing;
@@ -450,8 +498,36 @@ static ImageBacking *find_image(ImageCache *cache, const uint8_t hash[32])
     return NULL;
 }
 
+// Called under the batch lock. An idle backing could require eviction or
+// GPU cleanup, so only the game thread can reactivate it.
+const char *image_preload_live(ImageCache *cache, const uint8_t hash[32], size_t available,
+                               size_t *bytes, Image **result)
+{
+    *bytes = 0;
+    *result = NULL;
+    const char *error = NULL;
+    lock_cache(cache);
+    ImageBacking *backing = find_image(cache, hash);
+    if (backing && backing->references && backing->references < SIZE_MAX) {
+        *bytes = byte_count(backing->width, backing->height);
+        if (*bytes <= available) {
+            Image *image = malloc(sizeof *image);
+            if (image) {
+                ++backing->references;
+                *image = (Image){.backing = backing, .width = backing->width, .height = backing->height};
+                *result = image;
+            } else {
+                error = "out of memory allocating image handle";
+            }
+        }
+    }
+    unlock_cache(cache);
+    return error;
+}
+
 static void remember_image(ImageCache *cache, ImageBacking *backing, const uint8_t hash[32])
 {
+    lock_cache(cache);
     memcpy(backing->hash, hash, sizeof backing->hash);
     backing->cache = cache;
     backing->next = cache->head;
@@ -459,13 +535,17 @@ static void remember_image(ImageCache *cache, ImageBacking *backing, const uint8
         cache->head->previous = backing;
     }
     cache->head = backing;
+    unlock_cache(cache);
 }
 
 void image_publish_preloaded(ImageCache *cache, Image *image, const uint8_t hash[32])
 {
+    asset_cache_collect_now(cache->idle);
+    if (image->backing->cache == cache) {
+        return;
+    }
     ImageBacking *shared = find_image(cache, hash);
-    if (shared && shared->references < SIZE_MAX) {
-        retain_backing(shared);
+    if (shared && retain_backing(shared)) {
         release_backing(image->backing);
         image->backing = shared;
     } else {
@@ -481,6 +561,7 @@ const char *image_load(ImageCache *cache, FileBytes encoded, Image **result)
     uint8_t hash[32];
     if (cache) {
         crypto_blake2b(hash, sizeof hash, encoded.data, encoded.count);
+        asset_cache_collect_now(cache->idle);
         ImageBacking *backing = find_image(cache, hash);
         if (backing) {
             const Image shared = {.backing = backing, .width = backing->width, .height = backing->height};
