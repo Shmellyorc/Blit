@@ -733,6 +733,13 @@ the visibility calculation and fills part of the light. Very narrow gaps
 can disappear between samples. Blit reuses a target-sized coverage texture
 for soft shadows. Lights with soft shadows require separate drawing passes.
 
+Blit 0.4 tests wall contact and places disc samples relative to the lamp.
+Moving the camera, lamp and blockers together preserves narrow openings
+when the coordinates still represent the same geometry. At high zoom in
+large worlds, earlier versions could treat an open gap as contact or shift
+a soft edge. A gap already rounded away in the supplied positions cannot
+be recovered.
+
 For large levels, pass nearby blockers, including offscreen shapes
 between the lamp and the view. Merge adjacent solid tiles into longer
 walls where possible. Each visibility sample can use up to 10,922

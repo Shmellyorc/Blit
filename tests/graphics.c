@@ -113,6 +113,32 @@ static bool light_intersections(void)
     CHECK(view.sides[1].count == 2 && view.sides[1].data[0].left == 4 && view.sides[1].data[0].hi == -0.25);
     CHECK(view.sides[2].count == 1 && view.sides[2].data[0].left == 1);
     CHECK(view.sides[3].count == 2 && view.sides[3].data[1].right == 4 && view.sides[3].data[1].lo == 0.25);
+
+    // A translation must not turn a representable gap into contact.
+    for (int sign = -1; sign <= 1; sign += 2) {
+        double c = sign * 950000000.0, step = 0x1p-23, span = 1024 * step;
+        Vec2 diagonal[] = {{c - span, c + span}, {c + span, c - span}};
+        for (int i = 0; i <= 14; ++i) {
+            Vec2 lamp = {c - i * step, c};
+            OK(visibility_begin(&view, lamp, span));
+            OK(visibility_wall(&view, diagonal, 2));
+            CHECK(view.blocked == (i == 0));
+            OK(visibility_begin(&view, lamp, span));
+            OK(visibility_rect(&view, (Rect){c, c - span, 1, 2 * span}));
+            CHECK(view.blocked == (i == 0));
+        }
+        Rect wall = {c, c - 1, 0.1, 2};
+        double right = c + wall.width;
+        OK(visibility_begin(&view, (Vec2){right, c}, 8));
+        OK(visibility_rect(&view, wall));
+        CHECK(view.blocked);
+        OK(visibility_begin(&view, (Vec2){nextafter(right, INFINITY), c}, 8));
+        OK(visibility_rect(&view, wall));
+        CHECK(view.clipped && !view.blocked);
+    }
+    OK(visibility_begin(&view, (Vec2){nextafter(805306368.0, INFINITY), 0}, 8));
+    OK(visibility_rect(&view, (Rect){0, -1, 805306368.0, 2}));
+    CHECK(view.clipped && !view.blocked);
     passed = true;
 done:
     visibility_destroy(&view);

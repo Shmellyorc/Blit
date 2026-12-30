@@ -573,6 +573,41 @@ fn check_soft()
 end
 check_soft()
 
+fn aperture(aperture_field : canvas, origin : number, angle : number) -> image
+    scale := 524288
+    unit := 1.0 / scale
+    camera_view := camera.create(vec2(origin, origin), zoom = scale, rotation = angle)
+    draw.camera(camera_view)
+    draw.clear(#000000)
+    edge := [vec2(origin, origin), vec2(origin, origin + 80 * unit)]
+    spot := vec2(origin - 16 * unit, origin + 0.125 * unit)
+    blit.light(spot, 90 * unit, falloff = 0, blockers = [edge], shadow_radius = 2 * unit, shadow_samples = 64)
+    free(edge)
+    draw.camera(nil)
+    free(camera_view)
+    return canvas.to_image(aperture_field)
+end
+
+fn check_translated_shadows()
+    field := canvas.create(64, 64, canvas.resolution.FIXED)
+    draw.target(field)
+    for i in 2 then
+        angle := 27 * i
+        near := aperture(field, 0, angle)
+        far := aperture(field, 805306368, angle)
+        for y in 64 then
+            for x in 64 then
+                assert(image.get_pixel(near, x, y) == image.get_pixel(far, x, y))
+            end
+        end
+        free(near)
+        free(far)
+    end
+    draw.target(nil)
+    free(field)
+end
+check_translated_shadows()
+
 // Average three projections of a fence post. The blank area of each
 // sample must contribute too, or the first silhouette remains opaque.
 fn check_sun_mask()

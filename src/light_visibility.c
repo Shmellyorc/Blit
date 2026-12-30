@@ -56,13 +56,18 @@ void visibility_collect(LightVisibility *view, double shadow_radius)
 static const char *collect(LightVisibility *view, Rect box, const Vec2 *points, size_t count)
 {
     LightBlockers *b = &view->blockers;
-    if (box.x > view->center.x + b->reach || box.x + box.width < view->center.x - b->reach ||
-        box.y > view->center.y + b->reach || box.y + box.height < view->center.y - b->reach) return NULL;
+    // Keep the geometry relative to the lamp. The disk samples use the same origin.
+    box.x -= view->center.x;
+    box.y -= view->center.y;
+    if (box.x > b->reach || box.x + box.width < -b->reach ||
+        box.y > b->reach || box.y + box.height < -b->reach) return NULL;
     if (!reserve(&b->data, &b->capacity, b->count + 1, sizeof *b->data)) return no_space;
     if (count) {
         if (count > SIZE_MAX - b->used ||
             !reserve(&b->points, &b->allocated, b->used + count, sizeof *b->points)) return no_space;
-        memcpy(b->points + b->used, points, count * sizeof *points);
+        for (size_t i = 0; i < count; ++i) {
+            b->points[b->used + i] = (Vec2){points[i].x - view->center.x, points[i].y - view->center.y};
+        }
     }
     b->data[b->count++] = (LightBlocker){box, b->used, count};
     b->used += count;
@@ -171,13 +176,10 @@ static bool overlay(LightVisibility *view, LightSide *side, LightSpan edge)
 static bool segment(LightVisibility *view, Vec2 a, Vec2 b)
 {
     double det = a.x * b.y - a.y * b.x;
-    // Decimal coordinates can put an emitter a few rounding units off
-    // its own wall. Bound cancellation in the cross product, including
-    // the translation from world space, only between the two endpoints.
+    // Bound cancellation in the local cross product. Translating the scene
+    // must not widen the contact region between the endpoints.
     if (a.x * b.x + a.y * b.y <= 0) {
-        double scale = fabs(a.x * b.y) + fabs(a.y * b.x) +
-                       fabs(view->center.x) * (fabs(a.y) + fabs(b.y)) +
-                       fabs(view->center.y) * (fabs(a.x) + fabs(b.x));
+        double scale = fabs(a.x * b.y) + fabs(a.y * b.x);
         if (fabs(det) <= 4 * DBL_EPSILON * scale) {
             view->blocked = true;
             return true;
@@ -219,12 +221,15 @@ static bool segment(LightVisibility *view, Vec2 a, Vec2 b)
 static const char *cast_rect(LightVisibility *view, Rect box)
 {
     double x = box.x - view->center.x, y = box.y - view->center.y;
-    double u = box.x + box.width - view->center.x, v = box.y + box.height - view->center.y;
+    // Preserve contact at a supplied, rounded far corner even if the
+    // local subtraction would leave a tiny gap.
+    double u = box.x + box.width == view->center.x ? 0 : x + box.width;
+    double v = box.y + box.height == view->center.y ? 0 : y + box.height;
     double r = view->radius;
     if (view->blocked || x >= r || u <= -r || y >= r || v <= -r) return NULL;
-    double ex = 2 * DBL_EPSILON * (fabs(box.x) + box.width);
-    double ey = 2 * DBL_EPSILON * (fabs(box.y) + box.height);
-    if (x <= 0 && u >= -ex && y <= 0 && v >= -ey) {
+    // Limit decimal roundoff to the part of each extent within reach.
+    if (x <= 0 && y <= 0 && u >= -4 * DBL_EPSILON * fmin(box.width, r) &&
+        v >= -4 * DBL_EPSILON * fmin(box.height, r)) {
         view->blocked = true;
         return NULL;
     }
@@ -290,9 +295,9 @@ const char *visibility_wall(LightVisibility *view, const Vec2 *points, size_t co
     return cast_wall(view, points, count);
 }
 
-const char *visibility_sample(LightVisibility *view, Vec2 center, double radius)
+const char *visibility_sample(LightVisibility *view, Vec2 offset, double radius)
 {
-    const char *failure = reset_view(view, center, radius);
+    const char *failure = reset_view(view, offset, radius);
     const LightBlockers *b = &view->blockers;
     for (size_t i = 0; i < b->count && !failure && !view->blocked; ++i) {
         const LightBlocker *shape = &b->data[i];

@@ -1993,6 +1993,11 @@ static const char *shadow_coverage(Graphics *graphics, RenderSurface *surface, c
     LightVisibility *view = light->visibility;
     unsigned count = light->shadow_samples, full = 0, total = 0;
     double radius = light->radius + light->shadow_radius;
+    // Project offsets in lamp space so a small sample never rounds to a
+    // nearby world position before the camera transform.
+    CameraTransform camera = graphics->transform;
+    camera.focus.x -= light->center.x;
+    camera.focus.y -= light->center.y;
     for (unsigned i = 0; i < count; ++i) {
         // Round cumulative coverage to keep a fully visible lamp at exactly
         // 255 even when count does not divide 255. Blocked samples still count.
@@ -2001,8 +2006,8 @@ static const char *shadow_coverage(Graphics *graphics, RenderSurface *surface, c
         total = cumulative;
         double angle = 0.26179938779914944 + i * 2.39996322972865332;
         double r = light->shadow_radius * sqrt((i + 0.5) / count);
-        Vec2 center = {light->center.x + r * cos(angle), light->center.y + r * sin(angle)};
-        failure = visibility_sample(view, center, radius);
+        Vec2 offset = {r * cos(angle), r * sin(angle)};
+        failure = visibility_sample(view, offset, radius);
         if (failure) break;
         if (view->blocked) continue;
         if (!view->clipped) {
@@ -2023,9 +2028,14 @@ static const char *shadow_coverage(Graphics *graphics, RenderSurface *surface, c
             failure = "out of memory storing shadow geometry";
             break;
         }
-        Vec2 points[] = {center, {center.x + radius, center.y}, {center.x, center.y + radius}};
+        Vec2 points[] = {offset, {offset.x + radius, offset.y}, {offset.x, offset.y + radius}};
         for (size_t j = 0; j < 3; ++j) {
-            if (graphics->transform.zoom != 0) points[j] = camera_world_to_screen(&graphics->transform, points[j]);
+            if (camera.zoom != 0) {
+                points[j] = camera_world_to_screen(&camera, points[j]);
+            } else {
+                points[j].x += light->center.x;
+                points[j].y += light->center.y;
+            }
             points[j] = raster_point(graphics, surface, points[j]);
         }
         LightFan fan = {

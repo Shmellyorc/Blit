@@ -1551,6 +1551,11 @@ Keep offscreen blockers if they stand between the lamp and the camera's
 view. A hard light goes dark on contact. A soft light can still shine
 from the uncovered part of the lens.
 
+For a moving searchlight, keep the post and lamp positions at full
+precision. Blit calculates the gaps and lens samples relative to the lamp.
+Rounding world coordinates to whole units first can close a narrow gap
+before Blit draws it.
+
 Each light borrows the array for the call. You can move a post by changing
 its rectangle before the next draw. For a thin fence, use an entry with
 two distinct points, such as `[vec2(144, 80), vec2(144, 100)]`. For an
