@@ -65,6 +65,16 @@ static int segment_side(Vec2 a, Vec2 b, Vec2 p)
     return !count ? 0 : terms[count - 1] > 0 ? 1 : -1;
 }
 
+bool polygon_box_outside_line(Vec2 start, Vec2 finish, Vec2 low, Vec2 high)
+{
+    // The signed area is smallest and largest at opposite corners.
+    // Keep the box if the line touches either extreme.
+    bool right = finish.x > start.x, down = finish.y > start.y;
+    Vec2 least = {down ? high.x : low.x, right ? low.y : high.y};
+    Vec2 most = {down ? low.x : high.x, right ? high.y : low.y};
+    return segment_side(start, finish, least) > 0 || segment_side(start, finish, most) < 0;
+}
+
 bool polygon_intersects_segment(const Vec2 *points, size_t count, Vec2 start, Vec2 finish)
 {
     // Crossing or touching an edge blocks the segment. If there is no

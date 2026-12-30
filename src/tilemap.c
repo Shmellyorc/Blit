@@ -2266,10 +2266,14 @@ static bool sight_outside_cell(const TileSight *line, int x, int y)
         low.x = tilemap_to_world(map, (Vec2){x, y + 1}, false).x;
         high.x = tilemap_to_world(map, (Vec2){x + 1, y}, false).x;
     }
-    return (line->start.y < low.y + offset.y && line->finish.y < low.y + offset.y) ||
-           (line->start.y > high.y + offset.y && line->finish.y > high.y + offset.y) ||
-           (line->start.x < low.x + offset.x && line->finish.x < low.x + offset.x) ||
-           (line->start.x > high.x + offset.x && line->finish.x > high.x + offset.x);
+    low = (Vec2){low.x + offset.x, low.y + offset.y};
+    high = (Vec2){high.x + offset.x, high.y + offset.y};
+    Vec2 a = line->start, b = line->finish;
+    if ((a.y < low.y && b.y < low.y) || (a.y > high.y && b.y > high.y) ||
+        (a.x < low.x && b.x < low.x) || (a.x > high.x && b.x > high.x)) return true;
+    if (a.x == b.x || a.y == b.y) return false;
+    if (a.x >= low.x && a.x <= high.x && a.y >= low.y && a.y <= high.y) return false;
+    return polygon_box_outside_line(a, b, low, high);
 }
 
 static bool sight_vertex(void *context, int64_t x, int64_t y, double fraction)
