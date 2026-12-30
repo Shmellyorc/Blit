@@ -404,6 +404,40 @@ and `value` in `0..1`, and `alpha` in `0..255`. Pass those components to
 
 All three types copy on assignment. A member assignment on a mutable binding or collection entry updates the containing value. For example, `actor.bounds.position.x += 1` writes a new rectangle to `actor.bounds`.
 
+### Storing a value method
+
+Leave off the parentheses to save a method as a `fn`. Blit captures the
+receiver's value at that moment. The callback keeps working after the
+variable changes or goes out of scope. This works when the receiver's
+type is known to be `string`, `vec2`, `rect`, `color` or an enum value.
+
+```blit
+fn gate_check(number : int) -> fn
+    ticket := "Gate {number}"
+    return ticket.equals
+end
+
+admit := gate_check(7)
+assert(admit("gate 7", ignore_case = true))
+assert(not admit("Gate 8"))
+
+zone := rect(0, 0, 64, 32)
+inside_start := zone.contains
+zone.x = 100
+assert(inside_start(point = vec2(8, 8)))
+assert(not zone.contains(vec2(8, 8)))
+```
+
+Pass only the method's ordinary arguments. Defaults and named arguments
+work as in a direct call. A saved string method keeps its text alive until
+the last copy of the callback is released. No `free()` is needed for the
+callback. The usual result ownership still applies. For example, store
+the dictionary returned by a saved `to_hsv` and call `free()` on it when done.
+
+A parameter typed `fn` can call a saved method. APIs that specifically
+require a Blit function, such as collection predicates, still need a
+function wrapper. A named dictionary method still borrows its receiver.
+
 ### Arrays and ownership
 
 ```blit

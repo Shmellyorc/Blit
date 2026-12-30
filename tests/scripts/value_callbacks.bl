@@ -1,0 +1,85 @@
+import window
+
+route := enum { East West }
+
+fn ticket(id : int) -> fn
+    text := "Gate {id}"
+    matches := text.equals
+    text = "Closed"
+    return matches
+end
+
+fn accepts(check : fn, text : string) -> bool
+    return check(ignore_case = true, other = text)
+end
+
+fn check_later(check : fn)
+    defer assert_match(check)
+    check = ticket(8)
+    throw "leaving"
+end
+
+fn assert_match(check : fn)
+    assert(check("Gate 7"))
+end
+
+fn test()
+    first := ticket(7)
+    second := ticket(8)
+    assert(accepts(first, "GATE 7") and not first("GATE 7"))
+    assert(second("Gate 8") and not second("Gate 7"))
+    try
+        check_later(first)
+        assert(false)
+    catch message
+        assert(message == "leaving")
+    end
+
+    signal entered(code : string)
+    entered.connect(first)
+    first = second
+    entered.emit("Gate 7")
+    entered.disconnect(ticket(7))
+    free(entered)
+
+    v := vec2(3, 4)
+    length := v.length
+    scale := v.dot
+    towards := v.move_toward
+    rounded := v.round
+    v.x = 0
+    assert(length() == 5 and scale(other = vec2.ONE) == 7)
+    assert(towards(delta = 5, target = vec2.ZERO) == vec2.ZERO)
+    assert(rounded() == vec2(3, 4))
+
+    box := rect(1, 2, 4, 6)
+    center := box.center
+    hit := box.contains
+    box.position.x = 100
+    assert(center() == vec2(3, 5) and hit(point = vec2(2, 3)))
+
+    ink := #aabbcc77
+    paint := ink.with_alpha
+    negative := ink.invert
+    hsv := ink.to_hsv
+    ink = color.WHITE
+    assert(paint(alpha = 255) == #aabbcc and negative() == #55443377)
+    channels := hsv()
+    assert(channels.alpha == 119)
+    free(channels)
+    try
+        paint(256)
+        assert(false)
+    catch message
+        assert(message == "expected byte, got number: byte value must be in 0..255")
+    end
+
+    direction := route.East
+    label := direction.name
+    direction = route.West
+    sampler := window.filter.NEAREST.name
+    assert(label() == "East" and sampler() == "NEAREST")
+end
+
+test()
+print("value callbacks verified")

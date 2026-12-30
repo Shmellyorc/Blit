@@ -141,6 +141,61 @@ assert(api.update(1, 2) == 3)
     assert init["capabilities"]["positionEncoding"] == "utf-16", init
     assert "quickfix" in init["capabilities"]["codeActionProvider"]["codeActionKinds"]
     client.send("initialized")
+    # Stored value methods keep their public signature and their own definition.
+    callbacks_uri = (root / "callbacks.bl").as_uri()
+    callbacks = """import window
+route := enum { East West }
+verify := "ticket".equals
+alias := verify
+print(alias("TICKET", ignore_case = true))
+fn inspect()
+    project := vec2(1, 2).dot
+    print(project(vec2.ONE))
+    rounded := vec2(1, 2).round
+    print(rounded(2))
+    hit := rect.EMPTY.contains
+    print(hit(vec2.ONE))
+    paint := #112233.with_alpha
+    print(paint(11))
+    title := route.East.name
+    print(title())
+    filter_name := window.filter.NEAREST.name
+    print(filter_name())
+    saved := paint
+    saved = title
+    print(saved())
+end
+"""
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": callbacks_uri, "languageId": "blit", "version": 1, "text": callbacks}})
+    assert client.diagnostics(callbacks_uri, 1) == []
+    for line, method, variable, signature in [
+        (2, "equals", "verify", "(other : string, ignore_case : bool = optional) -> bool"),
+        (6, "dot", "project", "(other : vec2) -> number"),
+        (8, "round", "rounded", "(digits : number = optional) -> vec2"),
+        (10, "contains", "hit", "(point : vec2) -> bool"),
+        (12, "with_alpha", "paint", "(alpha : byte) -> color"),
+        (14, "name", "title", "() -> string"),
+        (16, "name", "filter_name", "() -> string"),
+    ]:
+        for token, word in [("." + method[0], method), (variable, variable)]:
+            tip = client.query("textDocument/hover", choose(callbacks_uri, callbacks, line, token, True))
+            assert tip["contents"]["value"] == f"fn {word}{signature}", tip
+        call = "alias" if line == 2 else variable
+        use = 4 if line == 2 else line + 1
+        hint = client.query("textDocument/signatureHelp", choose(callbacks_uri, callbacks, use, call + "(", True))
+        assert hint["signatures"][0]["label"] == f"fn {call}{signature}", hint
+        items = client.query("textDocument/completion", choose(callbacks_uri, callbacks, use, "print(" + call[:2], True))
+        item = next(i for i in items if i["label"] == call)
+        assert item["detail"] == f"fn {call}{signature}", item
+        start = callbacks.index("print(" + call + "(") + len("print(")
+        check_edit(callbacks, item, callbacks[:start], callbacks[start + len(call):], call)
+    hint = client.query("textDocument/signatureHelp", choose(callbacks_uri, callbacks, 4, "ignore_case = ", True))
+    assert hint["activeParameter"] == 1, hint
+    assert not client.query("textDocument/signatureHelp", choose(callbacks_uri, callbacks, 20, "saved(", True))
+    definition = client.query("textDocument/definition", choose(callbacks_uri, callbacks, 4, "alias"))
+    assert definition["range"]["start"] == position(callbacks, 3, "alias"), definition
+    client.send("textDocument/didClose", {"textDocument": document(callbacks_uri)})
     reverse_uri = (root / "reverse.bl").as_uri()
     reverse_loops = """scenes : dict[string, int] = { first := 1, last := 2 }
 for key, value in reverse scenes then

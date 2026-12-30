@@ -91,6 +91,7 @@ typedef struct {
     Type type;
     uint32_t slot;
     uint32_t callable;
+    size_t declaration_ref;
     bool global;
     bool constant;
     bool captured;
@@ -432,6 +433,7 @@ static Binding global_binding(const Compiler *c, Symbol *symbol)
     return (Binding){.name = symbol->name, .type = symbol->type, .slot = symbol->global,
         .callable = symbol->function, .global = true, .constant = symbol->constant,
         .source = &symbol->module->source, .declaration = symbol->span, .exported = symbol->exported,
+        .declaration_ref = local_to_program ? symbol->analysis_index + 1 : 0,
         .literal = local_to_program ? symbol->literal : (Text){0}};
 }
 
@@ -450,7 +452,8 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
         if (text_equal(local->name, name)) {
             *binding = (Binding){.name = name, .type = local->type, .slot = local->reg,
                 .callable = local->callable, .constant = local->constant, .source = &c->fn->module->source,
-                .declaration = local->declaration, .literal = local->literal};
+                .declaration = local->declaration, .declaration_ref = local->analysis_index + 1,
+                .literal = local->literal};
             return true;
         }
     }
@@ -468,6 +471,7 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
             *binding = (Binding){.name = name, .type = capture.type, .slot = (uint32_t)i,
                 .callable = local ? local->callable : NO_INDEX, .constant = capture.constant, .captured = true,
                 .source = &c->fn->module->source, .declaration = capture.declaration,
+                .declaration_ref = local ? local->analysis_index + 1 : 0,
                 .literal = local ? local->literal : (Text){0}};
             return true;
         }
@@ -485,7 +489,7 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
     *binding = (Binding){.name = name, .type = capture.type, .slot = index,
         .callable = outer.callable, .constant = capture.constant, .captured = true,
         .source = &c->fn->module->source, .declaration = capture.declaration,
-        .literal = outer.literal};
+        .declaration_ref = outer.declaration_ref, .literal = outer.literal};
     return true;
 }
 
@@ -572,11 +576,19 @@ static bool find_binding(Compiler *c, const Node *node, Binding *binding, bool w
     if (!c->program->analyze) {
         return true;
     }
+    // A signature hint must never turn a reassignable fn into a static call.
+    size_t method = 0;
+    if (binding->type == TYPE_FN && binding->declaration_ref) {
+        SemanticReference *decl = &c->program->references.data[binding->declaration_ref - 1];
+        if (writing) decl->bound_method = 0;
+        method = decl->bound_method;
+    }
     Span span = identifier_span(&c->fn->module->source, node);
     return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
         .span = span, .target = binding->source, .target_span = binding->declaration, .name = binding->name,
         .type = binding->type, .kind = binding->type == TYPE_FN ? SEMANTIC_FUNCTION : SEMANTIC_VALUE,
-        .callable = binding->callable, .native = !binding->source, .exported = binding->exported});
+        .callable = binding->callable, .native = !binding->source, .exported = binding->exported,
+        .bound_method = method});
 }
 
 static Expr emit_load(Compiler *c, Span span, uint32_t dst, Binding binding)
@@ -1763,6 +1775,12 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     return compile_access_value(c, node, dst, called, object, mark);
 }
 
+static bool value_method_receiver(Type base)
+{
+    return base == TYPE_STRING || base == TYPE_VEC2 || base == TYPE_RECT || base == TYPE_COLOR ||
+           base == TYPE_ENUM || native_enum(base);
+}
+
 static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bool called,
                                  Expr object, uint32_t mark)
 {
@@ -1771,7 +1789,12 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
     Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
     if (c->diag->code) return expression_type(TYPE_INFER);
     Type base = type_base(object.type);
-    NativeId method = member && called ? native_method(base, node->as.member.name) : NATIVE_COUNT;
+    // Reading a value method captures its receiver just like the callee of a direct call.
+    // Keep dynamic lookups, collection keys and borrowed resources on their existing paths.
+    NativeId method = NATIVE_COUNT;
+    if (member && (called || value_method_receiver(base))) {
+        method = native_method(base, node->as.member.name);
+    }
     const RecordShape *shape = member ? types_shape(&c->program->types, object.type) : NULL;
     if (shape) {
         Text name = node->as.member.name;
@@ -2327,6 +2350,7 @@ static bool compile_declaration(Compiler *c, const Node *node, bool module_scope
     uint32_t mark = c->next_reg;
     uint32_t dst = reg(c, node->span);
     Type type = resolve_type(c->program, c->fn->module, c->diag, node->as.declaration.type);
+    size_t first_reference = c->program->references.count;
     Expr value = compile_expected(c, node->as.declaration.initializer, dst, type);
     if (!require_type(c, node->as.declaration.initializer->span, type, value)) {
         return false;
@@ -2334,13 +2358,28 @@ static bool compile_declaration(Compiler *c, const Node *node, bool module_scope
     if (type == TYPE_INFER && value.type != TYPE_ANY && value.type != TYPE_ARRAY) {
         type = type_is_number(value.type) ? TYPE_NUMBER : value.type;
     }
+    size_t method = 0;
+    if (c->program->analyze && type == TYPE_FN && (initializer == AST_MEMBER || initializer == AST_NAME)) {
+        const SemanticReferences *refs = &c->program->references;
+        if (refs->count > first_reference) {
+            const SemanticReference *ref = &refs->data[refs->count - 1];
+            if (ref->kind == SEMANTIC_MEMBER && ref->type == TYPE_FN &&
+                value_method_receiver(type_base(ref->receiver_type))) {
+                method = refs->count;
+            } else {
+                method = ref->bound_method;
+            }
+        }
+    }
     Text literal = node->as.declaration.constant ? literal_string(value) : (Text){0};
     if (module_scope) {
         Symbol *symbol = module_symbol(c->fn->module, name);
         symbol->type = type;
         symbol->literal = literal;
         if (c->program->analyze) {
-            c->program->references.data[symbol->analysis_index].type = type;
+            SemanticReference *decl = &c->program->references.data[symbol->analysis_index];
+            decl->type = type;
+            decl->bound_method = method;
         }
         instruction(c, node->span, OP_INIT_GLOBAL, symbol->global, dst, 0);
         c->next_reg = mark;
@@ -2350,6 +2389,7 @@ static bool compile_declaration(Compiler *c, const Node *node, bool module_scope
             return false;
         }
         c->locals->literal = literal;
+        if (method) c->program->references.data[c->locals->analysis_index].bound_method = method;
         if (node->as.declaration.constant && node->as.declaration.initializer->kind == AST_FN) {
             local_callable(c, value.callable);
         }

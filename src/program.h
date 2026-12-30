@@ -115,6 +115,7 @@ typedef struct {
     SemanticKind kind;
     uint32_t callable;
     size_t visible_until;
+    size_t bound_method; // One-based semantic reference to the captured value method.
     bool native;
     bool declaration;
     bool exported;

@@ -126,6 +126,7 @@ static Signature member_signature(NativeMember member)
 static Signature resolved_signature(const Program *program, const SemanticReference *ref)
 {
     if (!ref) return (Signature){.result = TYPE_INFER};
+    if (ref->bound_method) ref = &program->references.data[ref->bound_method - 1];
     if (ref->callable != NO_INDEX) {
         return reference_signature(signature(program, ref->callable, ref->native), ref);
     }
@@ -555,6 +556,10 @@ static void complete_module(Completion *list, const Program *program, const Modu
             if (symbol->function != NO_INDEX) {
                 complete_callable(list, program, symbol->name, completion_kind(SEMANTIC_FUNCTION),
                                   signature(program, symbol->function, false));
+            } else if (symbol->type == TYPE_FN && symbol->analysis_index < program->references.count &&
+                       program->references.data[symbol->analysis_index].bound_method) {
+                const SemanticReference *decl = &program->references.data[symbol->analysis_index];
+                complete_callable(list, program, symbol->name, 3, resolved_signature(program, decl));
             } else {
                 SemanticKind kind = symbol->global == NO_INDEX ? SEMANTIC_TYPE : SEMANTIC_VALUE;
                 complete(list, symbol->name, completion_kind(kind), types_name(&program->types, symbol->type));
@@ -1194,7 +1199,11 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                     // An initializer can refer to an outer value with the same name.
                     if (selected && selected->target == ref->source && selected->kind == SEMANTIC_VALUE &&
                         selected->target_span.start < ref->span.start && text_equal(ref->name, selected->name)) continue;
-                    complete(&list, ref->name, completion_kind(ref->kind), types_name(&program->types, ref->type));
+                    if (ref->bound_method) {
+                        complete_callable(&list, program, ref->name, 3, resolved_signature(program, ref));
+                    } else {
+                        complete(&list, ref->name, completion_kind(ref->kind), types_name(&program->types, ref->type));
+                    }
                 }
             }
             complete_module(&list, program, module, false);

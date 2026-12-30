@@ -769,7 +769,7 @@ if(BUILD_TESTING)
             example execution numeric strings arrays dictionaries dictionary_literal_keys copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records
             receiver_methods receiver_missing receiver_private receiver_conflict receiver_bad_type
             receiver_legacy_private receiver_legacy_exported receiver_expected_fn errors defer closures
-            coroutines signals create static_leak host_clock math_library game_values stdlib_values geometry grid spatial
+            coroutines signals create static_leak host_clock math_library game_values value_callbacks stdlib_values geometry grid spatial
             random random_bounds random_iteration random_stale noise noise_bounds noise_fractal easing
             path path_invalid file_system fs_invalid_mode fs_invalid_text fs_stale_file fs_copy_file
             binary binary_bounds binary_unsigned binary_nonfinite binary_buffer
