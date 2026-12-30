@@ -177,6 +177,71 @@ static bool interruptible_read(const char *path)
     return true;
 }
 
+static bool bmp_rows(void)
+{
+    // Three 24-bit pixels per row, then three bytes of padding. Negative
+    // height puts the red pixel above the blue one in file order.
+    uint8_t data[78] = {
+        'B', 'M', 78, [10] = 54, [14] = 40, [18] = 3, [22] = 254, 255, 255, 255,
+        [26] = 1, [28] = 24, [34] = 24, [54] = 0, 0, 255, [66] = 255,
+    };
+    FileBytes file = {.data = data, .count = sizeof data};
+    Image *image = NULL;
+    SDL_AtomicInt canceled = {0};
+    SDL_SetAtomicInt(&canceled, 1);
+    const char *error = image_decode(file, &canceled, &image);
+    CHECK(error && !strcmp(error, "image decoding canceled") && !image);
+    SDL_SetAtomicInt(&canceled, 0);
+    CHECK(!image_decode(file, &canceled, &image));
+    ImageView view = image_view(image);
+    CHECK(view.width == 3 && view.height == 2);
+    CHECK(view.pixels[0] == 255 && view.pixels[2] == 0 && view.pixels[3] == 255);
+    CHECK(view.pixels[view.stride] == 0 && view.pixels[view.stride + 2] == 255);
+    image_destroy(image);
+    image = NULL;
+    for (size_t n = 0; n < sizeof data; ++n) {
+        file.count = n;
+        CHECK(image_decode(file, NULL, &image) && !image);
+    }
+    file.count = sizeof data;
+    const struct {
+        int offset;
+        uint32_t value;
+    } invalid[] = {
+        {2, 75}, {2, 79}, {34, 23}, {34, 25}, {10, 53}, {10, UINT32_MAX}, {14, 16}, {18, 0}, {18, UINT32_MAX}, {18, 16385},
+        {22, 0}, {22, 0x80000000u}, {22, INT32_MAX}, {22, 0xffffbfffu},
+        {26, 0}, {28, 2}, {30, 1}, {30, 3}, {30, UINT32_MAX},
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        uint8_t *field = data + invalid[i].offset;
+        uint8_t saved[4];
+        memcpy(saved, field, sizeof saved);
+        for (int j = 0; j < 4; ++j) field[j] = (uint8_t)(invalid[i].value >> (8 * j));
+        CHECK(image_decode(file, NULL, &image) && !image);
+        memcpy(field, saved, sizeof saved);
+    }
+
+    // A V5 profile may follow the raster or sit between the palette and
+    // pixels. Its bytes must never complete a short palette or pixel row.
+    uint8_t indexed[154] = {
+        'B', 'M', 154, [10] = 146, [14] = 124, [18] = 1, [22] = 1, [26] = 1, [28] = 1,
+        [70] = 'D', 'E', 'B', 'M', [126] = 136, [130] = 4,
+        [142] = 255, 255, 255, 0, [146] = 128,
+    };
+    file = (FileBytes){.data = indexed, .count = sizeof indexed};
+    CHECK(!image_decode(file, NULL, &image));
+    CHECK(image_view(image).pixels[0] == 255);
+    image_destroy(image);
+    image = NULL;
+    indexed[126] = 132; // first pixel row
+    CHECK(image_decode(file, NULL, &image) && !image);
+    indexed[126] = 128; // second palette entry
+    CHECK(image_decode(file, NULL, &image) && !image);
+    indexed[46] = 2;
+    CHECK(image_decode(file, NULL, &image) && !image);
+    return true;
+}
+
 static bool resampled_capacity(void)
 {
     // 24,576 mono frames at 96 kHz. The decoder can estimate 12,289
@@ -395,7 +460,7 @@ static bool fonts(const char *path)
 
 int main(int argc, char **argv)
 {
-    return argc != 3 || !pressure_and_expiration() || !images() ||
+    return argc != 3 || !pressure_and_expiration() || !images() || !bmp_rows() ||
            !image_preload(IMAGE_JPEG, false) || !image_preload(IMAGE_WEBP, false) ||
            !image_preload(IMAGE_WEBP, true) || !resampled_capacity() || !decoded_sounds(argv[1]) ||
            !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) ||

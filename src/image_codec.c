@@ -25,7 +25,7 @@ static bool blit_stbi_canceled(void);
 #include <webp/encode.h>
 #include <plutosvg.h>
 
-// stb_image has no caller context inside its PNG and JPEG loops. Only the thread
+// stb_image has no caller context inside its pixel loops. Only the thread
 // doing this decode may observe the batch flag, which the worker pins.
 static STBI_THREAD_LOCAL SDL_AtomicInt *stbi_canceled;
 
@@ -39,24 +39,109 @@ static bool webp_signature(FileBytes encoded)
     return encoded.count >= 12 && !memcmp(encoded.data, "RIFF", 4) && !memcmp(encoded.data + 8, "WEBP", 4);
 }
 
-#ifndef __EMSCRIPTEN__
-static uint32_t webp_word(const uint8_t *p)
+static uint32_t little_word(const uint8_t *p)
 {
     uint32_t value;
     memcpy(&value, p, sizeof value);
     return SDL_Swap32LE(value);
 }
 
+// Use the same header parser as the pixel decoder. Its byte reader pads EOF
+// with zeroes, so prove the entire padded raster fits before allocating it.
+static const char *bmp_info(FileBytes encoded, int *width, int *height)
+{
+    if (encoded.count < 18) return "truncated BMP header";
+    uint32_t header = little_word(encoded.data + 14);
+    if (header != 12 && header != 40 && header != 56 && header != 108 && header != 124) {
+        return "unsupported BMP header";
+    }
+    if (encoded.count < 14 + header) return "truncated BMP header";
+    uint32_t compression = header == 12 ? 0 : little_word(encoded.data + 30);
+    if (compression != 0 && compression != 3) {
+        return "unsupported BMP compression";
+    }
+
+    stbi__context input;
+    stbi__start_mem(&input, encoded.data, (int)encoded.count);
+    stbi__bmp_data info = {0};
+    if (!stbi__bmp_parse_header(&input, &info)) return "invalid BMP header";
+    if (!input.img_x || input.img_x > INT32_MAX || !input.img_y) return "invalid BMP dimensions";
+    if (input.img_y > INT32_MAX || !image_dimensions((int)input.img_x, (int)input.img_y)) {
+        return "decoded image exceeds its dimension or pixel limit";
+    }
+    int bits = info.bpp;
+    if ((bits != 1 && bits != 4 && bits != 8 && bits != 16 && bits != 24 && bits != 32) ||
+        (header == 12 && (bits == 16 || bits == 32))) {
+        return "unsupported BMP bit depth";
+    }
+
+    size_t start = (size_t)info.extra_read + header;
+    size_t offset = (size_t)info.offset;
+    if (offset < start || offset > encoded.count) return "invalid BMP pixel offset";
+    if (bits < 16) {
+        size_t available = (offset - start) / (header == 12 ? 3u : 4u);
+        if (!available || info.blit_colors > available || info.blit_colors > (1u << bits)) {
+            return "invalid BMP palette";
+        }
+    } else {
+        if (offset - start > 1024) return "unsupported BMP pixel offset";
+        if (bits != 24) {
+            uint32_t masks[] = {info.mr, info.mg, info.mb, info.ma};
+            uint32_t used = 0;
+            for (int i = 0; i < 4; ++i) {
+                uint32_t mask = masks[i];
+                if (!mask && i == 3) break;
+                uint32_t low = mask & (0u - mask);
+                if (!mask || (mask & used) || (mask & (mask + low)) || (bits == 16 && mask > 0xffff)) {
+                    return "invalid BMP channel masks";
+                }
+                if (stbi__bitcount(mask) > 8) return "unsupported BMP channel masks";
+                used |= mask;
+            }
+        }
+    }
+    // The dimension and depth limits bound this calculation on 32-bit targets.
+    size_t stride = (((size_t)input.img_x * (size_t)bits + 31) / 32) * 4;
+    if (input.img_y > (encoded.count - offset) / stride) return "truncated BMP pixel data";
+    size_t raster = stride * input.img_y;
+    size_t size = little_word(encoded.data + 2);
+    if (!size) size = encoded.count;
+    if (size < offset + raster || size > encoded.count) return "invalid BMP file size";
+    size_t declared = header == 12 ? 0 : little_word(encoded.data + 34);
+    if (declared && (declared < raster || declared > size - offset)) return "invalid BMP image size";
+
+    // V5 profiles use offsets from the DIB header, not the file start.
+    // A profile following a short raster must never supply missing pixels.
+    if (header == 124) {
+        uint32_t space = little_word(encoded.data + 70);
+        if (space == 0x4d424544 || space == 0x4c494e4b) { // PROFILE_EMBEDDED or PROFILE_LINKED
+            size_t profile = little_word(encoded.data + 126);
+            size_t length = little_word(encoded.data + 130);
+            size_t colors = info.blit_colors;
+            if (!colors && bits < 16) colors = 1u << bits;
+            if (profile < header || profile > size - 14 || colors > (profile - header) / 4 ||
+                !length || length > size - 14 - profile ||
+                (profile + 14 < offset + raster && profile + 14 + length > offset)) {
+                return "invalid BMP color profile range";
+            }
+        }
+    }
+    *width = (int)input.img_x;
+    *height = (int)input.img_y;
+    return NULL;
+}
+
+#ifndef __EMSCRIPTEN__
 // WebPIUpdate can finish the pixels before it sees a truncated RIFF.
 // Only split complete containers. Let the normal decoder handle other layouts.
 static size_t webp_step(FileBytes encoded, size_t *start, size_t *end)
 {
-    if (webp_word(encoded.data + 4) != encoded.count - 8) {
+    if (little_word(encoded.data + 4) != encoded.count - 8) {
         return 0;
     }
     for (size_t offset = 12; offset <= encoded.count - 8;) {
         const uint8_t *chunk = encoded.data + offset;
-        size_t size = webp_word(chunk + 4);
+        size_t size = little_word(chunk + 4);
         offset += 8;
         if (size > encoded.count - offset) {
             return 0;
@@ -71,7 +156,7 @@ static size_t webp_step(FileBytes encoded, size_t *start, size_t *end)
         if (!memcmp(chunk, "VP8 ", 4) && size >= 10) {
             // Split the compressed rows. The alpha channel and first VP8
             // partition can occupy almost the entire file on a flat sprite.
-            size_t header = 10 + ((webp_word(encoded.data + offset) & 0xffffffu) >> 5);
+            size_t header = 10 + ((little_word(encoded.data + offset) & 0xffffffu) >> 5);
             if (header >= size) {
                 return 0;
             }
@@ -189,7 +274,11 @@ const char *image_decode_rgba(FileBytes encoded, struct SDL_AtomicInt *canceled,
         return NULL;
     }
     int components;
-    if (!stbi_info_from_memory(encoded.data, (int)encoded.count, width, height, &components)) {
+    bool bmp = encoded.count >= 2 && encoded.data[0] == 'B' && encoded.data[1] == 'M';
+    if (bmp) {
+        const char *failure = bmp_info(encoded, width, height);
+        if (failure) return failure;
+    } else if (!stbi_info_from_memory(encoded.data, (int)encoded.count, width, height, &components)) {
         return svg_signature(encoded) ? decode_svg(encoded, width, height, rgba) :
                "invalid or unsupported PNG, JPEG, BMP, WebP, or SVG image";
     }
@@ -202,6 +291,11 @@ const char *image_decode_rgba(FileBytes encoded, struct SDL_AtomicInt *canceled,
     stbi_canceled = previous;
     if (!*rgba && canceled && SDL_GetAtomicInt(canceled)) {
         return "image decoding canceled";
+    }
+    if (!*rgba && bmp) {
+        const char *reason = stbi_failure_reason();
+        if (reason && !strcmp(reason, "bad palette")) return "invalid BMP palette index";
+        return "corrupt or unsupported BMP data";
     }
     return *rgba ? NULL : "corrupt or unsupported image data";
 }

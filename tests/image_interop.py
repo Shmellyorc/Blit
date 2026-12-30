@@ -1,11 +1,39 @@
 """Compare native CPU image I/O with Pillow codecs in both directions."""
 
+import json
 from pathlib import Path
+from struct import pack
 import subprocess
 import sys
 import tempfile
 
 from PIL import Image
+
+
+def bmp_pairs(root):
+    # The first and last rows differ. Include a gap after the monochrome palette
+    # and nonzero row padding so treating either as pixels is visible.
+    for bits in (1, 4, 8, 16, 24, 32):
+        palette = bytes.fromhex("00000000 ffffff00") if bits < 16 else b""
+        if bits in (4, 8):
+            palette += bytes.fromhex("0000ff00 00ff0000")
+        gap = b"gap!" if bits == 1 else b""
+        offset = 54 + len(palette) + len(gap)
+        light = {1: b"\xa0", 4: b"\x10\x10", 8: b"\1\0\1",
+                 16: b"\xff\x7f\0\0\xff\x7f", 24: b"\xff" * 3 + bytes(3) + b"\xff" * 3,
+                 32: b"\xff" * 4 + bytes(4) + b"\xff" * 4}[bits]
+        dark = bytes(len(light))
+        pad = b"\xcc" * (-len(light) % 4)
+        for height, rows in ((-2, (light, dark)), (2, (dark, light))):
+            pixels = b"".join(row + pad for row in rows)
+            header = pack("<2sIHHI", b"BM", offset + len(pixels), 0, 0, offset)
+            dib = pack("<IiiHHIIiiII", 40, 3, height, 1, bits, 0, len(pixels), 0, 0,
+                       4 if bits in (4, 8) else 0, 0)
+            path = root / f"rows{bits}-{height}.bmp"
+            path.write_bytes(header + dib + palette + gap + pixels)
+            with Image.open(path) as bmp:
+                assert bmp.convert("RGB").tobytes() == b"\xff" * 3 + bytes(3) + b"\xff" * 3 + bytes(9)
+            yield path.name
 
 
 def main(blit):
@@ -20,9 +48,49 @@ def main(blit):
         rgb = Image.new("RGB", (16, 16), uniform)
         rgb.save(root / "in.bmp")
         rgb.save(root / "in.jpg", quality=99)
+        pairs = list(bmp_pairs(root))
         entry = root / "interop.bl"
         entry.write_text(
             """import image
+import fs
+import resource
+import time
+
+fn check_rows(pic : image)
+    assert(image.size(pic) == vec2(3, 2))
+    for x in 3 then
+        expected := #ffffff
+        if x == 1 then expected = #000000 end
+        assert(image.get_pixel(pic, x, 0) == expected)
+        assert(image.get_pixel(pic, x, 1) == #000000)
+    end
+end
+
+paths := """ + json.dumps(pairs) + """
+batch := resource.preload(images = paths)
+for retry in 2000 then
+    info := resource.info(batch)
+    done := info.completed == count(paths)
+    free(info)
+    if done then break end
+    await time.wait(0.001)
+end
+for i in count(paths) then
+    loaded := image.load(paths[i])
+    check_rows(loaded)
+    free(loaded)
+    data := fs.read_bytes(paths[i])
+    decoded := image.decode(data)
+    free(data)
+    check_rows(decoded)
+    free(decoded)
+    ready := resource.take_preloaded(batch, i)
+    check_rows(ready)
+    free(ready)
+end
+free(batch)
+free(paths)
+
 lossless_formats := ["png", "webp"]
 for form in lossless_formats then
     pic := image.load("in.{form}")

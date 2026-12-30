@@ -894,6 +894,14 @@ pixels per image and 128 MiB per encoded input or output. A VFS archive mount is
 read-only. The caller owns every new image, palette and byte array. Collection
 deep copies of owned images create independently editable image handles.
 
+Blit 0.4 accepts Windows BMP files with a negative height (top-down rows)
+in the same uncompressed and bitfield formats as bottom-up files.
+`image.load`, `image.decode` and `resource.preload` all preserve the artwork's
+orientation. Pixel `(0, 0)` is at the upper left either way. Earlier versions
+could report a size-limit error for a valid top-down file. Incomplete BMP rows,
+including missing padding, now fail instead of producing partial artwork.
+BMP error messages can therefore differ from earlier versions.
+
 SVG artwork is rasterized once per decoded asset into ordinary RGBA pixels.
 The raster uses the document's intrinsic dimensions, rounded up to whole
 pixels, with `viewBox` dimensions available when the size is omitted.
