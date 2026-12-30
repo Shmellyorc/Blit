@@ -13562,12 +13562,12 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             }
             break;
         }
-        case OP_GUARD_INPUT: case OP_GUARD_CHILDREN: {
+        case OP_GUARD_INPUT: case OP_GUARD_SCENE_INPUT: case OP_GUARD_CHILDREN: {
             // An indirect callee can also be an unrelated script function.
             Value callee = read_value(vm, frame, ins.b);
             Slot *slot = get_register(vm, frame, ins.a);
             if (callee.kind != VALUE_NATIVE || slot->bound || slot->cell) break;
-            bool indexed = ins.op == OP_GUARD_INPUT;
+            bool indexed = ins.op != OP_GUARD_CHILDREN;
             if (indexed && !indexed_input(callee, frame->fn->calls.data[ins.c], ins.operation)) break;
             bool nested = indexed || native_snapshot_parameter((NativeId)callee.as.function) != NO_INDEX;
             bool array = !indexed && !ins.c && (callee.as.function == NATIVE_TWEEN_SEQUENCE ||

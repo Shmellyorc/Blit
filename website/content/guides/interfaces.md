@@ -268,6 +268,11 @@ list alive while later arguments finish. Keep `inventory` alive until the
 call finishes. The scene can then use its copy even after you free the
 original.
 
+Rebuild and distribute the player with the game when using this deferred
+or awaited temporary list pattern. Older players reject the newly compiled
+game with `BL4002`. Existing compiled games still load on a new player.
+Recompile them to pick up the cleanup.
+
 A stored method still acts on its original receiver. A closure also keeps its
 original captures. If a callback needs an object owned by the caller, keep
 that object alive until the last call. To change a copied dictionary, call

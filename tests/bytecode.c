@@ -99,6 +99,8 @@ int main(void)
 
     group[2] = (Instruction){.op = OP_GUARD_INPUT, .a = 1, .b = 0, .c = 0};
     validate(group, 4, 3, spans, "invalid opcode, operand or source span");
+    group[2].op = OP_GUARD_SCENE_INPUT;
+    validate(group, 4, 3, spans, "invalid opcode, operand or source span");
     group[2] = (Instruction){.op = OP_RELEASE_INPUT, .a = 1, .b = 0, .c = 2};
     validate(group, 4, 3, spans, "read of an uninitialized register");
     group[2].a = 3;

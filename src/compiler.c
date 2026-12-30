@@ -1659,6 +1659,9 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         inputs.guards = guard->c;
         guard->c = index;
         if (guard->a == NO_INDEX) {
+            // Only saved startup receivers need the extended lifetime. Mark
+            // the existing guard so older players reject the whole image.
+            if (mode != CALL_PLAIN) guard->op = OP_GUARD_SCENE_INPUT;
             uint32_t owner = reg(c, node->span);
             guard->a = c->fn->instructions.data[ip - 1].a = owner;
             uint8_t argument = guard->operation;

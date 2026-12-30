@@ -108,6 +108,38 @@ free(item)
         played = command(PLAYER, "--bytecode", alternate)
         assert played.stdout.splitlines() == [b"42"] and not played.stderr, played
 
+    # A saved receiver in deferred or awaited startup needs the new table.
+    # Plain indexed calls and calls without a temporary receiver stay portable.
+    startup = temporary / "startup.bl"
+    (temporary / "room.bl").write_text("fn enter(data : dict)\n    print(data.n)\n    free(data)\nend\n")
+    for prefix, value, table in (
+        ("", "[{ n := 7 }][0]", 58),
+        ("defer ", "{ n := 7 }", None),
+        ("await ", "named[0]", None),
+        ("defer ", "[{ n := 7 }][0]", 59),
+        ("await ", "[[{ n := 7 }]][0][0]", 59),
+    ):
+        startup.write_text(f"""import scene
+named := [{{ n := 7 }}]
+if true then
+    {prefix}scene.add("room.bl", data = {value})
+end
+scene.flush()
+scene.clear()
+free(named)
+""", encoding="utf-8")
+        command(EMITTER, startup, alternate, "room.bl")
+        compiled = bytearray(alternate.read_bytes())
+        count = struct.unpack_from("<I", compiled, 16)[0]
+        assert (count == table if table else count < 58), (prefix, count)
+        played = command(PLAYER, "--bytecode", alternate)
+        assert played.stdout.splitlines() == [b"7"] and not played.stderr, played
+        if table == 59:
+            struct.pack_into("<I", compiled, 16, 58)
+            alternate.write_bytes(check_crc(compiled))
+            rejected = command(PLAYER, "--diagnostics=json", "--bytecode", alternate, status=1)
+            assert json.loads(rejected.stderr)["code"] == "BL4002" and not rejected.stdout, rejected
+
     prior_count = 1010  # Earlier version 4 native table.
     # Historical tables before static geometry and subsequent drawing effects.
     for table_size, types in ((prior_count, 113), (1027, 113), (1101, 114), (1103, 114), (1104, 114),

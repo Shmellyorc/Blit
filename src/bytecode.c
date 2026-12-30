@@ -47,7 +47,7 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     switch ((Opcode)ins.op) {
     case OP_CONST: return ins.a < n && ins.b < limits.constants;
     case OP_MOVE: case OP_SET_LOCAL: return ins.a < n && ins.b < n;
-    case OP_GUARD_INPUT:
+    case OP_GUARD_INPUT: case OP_GUARD_SCENE_INPUT:
         return ins.a < n && ins.b < n && ins.c < fn->calls.count &&
                ins.operation < fn->calls.data[ins.c].count;
     case OP_RELEASE_INPUT: return ins.a < n && ins.b < n && ins.c < n;
@@ -187,7 +187,8 @@ static bool initialized_reads(const Function *fn, BytecodeLimits limits, Instruc
     case OP_NEW_ARRAY: case OP_RECORD_GET: case OP_SET_CAPTURE:
         return bit(bits, ins.b);
     case OP_RELEASE_INPUT: return bit(bits, ins.a) && bit(bits, ins.b) && bit(bits, ins.c);
-    case OP_SET_LOCAL: case OP_GUARD_CHILDREN: case OP_GUARD_INPUT: return bit(bits, ins.a) && bit(bits, ins.b);
+    case OP_SET_LOCAL: case OP_GUARD_CHILDREN: case OP_GUARD_INPUT:
+    case OP_GUARD_SCENE_INPUT: return bit(bits, ins.a) && bit(bits, ins.b);
     case OP_BINARY: case OP_BINARY_INT: case OP_INDEX: case OP_METHOD:
         return bit(bits, ins.b) && bit(bits, ins.c);
     case OP_SET_INDEX: return bit(bits, ins.a) && bit(bits, ins.b) && bit(bits, ins.c);

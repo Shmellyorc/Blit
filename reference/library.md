@@ -2889,6 +2889,14 @@ bindings. Wait until the operation finishes before freeing the original.
 If two pending calls need the same child, give each its own copy. Borrowing
 a child from another pending container still fails the snapshot check.
 
+Recompile older programs to get this cleanup. When a deferred or awaited
+`scene.add` needs to keep a temporary receiver alive across an index or field
+lookup, the compiler marks that guard in the bytecode. This includes calls
+through a function value that could be `scene.add`. Older players reject the
+whole marked program with `BL4002` before it runs. Rebuild the player and
+packed game together. Ordinary calls, named receivers and inline data without
+such a lookup keep their previous format. New players accept older programs.
+
 The copy is ready at the normal entry boundary, including for a scene
 queued inactive. Removing a queued scene releases its copy. Startup files
 named only in data strings follow the ordinary rules for publishing
