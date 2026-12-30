@@ -95,6 +95,29 @@ static bool read_asset(const char *path, FileBytes *bytes)
     return true;
 }
 
+static bool resampled_capacity(void)
+{
+    // 24,576 mono frames at 96 kHz. The decoder can estimate 12,289
+    // output frames, but the actual samples plus the final read fit 16,384.
+    static uint8_t wav[44 + 24576 * 2] =
+        "RIFF\x24\xc0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0"
+        "\0\x77\x01\0\0\xee\x02\0\x02\0\x10\0data\0\xc0\0\0";
+    FileBytes bytes = {.data = wav, .count = sizeof wav};
+    AssetCache cache = {.virtual_time = true};
+    SoundCache sounds = {.idle = &cache};
+    SDL_AtomicInt canceled = {0};
+    const uint8_t digest[32] = {0};
+    Sound *clip;
+    CHECK(!audio_decode_prehashed(bytes, digest, &canceled, &clip));
+    CHECK(audio_sound_decoded_bytes(clip) == 12288 * AUDIO_CHANNELS * sizeof(float));
+    audio_publish_preloaded(&sounds, clip);
+    audio_sound_destroy(clip);
+    CHECK(cache.count == 1 && cache.bytes < 2 * 12288 * AUDIO_CHANNELS * sizeof(float));
+    asset_cache_close(&cache);
+    CHECK(!sounds.head);
+    return true;
+}
+
 static bool decoded_sounds(const char *path)
 {
     AssetCache cache = {.virtual_time = true};
@@ -290,6 +313,7 @@ static bool fonts(const char *path)
 
 int main(int argc, char **argv)
 {
-    return argc != 3 || !pressure_and_expiration() || !images() || !decoded_sounds(argv[1]) ||
-           !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) || !fonts(argv[2]);
+    return argc != 3 || !pressure_and_expiration() || !images() || !resampled_capacity() ||
+           !decoded_sounds(argv[1]) || !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) ||
+           !fonts(argv[2]);
 }

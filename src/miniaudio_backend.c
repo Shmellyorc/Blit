@@ -25,6 +25,18 @@ static double blit_audio_rate(unsigned int rate, float pitch, float doppler)
     return floor(rate * units * doppler + 0.5);
 }
 
+ma_uint64 blit_audio_length_hint(ma_decoder *decoder)
+{
+    // Only query backends with a constant-time frame count. Asking an MP3
+    // decoder for its length can scan the entire file before the first read.
+    if (decoder->pBackendVTable != &g_ma_decoding_backend_vtable_flac &&
+        decoder->pBackendVTable != &g_ma_decoding_backend_vtable_wav) {
+        return 0;
+    }
+    ma_uint64 frames = 0;
+    return ma_decoder_get_length_in_pcm_frames(decoder, &frames) == MA_SUCCESS ? frames : 0;
+}
+
 ma_uint64 blit_audio_atomic_get(ma_atomic_uint64 *value)
 {
     return ma_atomic_uint64_get(value);

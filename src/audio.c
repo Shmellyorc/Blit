@@ -458,6 +458,19 @@ static const char *decode_pcm(FileBytes encoded, SoundBacking *data, SDL_AtomicI
             failure = "sound decoding canceled";
             break;
         }
+#ifndef __EMSCRIPTEN__
+        // A large realloc on the worker can stall the game thread in free().
+        // After the first full block, try a bounded reservation. Do not add
+        // a block for EOF: a one-frame resampling error can double capacity.
+        if (canceled && data->frames == AUDIO_READ_BLOCK) {
+            enum { RESERVE_LIMIT = 64 * 1024 * 1024 / (AUDIO_CHANNELS * sizeof(float)) };
+            ma_uint64 hint = blit_audio_length_hint(&decoder);
+            if (hint > AUDIO_READ_BLOCK && hint <= AUDIO_SOUND_FRAME_LIMIT) {
+                size_t frames = hint < RESERVE_LIMIT ? (size_t)hint : RESERVE_LIMIT;
+                (void)reserve(&data->pcm, &data->pcm_capacity, frames, AUDIO_CHANNELS * sizeof *data->pcm);
+            }
+        }
+#endif
         size_t remaining = AUDIO_SOUND_FRAME_LIMIT - (size_t)data->frames;
         if (!remaining) {
             float overflow[AUDIO_CHANNELS];
@@ -483,6 +496,14 @@ static const char *decode_pcm(FileBytes encoded, SoundBacking *data, SDL_AtomicI
     ma_decoder_uninit(&decoder);
     if (!failure && status != MA_SUCCESS && status != MA_AT_END) {
         failure = decoder_failure(status);
+    }
+    if (!failure && canceled && data->frames && data->pcm_capacity / 2 >= data->frames + AUDIO_READ_BLOCK) {
+        // Avoid retaining a speculative allocation for a shorter clip.
+        float *trimmed = realloc(data->pcm, (size_t)data->frames * AUDIO_CHANNELS * sizeof *data->pcm);
+        if (trimmed) {
+            data->pcm = trimmed;
+            data->pcm_capacity = (size_t)data->frames;
+        }
     }
     return failure ? failure : data->frames ? NULL : "audio stream contains no samples";
 }
