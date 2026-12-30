@@ -1382,8 +1382,25 @@ const char *audio_voice_spatial(Audio *audio, ObjectHandle handle, Vec2 position
         return "invalid spatial position or attenuation distances";
     }
     ma_sound_set_attenuation_model(&voice->sound, ma_attenuation_model_linear);
-    ma_sound_set_min_distance(&voice->sound, (float)minimum);
-    ma_sound_set_max_distance(&voice->sound, (float)maximum);
+    float near_distance = (float)minimum, far_distance = (float)maximum;
+    bool collapsed = near_distance == far_distance;
+    if (collapsed) {
+        // Equal bounds disable attenuation. Keep the closer endpoint
+        // and move the other one outward by one mixer step.
+        if (near_distance - minimum > maximum - far_distance) {
+            near_distance = nextafterf(far_distance, 0.0f);
+        } else {
+            far_distance = nextafterf(near_distance, INFINITY);
+        }
+    }
+    ma_sound_set_min_distance(&voice->sound, near_distance);
+    ma_sound_set_max_distance(&voice->sound, far_distance);
+    // The vector is already listener-relative. A second orientation
+    // transform can move it by more than the entire corrected interval.
+    ma_positioning positioning = collapsed ? ma_positioning_relative : ma_positioning_absolute;
+    if (ma_sound_get_positioning(&voice->sound) != positioning) {
+        ma_sound_set_positioning(&voice->sound, positioning);
+    }
     voice->position = position;
     place_voice(voice, audio->listener);
     if (!voice->spatial) {

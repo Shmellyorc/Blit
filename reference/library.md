@@ -1156,6 +1156,12 @@ precision. This keeps distant scenes in balance and can change rounding
 near attenuation boundaries compared with earlier versions. Fractions
 already lost in the supplied coordinates cannot be restored.
 
+If valid `near` and `far` distances round to the same mixer value, Blit
+keeps the closer endpoint there and moves the other to the adjacent
+representable distance. Ties keep `near`. For example, `near = 10` and
+`far = 10.0000001` become 10 and approximately 10.000000954. The rounded
+distance can jump from full volume to silence in one step.
+
 A sound is the clip you load. A voice is one playback of that clip.
 For example, playing the same bell twice gives you two voices you can
 pause or stop separately.
