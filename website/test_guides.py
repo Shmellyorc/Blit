@@ -15,7 +15,7 @@ from pathlib import Path
 from threading import Thread
 
 from lxml import html
-from ui import OUT, ROOT, VERSION
+from ui import DATA, OUT, ROOT, VERSION
 
 # Catch silent failures such as a connection timeout followed by a clean exit.
 EXPECTED = {
@@ -35,7 +35,8 @@ EXPECTED = {
     "tcp-and-udp#accept-a-connection": "Accepted",
     "tcp-and-udp#send-a-udp-datagram": "4",
     "http-and-websockets#exchange-a-message": "ready",
-    "build-an-expansion#start-a-scene-from-a-trusted-pack": "Bonus level",
+    "build-an-expansion#start-a-scene-from-a-trusted-pack": "Bonus level 2",
+    "tilemaps#place-an-unused-tiled-image": "true",
     "migration#binary-byte-order": "1\n256",
 }
 
@@ -72,6 +73,19 @@ def run(blit, source, root):
         page = html.parse(str(OUT / "docs" / VERSION / "interfaces/localization/index.html"))
         (catalog,) = page.xpath('//pre[@aria-label="json source"]/code')
         (root / "en.json").write_text(catalog.text_content())
+    if "maps/dock.tmj" in source:
+        maps = root / "maps"
+        maps.mkdir()
+        shutil.copy(DATA / "blue.png", maps)
+        dock = {
+            "type": "map", "orientation": "orthogonal", "width": 4, "height": 1,
+            "tilewidth": 4, "tileheight": 4,
+            "tilesets": [{"name": "Singles", "firstgid": 5, "tilewidth": 4, "tileheight": 4,
+                          "tiles": [{"id": i, "image": "blue.png"} for i in (2, 7)]}],
+            "layers": [{"type": "tilelayer", "name": "Dock", "width": 4, "height": 1,
+                        "data": [7, 0, 0, 0]}],
+        }
+        (maps / "dock.tmj").write_text(json.dumps(dock))
     if "maps/game.ldtk" in source:
         with zipfile.ZipFile(OUT / "source/actors.zip") as archive:
             archive.extractall(root)
@@ -171,7 +185,8 @@ def check(blit, match):
                 compile(source, key, "exec")
             if lang != "blit":
                 continue
-            if path.parent.name == "layered-scenes" and listing.xpath('.//button[@aria-label="Copy transition.bl"]'):
+            scene = {"layered-scenes": "transition.bl", "build-an-expansion": "level.bl"}.get(path.parent.name)
+            if scene and listing.xpath('.//button[@aria-label=$label]', label=f"Copy {scene}"):
                 continue  # The host example runs this file as a scene.
             total += 1
             with tempfile.TemporaryDirectory() as tmp:

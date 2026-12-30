@@ -69,6 +69,10 @@ fn draw()
     paint.circle(focus, 6, #41ffdc, filled = false, thickness = 0.125)
     paint.camera(nil)
 end
+
+fn exit()
+    free(lens)
+end
 ```
 
 Zoom and canvas density both affect circle detail. Magnification can

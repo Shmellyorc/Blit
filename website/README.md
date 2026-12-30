@@ -35,11 +35,11 @@ Keep a short, unique search description for each Docs chapter in `content/descri
 
 The Docs walkthroughs live under `content/guides/`. Use a Markdown heading `## Chapter` or `## Chapter / Subsection` matching the reference, then `### Task`, a short explanation and a fenced example. The build rejects unknown headings. Validation requires at least three blocks per teaching page and keeps code visible when long notes collapse.
 
-To run the rendered Docs listings, use a Linux machine with Xvfb, xdotool, the SDL X11 driver and Vulkan. The runner creates temporary projects, uses dummy audio, starts local servers on loopback ports 8000 and 8765, and checks the syntax of shell, JSON and Python listings. Install the WebSocket dependency in the test environment only. Use `--match types-and-numbers` to run one topic.
+To run the rendered Docs listings, use a Linux machine with Xvfb, xdotool, the SDL X11 driver and Vulkan. Use the private PulseAudio null sink below for playback examples. The runner creates temporary projects, starts local servers on loopback ports 8000 and 8765, and checks the syntax of shell, JSON and Python listings. Install the WebSocket dependency in the test environment only. Use `--match types-and-numbers` to run one topic.
 
 ```sh
 website/.venv/bin/python -m pip install websockets==15.0.1
-SDL_VIDEO_DRIVER=x11 xvfb-run -a website/.venv/bin/python website/test_guides.py build-release/blit
+SDL_VIDEO_DRIVER=x11 bash tools/ci/with_test_audio.sh xvfb-run -a website/.venv/bin/python website/test_guides.py build-release/blit
 ```
 
 The browser test starts its own temporary server. Set `CHROMIUM` to a local executable or install Playwright's Chromium. Set `AXE` to a local copy of axe-core’s `axe.min.js` to enable the accessibility pass. Set `CAPTURES` outside the public tree to retain screenshots.

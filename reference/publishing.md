@@ -508,10 +508,12 @@ The main game still requires a zero-argument entry callback. Mounting installs a
 Loading a scene also requires permission to run the pack's code.
 
 ```blit
+import scene
 import xpack
 expansion := xpack.mount("expansion.xpack", allow_scripts = true)
 // The level declares fn enter(difficulty : int).
 level := xpack.add_scene(expansion, "scenes/level.bl", data = 2)
+scene.flush()
 ```
 
 Use `allow_scripts = true` only for authors you trust. Pack code has the same

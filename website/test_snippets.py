@@ -42,8 +42,13 @@ def check(blit):
         (root / "enemy.bl").write_text("export health := 3\n")
         (root / "player.bl").write_bytes((DATA / "player.bl").read_bytes())
         (root / "ores.bl").write_text(file_example("language/imports-and-exports", "ores.bl"))
-        scene_source = file_example("interfaces/layered-scenes", "transition.bl")
-        (root / "transition.bl").write_text(scene_source)
+        # Scene callbacks can accept data only outside the game's main module.
+        scenes = {
+            file_example("interfaces/layered-scenes", "transition.bl"): "transition",
+            file_example("publishing/build-an-expansion", "level.bl"): "level",
+        }
+        for source, module in scenes.items():
+            (root / f"{module}.bl").write_text(source)
         count = 0
         for folder in ["docs", "stdlib", "tools"]:
             for path in (OUT / folder).rglob("*.html"):
@@ -54,7 +59,7 @@ def check(blit):
                     '//pre[@aria-label="blit source"]/code'
                 ):
                     source = block.text_content()
-                    script.write_text('import "./transition"\n' if source == scene_source else source)
+                    script.write_text(f'import "./{scenes[source]}"\n' if source in scenes else source)
                     run = subprocess.run([blit, "--check", script], capture_output=True, text=True)
                     assert not run.returncode and not run.stderr, (path, run.stderr)
                     count += 1

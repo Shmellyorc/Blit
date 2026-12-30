@@ -601,6 +601,7 @@ for tileset in info.tilesets then
         lantern := tilemap.from_gid(map, tileset.first_gid + 7)
         if lantern != nil then
             tilemap.set(map, 3, 0, lantern, flip_x = true)
+            print(tilemap.get(map, 3, 0) == lantern)
         end
     end
 end

@@ -189,8 +189,8 @@ free(pack)
 Return to the original bonus project. Add this file as `bonus/scenes/level.bl`. Run `blit build --xpack` inside `bonus` again. Copy the rebuilt pack to the host project as `expansion.xpack`.
 
 ```blit level.bl
-fn enter()
-    print("Bonus level")
+fn enter(difficulty : int)
+    print("Bonus level {difficulty}")
 end
 ```
 
@@ -203,7 +203,7 @@ In a new host project, save this as `blit.project` so the host ID matches the on
 }
 ```
 
-Save the following beside the pack as `main.bl`. Run `blit main.bl`. Flushing the scene queue should print `Bonus level`. Only enable scripts for packs you trust.
+Save the following beside the pack as `main.bl`. Run `blit main.bl`. The host passes `2` to the level. Flushing the scene queue should print `Bonus level 2`. Only enable scripts for packs you trust.
 
 ## Optional Steamworks bridge
 

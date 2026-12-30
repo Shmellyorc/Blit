@@ -3,6 +3,7 @@
 import os
 import tempfile
 from base64 import b64encode
+from contextlib import nullcontext
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -231,10 +232,12 @@ cases = [
     "/community/",
     "/docs/0.2.1/",
 ]
-out = Path(os.getenv("CAPTURES") or tempfile.mkdtemp())
-out.mkdir(exist_ok=True, parents=True)
+captures = os.getenv("CAPTURES")
+output = nullcontext(captures) if captures else tempfile.TemporaryDirectory(prefix="blit-site-")
 failures = []
-with sync_playwright() as pw:
+with output as directory, sync_playwright() as pw:
+    out = Path(directory)
+    out.mkdir(exist_ok=True, parents=True)
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     ctx = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
     page = ctx.new_page()

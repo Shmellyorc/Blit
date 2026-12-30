@@ -703,9 +703,9 @@ def guide():
             )
         if title == "Build an expansion":
             source = source.replace(
-                "```blit\nimport xpack",
+                "```blit\nimport scene\nimport xpack",
                 "### Start a scene from a trusted pack\n\n```blit main.bl\nimport scene\nimport xpack",
-            ).replace('level.bl")\n```', 'level.bl")\nscene.flush()\n```')
+            )
         if title == "Programs and bindings":
             source = source.replace(
                 "```blit\nhealth := 100",
