@@ -208,6 +208,35 @@ end
         assert hint and hint["activeParameter"] == parameter, (partial, hint)
         assert hint["signatures"][0]["label"].startswith("fn matches(other : string"), hint
     client.send("textDocument/didClose", {"textDocument": document(callbacks_uri)})
+    lists_uri = (root / "lists.bl").as_uri()
+    lists = """state := enum { START STOP }
+members := state.values()
+labels := state.names()
+item := members[0]
+read := item.name
+for label in labels then
+    same := label.equals
+end
+free(members)
+free(labels)
+"""
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": lists_uri, "languageId": "blit", "version": 1, "text": lists}})
+    assert client.diagnostics(lists_uri, 1) == []
+    for line, method, element in [(1, "values", "state"), (2, "names", "string")]:
+        signature = f"fn {method}() -> array[{element}]"
+        hover = client.query("textDocument/hover", choose(lists_uri, lists, line, method))
+        assert hover["contents"]["value"] == signature, hover
+        hints = client.query("textDocument/signatureHelp", choose(lists_uri, lists, line, method + "(", True))
+        assert hints["signatures"][0]["label"] == signature, hints
+        choices = client.query("textDocument/completion", choose(lists_uri, lists, line, "state.", True))
+        assert next(item["detail"] for item in choices if item["label"] == method) == signature, choices
+    for line, word, expected in [(3, "item", "item : state"), (4, "read", "fn read() -> string"),
+                                 (5, "label", "label : string")]:
+        hover = client.query("textDocument/hover", choose(lists_uri, lists, line, word))
+        assert hover["contents"]["value"] == expected, hover
+    client.send("textDocument/didClose", {"textDocument": document(lists_uri)})
+
     reverse_uri = (root / "reverse.bl").as_uri()
     reverse_loops = """scenes : dict[string, int] = { first := 1, last := 2 }
 for key, value in reverse scenes then

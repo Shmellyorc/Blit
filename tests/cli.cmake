@@ -1446,6 +1446,12 @@ fail()]=])
 two := enum { ITEM }
 value : one = two.ITEM]=])
         set(error_fragment "expected one, got two")
+    elseif(CASE STREQUAL "enum_list_type")
+        set(src [=[one := enum { ITEM }
+two := enum { ITEM }
+items := two.values()
+item : one = items[0]]=])
+        set(error_fragment "error[BL2001]: expected one, got two")
     elseif(CASE STREQUAL "enum_member")
         set(src "one := enum { ITEM } print(one.MISSING)")
         set(error_fragment "unknown enum member 'MISSING'")

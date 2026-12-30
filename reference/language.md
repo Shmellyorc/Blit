@@ -739,8 +739,10 @@ representation.
 
 `member.name()` returns the same unqualified member name used for display.
 An enum type exposes `names()` and `values()` as owned arrays in declaration
-order. Duplicate numeric values remain represented in both arrays. `values()`
-contains typed enum members. Use `enum_type.contains(value)` to check a member
+order. Duplicate numeric values remain represented in both arrays.
+Blit infers `array[string]` for `names()` and an array of the specific enum
+for `values()`, even for empty enums. Enums with identical names and numbers
+remain distinct types. Use `enum_type.contains(value)` to check a member
 name, exact numeric value, or member of that enum. Standard library enum types
 provide the same methods.
 
@@ -750,10 +752,24 @@ Each list belongs to the caller. Keep it while you need it and free it afterward
 route := enum { Coast Hills Summit }
 labels := route.names()
 choices := route.values()
-assert(labels[1] == "Hills" and choices[1] == route.Hills)
+matches := labels[1].equals
+read_name := choices[1].name
 free(choices)
 free(labels)
+assert(matches(read_name()))
 ```
+
+In Blit 0.4, indexing or iterating over either inferred list keeps its
+element type. After `free(choices)`, assigning `choices = []` creates
+another `array[route]`. Earlier versions could reject the empty list at
+runtime. Free the new list after use.
+
+This also changes when Blit reports a type mismatch. For example, assigning
+a number to `labels[0]` now gives BL2001 at compile time, before a
+surrounding `try` can run. For code that intentionally handles the error at
+runtime, declare `labels : array = route.names()`. Indexing this generic
+array gives a statically unknown item. The underlying list still checks
+writes against its string element type.
 
 When a statement discards the result of an enum type’s `names()` or
 `values()`, Blit still runs the call and releases the fresh array. This

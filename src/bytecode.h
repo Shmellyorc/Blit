@@ -636,6 +636,12 @@ Text native_enum_member_name(const NativeEnum *enumeration, int64_t value);
 bool native_enum_member_value(const NativeEnum *enumeration, Text name, int64_t *value);
 const char *native_convert_enum(const Types *types, Type type, Value input, Value *result);
 NativeId native_enum_type_method(Text name);
+static inline Type native_enum_list_element(NativeId method, Type type)
+{
+    if (method == NATIVE_ENUM_NAMES) return TYPE_STRING;
+    if (method == NATIVE_ENUM_VALUES) return type;
+    return TYPE_INFER;
+}
 const NativeLibrary *native_enum_library(const NativeEnum *enumeration);
 Type native_constant(const NativeLibrary *library, Text group, Text name, Value *result);
 

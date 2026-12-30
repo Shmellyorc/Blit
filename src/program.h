@@ -112,6 +112,7 @@ typedef struct {
     Type receiver_type;
     Type factory_owner;
     Type enum_conversion;
+    Type enum_list_element;
     SemanticKind kind;
     uint32_t callable;
     size_t visible_until;

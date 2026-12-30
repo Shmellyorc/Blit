@@ -82,6 +82,7 @@ typedef struct {
     Type result;
     const Native *native;
     Type enum_conversion;
+    Type enum_list_element;
     const Parameter *syntax;
     const Source *source;
 } Signature;
@@ -107,6 +108,7 @@ static Signature reference_signature(Signature sig, const SemanticReference *ref
 {
     if (!ref) return sig;
     sig.enum_conversion = ref->enum_conversion;
+    sig.enum_list_element = ref->enum_list_element;
     if (ref->awaited_play && sig.native == &natives[NATIVE_TWEEN_PLAY]) sig.result = TYPE_TWEEN_STATE;
     if (ref->receiver_method && sig.count) {
         ++sig.parameters;
@@ -199,7 +201,13 @@ static void signature_label(WireOutput *label, const Program *program, Text name
         }
     }
     wire_raw(label, ") -> ");
-    wire_raw(label, types_name(&program->types, sig.enum_conversion ? sig.enum_conversion : sig.result));
+    if (sig.enum_list_element != TYPE_INFER) {
+        wire_raw(label, "array[");
+        wire_raw(label, types_name(&program->types, sig.enum_list_element));
+        wire_raw(label, "]");
+    } else {
+        wire_raw(label, types_name(&program->types, sig.enum_conversion ? sig.enum_conversion : sig.result));
+    }
 }
 
 static void reference_callable(WireOutput *markdown, const Program *program, Text name, Signature sig)
@@ -625,10 +633,12 @@ static void complete_typed_members(Completion *list, const Program *program, con
     }
 }
 
-static void complete_enum_type_methods(Completion *list, const Program *program)
+static void complete_enum_type_methods(Completion *list, const Program *program, Type type)
 {
     for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id) {
-        complete_callable(list, program, natives[id].name, 2, signature(program, id, true));
+        Signature sig = signature(program, id, true);
+        sig.enum_list_element = native_enum_list_element(id, type);
+        complete_callable(list, program, natives[id].name, 2, sig);
     }
 }
 
@@ -827,7 +837,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
                     complete(list, entry->names[field], 20, types_name(&program->types, entry->type));
                 }
                 if (!followed_by_declaration(list->source, list->prefix.end)) {
-                    complete_enum_type_methods(list, program);
+                    complete_enum_type_methods(list, program, entry->type);
                 }
                 return;
             }
@@ -845,7 +855,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
             complete(list, members[i].name, 20, types_name(&program->types, symbol->type));
         }
         if (!followed_by_declaration(list->source, list->prefix.end)) {
-            complete_enum_type_methods(list, program);
+            complete_enum_type_methods(list, program, symbol->type);
         }
         return;
     }

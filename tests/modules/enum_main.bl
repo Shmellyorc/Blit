@@ -16,7 +16,19 @@ names := states.phase.names()
 members := states.phase.values()
 assert(type(names) == "array[string]" and count(names) == 4 and names[3] == "RUNNING_ALIAS")
 assert(type(members) == "array[phase]" and members[1] == members[3] and members[2] == states.phase.PAUSED)
+matches := names[3].equals
+read_name := members[3].name
+alias := read_name
+for i, item in reverse members then
+    read := item.name
+    assert(read() == members[i].name())
+end
 free(names)
+free(members)
+assert(matches("RUNNING_ALIAS") and alias() == "RUNNING")
+members = []
+add(members, states.phase.PAUSED)
+assert(type(members) == "array[phase]" and members[0] == states.phase.PAUSED)
 free(members)
 names = window.scale.names()
 assert(count(names) == 5 and names[4] == "FILL" and window.scale.COVER.name() == "FILL")
@@ -24,8 +36,26 @@ assert(window.scale.contains("COVER") and window.scale.contains(window.scale.FIL
 assert(not window.scale.contains(phase_value) and not window.scale.contains(-1))
 window_scales := window.scale.values()
 assert(type(window_scales) == "array[window_scale]" and window_scales[0] == window.scale.FIT)
+scale_name := window_scales[0].name
 free(window_scales)
+assert(scale_name() == "FIT")
 free(names)
+
+none := enum {}
+empty_values := none.values()
+empty_names := none.names()
+assert(type(empty_values) == "array[none]" and type(empty_names) == "array[string]")
+free(empty_values)
+free(empty_names)
+
+generic : array = states.phase.values()
+try
+    generic[0] = window.scale.FIT
+    assert(false)
+catch message
+    assert(generic[0] == states.phase.STARTING)
+end
+free(generic)
 
 values : array[states.phase] = [phase_value, states.phase.PAUSED]
 assert(type(values) == "array[phase]")

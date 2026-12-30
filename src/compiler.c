@@ -1231,7 +1231,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             maximum = native->parameter_count;
             // The runtime selects the add signature from the evaluated receiver.
             parameters = target.callable == NATIVE_ADD ? NULL : native->parameters;
-            result = native->result;
+            result = target.call_result == TYPE_INFER ? native->result : target.call_result;
             if (mode == CALL_AWAITED && operation == NATIVE_TWEEN_PLAY) {
                 result = TYPE_TWEEN_STATE;
                 SemanticReferences *refs = &c->program->references;
@@ -1649,13 +1649,21 @@ static Expr compile_factory_access(Compiler *c, const Node *node, const Symbol *
 
 static Expr compile_enum_method(Compiler *c, const Node *node, uint32_t dst, Type type, NativeId method)
 {
+    Expr result = expression_type(TYPE_FN);
+    Type element = native_enum_list_element(method, type);
+    if (element != TYPE_INFER) {
+        result.call_result = types_array(&c->program->types, element);
+        if (result.call_result == TYPE_INFER) {
+            error(c, node->span, "BL0001", "cannot allocate enum list type");
+            return expression_type(TYPE_INFER);
+        }
+    }
     if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
         .source = &c->fn->module->source, .span = node->as.member.name_span, .name = node->as.member.name,
-        .type = TYPE_FN, .kind = SEMANTIC_MEMBER, .callable = method, .native = true})) {
+        .type = TYPE_FN, .kind = SEMANTIC_MEMBER, .callable = method, .native = true, .enum_list_element = element})) {
         return expression_type(TYPE_INFER);
     }
     instruction(c, node->span, OP_ENUM_METHOD, dst, type, method);
-    Expr result = expression_type(TYPE_FN);
     result.callable = method;
     result.native = true;
     return result;

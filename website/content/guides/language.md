@@ -542,6 +542,28 @@ else
 end
 ```
 
+### Keep a menu choice
+
+`names()` returns an `array[string]`. Here `values()` returns an
+`array[route]`. You can save a method from either list item and call it
+after freeing both lists. The methods below remember the selected label
+and route.
+
+```blit
+route := enum { Coast Hills Summit }
+labels := route.names()
+choices := route.values()
+matches := labels[1].equals
+selection := choices[1].name
+free(labels)
+free(choices)
+assert(matches("Hills") and selection() == "Hills")
+```
+
+Standard library enums work the same way. Blit 0.4 catches incompatible
+writes to inferred lists at compile time. An explicit `array` declaration
+keeps the item type dynamic and leaves the element check to the running game.
+
 ### Start with the first declared member
 
 Both the variable and the dictionary field start as `ore_type.Dirt`. Dirt

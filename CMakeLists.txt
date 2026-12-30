@@ -795,7 +795,7 @@ if(BUILD_TESTING)
             array_stale array_borrow array_type array_unwind array_return_type array_leak iteration_free iteration_replace
             dict_duplicate dict_key dict_value dict_iter_free dict_literal_bad_key dict_literal_key_type dict_literal_key_range
             dict_literal_duplicate_number dict_literal_duplicate_string dict_literal_duplicate_bool dict_literal_duplicate_nil
-            copy_stale enum_overflow enum_type enum_member unknown_type
+            copy_stale enum_overflow enum_type enum_list_type enum_member unknown_type
             enum_empty_default enum_empty_field enum_default_type enum_dict_duplicate enum_dict_key_type enum_dict_value_type enum_dict_member
             convert_rounding convert_trailing record_unknown_field record_distinct_type record_fixed packed_stale packed_borrowed
             throw_type throw_trace defer_trace defer_return closure_free_borrow closure_const task_cancel pending_result
