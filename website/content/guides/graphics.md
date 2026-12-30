@@ -1663,17 +1663,18 @@ import image
 
 paint := image.create(2, 1, #cfdeec80)
 image.set_pixel(paint, 1, 0, #00000000)
-relief := image.create(2, 1, #da80da)
-matched := image.with_alpha(relief, paint)
-free(relief)
+matched := image.with_alpha(image.create(2, 1, #da80da), paint)
 assert(image.get_pixel(matched, 0, 0) == #da80da80)
 assert(image.get_pixel(matched, 1, 0) == #da80da00)
 free(matched)
 free(paint)
 ```
 
-Both sheets must have matching dimensions. You own the result and both
-originals. This copies the stored RGB, including colors under zero alpha.
+Blit releases the temporary sheet created inside `image.with_alpha` once
+the call finishes. This applies to either input and to the input of
+`image.copy`. You still own the named sheet `paint` and the result `matched`.
+Both sheets must have matching dimensions. The result preserves the first
+sheet’s RGB, including colors under zero alpha.
 It cannot recover color lost in an earlier canvas readback. If the
 lighting uses its own mask, pass that sheet directly to `blit.normal`.
 

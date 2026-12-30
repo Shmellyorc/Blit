@@ -4194,20 +4194,27 @@ static bool native_image(Vm *vm, const Frame *frame, NativeId operation, const S
         return image_produce(vm, frame, operation, args, result);
     }
     Image *image;
-    if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &image))) {
+    bool unbound;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_image_input(&vm->heap, args[0].value, &image, &unbound))) {
         return false;
     }
     const char *failure = NULL;
     Image *transformed = NULL;
     switch (operation) {
     case NATIVE_IMAGE_SAVE: case NATIVE_IMAGE_ENCODE: return image_emit(vm, frame, operation, image, args, result);
-    case NATIVE_IMAGE_COPY: failure = image_clone(image, &transformed); break;
+    case NATIVE_IMAGE_COPY:
+        failure = image_clone(image, &transformed);
+        if (unbound) heap_release_temporary_image(&vm->heap, frame->id, args[0].value);
+        break;
     case NATIVE_IMAGE_WITH_ALPHA: {
         Image *source;
-        if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[1].value, &source))) {
+        bool source_unbound;
+        if (!check_heap(vm, frame, active_span(frame), heap_get_image_input(&vm->heap, args[1].value, &source, &source_unbound))) {
             return false;
         }
         failure = image_clone_with_alpha(image, source, &transformed);
+        if (unbound) heap_release_temporary_image(&vm->heap, frame->id, args[0].value);
+        if (source_unbound) heap_release_temporary_image(&vm->heap, frame->id, args[1].value);
         break;
     }
     case NATIVE_IMAGE_SIZE: {

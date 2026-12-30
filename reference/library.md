@@ -882,7 +882,7 @@ by `catch`. Decoding bytes with `image.decode` has no filename.
 | `image.create(width : int, height : int, color = #00000000) -> image` | Creates an image filled with a color. |
 | `image.load(path : string) -> image`, `image.decode(bytes : array[byte]) -> image` | Decode PNG, JPEG, BMP, WebP or SVG. Loading uses the project VFS and accepts files inside mounted archives. |
 | `image.save(image, path : string, quality = 90, lossless = true) -> void`, `image.encode(image, format : image.format, quality = 90, lossless = true) -> array[byte]` | Encode using `image.format.PNG`, `image.format.JPEG`, `image.format.BMP` or `image.format.WEBP`. Saving selects the codec from the extension and replaces the file after successful encoding. Quality is 1 through 100 and applies to JPEG and WebP. The lossless option selects the WebP mode. JPEG stores opaque RGB. |
-| `image.with_alpha(image, source) -> image` | Returns an independently editable image with the first image's stored RGB and the second image's alpha. Sizes must match. Both inputs are borrowed and unchanged. Free the result when finished. |
+| `image.with_alpha(image, source) -> image` | Returns an independently editable image with the first image's stored RGB and the second image's alpha. Sizes must match. Neither input is modified. Free the result when finished. |
 | `image.copy(image) -> image`, `image.size(image) -> vec2` | Create an independent editable handle or query its width and height. |
 | `image.from_pixels(width : int, height : int, pixels : array[byte]) -> image`, `image.pixels(image) -> array[byte]` | Copy packed straight RGBA in top-to-bottom row order. The resulting image or byte array owns its data. |
 | `image.get_pixel(image, x : int, y : int) -> color`, `image.set_pixel(image, x : int, y : int, color : color) -> void` | Read or write exactly one zero-based pixel. |
@@ -899,6 +899,14 @@ The maximum width or height is 16,384 pixels, with a maximum of 16,777,216
 pixels per image and 128 MiB per encoded input or output. A VFS archive mount is
 read-only. The caller owns every new image, palette and byte array. Collection
 deep copies of owned images create independently editable image handles.
+
+When you pass a freshly created image directly to `image.copy` or either
+argument of `image.with_alpha`, Blit releases that temporary image after
+reading its pixels. For example, `image.copy(image.load("badge.svg"))`
+leaves only the copy for you to free. Named images, borrowed references and
+images owned by a collection keep their existing owners. The result is
+independent and must be freed. Other image operations still require explicit
+cleanup of their inputs.
 
 Blit 0.4 accepts Windows BMP files with a negative height (top-down rows)
 in the same uncompressed and bitfield formats as bottom-up files.

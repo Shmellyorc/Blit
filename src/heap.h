@@ -212,6 +212,7 @@ static inline HeapStatus heap_bind(Heap *heap, RootLocation location, Value prio
 HeapStatus heap_return(Heap *heap, uint64_t from, uint64_t caller, Value input, Value *result);
 void heap_root_scope(Heap *heap, Value value, uint64_t scope);
 HeapStatus heap_free(Heap *heap, Value value);
+void heap_release_temporary_image(Heap *heap, uint64_t frame, Value value);
 void heap_release_temporary_tween(Heap *heap, uint64_t frame, Value value);
 void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value);
 HeapStatus heap_restore_temporary_bindings(Heap *heap, Value value, uint64_t frame, HeapReadRoot read_root, void *context);
@@ -238,6 +239,7 @@ HeapStatus heap_make_timer(Heap *heap, TimerState state, const SignalInfo *finis
 TimerState *heap_timer(Heap *heap, ObjectHandle handle);
 HeapStatus heap_make_image(Heap *heap, Image *image, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_image(Heap *heap, Value value, Image **result);
+HeapStatus heap_get_image_input(Heap *heap, Value value, Image **result, bool *unbound);
 HeapStatus heap_make_canvas(Heap *heap, Canvas *canvas, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_canvas(Heap *heap, Value value, Canvas **result);
 HeapStatus heap_make_camera(Heap *heap, const Camera *camera, uint64_t frame, AllocationSite site, Value *result);

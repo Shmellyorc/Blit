@@ -56,6 +56,10 @@ assert(image.alpha_bounds(badge) == rect(1, 1, 6, 4))
 assert(image.get_pixel(badge, 1, 1) == #ff0000)
 assert(image.get_pixel(badge, 5, 3).b == 255)
 assert(image.get_pixel(badge, 5, 3).a >= 127 and image.get_pixel(badge, 5, 3).a <= 128)
+badge_copy := image.copy(image.load("badge.svg"))
+image.fill(badge_copy, #000000)
+free(badge_copy)
+assert(image.get_pixel(badge, 1, 1) == #ff0000)
 svg_bytes := fs.read_bytes("badge.svg")
 svg_copy := image.decode(svg_bytes)
 assert(image.get_pixel(svg_copy, 1, 1) == #ff0000)
@@ -207,6 +211,69 @@ fn check_alpha_copy()
     free(merged)
 end
 check_alpha_copy()
+
+fn new_sheet() -> image
+    return image.create(4, 3, #123456ff)
+end
+
+fn borrow_sheet(sheet : image) -> image
+    return sheet
+end
+
+fn fail_mask() -> image
+    throw "mask unavailable"
+end
+
+fn check_image_inputs()
+    copy_sheet := image.copy
+    combine := image.with_alpha
+    named := new_sheet()
+    inventory := { mask := image.create(4, 3, #ffffff80) }
+    for i in 12 then
+        result := copy_sheet(combine(source = image.copy(inventory.mask), image = new_sheet()))
+        assert(image.get_pixel(result, 2, 1) == #12345680)
+        image.fill(result, #abcdef)
+        free(result)
+
+        same := combine(named, named)
+        image.fill(same, #000000)
+        free(same)
+        free(copy_sheet(borrow_sheet(named)))
+        free(combine(inventory.mask, inventory.mask))
+        assert(image.get_pixel(named, 0, 0) == #123456ff)
+        assert(image.get_pixel(inventory.mask, 0, 0) == #ffffff80)
+    end
+    try
+        free(combine(new_sheet(), image.create(1, 1)))
+        assert(false)
+    catch message
+        assert(message == "image.with_alpha: image dimensions must match when copying alpha")
+    end
+    try
+        free(combine(new_sheet(), fail_mask()))
+        assert(false)
+    catch message
+        assert(message == "mask unavailable")
+    end
+    expired := new_sheet()
+    stale := expired
+    free(expired)
+    for i in 2 then
+        try
+            if i == 0 then
+                free(combine(stale, new_sheet()))
+            else
+                free(combine(new_sheet(), stale))
+            end
+            assert(false)
+        catch message
+            assert(message == "collection reference refers to a freed allocation", message)
+        end
+    end
+    free(inventory)
+    free(named)
+end
+check_image_inputs()
 
 report := runtime.stats()
 assert(report.managed_allocations == 0 and report.managed_bytes == 0)

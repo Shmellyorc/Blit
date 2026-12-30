@@ -1,5 +1,6 @@
 #include "heap.h"
 #include "closure.h"
+#include "image.h"
 #include "string_value.h"
 
 #include <float.h>
@@ -57,6 +58,30 @@ static void counted_values(void)
     Value literal = {VALUE_STRING_METHOD, {.string_method = {.text = text}}};
     value_retain(literal);
     value_release(literal);
+}
+
+static void temporary_images(void)
+{
+    Heap heap = {0};
+    Image *pixels;
+    Value original, next;
+    REQUIRE(image_create(1, 1, 0, &pixels) == NULL);
+    OK(heap_make_image(&heap, pixels, 1, (AllocationSite){0}, &original));
+    heap_release_temporary_image(&heap, 1, heap_borrow(original));
+    heap_release_temporary_image(&heap, 2, original);
+    OK(heap_check(&heap, original));
+    heap_release_temporary_image(&heap, 1, original);
+    heap_release_temporary_image(&heap, 1, original);
+    REQUIRE(heap.live == 0 && !heap.repeated_release);
+
+    // A duplicate argument must also be harmless after the slot is reused.
+    REQUIRE(image_create(1, 1, 0, &pixels) == NULL);
+    OK(heap_make_image(&heap, pixels, 1, (AllocationSite){0}, &next));
+    REQUIRE(next.as.object.handle.index == original.as.object.handle.index);
+    heap_release_temporary_image(&heap, 1, original);
+    OK(heap_free(&heap, next));
+    REQUIRE(!heap.repeated_release);
+    heap_destroy(&heap);
 }
 
 static void checked_values(void)
@@ -430,6 +455,7 @@ int main(void)
 {
     counted_values();
     checked_values();
+    temporary_images();
     adoption();
     binding_transitions();
     replacements();

@@ -1158,7 +1158,7 @@ HeapStatus heap_make_image(Heap *heap, Image *image, uint64_t frame, AllocationS
     return create_object(heap, object, frame, site, result);
 }
 
-HeapStatus heap_get_image(Heap *heap, Value value, Image **result)
+HeapStatus heap_get_image_input(Heap *heap, Value value, Image **result, bool *unbound)
 {
     ManagedObject *object;
     HeapStatus status = resolve_managed(heap, value, &object);
@@ -1167,8 +1167,14 @@ HeapStatus heap_get_image(Heap *heap, Value value, Image **result)
     }
     if (status == HEAP_OK) {
         *result = object->image;
+        if (unbound) *unbound = object->root.slot == UNBOUND_ROOT;
     }
     return status;
+}
+
+HeapStatus heap_get_image(Heap *heap, Value value, Image **result)
+{
+    return heap_get_image_input(heap, value, result, NULL);
 }
 
 HeapStatus heap_make_canvas(Heap *heap, Canvas *canvas, uint64_t frame, AllocationSite site, Value *result)
@@ -1818,6 +1824,11 @@ static void release_temporary(Heap *heap, uint64_t frame, Value value)
 void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value)
 {
     if (value.kind == VALUE_ARRAY || value.kind == VALUE_DICT) release_temporary(heap, frame, value);
+}
+
+void heap_release_temporary_image(Heap *heap, uint64_t frame, Value value)
+{
+    if (value.kind == VALUE_IMAGE) release_temporary(heap, frame, value);
 }
 
 void heap_release_temporary_tween(Heap *heap, uint64_t frame, Value value)
