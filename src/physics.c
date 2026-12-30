@@ -833,20 +833,23 @@ static float cast_query_hit(b2ShapeId shape, b2Pos point, b2Vec2 normal, float f
 // float so moving far along one axis cannot widen the pick on the other.
 static bool point_distance(const QueryState *state, const PhysicsBody *body, b2ShapeId shape, PhysicsHit *hit)
 {
-    b2DistanceInput input = {.useRadii = true};
-    b2Vec2 zero = {0};
-    input.proxyA = b2MakeProxy(&zero, 1, 0);
+    // Shape A is the query point at the origin.
+    b2DistanceInput input = {.proxyA = {.count = 1}, .useRadii = true};
     b2ShapeType type = b2Shape_GetType(shape);
     switch (type) {
     case b2_circleShape: {
         b2Circle circle = b2Shape_GetCircle(shape);
-        input.proxyB = b2MakeProxy(&circle.center, 1, circle.radius);
+        input.proxyB.points[0] = circle.center;
+        input.proxyB.count = 1;
+        input.proxyB.radius = circle.radius;
         break;
     }
     case b2_capsuleShape: {
         b2Capsule capsule = b2Shape_GetCapsule(shape);
-        b2Vec2 ends[] = {capsule.center1, capsule.center2};
-        input.proxyB = b2MakeProxy(ends, 2, capsule.radius);
+        input.proxyB.points[0] = capsule.center1;
+        input.proxyB.points[1] = capsule.center2;
+        input.proxyB.count = 2;
+        input.proxyB.radius = capsule.radius;
         break;
     }
     case b2_polygonShape: {
@@ -858,8 +861,9 @@ static bool point_distance(const QueryState *state, const PhysicsBody *body, b2S
         // Edges can be approached but have no filled interior to pick.
         if (state->query->kind == PHYSICS_QUERY_POINT) return false;
         b2Segment line = type == b2_segmentShape ? b2Shape_GetSegment(shape) : b2Shape_GetChainSegment(shape).segment;
-        b2Vec2 ends[] = {line.point1, line.point2};
-        input.proxyB = b2MakeProxy(ends, 2, 0);
+        input.proxyB.points[0] = line.point1;
+        input.proxyB.points[1] = line.point2;
+        input.proxyB.count = 2;
         break;
     }
     default: return false;

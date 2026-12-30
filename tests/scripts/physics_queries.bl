@@ -194,6 +194,36 @@ fn check_initial_hits()
     free(close)
 end
 
+fn check_compound_distances()
+    w := physics.world(pixels_per_meter = 64, automatic = false)
+    defer free(w)
+    beam := physics.create(physics.body.STATIC, vec2(64, -32), w)
+    defer free(beam)
+    physics.add_capsule(beam, vec2(-8, 0), vec2(8, 0), 4, layer = 1)
+    physics.add_line(beam, vec2(-8, 0), vec2(8, 0), layer = 2)
+    physics.add_circle(beam, 2, offset = vec2(8, 0), layer = 4)
+    // Same centerline, three different radii, one body.
+    for i in 3 then
+        layer := 1 << i
+        reach := 8
+        if i == 0 then reach = 4 end
+        if i == 2 then reach = 6 end
+        cursor := vec2(80, -32)
+        tip := physics.nearest(cursor, reach, w, mask = layer)
+        assert(tip.body == beam and tip.distance == reach)
+        assert(tip.point == vec2(80 - reach, -32))
+        free(tip)
+        assert(physics.nearest(cursor, reach - 0.01, w, mask = layer) == nil)
+    end
+    edge := physics.overlap_point(vec2(64, -28), w)
+    assert(count(edge) == 1 and edge[0] == beam)
+    free(edge)
+    outside := physics.overlap_point(vec2(64, -27.99), w)
+    assert(count(outside) == 0)
+    free(outside)
+end
+
+check_compound_distances()
 check_initial_hits()
 check_picking()
 check_query_ties()
