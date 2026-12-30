@@ -171,7 +171,15 @@ typedef struct {
 } Heap;
 
 const char *heap_status_message(HeapStatus status);
-HeapStatus heap_check(Heap *heap, Value value);
+HeapStatus heap_check_object(Heap *heap, ObjectHandle handle, ValueKind kind);
+
+// Check the tag at the call site so inline values never need to pass
+// their payload through the object lookup.
+static inline HeapStatus heap_check(Heap *heap, Value value)
+{
+    return value_is_managed(value) ? heap_check_object(heap, value.as.object.handle, value.kind) : HEAP_OK;
+}
+
 bool heap_adoption_blocked(const Heap *heap, Value value);
 bool heap_mutation_blocked(const Heap *heap, Value value);
 bool heap_signal_disconnect_blocked(const Heap *heap, Value value);

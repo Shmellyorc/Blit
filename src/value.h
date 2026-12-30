@@ -169,6 +169,27 @@ typedef struct {
 
 _Static_assert(sizeof(((Value *)0)->as) == sizeof(Rect), "Value payload must remain rectangle-sized");
 
+// Only these kinds carry an ObjectRef checked against the managed heap.
+// Strings and closures use separate reference counts.
+static inline bool value_is_managed(Value value)
+{
+    switch (value.kind) {
+    case VALUE_ARRAY: case VALUE_DICT: case VALUE_SIGNAL:
+    case VALUE_RANDOM_GENERATOR: case VALUE_FILE: case VALUE_ARCHIVE:
+    case VALUE_TIMER: case VALUE_IMAGE: case VALUE_CANVAS:
+    case VALUE_CAMERA: case VALUE_FONT: case VALUE_PHYSICS_WORLD:
+    case VALUE_PHYSICS_BODY: case VALUE_PHYSICS_JOINT: case VALUE_SOUND:
+    case VALUE_ANIMATION: case VALUE_ANIMATOR: case VALUE_TWEEN:
+    case VALUE_TILEMAP: case VALUE_TILE_COLLISION: case VALUE_TILE_WORLD:
+    case VALUE_ROOM_STREAM: case VALUE_TILE_ROOM: case VALUE_PATH_GRID:
+    case VALUE_PARTICLE_EMITTER: case VALUE_NET_HOST: case VALUE_SOCKET:
+    case VALUE_HTTP_REQUEST: case VALUE_WEBSOCKET: case VALUE_CHECKED_BINARY:
+    case VALUE_SPATIAL_INDEX: case VALUE_PRELOAD_BATCH:
+        return true;
+    default: return false;
+    }
+}
+
 const char *value_ninepatch(Ninepatch patch, Value *result);
 Ninepatch ninepatch_geometry(NinepatchValue value);
 Value value_integer(int64_t integer);
@@ -189,7 +210,6 @@ Type value_type(Value value);
 bool type_is_number(Type type);
 bool type_is_conversion_target(Type type);
 bool type_is_primitive_dictionary_key(Type type);
-bool value_is_managed(Value value);
 bool object_handle_equal(ObjectHandle left, ObjectHandle right);
 bool value_equal(Value left, Value right);
 bool value_as_integer(Value value, int64_t *integer);

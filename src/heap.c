@@ -237,10 +237,9 @@ static const ManagedObject *checked_object(Heap *heap, ObjectHandle handle, Valu
     return object;
 }
 
-HeapStatus heap_check(Heap *heap, Value value)
+HeapStatus heap_check_object(Heap *heap, ObjectHandle handle, ValueKind kind)
 {
-    return !value_is_managed(value) ||
-           checked_object(heap, value.as.object.handle, value.kind) ? HEAP_OK : HEAP_STALE;
+    return checked_object(heap, handle, kind) ? HEAP_OK : HEAP_STALE;
 }
 
 void heap_note_stale(const Heap *heap, Diagnostic *diag)

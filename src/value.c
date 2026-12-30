@@ -245,23 +245,6 @@ bool type_is_number(Type type)
     return type >= TYPE_NUMBER && type <= TYPE_FLOAT;
 }
 
-bool value_is_managed(Value value)
-{
-    return value.kind == VALUE_ARRAY || value.kind == VALUE_DICT || value.kind == VALUE_SIGNAL ||
-           value.kind == VALUE_RANDOM_GENERATOR || value.kind == VALUE_FILE || value.kind == VALUE_ARCHIVE ||
-           value.kind == VALUE_TIMER || value.kind == VALUE_IMAGE || value.kind == VALUE_CANVAS ||
-           value.kind == VALUE_CAMERA || value.kind == VALUE_FONT ||
-           value.kind == VALUE_PHYSICS_WORLD || value.kind == VALUE_PHYSICS_BODY || value.kind == VALUE_PHYSICS_JOINT ||
-           value.kind == VALUE_SOUND || value.kind == VALUE_ANIMATION || value.kind == VALUE_ANIMATOR ||
-           value.kind == VALUE_TWEEN || value.kind == VALUE_TILEMAP || value.kind == VALUE_TILE_COLLISION ||
-           value.kind == VALUE_TILE_WORLD || value.kind == VALUE_ROOM_STREAM || value.kind == VALUE_TILE_ROOM ||
-           value.kind == VALUE_PATH_GRID ||
-           value.kind == VALUE_PARTICLE_EMITTER ||
-           value.kind == VALUE_NET_HOST ||
-           value.kind == VALUE_SOCKET || value.kind == VALUE_HTTP_REQUEST || value.kind == VALUE_WEBSOCKET ||
-           value.kind == VALUE_CHECKED_BINARY || value.kind == VALUE_SPATIAL_INDEX || value.kind == VALUE_PRELOAD_BATCH;
-}
-
 bool object_handle_equal(ObjectHandle left, ObjectHandle right)
 {
     return left.index == right.index && left.generation == right.generation;

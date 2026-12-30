@@ -20,6 +20,32 @@ static Value array(Heap *heap, uint64_t frame)
     return value;
 }
 
+static void checked_values(void)
+{
+    Heap heap = {0};
+    Value owned = array(&heap, 1);
+    Value borrowed = heap_borrow(owned);
+    OK(heap_check(&heap, borrowed));
+
+    // The same live handle with a different kind is not a valid reference.
+    Value wrong = borrowed;
+    wrong.kind = VALUE_DICT;
+    REQUIRE(heap_check(&heap, wrong) == HEAP_STALE);
+    REQUIRE(heap.last_stale_kind == VALUE_DICT);
+    REQUIRE(object_handle_equal(heap.last_stale, owned.as.object.handle));
+
+    OK(heap_free(&heap, owned));
+    REQUIRE(heap_check(&heap, borrowed) == HEAP_STALE);
+    REQUIRE(heap.last_stale_kind == VALUE_ARRAY);
+    OK(heap_check(&heap, value_integer(-1)));
+    OK(heap_check(&heap, (Value){VALUE_VEC2, {.vec2 = {1.25, -2}}}));
+    OK(heap_check(&heap, (Value){VALUE_RECT, {.rect = {1, 2, 3, 4}}}));
+    OK(heap_check(&heap, value_string(text_from_cstr("label"))));
+    REQUIRE(heap.last_stale_kind == VALUE_ARRAY);
+    REQUIRE(object_handle_equal(heap.last_stale, borrowed.as.object.handle));
+    heap_destroy(&heap);
+}
+
 static void adoption(void)
 {
     Heap heap = {0};
@@ -338,6 +364,7 @@ static void record_shape(void)
 
 int main(void)
 {
+    checked_values();
     adoption();
     replacements();
     packed();
