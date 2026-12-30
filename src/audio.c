@@ -442,7 +442,7 @@ static const char *decoder_failure(ma_result status)
                                ma_result_description(status);
 }
 
-static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
+static const char *decode_pcm(FileBytes encoded, SoundBacking *data, SDL_AtomicInt *canceled)
 {
     ma_decoder_config config = ma_decoder_config_init(ma_format_f32, AUDIO_CHANNELS, AUDIO_RATE);
     ma_decoder decoder;
@@ -452,6 +452,12 @@ static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
     }
     const char *failure = NULL;
     while (status == MA_SUCCESS) {
+        // An abandoned batch can have a replacement waiting on this worker.
+        // Finish the current decoder call, then discard the partial PCM.
+        if (canceled && SDL_GetAtomicInt(canceled)) {
+            failure = "sound decoding canceled";
+            break;
+        }
         size_t remaining = AUDIO_SOUND_FRAME_LIMIT - (size_t)data->frames;
         if (!remaining) {
             float overflow[AUDIO_CHANNELS];
@@ -559,14 +565,15 @@ const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **res
             return sound_handle(existing, result);
         }
     }
-    const char *failure = audio_decode_prehashed(encoded, digest, result);
+    const char *failure = audio_decode_prehashed(encoded, digest, NULL, result);
     if (!failure && cache) {
         remember_sound(cache, (*result)->data);
     }
     return failure;
 }
 
-const char *audio_decode_prehashed(FileBytes encoded, const uint8_t digest[32], Sound **result)
+const char *audio_decode_prehashed(FileBytes encoded, const uint8_t digest[32],
+                                   struct SDL_AtomicInt *canceled, Sound **result)
 {
     if (!encoded.count || encoded.count > AUDIO_INPUT_LIMIT) {
         return "sound input is empty or exceeds 128 MiB";
@@ -577,7 +584,7 @@ const char *audio_decode_prehashed(FileBytes encoded, const uint8_t digest[32], 
     }
     data->references = 1;
     data->rate = AUDIO_RATE;
-    const char *failure = decode_pcm(encoded, data);
+    const char *failure = decode_pcm(encoded, data, canceled);
     if (!failure) {
         memcpy(data->digest, digest, sizeof data->digest);
         failure = sound_handle(data, result);

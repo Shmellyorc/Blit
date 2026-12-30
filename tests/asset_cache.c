@@ -3,6 +3,7 @@
 #include "image.h"
 #include "preload.h"
 
+#include <SDL3/SDL_atomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -103,6 +104,16 @@ static bool decoded_sounds(const char *path)
     Audio *audio = NULL;
     char error[128];
     CHECK(read_asset(path, &encoded));
+
+    // A canceled preload must not return a partial handle. The same
+    // input can still be decoded and played by a subsequent request.
+    SDL_AtomicInt canceled = {0};
+    SDL_SetAtomicInt(&canceled, 1);
+    Sound *abandoned = NULL;
+    const uint8_t digest[32] = {0};
+    CHECK(audio_decode_prehashed(encoded, digest, &canceled, &abandoned));
+    CHECK(!abandoned && !sounds.head && !cache.count);
+
     CHECK(!audio_sound_decode(&sounds, encoded, &first));
     audio_sound_destroy(first);
     SoundBacking *backing = sounds.head;

@@ -670,7 +670,7 @@ if(BUILD_TESTING)
     add_test(NAME image COMMAND blit_image_tests)
 
     add_executable(blit_asset_cache_tests tests/asset_cache.c)
-    target_link_libraries(blit_asset_cache_tests PRIVATE blit_language)
+    target_link_libraries(blit_asset_cache_tests PRIVATE blit_language ${BLIT_SDL3_TARGET})
     blit_c17(blit_asset_cache_tests)
     add_test(NAME asset_cache COMMAND blit_asset_cache_tests
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/audio/bands.flac"

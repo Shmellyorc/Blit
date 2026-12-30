@@ -163,11 +163,11 @@ static int read_source(const PreloadSource *source, FileBytes *bytes)
     return failure ? failure : closed;
 }
 
-static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes)
+static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes, SDL_AtomicInt *canceled)
 {
     const char *error;
     if (asset->kind == PRELOAD_SOUND) {
-        error = audio_decode_prehashed(bytes, asset->hash, &asset->sound);
+        error = audio_decode_prehashed(bytes, asset->hash, canceled, &asset->sound);
         if (!error) {
             asset->bytes = audio_sound_decoded_bytes(asset->sound);
         }
@@ -281,7 +281,12 @@ static bool prepare_next(PreloadBatch *batch)
             SDL_UnlockMutex(batch->lock);
         }
     }
-    error = io_error ? NULL : decode_asset(&asset, encoded);
+    // Watches skip the live-cache lookup and its cancellation check.
+    if (SDL_GetAtomicInt(&batch->canceled)) {
+        free(encoded.data);
+        return false;
+    }
+    error = io_error ? NULL : decode_asset(&asset, encoded, &batch->canceled);
     free(encoded.data);
     SDL_LockMutex(batch->lock);
     if (SDL_GetAtomicInt(&batch->canceled)) {

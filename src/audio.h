@@ -6,6 +6,7 @@
 #include "vfs.h"
 #include <stdatomic.h>
 
+struct SDL_AtomicInt;
 typedef struct Audio Audio;
 typedef struct Sound Sound;
 typedef struct SoundBacking SoundBacking;
@@ -82,7 +83,8 @@ const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **res
 // retaining live samples. Cold decoding runs outside that lock.
 const char *audio_preload_live(SoundCache *cache, const uint8_t digest[32], size_t available,
                                size_t *bytes, Sound **result);
-const char *audio_decode_prehashed(FileBytes encoded, const uint8_t digest[32], Sound **result);
+const char *audio_decode_prehashed(FileBytes encoded, const uint8_t digest[32],
+                                   struct SDL_AtomicInt *canceled, Sound **result);
 void audio_publish_preloaded(SoundCache *cache, Sound *sound);
 size_t audio_sound_decoded_bytes(const Sound *sound);
 size_t audio_sound_backing_references(const Sound *sound);
