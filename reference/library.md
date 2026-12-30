@@ -2614,9 +2614,10 @@ still held by it. Taken results have their own lifetimes. You can submit the
 next batch immediately after freeing the previous one.
 
 Cancellation is cooperative. For example, a canceled SVG preload can stop
-between groups of elements or rows of pixels. Parsing the document or
-drawing a single complex path can still delay the next batch. A canceled
-load never publishes a partially drawn image.
+between elements, between the fill and stroke of a shape, while drawing
+bands of a complex path, or between groups of pixel rows. Parsing the
+document, preparing a path or drawing one band can still delay the next
+batch. A canceled load never publishes a partially drawn image.
 
 Each running program can process one batch at a time. A batch can hold up to
 256 requests and 256 MiB of prepared payload awaiting collection. Repeated

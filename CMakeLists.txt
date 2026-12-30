@@ -213,16 +213,19 @@ FetchContent_MakeAvailable(blit_plutosvg blit_plutovg)
 set(BLIT_SVG_INCLUDES "${blit_plutosvg_SOURCE_DIR}/source" "${blit_plutovg_SOURCE_DIR}/include")
 set(BLIT_SVG_DEFINITIONS PLUTOSVG_BUILD_STATIC PLUTOVG_BUILD_STATIC)
 set(BLIT_SVG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/blit_plutosvg.c")
-add_custom_command(OUTPUT "${BLIT_SVG_SOURCE}"
+set(BLIT_RASTER_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/blit_plutovg_raster.c")
+set(BLIT_RASTER_INPUT "${blit_plutovg_SOURCE_DIR}/source/plutovg-ft-raster.c")
+add_custom_command(OUTPUT "${BLIT_SVG_SOURCE}" "${BLIT_RASTER_SOURCE}"
     COMMAND ${CMAKE_COMMAND} "-DSOURCE=${blit_plutosvg_SOURCE_DIR}/source/plutosvg.c"
+        "-DRASTER=${BLIT_RASTER_INPUT}" "-DRASTER_OUTPUT=${BLIT_RASTER_SOURCE}"
         "-DOUTPUT=${BLIT_SVG_SOURCE}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_plutosvg.cmake"
-    DEPENDS "${blit_plutosvg_SOURCE_DIR}/source/plutosvg.c" "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_plutosvg.cmake"
+    DEPENDS "${blit_plutosvg_SOURCE_DIR}/source/plutosvg.c" "${BLIT_RASTER_INPUT}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_plutosvg.cmake"
     VERBATIM)
-add_library(blit_svg OBJECT "${BLIT_SVG_SOURCE}")
-foreach(source IN ITEMS blend canvas font matrix paint path rasterize surface ft-math ft-raster ft-stroker)
+add_library(blit_svg OBJECT "${BLIT_SVG_SOURCE}" "${BLIT_RASTER_SOURCE}")
+foreach(source IN ITEMS blend canvas font matrix paint path rasterize surface ft-math ft-stroker)
     target_sources(blit_svg PRIVATE "${blit_plutovg_SOURCE_DIR}/source/plutovg-${source}.c")
 endforeach()
-target_include_directories(blit_svg SYSTEM PRIVATE ${BLIT_SVG_INCLUDES})
+target_include_directories(blit_svg SYSTEM PRIVATE ${BLIT_SVG_INCLUDES} "${blit_plutovg_SOURCE_DIR}/source")
 target_compile_definitions(blit_svg PRIVATE ${BLIT_SVG_DEFINITIONS} PLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD)
 set_target_properties(blit_svg PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES POSITION_INDEPENDENT_CODE YES)
 if(BLIT_SANITIZERS AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -682,6 +685,16 @@ if(BUILD_TESTING)
     target_link_libraries(blit_image_tests PRIVATE blit_language)
     blit_c17(blit_image_tests)
     add_test(NAME image COMMAND blit_image_tests)
+
+    add_executable(blit_svg_tests tests/svg.c)
+    target_link_libraries(blit_svg_tests PRIVATE blit_svg)
+    target_include_directories(blit_svg_tests SYSTEM PRIVATE ${BLIT_SVG_INCLUDES})
+    target_compile_definitions(blit_svg_tests PRIVATE ${BLIT_SVG_DEFINITIONS})
+    if(NOT WIN32)
+        target_link_libraries(blit_svg_tests PRIVATE m)
+    endif()
+    blit_c17(blit_svg_tests)
+    add_test(NAME svg.raster COMMAND blit_svg_tests)
 
     add_executable(blit_asset_cache_tests tests/asset_cache.c)
     target_link_libraries(blit_asset_cache_tests PRIVATE blit_language ${BLIT_SDL3_TARGET})
