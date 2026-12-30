@@ -831,6 +831,11 @@ static TileChunk *match_chunk(const TileLayer *layer, size_t index, int x, int y
     return chunk && chunk->x == x && chunk->y == y ? chunk : NULL;
 }
 
+static const TileChunk *lookup_chunk(const TileLayer *layer, int cx, int cy)
+{
+    return match_chunk(layer, find_chunk(layer, cx, cy), cx, cy);
+}
+
 size_t tilemap_chunk_count(const Tilemap *map, int64_t layer)
 {
     const TileLayer *item = get_layer(map, layer);
@@ -848,7 +853,7 @@ TileChunkView tilemap_chunk_for_cell(const Tilemap *map, int64_t layer, int x, i
 {
     int cx = chunk_coordinate(x), cy = chunk_coordinate(y);
     const TileLayer *item = get_layer(map, layer);
-    const TileChunk *chunk = item ? match_chunk(item, find_chunk(item, cx, cy), cx, cy) : NULL;
+    const TileChunk *chunk = item ? lookup_chunk(item, cx, cy) : NULL;
     return (TileChunkView){cx * CHUNK_SIDE, cy * CHUNK_SIDE, chunk ? chunk->cells : NULL};
 }
 
@@ -1221,7 +1226,7 @@ const char *tilemap_resize(Tilemap *map, int64_t width, int64_t height)
 static uint32_t layer_cell(const TileLayer *layer, int x, int y)
 {
     int cx = chunk_coordinate(x), cy = chunk_coordinate(y);
-    const TileChunk *chunk = match_chunk(layer, find_chunk(layer, cx, cy), cx, cy);
+    const TileChunk *chunk = lookup_chunk(layer, cx, cy);
     return chunk ? chunk->cells[cell_offset(chunk, x, y)] : 0;
 }
 
@@ -1451,11 +1456,17 @@ static bool layer_selection(const Tilemap *map, int64_t layer, size_t *begin, si
 }
 
 typedef struct {
+    int x, y;
+    const TileChunk *chunk;
+} RayChunk;
+
+typedef struct {
     const Tilemap *map;
     const TileLayer *layer;
     TileRayHit *hit;
     size_t remaining;
     bool exhausted;
+    RayChunk recent[2];
 } TileRay;
 
 static bool ray_cell(void *context, int64_t x, int64_t y, double fraction)
@@ -1469,7 +1480,17 @@ static bool ray_cell(void *context, int64_t x, int64_t y, double fraction)
     if (!tilemap_in_bounds(ray->map, x, y)) {
         return true;
     }
-    uint32_t tile = layer_cell(ray->layer, (int)x, (int)y) & TILEMAP_CELL_ID;
+    // A ray on a chunk boundary alternates between two adjacent chunks.
+    // Keep both lookups for this traversal, including missing chunks.
+    int cx = chunk_coordinate((int)x), cy = chunk_coordinate((int)y);
+    RayChunk *entry = &ray->recent[(cx ^ cy) & 1];
+    if (cx != entry->x || cy != entry->y) {
+        *entry = (RayChunk){cx, cy, lookup_chunk(ray->layer, cx, cy)};
+    }
+    if (!entry->chunk) {
+        return true;
+    }
+    uint32_t tile = entry->chunk->cells[cell_offset(entry->chunk, (int)x, (int)y)] & TILEMAP_CELL_ID;
     if (!tile) {
         return true;
     }
@@ -1485,7 +1506,8 @@ const char *tilemap_raycast(const Tilemap *map, int64_t layer, Vec2 start, Vec2 
     const TileLayer *item = &map->layers[layer];
     Vec2 offset = item->info.offset;
     *hit = (TileRayHit){0};
-    TileRay ray = {map, item, hit, 8 * TILEMAP_COORDINATE_LIMIT, false};
+    TileRay ray = {.map = map, .layer = item, .hit = hit, .remaining = 8 * TILEMAP_COORDINATE_LIMIT,
+                   .recent = {{.x = TILEMAP_COORDINATE_LIMIT}, {.x = TILEMAP_COORDINATE_LIMIT}}};
     const char *failure = grid_traverse(fractional_cell(map, (Vec2){start.x - offset.x, start.y - offset.y}),
         fractional_cell(map, (Vec2){finish.x - offset.x, finish.y - offset.y}), ray_cell, &ray);
     return ray.exhausted ? "tilemap ray exceeds the number of cells that can be traversed" : failure;
