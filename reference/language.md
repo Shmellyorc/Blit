@@ -744,6 +744,23 @@ contains typed enum members. Use `enum_type.contains(value)` to check a member
 name, exact numeric value, or member of that enum. Standard library enum types
 provide the same methods.
 
+Each list belongs to the caller. Keep it while you need it and free it afterward.
+
+```blit
+route := enum { Coast Hills Summit }
+labels := route.names()
+choices := route.values()
+assert(labels[1] == "Hills" and choices[1] == route.Hills)
+free(choices)
+free(labels)
+```
+
+When a statement discards the result of an enum type’s `names()` or
+`values()`, Blit still runs the call and releases the fresh array. This
+also applies to deferred calls. BL2004 warns about identifiable discarded
+results. Using the array in another expression still counts as using the
+result. A member’s `name()` continues to return a string.
+
 Use a qualified enum member such as `ore_type.Copper` as a
 [dictionary literal key](#dictionaries). The dictionary retains the member's
 enum type and numeric value.

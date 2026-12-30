@@ -463,6 +463,69 @@ free(s)
             assert event["message"] == "unused color.to_hsv result. Blit releases the returned dictionary", event
             assert "free" in event["help"], event
 
+    entry = fixture(root, "discard_enum.bl", """import runtime
+import window as display
+
+stage := enum { Ready = -3 Run = 5 Play = 5 Done = 9 }
+fn fail()
+    defer stage.names()
+    defer display.filter.values()
+    throw "unwind"
+end
+fn read()
+    stage.values()
+    display.filter.names()
+end
+fn exercise()
+    first := stage.names()
+    second := stage.names()
+    items := stage.values()
+    modes := display.filter.values()
+    first[0] = "changed"
+    signal tick
+    tick.connect(read)
+    for i in 32 then
+        stage.names()
+        stage.values()
+        display.filter.names()
+        display.filter.values()
+        tick.emit()
+        try
+            fail()
+        catch reason
+            assert(reason == "unwind")
+        end
+    end
+    free(tick)
+    assert(first[0] == "changed" and second[0] == stage.Ready.name())
+    assert(second[2] == "Play" and items[2] == stage.Run)
+    assert(count(modes) > 0)
+    free(modes)
+    free(items)
+    free(second)
+    free(first)
+end
+runtime.measure()
+exercise()
+await stage.values()
+s := runtime.stats()
+print(s.allocations, s.releases, s.managed_allocations, s.managed_bytes)
+free(s)
+""")
+    for options in (("--check",), ("--debug-memory",)):
+        output, events = run(entry, *options, status=0)
+        if "--debug-memory" in options:
+            # Four stored lists, one signal, eight lists per round and one awaited list.
+            assert output.strip() == "262 262 0 0", output
+        expected = {6: "names", 7: "values", 11: "values", 12: "names", 23: "names",
+                    24: "values", 25: "names", 26: "values", 45: "values"}
+        for event in events:
+            name = expected.pop(event["location"]["start"]["line"])
+            assert event["code"] == "BL2004" and event["severity"] == "warning", event
+            assert event["message"] == f"unused enum.{name} result. Blit releases the returned array", event
+            assert "free" in event["help"] and "bytes" not in event["help"], event
+        assert not expected, expected
+
     entry = fixture(root, "discard.bl", """import archive
 import binary
 import compress

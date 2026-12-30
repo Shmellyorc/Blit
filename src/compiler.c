@@ -255,10 +255,11 @@ static bool warn_discard(Compiler *c, Span span, Expr result)
     if (discard) {
         bool dictionary = discard->kind == VALUE_DICT;
         warning.help = dictionary ? "Keep the dictionary in a variable and free it when finished." :
+            discard->unpacked_array ? "Keep the array in a variable and free it when finished." :
             "Keep the bytes in a variable and free them when finished, or pass them to a byte consumer.";
         diagnostic_set(&warning, &c->fn->module->source, span, "BL2004",
                        "unused %s result. Blit releases the returned %s", discard->name,
-                       dictionary ? "dictionary" : "bytes");
+                       dictionary ? "dictionary" : discard->unpacked_array ? "array" : "bytes");
     } else {
         warning.help = "Keep the returned owner and free it when it is no longer needed.";
         diagnostic_set(&warning, &c->fn->module->source, span, "BL2003",

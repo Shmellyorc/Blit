@@ -123,7 +123,7 @@ DIAGS = {
         "a := [1]\nb := copy(a)\nfree(b)\nfree(a)",
     ),
     "BL2004": (
-        "The call runs and Blit releases the unused bytes or HSV dictionary. Store the result to keep it.",
+        "The call runs and Blit releases the unused bytes, HSV dictionary or enum array. Store the result to keep it.",
         "import binary\nbinary.encode(17)",
         "import binary\npacket := binary.encode(17)\nassert(binary.decode(packet) == 17)\nfree(packet)",
     ),

@@ -409,10 +409,13 @@ print(outer())
     assert warning["range"] == {"start": {"line": 1, "character": 0},
                                 "end": {"line": 1, "character": 16}}, warning
     hsv = 'paint := #001122\npaint.to_hsv()\nheld := paint.to_hsv()\nfree(held)\n'
-    [warning] = replace(hsv, 11)
-    assert warning["code"] == "BL2004" and "dictionary" in warning["message"], warning
-    assert warning["range"] == {"start": position(hsv, 1, "paint"),
-                                "end": position(hsv, 1, "paint.to_hsv()", True)}, warning
+    hsv += 'track := enum { A B }\ntrack.values()\n'
+    warnings = sorted(replace(hsv, 11), key=lambda w: w["range"]["start"]["line"])
+    assert len(warnings) == 2, warnings
+    for warning, row, call, kind in zip(warnings, (1, 5), ("paint.to_hsv()", "track.values()"), ("dictionary", "array")):
+        assert warning["code"] == "BL2004" and warning["severity"] == 2 and kind in warning["message"], warning
+        assert warning["range"] == {"start": position(hsv, row, call),
+                                    "end": position(hsv, row, call, True)}, warning
     [warning] = replace('create("array")\n', 12)
     assert warning["code"] == "BL2003" and warning["severity"] == 2, warning
 

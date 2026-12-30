@@ -13719,7 +13719,8 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
                 // Resolve aliases at the call. A script can return an existing borrow.
                 NativeId id = callee.kind == VALUE_NATIVE ? (NativeId)callee.as.function :
                     callee.kind == VALUE_OBJECT_METHOD ? (NativeId)callee.as.object_method.native :
-                    callee.kind == VALUE_COLOR_METHOD ? (NativeId)callee.as.color_method.native : NATIVE_COUNT;
+                    callee.kind == VALUE_COLOR_METHOD ? (NativeId)callee.as.color_method.native :
+                    callee.kind == VALUE_ENUM_METHOD ? (NativeId)callee.as.enum_method.native : NATIVE_COUNT;
                 if (native_discard_result(id)) destination = NO_INDEX;
             }
             if (!invoke(vm, *frame, callee, frame->fn->calls.data[ins.c],

@@ -42,7 +42,7 @@ lifecycle names with ordinary signatures.
 | BL2001 | A type, conversion, return path or numeric literal is invalid. It also reports a `using` target that is not a named dictionary or an enum initializer with no default member. |
 | BL2002 | A declaration, binding, call or control-flow statement is invalid. This includes duplicate named dictionary fields and circular `using` declarations. |
 | BL2003 | A discarded collection result may leak. |
-| BL2004 | Blit releases the unused result of a recognized byte-producing call or `color.to_hsv()`. |
+| BL2004 | Blit releases the unused result of a recognized byte-producing call, `color.to_hsv()`, or an enum type’s `names()` or `values()` call. |
 | BL3001 | A source file, import or export is invalid or inaccessible. |
 | BL3101 | The language server found a literal path to a missing file or directory that the API requires locally. |
 | BL4001 | An internal bytecode invariant failed validation. |

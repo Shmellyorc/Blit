@@ -1742,6 +1742,8 @@ const NativeDiscard native_discard_results[NATIVE_COUNT] = {
     [NATIVE_TCP_RECEIVE] = {.name = "tcp.receive", .kind = VALUE_ARRAY, .silent = true},
     [NATIVE_STEAM_CLOUD_READ] = {.name = "steam.cloud_read", .kind = VALUE_ARRAY},
     [NATIVE_AUDIO_RENDER] = {.name = "audio.render", .kind = VALUE_ARRAY, .silent = true},
+    [NATIVE_ENUM_NAMES] = {.name = "enum.names", .kind = VALUE_ARRAY, .unpacked_array = true},
+    [NATIVE_ENUM_VALUES] = {.name = "enum.values", .kind = VALUE_ARRAY, .unpacked_array = true},
     [NATIVE_COLOR_TO_HSV] = {.name = "color.to_hsv", .kind = VALUE_DICT},
     [NATIVE_STATIC_COLOR_TO_HSV] = {.name = "color.to_hsv", .kind = VALUE_DICT},
 };

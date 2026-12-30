@@ -543,6 +543,7 @@ typedef struct {
     const char *name;
     ValueKind kind;
     bool silent;
+    bool unpacked_array;
 } NativeDiscard;
 
 extern const NativeDiscard native_discard_results[NATIVE_COUNT];
