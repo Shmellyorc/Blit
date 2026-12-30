@@ -531,6 +531,14 @@ void image_publish_preloaded(ImageCache *cache, Image *image, const uint8_t hash
     }
 }
 
+const char *image_decode(FileBytes encoded, struct SDL_AtomicInt *canceled, Image **result)
+{
+    int width, height;
+    uint8_t *decoded = NULL;
+    const char *failure = image_decode_rgba(encoded, canceled, &width, &height, &decoded);
+    return failure ? failure : new_image(width, height, decoded, result);
+}
+
 const char *image_load(ImageCache *cache, FileBytes encoded, Image **result)
 {
     if (!encoded.count || encoded.count > IMAGE_FILE_LIMIT) {
@@ -546,12 +554,7 @@ const char *image_load(ImageCache *cache, FileBytes encoded, Image **result)
             return image_clone(&shared, result);
         }
     }
-    int width, height;
-    uint8_t *decoded = NULL;
-    const char *failure = image_decode_rgba(encoded, &width, &height, &decoded);
-    if (!failure) {
-        failure = new_image(width, height, decoded, result);
-    }
+    const char *failure = image_decode(encoded, NULL, result);
     if (!failure && cache) {
         remember_image(cache, (*result)->backing, hash);
     }

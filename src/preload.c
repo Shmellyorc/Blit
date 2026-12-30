@@ -172,7 +172,7 @@ static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes, SDL_Atom
             asset->bytes = audio_sound_decoded_bytes(asset->sound);
         }
     } else {
-        error = image_load(NULL, bytes, &asset->image);
+        error = image_decode(bytes, canceled, &asset->image);
         if (!error) {
             ImageView view = image_view(asset->image);
             asset->bytes = (size_t)view.width * (size_t)view.height * 4;

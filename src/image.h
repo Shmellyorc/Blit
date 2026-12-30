@@ -32,6 +32,8 @@ bool image_format(Text extension, ImageFormat *result);
 const char *image_create(int width, int height, uint32_t color, Image **result);
 const char *image_from_pixels(int width, int height, const uint8_t *pixels, size_t length, Image **result);
 const char *image_take_pixels(int width, int height, uint8_t *pixels, Image **result);
+struct SDL_AtomicInt;
+const char *image_decode(FileBytes encoded, struct SDL_AtomicInt *canceled, Image **result);
 const char *image_load(ImageCache *cache, FileBytes encoded, Image **result);
 // Requires the publishing batch lock or single-threaded execution.
 const char *image_preload_live(ImageCache *cache, const uint8_t hash[32], size_t available,

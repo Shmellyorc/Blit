@@ -193,6 +193,13 @@ FetchContent_Declare(blit_stb
     URL https://codeload.github.com/nothings/stb/tar.gz/21866938dc8288aec83f31bb02e655a0d3847cd7
     URL_HASH SHA256=53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c)
 FetchContent_MakeAvailable(blit_stb)
+set(BLIT_STB_IMAGE_HEADER "${CMAKE_CURRENT_BINARY_DIR}/stb/blit_stb_image.h")
+add_custom_command(OUTPUT "${BLIT_STB_IMAGE_HEADER}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/stb"
+    COMMAND ${CMAKE_COMMAND} "-DSOURCE=${blit_stb_SOURCE_DIR}/stb_image.h"
+        "-DOUTPUT=${BLIT_STB_IMAGE_HEADER}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_stb_image.cmake"
+    DEPENDS "${blit_stb_SOURCE_DIR}/stb_image.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_stb_image.cmake"
+    VERBATIM)
 FetchContent_Declare(blit_plutosvg
     URL https://codeload.github.com/sammycage/plutosvg/tar.gz/refs/tags/v0.0.8
     URL_HASH SHA256=49d5cfe772d3aa10cd4879f2f6e189f5083c08e4c8ea01bf3d5b87c97dfca7d2
@@ -388,7 +395,8 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}" ${BLIT_BROWSER_SHADERS})
 target_include_directories(blit_runtime PUBLIC src)
 target_include_directories(blit_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_include_directories(blit_runtime SYSTEM PRIVATE "${blit_stb_SOURCE_DIR}")
+target_sources(blit_runtime PRIVATE "${BLIT_STB_IMAGE_HEADER}")
+target_include_directories(blit_runtime SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/stb" "${blit_stb_SOURCE_DIR}")
 target_sources(blit_runtime PRIVATE $<TARGET_OBJECTS:blit_svg>)
 target_include_directories(blit_runtime SYSTEM PRIVATE ${BLIT_SVG_INCLUDES})
 target_compile_definitions(blit_runtime PRIVATE ${BLIT_SVG_DEFINITIONS})

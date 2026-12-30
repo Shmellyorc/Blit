@@ -1,8 +1,11 @@
 #include "image_codec.h"
 
+#include <SDL3/SDL_atomic.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+static bool blit_png_canceled(void);
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_STDIO
@@ -11,7 +14,7 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_BMP
 #define STBI_MAX_DIMENSIONS 16384
-#include <stb_image.h>
+#include <blit_stb_image.h>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STBI_WRITE_NO_STDIO
@@ -20,6 +23,15 @@
 #include <webp/decode.h>
 #include <webp/encode.h>
 #include <plutosvg.h>
+
+// stb_image has no caller context inside its PNG loops. Only the thread
+// doing this decode may observe the batch flag, which the worker pins.
+static STBI_THREAD_LOCAL SDL_AtomicInt *png_canceled;
+
+static bool blit_png_canceled(void)
+{
+    return png_canceled && SDL_GetAtomicInt(png_canceled);
+}
 
 static bool webp_signature(FileBytes encoded)
 {
@@ -74,7 +86,8 @@ static const char *decode_svg(FileBytes encoded, int *width, int *height, uint8_
     return failure;
 }
 
-const char *image_decode_rgba(FileBytes encoded, int *width, int *height, uint8_t **rgba)
+const char *image_decode_rgba(FileBytes encoded, struct SDL_AtomicInt *canceled,
+                              int *width, int *height, uint8_t **rgba)
 {
     if (!encoded.count || encoded.count > IMAGE_FILE_LIMIT) {
         return "image input is empty or exceeds the encoded size limit";
@@ -107,7 +120,13 @@ const char *image_decode_rgba(FileBytes encoded, int *width, int *height, uint8_
     if (!image_dimensions(*width, *height)) {
         return "decoded image exceeds its dimension or pixel limit";
     }
+    SDL_AtomicInt *previous = png_canceled;
+    png_canceled = canceled;
     *rgba = stbi_load_from_memory(encoded.data, (int)encoded.count, width, height, &components, STBI_rgb_alpha);
+    png_canceled = previous;
+    if (!*rgba && canceled && SDL_GetAtomicInt(canceled)) {
+        return "image decoding canceled";
+    }
     return *rgba ? NULL : "corrupt or unsupported image data";
 }
 

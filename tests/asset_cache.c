@@ -61,6 +61,10 @@ static bool images(void)
     CHECK(!image_create(8, 8, UINT32_C(0xff9944ff), &source));
     CHECK(!image_encode(source, IMAGE_PNG, 100, true, &encoded));
     image_destroy(source);
+    SDL_AtomicInt canceled = {0};
+    SDL_SetAtomicInt(&canceled, 1);
+    Image *pending = NULL;
+    CHECK(image_decode(encoded, &canceled, &pending) && !pending);
     CHECK(!image_load(&images, encoded, &first));
     const uint8_t *pixels = image_view(first).pixels;
     image_destroy(first);
