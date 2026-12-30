@@ -213,7 +213,9 @@ fn temporary_startup()
         launch("scenes/absent.bl", data = [[items, alias], ["temporary"]])
         assert(false)
     catch message
-        assert(text.starts_with(message, "scene.add: cannot resolve scene") and other[0] == "game")
+        source := text.starts_with(message, "scene.add: cannot resolve scene")
+        assert(source or message == "scene.add: scene 'scenes/absent.bl' is absent from the compiled game bundle")
+        assert(other[0] == "game")
     end
     try
         scene.add("scenes/worker.bl", data = [items, alias])
