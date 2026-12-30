@@ -9,7 +9,8 @@ typedef struct AssetWatch AssetWatch;
 typedef struct {
     AssetWatch *items;
     size_t count, capacity, next_item;
-    uint64_t next_scan, last_ticket, pending_ticket;
+    uint64_t next_scan, last_ticket;
+    size_t pending_count;
     PreloadBatch *pending;
 } AssetWatches;
 

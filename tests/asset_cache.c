@@ -503,6 +503,32 @@ static bool preload_lock_lifetime(const char *path)
     return true;
 }
 
+static bool watch_group(const char *tile, const char *large)
+{
+    Vfs vfs = {0};
+    PreloadSource sources[4] = {0};
+    for (size_t i = 0; i < 4; ++i) {
+        sources[i].kind = PRELOAD_GROUPED_IMAGE;
+        CHECK(!vfs_pin_file(&vfs, i == 1 ? large : tile, &sources[i].file));
+    }
+    PreloadService *service = NULL;
+    PreloadBatch *batch;
+    CHECK(!preload_create(sources, 4, &batch));
+    CHECK(!preload_start(&service, batch, true));
+    CHECK(preload_interrupt(batch) == 4);
+    CHECK(!preload_progress(batch).failed);
+    PreloadState state;
+    PreloadedAsset asset;
+    CHECK(preload_result(batch, 1, &state, &asset) && state == PRELOAD_UNGROUP);
+    CHECK(!preload_result(batch, 2, &state, &asset) && state == PRELOAD_READY);
+    CHECK(asset.kind == PRELOAD_IMAGE && image_backing_references(asset.image) == 3);
+    preload_consume(batch, 2);
+    preload_cancel(batch);
+    CHECK(image_backing_references(asset.image) == 1);
+    image_destroy(asset.image);
+    return true;
+}
+
 static bool repeated_preloads(const char *path)
 {
     Vfs vfs = {0};
@@ -579,6 +605,6 @@ int main(int argc, char **argv)
     return argc != 4 || !pressure_and_expiration() || !images() || !bmp_rows() || !svg_preload() ||
            !image_preload(IMAGE_JPEG, false) || !image_preload(IMAGE_WEBP, false) ||
            !image_preload(IMAGE_WEBP, true) || !resampled_capacity() || !decoded_sounds(argv[1]) ||
-           !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) ||
+           !watch_group(argv[3], argv[2]) || !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) ||
            !interruptible_read(argv[2]) || !fonts(argv[2]) || !idle_preload(argv[3]);
 }

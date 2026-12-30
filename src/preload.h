@@ -5,11 +5,14 @@
 #include "image.h"
 
 enum { PRELOAD_REQUEST_LIMIT = 256 };
+// Only development watches use grouped requests. Keep their four decoded
+// replacements within 1 MiB. Larger inputs are retried as individual jobs.
+enum { WATCH_FILE_BYTES = 128 * 1024, WATCH_RGBA_BYTES = 256 * 1024 };
 
 typedef struct PreloadBatch PreloadBatch;
 typedef struct PreloadService PreloadService;
-typedef enum { PRELOAD_IMAGE, PRELOAD_SOUND } PreloadKind;
-typedef enum { PRELOAD_PENDING, PRELOAD_READY, PRELOAD_FAILED, PRELOAD_TAKEN } PreloadState;
+typedef enum { PRELOAD_IMAGE, PRELOAD_SOUND, PRELOAD_GROUPED_IMAGE } PreloadKind;
+typedef enum { PRELOAD_PENDING, PRELOAD_READY, PRELOAD_FAILED, PRELOAD_TAKEN, PRELOAD_UNGROUP } PreloadState;
 
 typedef struct {
     VfsSource file;
@@ -46,6 +49,9 @@ void preload_service_destroy(PreloadService *service);
 #ifdef __EMSCRIPTEN__
 void preload_browser_step(PreloadService *service);
 #endif
+// Stop new publications. Completed results remain owned by the batch
+// until consumed or canceled on the game thread.
+size_t preload_interrupt(PreloadBatch *batch);
 void preload_cancel(PreloadBatch *batch);
 PreloadProgress preload_progress(PreloadBatch *batch);
 size_t preload_storage_size(PreloadBatch *batch);

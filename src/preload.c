@@ -1,4 +1,5 @@
 #include "preload.h"
+#include "image_codec.h"
 
 #include <SDL3/SDL_atomic.h>
 #include <SDL3/SDL_mutex.h>
@@ -6,6 +7,7 @@
 #include <SDL3/SDL_thread.h>
 #include <monocypher.h>
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -136,7 +138,7 @@ static void stop_sharing(PreloadBatch *batch)
     }
 }
 
-void preload_cancel(PreloadBatch *batch)
+size_t preload_interrupt(PreloadBatch *batch)
 {
     // A sibling handle may already use the game thread's cache or GPU.
     // Stop publication before dropping the batch's remaining handles here,
@@ -144,7 +146,14 @@ void preload_cancel(PreloadBatch *batch)
     SDL_LockMutex(batch->lock);
     SDL_SetAtomicInt(&batch->canceled, 1);
     stop_sharing(batch);
+    size_t completed = batch->progress.completed;
     SDL_UnlockMutex(batch->lock);
+    return completed;
+}
+
+void preload_cancel(PreloadBatch *batch)
+{
+    preload_interrupt(batch);
     for (size_t i = 0; i < batch->progress.total; ++i) {
         destroy_asset(batch->items[i].asset);
     }
@@ -162,6 +171,10 @@ static int read_source(const PreloadSource *source, SDL_AtomicInt *canceled, Fil
         return failure;
     }
     size_t limit = source->kind == PRELOAD_SOUND ? AUDIO_INPUT_LIMIT : IMAGE_FILE_LIMIT;
+    // A watched file can grow between the game thread's stat and this read.
+    if (source->kind == PRELOAD_GROUPED_IMAGE) {
+        limit = WATCH_FILE_BYTES;
+    }
     failure = file_read_interruptible(&stream, limit, true, canceled, bytes);
     int closed = file_close(&stream);
     return failure ? failure : closed;
@@ -195,9 +208,17 @@ bool preload_hash(PreloadedAsset *asset, FileBytes encoded, SDL_AtomicInt *cance
     return true;
 }
 
+static const char ungroup[] = "load this watched image individually";
+
 static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes, SDL_AtomicInt *canceled)
 {
     const char *error;
+    if (asset->kind == PRELOAD_GROUPED_IMAGE) {
+        if (!image_fits_group(bytes, WATCH_RGBA_BYTES)) {
+            return ungroup;
+        }
+        asset->kind = PRELOAD_IMAGE;
+    }
     if (asset->kind == PRELOAD_SOUND) {
         error = audio_decode_prehashed(bytes, asset->hash, canceled, &asset->sound);
         if (!error) {
@@ -261,7 +282,11 @@ static bool publish_result(PreloadBatch *batch, size_t index, PreloadedAsset ass
     // need no additional worker pass or browser frame.
     do {
         item = &batch->items[index];
-        item->state = item->error || item->io_error ? PRELOAD_FAILED : PRELOAD_READY;
+        if (item->error == ungroup) {
+            item->state = PRELOAD_UNGROUP;
+        } else {
+            item->state = item->error || item->io_error ? PRELOAD_FAILED : PRELOAD_READY;
+        }
         if (item->state == PRELOAD_FAILED) {
             ++batch->progress.failed;
         }
@@ -317,7 +342,12 @@ static bool prepare_next(PreloadBatch *batch)
         free(encoded.data);
         return false;
     }
-    error = io_error ? NULL : decode_asset(&asset, encoded, &batch->canceled);
+    if (io_error == EFBIG && asset.kind == PRELOAD_GROUPED_IMAGE) {
+        io_error = 0;
+        error = ungroup;
+    } else if (!io_error) {
+        error = decode_asset(&asset, encoded, &batch->canceled);
+    }
     free(encoded.data);
     SDL_LockMutex(batch->lock);
     if (SDL_GetAtomicInt(&batch->canceled)) {

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { ASSET_WATCH_LIMIT = 64 };
+enum { ASSET_WATCH_LIMIT = 64, WATCH_GROUP = 4 };
 #define WATCH_INTERVAL UINT64_C(250000000)
 
 typedef union {
@@ -21,7 +21,8 @@ struct AssetWatch {
     char *path;
     SDL_PathInfo seen;
     char error[192];
-    bool available, retry;
+    bool available, retry, individual;
+    unsigned request; // One-based slot in the pending batch, zero when idle.
 };
 
 static bool watch_target(Heap *heap, Value target, WatchedAsset *asset)
@@ -79,16 +80,24 @@ static void discard_batch(AssetWatches *watches)
     if (watches->pending) {
         preload_cancel(watches->pending);
         watches->pending = NULL;
-        watches->pending_ticket = 0;
+        watches->pending_count = 0;
+    }
+}
+
+static void drop_request(AssetWatches *watches, AssetWatch *watch)
+{
+    if (watch->request) {
+        watch->request = 0;
+        if (!--watches->pending_count) {
+            discard_batch(watches);
+        }
     }
 }
 
 static void remove_watch(AssetWatches *watches, size_t index)
 {
     AssetWatch *watch = watches->items + index;
-    if (watch->ticket == watches->pending_ticket) {
-        discard_batch(watches);
-    }
+    drop_request(watches, watch);
     free(watch->path);
     // Keep the same next live ticket when the array shifts. If we
     // remove that ticket, its successor moves into the vacated slot.
@@ -120,7 +129,7 @@ bool asset_watch_info(const AssetWatches *watches, Value value, AssetWatchInfo *
         return false;
     }
     const AssetWatch *watch = watches->items + index;
-    *info = (AssetWatchInfo){watch->path, watch->error, watch->retry || watch->ticket == watches->pending_ticket,
+    *info = (AssetWatchInfo){watch->path, watch->error, watch->retry || watch->request,
                             watch->reloads};
     return true;
 }
@@ -160,9 +169,7 @@ const char *asset_watch_add(AssetWatches *watches, const Vfs *vfs, Heap *heap, V
         ++watches->count;
     } else {
         AssetWatch *previous = watches->items + index;
-        if (previous->ticket == watches->pending_ticket) {
-            discard_batch(watches);
-        }
+        drop_request(watches, previous);
         free(previous->path);
     }
     watches->items[index] = (AssetWatch){.target = heap_borrow(value), .ticket = ++watches->last_ticket,
@@ -178,32 +185,37 @@ static void update_error(AssetWatch *watch, const char *error)
 
 static bool finish_watch_job(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCache *images, SoundCache *sounds)
 {
-    PreloadState state;
-    PreloadedAsset replacement;
-    const char *error = preload_result(watches->pending, 0, &state, &replacement);
-    if (state == PRELOAD_PENDING) {
-        return false;
-    }
-    for (size_t i = 0; i < watches->count; ++i) {
+    for (size_t i = 0; i < watches->count && watches->pending; ) {
         AssetWatch *watch = watches->items + i;
-        if (watch->ticket != watches->pending_ticket) {
+        if (!watch->request) {
+            ++i;
             continue;
         }
         WatchedAsset asset;
         if (!watch_target(heap, watch->target, &asset)) {
             remove_watch(watches, i);
-            return true;
+            continue;
         }
+        ++i;
         if (heap_mutation_blocked(heap, watch->target)) {
-            return false;
+            continue;
+        }
+        size_t slot = watch->request - 1;
+        PreloadState state;
+        PreloadedAsset replacement;
+        const char *error = preload_result(watches->pending, slot, &state, &replacement);
+        if (state == PRELOAD_PENDING) {
+            continue;
         }
         SDL_PathInfo current;
         const char *check = watch_file(vfs, watch->path, &current, NULL);
         if (check || !same_stamp(watch->seen, current)) {
             update_error(watch, check);
             watch->available = false;
+        } else if (state == PRELOAD_UNGROUP) {
+            watch->individual = watch->retry = true;
         } else if (state == PRELOAD_READY) {
-            preload_consume(watches->pending, 0);
+            preload_consume(watches->pending, slot);
             if (replacement.kind == PRELOAD_IMAGE) {
                 image_publish_preloaded(images, replacement.image, replacement.hash);
                 image_swap_backing(asset.image, replacement.image);
@@ -218,28 +230,24 @@ static bool finish_watch_job(AssetWatches *watches, const Vfs *vfs, Heap *heap, 
         } else {
             update_error(watch, error);
         }
-        break;
+        drop_request(watches, watch);
     }
-    discard_batch(watches);
-    return true;
+    return !watches->pending;
 }
 
 void asset_watch_defer(AssetWatches *watches)
 {
-    // A finished result can wait for the usual timestamp check. Cancel
-    // unfinished work without joining the worker or holding its read open.
-    if (preload_progress(watches->pending).completed) {
-        return;
-    }
+    // Keep the published prefix for the normal game-thread stamp check.
+    // Repeated game submissions must not discard the same ready edits.
+    size_t completed = preload_interrupt(watches->pending);
     for (size_t i = 0; i < watches->count; ++i) {
         AssetWatch *watch = watches->items + i;
-        if (watch->ticket == watches->pending_ticket) {
-            watch->retry = true;
-            break;
+        if (watch->request > completed) {
+            watch->retry = watch->individual = true;
+            drop_request(watches, watch);
+            watches->next_scan = 0;
         }
     }
-    discard_batch(watches);
-    watches->next_scan = 0;
 }
 
 void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCache *images, SoundCache *sounds,
@@ -257,6 +265,11 @@ void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCa
         return;
     }
     watches->next_scan = now > UINT64_MAX - WATCH_INTERVAL ? UINT64_MAX : now + WATCH_INTERVAL;
+    PreloadSource sources[WATCH_GROUP] = {0};
+    uint64_t tickets[WATCH_GROUP];
+    SDL_PathInfo stamps[WATCH_GROUP];
+    unsigned count = 0;
+    bool reached_end = true;
     // Removing an expired entry must not shorten the rest of this scan.
     for (size_t left = watches->count; left; --left) {
         size_t index = watches->next_item;
@@ -271,8 +284,8 @@ void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCa
         VfsSource file = {0};
         const char *error = watch_file(vfs, watch->path, &current, &file);
         bool retry = watch->retry;
-        watch->retry = false;
         if (error) {
+            watch->retry = false;
             watch->available = false;
             update_error(watch, error);
             continue;
@@ -281,26 +294,74 @@ void asset_watch_poll(AssetWatches *watches, const Vfs *vfs, Heap *heap, ImageCa
             vfs_release_source(&file);
             continue;
         }
-        PreloadSource source = {.file = file, .kind = watch->target.kind == VALUE_IMAGE ? PRELOAD_IMAGE : PRELOAD_SOUND};
-        PreloadBatch *batch = NULL;
-        error = preload_create(&source, 1, &batch);
-        vfs_release_source(&source.file);
-        if (!error) {
-            error = preload_start(worker, batch, synchronous);
-        }
-        if (error) {
-            if (batch) {
-                preload_cancel(batch);
+        bool image = watch->target.kind == VALUE_IMAGE;
+        bool single = !image || watch->individual || current.size > WATCH_FILE_BYTES ||
+                      image_backing_bytes(asset.image) > WATCH_RGBA_BYTES;
+        // Never merge two revisions observed during the same scan.
+        for (unsigned i = 0; i < count; ++i) {
+            if (!strcmp(sources[i].file.name, file.name) && !same_stamp(stamps[i], current)) {
+                single = true;
             }
-            update_error(watch, error);
-            return;
         }
-        watch->seen = current;
-        watch->available = true;
-        watches->pending = batch;
-        watches->pending_ticket = watch->ticket;
-        watches->next_scan = now;
+        if (single && count) {
+            // This edit gets the next turn. Do not skip over a large file.
+            watches->next_item = index;
+            reached_end = false;
+            vfs_release_source(&file);
+            break;
+        }
+        tickets[count] = watch->ticket;
+        stamps[count] = current;
+        sources[count++] = (PreloadSource){.file = file, .kind = image ? PRELOAD_IMAGE : PRELOAD_SOUND};
+        if (single || count == WATCH_GROUP) {
+            reached_end = false;
+            break;
+        }
+    }
+    if (!count) {
         return;
+    }
+    if (count > 1) {
+        for (unsigned i = 0; i < count; ++i) {
+            sources[i].kind = PRELOAD_GROUPED_IMAGE;
+        }
+    }
+    PreloadBatch *batch = NULL;
+    const char *error = preload_create(sources, count, &batch);
+    for (unsigned i = 0; i < count; ++i) {
+        vfs_release_source(&sources[i].file);
+    }
+    if (!error) {
+        error = preload_start(worker, batch, synchronous);
+        if (error) {
+            preload_cancel(batch);
+        }
+    }
+    // Removing dead entries during the scan may have moved live tickets.
+    for (size_t i = 0; i < watches->count; ++i) {
+        AssetWatch *watch = watches->items + i;
+        for (unsigned j = 0; j < count; ++j) {
+            if (watch->ticket != tickets[j]) {
+                continue;
+            }
+            if (error) {
+                update_error(watch, error);
+            } else {
+                watch->seen = stamps[j];
+                watch->available = true;
+                watch->retry = watch->individual = false;
+                watch->request = j + 1;
+                if (reached_end && j + 1 == count) {
+                    // A short group still rotates past the last changed file.
+                    watches->next_item = i + 1 == watches->count ? 0 : i + 1;
+                }
+            }
+        }
+    }
+    if (!error) {
+        watches->pending = batch;
+        watches->pending_count = count;
+        watches->next_scan = now;
     }
 }
 

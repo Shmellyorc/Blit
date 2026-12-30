@@ -2748,6 +2748,14 @@ handle see the update. Existing image copies and slices keep their pixels.
 Other sound handles and voices already playing keep their original audio.
 Streaming still follows the usual rules for streamed sounds.
 
+Blit can apply up to four small image edits together between frames. It
+loads large images and sounds individually. Each watched handle has its
+own reload count and error status. When a game preload interrupts a group,
+Blit keeps completed results for the next file check and retries unfinished
+edits individually. A newer save supersedes an older pending result.
+Use the asset’s reload status to check for an update instead of counting
+frames.
+
 Game preloads take priority over development hot reload. You can submit
 `resource.preload()` during a watched file update. The worker finishes any
 active read before starting the game batch. Frequent batches can delay

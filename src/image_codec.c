@@ -262,6 +262,16 @@ static const char *decode_svg(FileBytes encoded, int *width, int *height, uint8_
     return failure;
 }
 
+// Only group formats whose decoded dimensions are known before allocation.
+// Other images use the usual single-file path, including its diagnostics.
+bool image_fits_group(FileBytes encoded, size_t limit)
+{
+    int w, h, components;
+    return encoded.count && encoded.count <= IMAGE_FILE_LIMIT &&
+           stbi_info_from_memory(encoded.data, (int)encoded.count, &w, &h, &components) &&
+           image_dimensions(w, h) && (size_t)w * (size_t)h <= limit / 4;
+}
+
 const char *image_decode_rgba(FileBytes encoded, struct SDL_AtomicInt *canceled,
                               int *width, int *height, uint8_t **rgba)
 {

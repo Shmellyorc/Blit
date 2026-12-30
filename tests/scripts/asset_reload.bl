@@ -188,9 +188,16 @@ fn scan_after_removal(last : bool)
     second := image.load("tiles.bmp")
     effect := image.load("effect-{last}.bmp")
     resource.watch(first, "tiles.bmp")
-    if last then resource.watch(second, "tiles.bmp") end
-    resource.watch(effect, "effect-{last}.bmp")
-    if not last then resource.watch(second, "tiles.bmp") end
+    if not last then resource.watch(effect, "effect-{last}.bmp") end
+    // Five changed images span two groups. The first group must start
+    // with the watch that followed the removed effect.
+    middle : array[image] = []
+    for i in 3 then
+        add(middle, image.load("tiles.bmp"))
+        resource.watch(middle[i], "tiles.bmp")
+    end
+    resource.watch(second, "tiles.bmp")
+    if last then resource.watch(effect, "effect-{last}.bmp") end
     fs.copy("watched.png", "effect-{last}.bmp")
     input.poll()
     pending := resource.info(effect)
@@ -205,9 +212,19 @@ fn scan_after_removal(last : bool)
     assert((b.reload_state == "pending") != last)
     free(a)
     free(b)
+    for item in middle then
+        info := resource.info(item)
+        assert(info.reload_state == "pending")
+        free(info)
+    end
     await wait_for(first, "ready", 1)
     await wait_for(second, "ready", 1)
     assert(resource.unwatch(first) and resource.unwatch(second))
+    for item in middle then
+        await wait_for(item, "ready", 1)
+        assert(resource.unwatch(item))
+    end
+    free(middle)
     free(effect)
     free(first)
     free(second)
