@@ -3,7 +3,7 @@
 
 #include <SDL3/SDL_mutex.h>
 
-SDL_Mutex *asset_cache_lock(AssetCacheLock *slot)
+SDL_Mutex *asset_cache_lock(const AssetCacheLock *slot)
 {
     SDL_Mutex *lock = slot ? atomic_load_explicit(slot, memory_order_acquire) : NULL;
     if (lock) {
@@ -28,12 +28,18 @@ enum {
 #endif
 };
 
-void asset_cache_reactivate(AssetIdle *idle)
+bool asset_cache_reusable(const AssetCache *cache, const AssetIdle *idle)
 {
-    AssetCache *cache = idle->cache;
-    if (!cache) {
-        return;
+    if (!cache || idle->cache != cache || cache->closed || cache->now >= idle->deadline) {
+        return false;
     }
+    // The game thread may not have collected since the deadline passed.
+    uint64_t now;
+    return cache->virtual_time || (runtime_clock_now(&now) && now < idle->deadline);
+}
+
+static void unlink_idle(AssetCache *cache, AssetIdle *idle)
+{
     if (idle->older) {
         idle->older->newer = idle->newer;
     } else {
@@ -49,16 +55,28 @@ void asset_cache_reactivate(AssetIdle *idle)
     *idle = (AssetIdle){0};
 }
 
+void asset_cache_reactivate(AssetIdle *idle)
+{
+    // The caller has claimed the first reference, so the entry cannot
+    // be claimed again. Its neighbours may still change under the lock.
+    AssetCache *cache = idle->cache;
+    if (cache) {
+        SDL_Mutex *lock = asset_cache_lock(&cache->lock);
+        unlink_idle(cache, idle);
+        asset_cache_unlock(lock);
+    }
+}
+
 static void evict_oldest(AssetCache *cache)
 {
     AssetIdle *idle = cache->oldest;
     void (*destroy)(void *) = idle->destroy;
     void *backing = idle->backing;
-    asset_cache_reactivate(idle);
+    unlink_idle(cache, idle);
     destroy(backing);
 }
 
-void asset_cache_collect(AssetCache *cache, uint64_t now)
+static void collect_expired(AssetCache *cache, uint64_t now)
 {
     if (now > cache->now) {
         cache->now = now;
@@ -68,17 +86,32 @@ void asset_cache_collect(AssetCache *cache, uint64_t now)
     }
 }
 
+void asset_cache_collect(AssetCache *cache, uint64_t now)
+{
+    SDL_Mutex *lock = asset_cache_lock(&cache->lock);
+    collect_expired(cache, now);
+    asset_cache_unlock(lock);
+}
+
 void asset_cache_collect_now(AssetCache *cache)
 {
-    uint64_t now;
-    if (cache && cache->oldest && !cache->virtual_time && runtime_clock_now(&now)) {
-        asset_cache_collect(cache, now);
+    if (!cache || cache->virtual_time) {
+        return;
     }
+    SDL_Mutex *lock = asset_cache_lock(&cache->lock);
+    uint64_t now;
+    if (cache->oldest && runtime_clock_now(&now)) {
+        collect_expired(cache, now);
+    }
+    asset_cache_unlock(lock);
 }
 
 uint64_t asset_cache_deadline(const AssetCache *cache)
 {
-    return cache->oldest ? cache->oldest->deadline : UINT64_MAX;
+    SDL_Mutex *lock = asset_cache_lock(&cache->lock);
+    uint64_t deadline = cache->oldest ? cache->oldest->deadline : UINT64_MAX;
+    asset_cache_unlock(lock);
+    return deadline;
 }
 
 bool asset_cache_keep(AssetCache *cache, AssetIdle *idle, size_t bytes,
@@ -87,6 +120,7 @@ bool asset_cache_keep(AssetCache *cache, AssetIdle *idle, size_t bytes,
     if (!cache || cache->closed || bytes > IDLE_BYTE_LIMIT) {
         return false;
     }
+    SDL_Mutex *lock = asset_cache_lock(&cache->lock);
     uint64_t now;
     if (!cache->virtual_time && runtime_clock_now(&now) && now > cache->now) {
         cache->now = now;
@@ -106,13 +140,16 @@ bool asset_cache_keep(AssetCache *cache, AssetIdle *idle, size_t bytes,
     cache->newest = idle;
     cache->bytes += bytes;
     ++cache->count;
+    asset_cache_unlock(lock);
     return true;
 }
 
 void asset_cache_close(AssetCache *cache)
 {
+    SDL_Mutex *lock = asset_cache_lock(&cache->lock);
     cache->closed = true;
     while (cache->oldest) {
         evict_oldest(cache);
     }
+    asset_cache_unlock(lock);
 }

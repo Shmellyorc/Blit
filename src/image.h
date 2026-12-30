@@ -36,7 +36,7 @@ struct SDL_AtomicInt;
 const char *image_decode(FileBytes encoded, struct SDL_AtomicInt *canceled, Image **result);
 const char *image_load(ImageCache *cache, FileBytes encoded, Image **result);
 // Requires the publishing batch lock or single-threaded execution.
-const char *image_preload_live(ImageCache *cache, const uint8_t hash[32], size_t available,
+const char *image_preload_cached(ImageCache *cache, const uint8_t hash[32], size_t available,
                                size_t *bytes, Image **result);
 void image_publish_preloaded(ImageCache *cache, Image *image, const uint8_t hash[32]);
 const char *image_encode(const Image *image, ImageFormat format, int quality, bool lossless, FileBytes *result);

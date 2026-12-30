@@ -212,6 +212,11 @@ before you take it. The edit above can allocate a private copy at that
 point. Each taken handle belongs to the game. Freeing a batch releases
 the results still in it.
 
+If you already freed the background, request it as usual. Blit can reuse
+the original pixels after checking the file again, even during the short
+idle period after the last handle was freed. Eviction or expiry means the
+loader will decode the file again. Always wait for the result.
+
 The same pattern works for a sound effect. Suppose a coin sound is still
 playing as the next level requests `resource.preload(sounds = ["coin.wav"])`.
 Even if you freed the first sound handle, the voice keeps the decoded

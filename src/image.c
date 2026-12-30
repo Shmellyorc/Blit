@@ -99,8 +99,8 @@ static const char *new_image(int width, int height, uint8_t *pixels, Image **res
     return NULL;
 }
 
-// Only the game thread changes membership, edits pixels or manages idle
-// and GPU state. The preload worker may retain an already live backing.
+// Only the game thread changes source membership, edits pixels, evicts
+// idle entries or touches GPU state. The worker can retain verified hits.
 static SDL_Mutex *lock_cache(ImageCache *cache)
 {
     return cache ? asset_cache_lock(&cache->lock) : NULL;
@@ -478,21 +478,23 @@ static ImageBacking *find_image(ImageCache *cache, const uint8_t hash[32])
     return NULL;
 }
 
-// Called under the batch lock. An idle backing could require eviction or
-// GPU cleanup, so only the game thread can reactivate it.
-const char *image_preload_live(ImageCache *cache, const uint8_t hash[32], size_t available,
+// Claim an idle entry only while it is still linked and unexpired.
+// The batch lock covers lookup, removal from the idle list and publication.
+const char *image_preload_cached(ImageCache *cache, const uint8_t hash[32], size_t available,
                                size_t *bytes, Image **result)
 {
     *bytes = 0;
     *result = NULL;
     const char *error = NULL;
     ImageBacking *backing = find_image(cache, hash);
-    if (backing && backing->references && backing->references < SIZE_MAX) {
+    if (backing && backing->references < SIZE_MAX &&
+        (backing->references || asset_cache_reusable(cache->idle, &backing->idle))) {
         *bytes = byte_count(backing->width, backing->height);
         if (*bytes <= available) {
             Image *image = malloc(sizeof *image);
             if (image) {
-                ++backing->references;
+                // The same lock still protects the capacity check above.
+                retain_backing(backing);
                 *image = (Image){.backing = backing, .width = backing->width, .height = backing->height};
                 *result = image;
             } else {

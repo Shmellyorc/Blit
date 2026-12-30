@@ -13,7 +13,7 @@ typedef _Atomic(struct SDL_Mutex *) AssetCacheLock;
 
 // The game thread owns the batch reference that keeps an acquired
 // mutex alive, even if the loader detaches it before unlock.
-struct SDL_Mutex *asset_cache_lock(AssetCacheLock *slot);
+struct SDL_Mutex *asset_cache_lock(const AssetCacheLock *slot);
 void asset_cache_unlock(struct SDL_Mutex *lock);
 
 typedef struct AssetCache AssetCache;
@@ -30,6 +30,8 @@ struct AssetIdle {
 };
 
 struct AssetCache {
+    // Shares the active image batch's recursive mutex across all idle types.
+    AssetCacheLock lock;
     AssetIdle *oldest;
     AssetIdle *newest;
     size_t bytes;
@@ -42,6 +44,8 @@ struct AssetCache {
 // Only backings with zero resource references can enter the idle list.
 bool asset_cache_keep(AssetCache *cache, AssetIdle *idle, size_t bytes,
                       void *backing, void (*destroy)(void *));
+// Requires the sharing lock or single-threaded execution. Does not evict.
+bool asset_cache_reusable(const AssetCache *cache, const AssetIdle *idle);
 void asset_cache_reactivate(AssetIdle *idle);
 void asset_cache_collect(AssetCache *cache, uint64_t now);
 void asset_cache_collect_now(AssetCache *cache);

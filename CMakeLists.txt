@@ -701,7 +701,8 @@ if(BUILD_TESTING)
     blit_c17(blit_asset_cache_tests)
     add_test(NAME asset_cache COMMAND blit_asset_cache_tests
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/audio/bands.flac"
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/DejaVuSans.ttf")
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/DejaVuSans.ttf"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/lifecycle/ownership/tile.png")
 
     add_executable(blit_maxrects_tests tests/maxrects.c)
     target_link_libraries(blit_maxrects_tests PRIVATE blit_language)

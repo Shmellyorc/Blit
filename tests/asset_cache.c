@@ -72,6 +72,30 @@ static bool images(void)
     image_destroy(first);
     CHECK(images.head && cache.count == 1 && cache.bytes >= 8 * 8 * 4);
     CHECK(!image_load(&images, encoded, &first) && image_view(first).pixels == pixels);
+    image_destroy(first);
+    // Check before collection. Publishing a newly decoded image could
+    // otherwise hide the extra decode by sharing the old pixels at take.
+    PreloadedAsset asset = {.kind = PRELOAD_IMAGE};
+    SDL_SetAtomicInt(&canceled, 0);
+    CHECK(preload_hash(&asset, encoded, &canceled));
+    size_t retained = cache.bytes;
+    asset.hash[31] ^= 1;
+    CHECK(!image_preload_cached(&images, asset.hash, SIZE_MAX, &asset.bytes, &asset.image));
+    CHECK(!asset.image && !asset.bytes);
+    asset.hash[31] ^= 1;
+    CHECK(!image_preload_cached(&images, asset.hash, 255, &asset.bytes, &asset.image));
+    CHECK(!asset.image && asset.bytes == 256 && cache.bytes == retained);
+    // A real clock can pass the deadline without a scheduler tick.
+    cache.virtual_time = false;
+    cache.oldest->deadline = 1;
+    CHECK(!image_preload_cached(&images, asset.hash, SIZE_MAX, &asset.bytes, &pending));
+    CHECK(!pending && !asset.bytes && cache.count == 1);
+    cache.oldest->deadline = ASSET_CACHE_IDLE_NS;
+    cache.virtual_time = true;
+    asset_cache_collect(&cache, ASSET_CACHE_IDLE_NS - 1);
+    CHECK(!image_preload_cached(&images, asset.hash, SIZE_MAX, &asset.bytes, &first));
+    CHECK(first && image_view(first).pixels == pixels && !cache.count && !cache.bytes);
+    CHECK(asset_cache_deadline(&cache) == UINT64_MAX);
     CHECK(!image_load(&images, encoded, &second) && first != second);
     CHECK(!image_slice(second, 0, 0, 3, 3, &slice));
     CHECK(image_backing_references(second) == 3 && cache.count == 0);
@@ -84,7 +108,17 @@ static bool images(void)
     CHECK(images.head && !cache.count && image_view(slice).pixels == pixels);
     image_destroy(slice);
     CHECK(cache.count == 1);
-    asset_cache_collect(&cache, 5 * ASSET_CACHE_IDLE_NS);
+    // The deadline can pass between scheduler collections.
+    cache.now = 5 * ASSET_CACHE_IDLE_NS;
+    CHECK(!image_preload_cached(&images, asset.hash, SIZE_MAX, &asset.bytes, &pending));
+    CHECK(!pending && !asset.bytes && cache.count == 1 && cache.bytes == retained);
+    asset_cache_collect(&cache, cache.now);
+    CHECK(!images.head && !cache.bytes);
+    CHECK(!image_load(&images, encoded, &first));
+    CHECK(!image_set_pixel(first, 0, 0, UINT32_C(0x997755ff)));
+    image_destroy(first);
+    CHECK(!image_preload_cached(&images, asset.hash, SIZE_MAX, &asset.bytes, &pending));
+    CHECK(!pending && !asset.bytes);
     CHECK(!images.head && !cache.bytes);
     asset_cache_close(&cache);
     free(encoded.data);
@@ -118,13 +152,13 @@ static bool image_preload(ImageFormat format, bool lossless)
     ImageCache images = {0};
     CHECK(!image_load(&images, encoded, &reference));
     CHECK(preload_hash(&asset, encoded, &canceled));
-    CHECK(!image_preload_live(&images, asset.hash, SIZE_MAX, &asset.bytes, &asset.image));
+    CHECK(!image_preload_cached(&images, asset.hash, SIZE_MAX, &asset.bytes, &asset.image));
     CHECK(asset.image && image_backing_references(reference) == 2);
     image_destroy(asset.image);
     encoded.data[encoded.count - 1] ^= 1;
     CHECK(preload_hash(&asset, encoded, &canceled));
     encoded.data[encoded.count - 1] ^= 1;
-    CHECK(!image_preload_live(&images, asset.hash, SIZE_MAX, &asset.bytes, &asset.image));
+    CHECK(!image_preload_cached(&images, asset.hash, SIZE_MAX, &asset.bytes, &asset.image));
     CHECK(!asset.image && !asset.bytes);
     CHECK(!image_decode(encoded, &canceled, &decoded));
     ImageView a = image_view(reference), b = image_view(decoded);
@@ -366,11 +400,63 @@ static bool decoded_sounds(const char *path)
     return true;
 }
 
+static bool idle_preload(const char *path)
+{
+    AssetCache cache = {.virtual_time = true};
+    ImageCache images = {.idle = &cache};
+    Backing left = {0}, right = {0};
+    CHECK(asset_cache_keep(&cache, &left.idle, 1, &left, mark_evicted));
+    FileBytes encoded;
+    CHECK(read_asset(path, &encoded));
+    Image *first;
+    CHECK(!image_load(&images, encoded, &first));
+    free(encoded.data);
+    const uint8_t *pixels = image_view(first).pixels;
+    image_destroy(first);
+    CHECK(asset_cache_keep(&cache, &right.idle, 1, &right, mark_evicted));
+
+    Vfs vfs = {0};
+    PreloadService *service = NULL;
+    PreloadBatch *batch;
+    PreloadSource sources[2] = {0};
+    for (size_t i = 0; i < 2; ++i) {
+        sources[i].kind = PRELOAD_IMAGE;
+        CHECK(!vfs_pin_file(&vfs, path, &sources[i].file));
+    }
+    CHECK(!preload_create(sources, 2, &batch));
+    preload_reuse_live(batch, &images, NULL);
+    CHECK(!preload_start(&service, batch, false));
+    time_t start = time(NULL);
+    while (preload_progress(batch).completed != 2) {
+#ifdef __EMSCRIPTEN__
+        preload_browser_step(service);
+#endif
+        CHECK(difftime(time(NULL), start) < 10);
+    }
+    CHECK(!images.lock && !cache.lock && cache.count == 2 && cache.bytes == 2);
+    CHECK(left.idle.newer == &right.idle && right.idle.older == &left.idle);
+    asset_cache_collect(&cache, ASSET_CACHE_IDLE_NS);
+    CHECK(left.evicted && right.evicted && !cache.count);
+    PreloadState state;
+    PreloadedAsset asset;
+    CHECK(!preload_result(batch, 1, &state, &asset) && state == PRELOAD_READY);
+    CHECK(image_view(asset.image).pixels == pixels && image_backing_references(asset.image) == 2);
+    preload_consume(batch, 1);
+    preload_cancel(batch);
+    CHECK(image_backing_references(asset.image) == 1);
+    preload_service_destroy(service);
+    asset_cache_close(&cache);
+    image_destroy(asset.image);
+    CHECK(!images.head && !cache.bytes);
+    return true;
+}
+
 static bool preload_lock_lifetime(const char *path)
 {
 #ifndef __EMSCRIPTEN__
     Vfs vfs = {0};
-    ImageCache images = {0};
+    AssetCache idle = {0};
+    ImageCache images = {.idle = &idle};
     PreloadService *service = NULL;
     PreloadBatch *previous = NULL;
     for (int i = 0; i < 3; ++i) {
@@ -387,7 +473,7 @@ static bool preload_lock_lifetime(const char *path)
         }
         if (i == 2) {
             preload_cancel(batch);
-            CHECK(!images.lock);
+            CHECK(!images.lock && !idle.lock);
             break;
         }
         time_t start = time(NULL);
@@ -407,7 +493,7 @@ static bool preload_lock_lifetime(const char *path)
             }
             CHECK(state == PRELOAD_FAILED);
         }
-        CHECK(!images.lock);
+        CHECK(!images.lock && !idle.lock);
         previous = batch;
     }
     preload_service_destroy(service);
@@ -490,9 +576,9 @@ static bool fonts(const char *path)
 
 int main(int argc, char **argv)
 {
-    return argc != 3 || !pressure_and_expiration() || !images() || !bmp_rows() || !svg_preload() ||
+    return argc != 4 || !pressure_and_expiration() || !images() || !bmp_rows() || !svg_preload() ||
            !image_preload(IMAGE_JPEG, false) || !image_preload(IMAGE_WEBP, false) ||
            !image_preload(IMAGE_WEBP, true) || !resampled_capacity() || !decoded_sounds(argv[1]) ||
            !repeated_preloads(argv[1]) || !preload_lock_lifetime(argv[1]) ||
-           !interruptible_read(argv[2]) || !fonts(argv[2]);
+           !interruptible_read(argv[2]) || !fonts(argv[2]) || !idle_preload(argv[3]);
 }

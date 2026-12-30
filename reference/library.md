@@ -2677,6 +2677,12 @@ share decoded samples held by a sound handle or even a single playing voice.
 Streams do not supply decoded samples for reuse. Each voice keeps its own
 playback position, loop settings, pitch and volume.
 
+When the last handle is freed, unchanged image data may stay idle for up
+to 15 seconds. A preload that verifies the same contents before expiry or
+eviction can reuse that data without decoding it again. Edited pixels never
+stand in for the original file. The batch holds its own references until
+you take the results or free the batch. The usual batch budget still applies.
+
 Ready results can increase `resource.info(value).backing_references` for
 an image or sound before you call `resource.take_preloaded()`.
 Editing the original image while a batch holds a reference can allocate

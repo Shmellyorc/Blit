@@ -124,6 +124,10 @@ static void stop_sharing(PreloadBatch *batch)
 {
     if (batch->images) {
         SDL_Mutex *expected = batch->lock;
+        if (batch->images->idle) {
+            atomic_compare_exchange_strong(&batch->images->idle->lock, &expected, NULL);
+            expected = batch->lock;
+        }
         atomic_compare_exchange_strong(&batch->images->lock, &expected, NULL);
     }
     if (batch->sounds) {
@@ -297,7 +301,7 @@ static bool prepare_next(PreloadBatch *batch)
             if (asset.kind == PRELOAD_SOUND) {
                 error = audio_preload_live(batch->sounds, asset.hash, available, &asset.bytes, &asset.sound);
             } else {
-                error = image_preload_live(batch->images, asset.hash, available, &asset.bytes, &asset.image);
+                error = image_preload_cached(batch->images, asset.hash, available, &asset.bytes, &asset.image);
             }
             if (asset.bytes) {
                 publish_result(batch, index, asset, 0, error);
@@ -486,9 +490,12 @@ const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synch
         return "another asset preload batch is still running";
     }
     // Only one game batch can publish at a time. Its recursive SDL mutex
-    // already guards every worker access to live assets, including copies.
+    // guards the shared idle list as well as live assets and copies.
     if (batch->images) {
         batch->images->lock = batch->lock;
+        if (batch->images->idle) {
+            batch->images->idle->lock = batch->lock;
+        }
     }
     if (batch->sounds) {
         batch->sounds->lock = batch->lock;
