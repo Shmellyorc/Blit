@@ -2144,9 +2144,7 @@ static bool native_preload(Vm *vm, const Frame *frame, const Slot *args, Value *
     if (total && vm->watches.pending) {
         asset_watch_defer(&vm->watches);
     }
-    if (images) {
-        preload_reuse_images(batch, &vm->images);
-    }
+    preload_reuse_live(batch, images ? &vm->images : NULL, sounds ? &vm->sounds : NULL);
     error = preload_start(&vm->preloads, batch, vm->options->virtual_time);
     if (error) {
         heap_free(&vm->heap, *result);

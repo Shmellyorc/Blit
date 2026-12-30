@@ -197,6 +197,33 @@ free(loaded_sound)
 free(original_image)
 free(original_sound)
 
+// Let a voice alone keep the samples live across a level change.
+audio.start(offline = true)
+clip := audio.load("bands.flac")
+voice := audio.play(clip, loop = true)
+free(clip)
+repeat_batch := resource.preload(sounds = ["bands.flac", "bands.flac"])
+for attempt in 500 then
+    progress := resource.info(repeat_batch)
+    ready := progress.completed == 2
+    free(progress)
+    if ready then break end
+    await time.wait(0.002, unscaled = true)
+end
+witness := audio.load("bands.flac")
+before_take := resource.info(witness)
+assert(before_take.backing_references == 4)
+free(before_take)
+free(witness)
+next_clip := resource.take_preloaded(repeat_batch, 1)
+free(repeat_batch)
+audio.render(128)
+second_voice := audio.play(next_clip)
+free(next_clip)
+assert(audio.cursor(voice) > audio.cursor(second_voice))
+audio.stop(voice)
+audio.stop(second_voice)
+
 updated := image.create(3, 2, #224477)
 image.save(updated, "preload.png")
 free(updated)

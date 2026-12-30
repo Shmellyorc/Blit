@@ -212,6 +212,14 @@ before you take it. The edit above can allocate a private copy at that
 point. Each taken handle belongs to the game. Freeing a batch releases
 the results still in it.
 
+The same pattern works for a sound effect. Suppose a coin sound is still
+playing as the next level requests `resource.preload(sounds = ["coin.wav"])`.
+Even if you freed the first sound handle, the voice keeps the decoded
+samples alive. When the file contents match, a ready result can share
+those samples and temporarily raise the reference count. Take the new
+handle at index 0 and play it to start a separate voice. The first voice
+continues from its own position. Streamed sounds use separate decoders.
+
 ## Resource inspection / Asset watches
 
 ### Watch a sprite

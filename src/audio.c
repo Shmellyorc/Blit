@@ -324,9 +324,17 @@ static ma_result initialize_voice_stream(Audio *audio, Voice *voice, const Audio
     return MA_SUCCESS;
 }
 
+// The mixer reads immutable PCM via each voice's own buffer. Only
+// control-thread ownership and loader publication use this lock.
+static SDL_Mutex *lock_cache(SoundCache *cache)
+{
+    return cache ? asset_cache_lock(&cache->lock) : NULL;
+}
+
 static void destroy_backing(void *context)
 {
     SoundBacking *backing = context;
+    SDL_Mutex *lock = lock_cache(backing->cache);
     if (backing->previous) {
         backing->previous->next = backing->next;
     } else if (backing->cache) {
@@ -335,21 +343,32 @@ static void destroy_backing(void *context)
     if (backing->next) {
         backing->next->previous = backing->previous;
     }
+    asset_cache_unlock(lock);
     free(backing->pcm);
     vfs_release_source(&backing->source);
     free(backing);
 }
 
-static void retain_backing(SoundBacking *backing)
+static bool retain_backing(SoundBacking *backing)
 {
-    if (!backing->references++) {
+    SDL_Mutex *lock = lock_cache(backing->cache);
+    size_t previous = backing->references;
+    if (previous < SIZE_MAX) {
+        ++backing->references;
+    }
+    asset_cache_unlock(lock);
+    if (!previous) {
         asset_cache_reactivate(&backing->idle);
     }
+    return previous < SIZE_MAX;
 }
 
 static void release_backing(SoundBacking *backing)
 {
-    if (!--backing->references &&
+    SDL_Mutex *lock = lock_cache(backing->cache);
+    bool last = !--backing->references;
+    asset_cache_unlock(lock);
+    if (last &&
         !(backing->cache && backing->pcm &&
           asset_cache_keep(backing->cache->idle, &backing->idle,
                            sizeof *backing + backing->pcm_capacity * AUDIO_CHANNELS * sizeof *backing->pcm,
@@ -360,14 +379,14 @@ static void release_backing(SoundBacking *backing)
 
 static const char *sound_handle(SoundBacking *backing, Sound **result)
 {
-    if (backing->references == SIZE_MAX) {
-        return "sound backing reference limit exceeded";
-    }
     Sound *sound = malloc(sizeof *sound);
     if (!sound) {
         return "out of memory allocating sound handle";
     }
-    retain_backing(backing);
+    if (!retain_backing(backing)) {
+        free(sound);
+        return "sound backing reference limit exceeded";
+    }
     sound->data = backing;
     *result = sound;
     return NULL;
@@ -375,12 +394,14 @@ static const char *sound_handle(SoundBacking *backing, Sound **result)
 
 static void remember_sound(SoundCache *cache, SoundBacking *backing)
 {
+    SDL_Mutex *lock = lock_cache(cache);
     backing->cache = cache;
     backing->next = cache->head;
     if (cache->head) {
         cache->head->previous = backing;
     }
     cache->head = backing;
+    asset_cache_unlock(lock);
 }
 
 static const char *publish_sound(SoundCache *cache, SoundBacking *backing, Sound **result)
@@ -462,7 +483,6 @@ static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
 
 static SoundBacking *find_decoded_sound(SoundCache *cache, const uint8_t digest[32])
 {
-    asset_cache_collect_now(cache->idle);
     for (SoundBacking *sound = cache->head; sound; sound = sound->next) {
         if (sound->pcm && !memcmp(sound->digest, digest, sizeof sound->digest)) {
             return sound;
@@ -474,9 +494,12 @@ static SoundBacking *find_decoded_sound(SoundCache *cache, const uint8_t digest[
 void audio_publish_preloaded(SoundCache *cache, Sound *sound)
 {
     SoundBacking *prepared = sound->data;
+    asset_cache_collect_now(cache->idle);
+    if (prepared->cache == cache) {
+        return;
+    }
     SoundBacking *shared = find_decoded_sound(cache, prepared->digest);
-    if (shared && shared->references < SIZE_MAX) {
-        retain_backing(shared);
+    if (shared && retain_backing(shared)) {
         sound->data = shared;
         release_backing(prepared);
     } else {
@@ -484,9 +507,27 @@ void audio_publish_preloaded(SoundCache *cache, Sound *sound)
     }
 }
 
+static size_t decoded_bytes(const SoundBacking *backing)
+{
+    return backing->pcm ? (size_t)backing->frames * AUDIO_CHANNELS * sizeof(float) : 0;
+}
+
 size_t audio_sound_decoded_bytes(const Sound *sound)
 {
-    return sound->data->pcm ? (size_t)sound->data->frames * AUDIO_CHANNELS * sizeof(float) : 0;
+    return decoded_bytes(sound->data);
+}
+
+const char *audio_preload_live(SoundCache *cache, const uint8_t digest[32], size_t available,
+                               size_t *bytes, Sound **result)
+{
+    *bytes = 0;
+    *result = NULL;
+    SoundBacking *backing = find_decoded_sound(cache, digest);
+    if (!backing || !backing->references || backing->references == SIZE_MAX) {
+        return NULL;
+    }
+    *bytes = decoded_bytes(backing);
+    return *bytes <= available ? sound_handle(backing, result) : NULL;
 }
 
 void audio_sound_swap_backing(Sound *sound, Sound *replacement)
@@ -498,7 +539,10 @@ void audio_sound_swap_backing(Sound *sound, Sound *replacement)
 
 size_t audio_sound_backing_references(const Sound *sound)
 {
-    return sound->data->references;
+    SDL_Mutex *lock = lock_cache(sound->data->cache);
+    size_t references = sound->data->references;
+    asset_cache_unlock(lock);
+    return references;
 }
 
 const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **result)
@@ -509,10 +553,23 @@ const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **res
     uint8_t digest[32];
     crypto_blake2b(digest, sizeof digest, encoded.data, encoded.count);
     if (cache) {
+        asset_cache_collect_now(cache->idle);
         SoundBacking *existing = find_decoded_sound(cache, digest);
         if (existing) {
             return sound_handle(existing, result);
         }
+    }
+    const char *failure = audio_decode_prehashed(encoded, digest, result);
+    if (!failure && cache) {
+        remember_sound(cache, (*result)->data);
+    }
+    return failure;
+}
+
+const char *audio_decode_prehashed(FileBytes encoded, const uint8_t digest[32], Sound **result)
+{
+    if (!encoded.count || encoded.count > AUDIO_INPUT_LIMIT) {
+        return "sound input is empty or exceeds 128 MiB";
     }
     SoundBacking *data = calloc(1, sizeof *data);
     if (!data) {
@@ -522,8 +579,8 @@ const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **res
     data->rate = AUDIO_RATE;
     const char *failure = decode_pcm(encoded, data);
     if (!failure) {
-        memcpy(data->digest, digest, sizeof digest);
-        failure = publish_sound(cache, data, result);
+        memcpy(data->digest, digest, sizeof data->digest);
+        failure = sound_handle(data, result);
     }
     release_backing(data);
     return failure;
@@ -963,12 +1020,16 @@ const char *audio_play(Audio *audio, Sound *sound, const AudioPlay *options, Obj
     SoundBacking *backing = sound->data;
     voice->backing = backing;
     voice->bus = bus;
+    if (!retain_backing(backing)) {
+        free(voice);
+        return "sound backing reference limit exceeded";
+    }
     ma_result status = start_voice(audio, voice, options, loop_start, loop_end);
     if (status != MA_SUCCESS) {
+        release_backing(backing);
         free(voice);
         return ma_result_description(status);
     }
-    retain_backing(backing);
     uint32_t index;
     if (audio->first_free) {
         index = audio->first_free - 1;

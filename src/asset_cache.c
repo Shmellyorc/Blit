@@ -1,6 +1,24 @@
 #include "asset_cache.h"
 #include "runtime_clock.h"
 
+#include <SDL3/SDL_mutex.h>
+
+SDL_Mutex *asset_cache_lock(AssetCacheLock *slot)
+{
+    SDL_Mutex *lock = slot ? atomic_load_explicit(slot, memory_order_acquire) : NULL;
+    if (lock) {
+        SDL_LockMutex(lock);
+    }
+    return lock;
+}
+
+void asset_cache_unlock(SDL_Mutex *lock)
+{
+    if (lock) {
+        SDL_UnlockMutex(lock);
+    }
+}
+
 enum {
     IDLE_ASSET_LIMIT = 256,
 #ifdef __EMSCRIPTEN__

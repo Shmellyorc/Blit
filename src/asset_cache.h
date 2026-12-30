@@ -4,8 +4,17 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdatomic.h>
 
 #define ASSET_CACHE_IDLE_NS UINT64_C(15000000000)
+
+struct SDL_Mutex;
+typedef _Atomic(struct SDL_Mutex *) AssetCacheLock;
+
+// The game thread owns the batch reference that keeps an acquired
+// mutex alive, even if the loader detaches it before unlock.
+struct SDL_Mutex *asset_cache_lock(AssetCacheLock *slot);
+void asset_cache_unlock(struct SDL_Mutex *lock);
 
 typedef struct AssetCache AssetCache;
 typedef struct AssetIdle AssetIdle;

@@ -27,6 +27,7 @@ struct PreloadBatch {
     SDL_AtomicInt canceled;
     PreloadProgress progress;
     ImageCache *images;
+    SoundCache *sounds;
     size_t label_bytes;
     size_t retained_bytes;
     PreloadItem items[];
@@ -125,6 +126,10 @@ static void stop_sharing(PreloadBatch *batch)
         SDL_Mutex *expected = batch->lock;
         atomic_compare_exchange_strong(&batch->images->lock, &expected, NULL);
     }
+    if (batch->sounds) {
+        SDL_Mutex *expected = batch->lock;
+        atomic_compare_exchange_strong(&batch->sounds->lock, &expected, NULL);
+    }
 }
 
 void preload_cancel(PreloadBatch *batch)
@@ -162,7 +167,7 @@ static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes)
 {
     const char *error;
     if (asset->kind == PRELOAD_SOUND) {
-        error = audio_sound_decode(NULL, bytes, &asset->sound);
+        error = audio_decode_prehashed(bytes, asset->hash, &asset->sound);
         if (!error) {
             asset->bytes = audio_sound_decoded_bytes(asset->sound);
         }
@@ -177,7 +182,7 @@ static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes)
 }
 
 // Make independent handles before publishing any of them. A cache hit
-// already holds a live reference, so copies cannot reactivate an idle image.
+// already holds a live reference, so copies cannot reactivate an idle backing.
 static void prepare_copies(PreloadBatch *batch, size_t index)
 {
     PreloadItem *first = &batch->items[index];
@@ -203,7 +208,7 @@ static void prepare_copies(PreloadBatch *batch, size_t index)
     }
 }
 
-// Caller holds the batch lock. Budget applies equally to reused and decoded images.
+// Caller holds the batch lock. Budget applies equally to reused and decoded assets.
 static bool publish_result(PreloadBatch *batch, size_t index, PreloadedAsset asset, int io_error,
                            const char *error)
 {
@@ -250,9 +255,9 @@ static bool prepare_next(PreloadBatch *batch)
         return false;
     }
     const char *error = NULL;
-    if (!io_error && asset.kind == PRELOAD_IMAGE && encoded.count && encoded.count <= IMAGE_FILE_LIMIT) {
+    if (!io_error && encoded.count) {
         crypto_blake2b(asset.hash, sizeof asset.hash, encoded.data, encoded.count);
-        if (batch->images) {
+        if (asset.kind == PRELOAD_IMAGE ? batch->images != NULL : batch->sounds != NULL) {
             // A retained hit belongs to the game thread. Publish it before
             // cancellation can drop the batch, without releasing it here.
             SDL_LockMutex(batch->lock);
@@ -261,8 +266,12 @@ static bool prepare_next(PreloadBatch *batch)
                 free(encoded.data);
                 return false;
             }
-            error = image_preload_live(batch->images, asset.hash, PRELOAD_DECODED_LIMIT - batch->retained_bytes,
-                                       &asset.bytes, &asset.image);
+            size_t available = PRELOAD_DECODED_LIMIT - batch->retained_bytes;
+            if (asset.kind == PRELOAD_SOUND) {
+                error = audio_preload_live(batch->sounds, asset.hash, available, &asset.bytes, &asset.sound);
+            } else {
+                error = image_preload_live(batch->images, asset.hash, available, &asset.bytes, &asset.image);
+            }
             if (asset.bytes) {
                 publish_result(batch, index, asset, 0, error);
                 SDL_UnlockMutex(batch->lock);
@@ -397,9 +406,10 @@ bool preload_busy(PreloadService *service)
 #endif
 }
 
-void preload_reuse_images(PreloadBatch *batch, ImageCache *images)
+void preload_reuse_live(PreloadBatch *batch, ImageCache *images, SoundCache *sounds)
 {
     batch->images = images;
+    batch->sounds = sounds;
 }
 
 const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synchronous)
@@ -444,9 +454,12 @@ const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synch
         return "another asset preload batch is still running";
     }
     // Only one game batch can publish at a time. Its recursive SDL mutex
-    // already guards every worker access to a live image, including copies.
+    // already guards every worker access to live assets, including copies.
     if (batch->images) {
         batch->images->lock = batch->lock;
+    }
+    if (batch->sounds) {
+        batch->sounds->lock = batch->lock;
     }
     PreloadBatch *discarded = service->pending;
     SDL_AtomicIncRef(&batch->references);

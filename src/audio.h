@@ -17,6 +17,7 @@ typedef struct {
 
 typedef struct {
     SoundBacking *head;
+    AssetCacheLock lock;
     AssetCache *idle;
 } SoundCache;
 
@@ -77,6 +78,11 @@ bool audio_is_offline(const Audio *audio);
 const char *audio_render(Audio *audio, size_t frames, float **output);
 
 const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **result);
+// The loader verifies the input once and holds the batch lock while
+// retaining live samples. Cold decoding runs outside that lock.
+const char *audio_preload_live(SoundCache *cache, const uint8_t digest[32], size_t available,
+                               size_t *bytes, Sound **result);
+const char *audio_decode_prehashed(FileBytes encoded, const uint8_t digest[32], Sound **result);
 void audio_publish_preloaded(SoundCache *cache, Sound *sound);
 size_t audio_sound_decoded_bytes(const Sound *sound);
 size_t audio_sound_backing_references(const Sound *sound);

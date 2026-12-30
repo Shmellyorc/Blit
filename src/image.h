@@ -5,8 +5,6 @@
 #include "file_system.h"
 #include "value.h"
 
-#include <stdatomic.h>
-
 enum { IMAGE_FILE_LIMIT = 128 * 1024 * 1024 };
 
 typedef enum {
@@ -18,7 +16,7 @@ typedef struct ImageBacking ImageBacking;
 
 typedef struct {
     ImageBacking *head;
-    _Atomic(struct SDL_Mutex *) lock; // borrowed from the current threaded preload batch
+    AssetCacheLock lock;
     AssetCache *idle;
 } ImageCache;
 

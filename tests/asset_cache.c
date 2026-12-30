@@ -118,10 +118,36 @@ static bool decoded_sounds(const char *path)
     audio_sound_destroy(second);
     asset_cache_collect(&cache, 4 * ASSET_CACHE_IDLE_NS);
     CHECK(sounds.head == backing && cache.count == 0 && audio_voice_playing(audio, voice));
+
+    // Only the voice still owns these samples. Every ready request must
+    // pin them before collection, while the batch charges for one copy.
+    Vfs vfs = {0};
+    PreloadSource sources[3] = {0};
+    for (size_t i = 0; i < 3; ++i) {
+        sources[i].kind = PRELOAD_SOUND;
+        CHECK(!vfs_pin_file(&vfs, path, &sources[i].file));
+    }
+    PreloadBatch *batch;
+    PreloadService *service = NULL;
+    CHECK(!preload_create(sources, 3, &batch));
+    size_t empty = preload_storage_size(batch);
+    preload_reuse_live(batch, NULL, &sounds);
+    CHECK(!preload_start(&service, batch, true));
+    PreloadState state;
+    PreloadedAsset asset;
+    CHECK(!preload_result(batch, 2, &state, &asset) && state == PRELOAD_READY);
+    CHECK(audio_sound_backing_references(asset.sound) == 4);
+    CHECK(preload_storage_size(batch) == empty + audio_sound_decoded_bytes(asset.sound));
+    audio_publish_preloaded(&sounds, asset.sound);
+    preload_consume(batch, 2);
+    preload_cancel(batch);
+    CHECK(audio_sound_backing_references(asset.sound) == 2);
     float *pcm;
     CHECK(!audio_render(audio, 128, &pcm));
     free(pcm);
     audio_destroy(audio);
+    CHECK(audio_sound_backing_references(asset.sound) == 1);
+    audio_sound_destroy(asset.sound);
     CHECK(cache.count == 1);
     asset_cache_close(&cache);
     CHECK(!sounds.head && !cache.bytes);
@@ -142,7 +168,7 @@ static bool preload_lock_lifetime(const char *path)
         CHECK(!vfs_pin_file(&vfs, path, &source.file));
         PreloadBatch *batch;
         CHECK(!preload_create(&source, 1, &batch));
-        preload_reuse_images(batch, &images);
+        preload_reuse_live(batch, &images, NULL);
         CHECK(!preload_start(&service, batch, false));
         if (previous) {
             CHECK(preload_progress(previous).completed == 1);

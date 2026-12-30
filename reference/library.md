@@ -2541,10 +2541,10 @@ usual runtime error before the call.
 
 | Resource | Snapshot fields |
 | --- | --- |
-| Image | `size` in pixels, `backing_references` from live image handles |
+| Image | `size` in pixels, `backing_references` from live image handles and ready preload results |
 | Canvas | `size` in logical pixels, `linear` effective filter flag |
 | Font | `bitmap`, `default_size` in pixels, `fallback_count` |
-| Sound | `duration` in seconds, `streaming`, `backing_references` from live handles and voices |
+| Sound | `duration` in seconds, `streaming`, `backing_references` from live handles, voices and ready preload results |
 | Voice | `playing`, `cursor` in seconds or nil if unavailable, `bus` name |
 | Animation definition | `sheet_size` in pixels, `clip_count` |
 | Animation instance | `clip`, `frame`, `progress`, `playing`, `paused`. The first three are nil when no clip is selected. |
@@ -2580,14 +2580,17 @@ When several entries request the same image or the same sound from the
 same source, Blit reads it once per batch. An image request and a sound
 request are always separate. Each index gives you an independent handle.
 
-A new batch reads the file again. When its bytes match an image still in
-use, Blit can share the decoded pixels and reuse an existing texture. A
-matching path, timestamp or size alone is insufficient. A missing or corrupt
-file still reports an error. Editing a loaded image leaves the file unchanged.
+A new batch reads the file again and checks its contents. A matching path,
+timestamp or size alone is insufficient. Missing or corrupt files still
+report errors. Blit can reuse unchanged pixels and an existing texture, or
+share decoded samples held by a sound handle or even a single playing voice.
+Streams do not supply decoded samples for reuse. Each voice keeps its own
+playback position, loop settings, pitch and volume.
 
-Ready results can increase `resource.info(image).backing_references` before
-you call `resource.take_preloaded()`. Editing the original while a batch
-holds a reference can allocate a private copy sooner. The waiting results
+Ready results can increase `resource.info(value).backing_references` for
+an image or sound before you call `resource.take_preloaded()`.
+Editing the original image while a batch holds a reference can allocate
+a private copy sooner. The waiting results
 keep their original pixels even if you edit or free your handle. Freeing
 the batch releases its untaken results.
 
