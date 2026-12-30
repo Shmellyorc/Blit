@@ -42,7 +42,7 @@ struct Tween {
     TweenOptions options;
     TweenState state;
     uint16_t first_property;
-    bool multiple_targets;
+    uint16_t property_end; // Exclusive end for target validation only.
     bool callbacks;
     bool updating;
     bool retired;
@@ -548,8 +548,9 @@ static void classify_targets(Tween *tween)
     while (i < tween->track_count && tween->tracks[i].spec.kind != TWEEN_PROPERTY) {
         ++i;
     }
-    tween->first_property = (uint16_t)i;
     if (i == tween->track_count) return;
+    tween->first_property = (uint16_t)i;
+    tween->property_end = (uint16_t)(i + 1);
 
     const Value *target = &tween->tracks[i].spec.target;
     for (++i; i < tween->track_count; ++i) {
@@ -557,7 +558,7 @@ static void classify_targets(Tween *tween)
         if (spec->kind == TWEEN_PROPERTY &&
             (spec->target.kind != target->kind ||
              !object_handle_equal(spec->target.as.object.handle, target->as.object.handle))) {
-            tween->multiple_targets = true;
+            tween->property_end = (uint16_t)tween->track_count;
             return;
         }
     }
@@ -565,11 +566,7 @@ static void classify_targets(Tween *tween)
 
 static bool targets_live(const Tween *tween, const TweenHost *host)
 {
-    if (!tween->multiple_targets) {
-        return tween->first_property == tween->track_count ||
-               target_alive(&tween->tracks[tween->first_property].spec, host);
-    }
-    for (size_t i = 0; i < tween->track_count; ++i) {
+    for (size_t i = tween->first_property; i < tween->property_end; ++i) {
         if (!target_alive(&tween->tracks[i].spec, host)) {
             return false;
         }
