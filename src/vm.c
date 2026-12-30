@@ -12211,6 +12211,14 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         if (!ok) {
             return false;
         }
+    } else if (!site.count && !natives[native_id].parameter_count &&
+               (destination != NO_INDEX || !native_discard_result((NativeId)native_id))) {
+        // No arguments to bind or release. Receiver and canvas mutation
+        // checks still apply, as does normal result handling below.
+        if (!check_native_mutation(vm, caller, (NativeId)native_id, NULL, receiver) ||
+            !execute_fixed_native(vm, caller, (NativeId)native_id, NULL, &result, awaited, receiver)) {
+            return false;
+        }
     } else {
         const Native *native = native_id == NATIVE_ADD ? add_signature(vm, caller, site, captured) :
                                coordinate_call_signature(vm, caller, (NativeId)native_id, site, captured);
@@ -12259,7 +12267,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         }
         // A save or scene snapshot needs owned children during the copy.
         // Restore them even when binding, validation or copying failed.
-        for (;;) {
+        while (parameter != NO_INDEX) {
             if (snapshot && !check_heap(vm, caller, active_span(caller),
                                         heap_restore_temporary_bindings(&vm->heap, extra, caller->id, read_live_root, vm))) {
                 ok = false;

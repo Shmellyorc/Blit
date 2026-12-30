@@ -29,6 +29,32 @@ fn selection(id : int) -> any
     return ticket(id)
 end
 
+fn reject_extra(callback : fn)
+    try
+        callback(7)
+        assert(false)
+    catch message
+        assert(message == "wrong number of arguments")
+    end
+    try
+        defer callback(other = 1)
+    catch message
+        assert(message == "wrong number of arguments")
+        return
+    end
+    assert(false)
+end
+
+fn no_parameters(label : fn, channels : fn)
+    reject_extra(label)
+    defer channels()
+    name := await label()
+    assert(name == "East")
+    result := await channels()
+    assert(result.alpha == 119)
+    free(result)
+end
+
 fn test()
     names := selection(0)
     match := selection(12)
@@ -91,7 +117,8 @@ fn test()
     direction = route.West
     sampler := window.filter.NEAREST.name
     assert(label() == "East" and sampler() == "NEAREST")
+    await no_parameters(label, hsv)
 end
 
-test()
+await test()
 print("value callbacks verified")
