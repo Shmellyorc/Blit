@@ -1,0 +1,4 @@
+export counter := dict { value : int = 0 }
+export (self : counter) fn increment()
+    self.value += 1
+end

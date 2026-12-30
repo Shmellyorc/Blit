@@ -2834,12 +2834,29 @@ end
 
 The caller keeps its original collection. At `scene.add`, the runtime makes
 a separate deep copy for that instance. Owned descendants are copied, and
-aliases within the copied tree refer to the copies. External managed borrows
-are rejected. Values such as strings and numbers are passed as values.
+aliases between collection entries refer to the copies. A collection entry
+that borrows a managed value outside the tree is rejected. Values such as
+strings and numbers are passed as values.
 The copy is ready at the normal entry boundary, including for a scene
 queued inactive. Removing a queued scene releases its copy. Startup files
 named only in data strings follow the ordinary rules for publishing
 dynamically selected scene paths.
+
+### Methods and closures in startup data
+
+A stored method still calls the receiver it was bound to. A closure keeps
+its original captures. Copying the surrounding dictionary leaves those
+references intact. Keep the original owner alive for as long as a callback
+needs it. Access through a released receiver raises the usual stale
+reference error.
+
+Run `blit examples/scene_callbacks/main.bl` from the source tree. The host
+stores `round_data.score.award` as `award_host` before queuing the round.
+In the [round example](../examples/scene_callbacks/main.bl),
+`options.award_host(5)` adds five points to the host's score. To change
+the scene's own score, call `options.score.award(2)` directly. The round
+starts at 10 and finishes at 12. The host changes its score to 20 before
+entry and finishes at 25.
 
 ### Canvas transitions
 

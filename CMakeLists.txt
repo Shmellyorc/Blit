@@ -785,7 +785,7 @@ if(BUILD_TESTING)
             window_headless window_bad_mode lifecycle_headless lifecycle_import_before_enter lifecycle_exit lifecycle_failure lifecycle_invalid switch nested_control_flow defaults default_parameters factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation temporary_collections tween tilemap tile_import tile_entities tile_factories tile_collision tile_object_ids tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
-            ninepatch resource_info runtime_stats scene_layers scene_mutation scene_tasks scene_startup scene_handoff
+            ninepatch resource_info runtime_stats scene_layers scene_mutation scene_tasks scene_startup scene_callbacks scene_handoff
             net_roundtrip rpc_roundtrip socket_transport
             test_registration
             convert iteration reverse_iteration imports root check empty syntax type

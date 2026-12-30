@@ -1,0 +1,17 @@
+options : any = nil
+
+fn enter(data : dict)
+    options = data
+
+    // This method was bound to the host's counter before scene.add.
+    options.award_host(5)
+    print("Round score after host award", options.score.points)
+
+    // Look up the method on the scene's own counter to change the round score.
+    options.score.award(2)
+    print("Round score after local award", options.score.points)
+end
+
+fn exit()
+    free(options)
+end

@@ -1,6 +1,7 @@
 import runtime
 import scene
 import "scenes/shared.bl"
+import "scenes/startup_counter.bl"
 
 fn allocations() -> int
     stats := runtime.stats()
@@ -104,5 +105,35 @@ catch message
 end
 free(payload)
 free(outside)
+assert(allocations() == initial)
+
+fn callback_snapshots()
+    packet := { counter := startup_counter.counter(value = 4) }
+    original := packet.counter
+    packet.advance = original.increment
+    packet.read = fn() -> int
+        return original.value
+    end
+    a := scene.add("scenes/startup_callbacks.bl", data = packet)
+    original.value = 8
+    b := scene.add("scenes/startup_callbacks.bl", data = packet)
+    original.value = 20
+    scene.flush()
+    assert(original.value == 22)
+    assert(shared.history() == "sender-21 local-5 sender-22 local-9 ")
+    free(packet)
+    shared.reset_history()
+    scene.update(0.25)
+    assert(shared.history() == "step-6 step-10 ")
+    assert(scene.remove(a))
+    scene.flush()
+    scene.update(0.25)
+    assert(scene.remove(b))
+    scene.flush()
+    assert(shared.history() == "step-6 step-10 exit-6 step-11 exit-11 ")
+end
+
+shared.reset_history()
+callback_snapshots()
 assert(allocations() == initial)
 print("scene startup data and cleanup verified")

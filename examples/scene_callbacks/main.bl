@@ -1,0 +1,15 @@
+import scene
+import "score.bl"
+
+round_data := { score := score.counter(points = 10) }
+round_data.award_host = round_data.score.award
+round_id := scene.add("round.bl", data = round_data)
+
+// The scene starts with 10 even though the host changes its score before entry.
+round_data.score.points = 20
+scene.flush()
+print("Host score", round_data.score.points)
+
+scene.remove(round_id)
+scene.flush()
+free(round_data)

@@ -1,0 +1,33 @@
+import "shared.bl"
+
+packet : any = nil
+
+fn enter(data : dict)
+    packet = data
+    packet.advance()
+    shared.record("sender-{packet.read()}")
+    packet.counter.increment()
+    shared.record("local-{packet.counter.value}")
+end
+
+fn update(dt : number)
+    try
+        packet.advance()
+        assert(false)
+    catch problem
+        assert(problem == "collection reference refers to a freed allocation")
+    end
+    try
+        packet.read()
+        assert(false)
+    catch problem
+        assert(problem == "collection reference refers to a freed allocation")
+    end
+    packet.counter.increment()
+    shared.record("step-{packet.counter.value}")
+end
+
+fn exit()
+    shared.record("exit-{packet.counter.value}")
+    free(packet)
+end

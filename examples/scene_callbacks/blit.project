@@ -1,0 +1,7 @@
+{
+    "name": "Round Scores",
+    "id": "org.blit.roundscores",
+    "version": "1.0.0",
+    "entry": "main.bl",
+    "scripts": ["round.bl"]
+}

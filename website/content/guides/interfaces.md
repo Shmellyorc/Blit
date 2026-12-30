@@ -243,10 +243,18 @@ array in a scene variable for later callbacks. Assign `paths = items`
 inside `enter`. If you pass `items` to a helper, the helper borrows the
 array. Keep `paths` as the owner and call `free(paths)` in `exit`.
 
-Each queued instance owns a deep copy of the supplied collection. The caller
-can edit or free its own copy immediately. Nested owned values are copied and
-internal aliases keep their relationships. External managed borrows cause an
-error. Free the scene's copy when finished with it, for example in `exit`.
+Each queued instance gets a deep copy of the collection. Nested owned values
+are copied and aliases between entries keep their relationships. A borrowed
+entry pointing outside the collection causes an error. Free the scene's copy
+when finished with it, for example in `exit`.
+
+A stored method still acts on its original receiver. A closure also keeps its
+original captures. If a callback needs an object owned by the caller, keep
+that object alive until the last call. To change a copied dictionary, call
+its method directly in the scene. In `examples/scene_callbacks/main.bl`,
+`options.score.award(2)` changes the round's score and the previously bound
+`options.award_host(5)` changes the host's score. Run the example from the
+source tree with `blit examples/scene_callbacks/main.bl`.
 
 ### Cross between levels that preload assets
 

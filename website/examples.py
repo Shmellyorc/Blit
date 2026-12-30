@@ -117,6 +117,11 @@ PROJECTS = {
             450,
         ),
         (
+            "scene_callbacks/main",
+            "Host and round scores",
+            "Compare a method bound to the host with a method called on the scene’s own copy. The host finishes with 25 points and the round finishes with 12.",
+        ),
+        (
             "scene_transitions",
             "Scene transitions",
             "Use Left and Right to choose one of eight transitions between canvases. Press Space to reverse direction.",
@@ -232,6 +237,7 @@ PROJECTS = {
     ],
 }
 EXTRA = {
+    "scene_callbacks/main": ["round.bl", "score.bl", "blit.project"],
     "grove": ["grove.ldtk"],
     "grid_entities/main": ["actors.bl", "grid.bl", "blit.project", "README.md"],
     "mine/main": ["miner.bl", "assets/mine.ldtk"],
