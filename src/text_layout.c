@@ -159,7 +159,8 @@ static const char *decode_text(Text text, LayoutState *state)
         if (cp == '\r') {
             if (offset < end && bytes[offset] == '\n') ++offset;
             cp = '\n';
-        } else if (cp == 0x2028 || cp == 0x2029) {
+        } else if (cp == 0x2028 || cp == 0x2029 || cp == 0x85 || (cp >= 0x1c && cp <= 0x1e)) {
+            // Split at every bidirectional paragraph boundary before shaping a line.
             cp = '\n';
         } else if (cp == '\t') {
             cp = ' ';

@@ -436,9 +436,15 @@ Text can be a string or an array of strings and dictionaries containing
 SheenBidi orders directional runs, and line breaks and source text positions
 remain consistent between measurement and drawing. Omit `visible` to draw all
 text or give it a nonnegative count of Unicode code points in source order.
-A CRLF pair counts once. The count spans all styled runs. A partial grapheme
-waits for its last code point, even when the fonts or colors differ. Ligatures
-also appear together. Wrapping and alignment always use the complete text.
+The count spans all styled runs. A partial grapheme waits for its last code
+point, even when the fonts or colors differ. Ligatures also appear together.
+Wrapping and alignment always use the complete text.
+
+Each hard break starts a new line and consumes one reveal step. Blit
+recognizes LF, CR, CRLF and the Unicode line and paragraph separators
+(U+2028 and U+2029). Blit 0.4 also recognizes U+001C through U+001E and
+U+0085 (next line). Earlier versions could draw these four characters
+inline or fail to lay out the line. Consecutive breaks preserve empty lines.
 
 For an unscaled, axis-aligned glyph with nearest sampling, a position exactly
 halfway between raster pixels rounds to the higher coordinate. This keeps

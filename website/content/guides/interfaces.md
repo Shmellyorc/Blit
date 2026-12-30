@@ -114,8 +114,11 @@ end
 
 The last letter of “café” here uses an `e` followed by a combining accent.
 Both appear together when the count reaches the accent. The count advances
-in source order across all colors and fonts. A Windows line break (CRLF)
-uses one step.
+in source order across all colors and fonts. Each hard break uses
+one step, including a Windows CRLF pair. Blit also accepts CR, LF, U+2028
+and U+2029. In 0.4, imported dialogue containing U+001C through U+001E
+or U+0085 starts a new line at each of these characters. Two consecutive
+breaks leave a blank line.
 
 ### Wrap a sign to a measured width
 

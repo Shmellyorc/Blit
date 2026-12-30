@@ -71,6 +71,49 @@ done:
     return ok;
 }
 
+static bool hard_breaks(Font *font)
+{
+    bool ok = false;
+    TextLayout layout = {0}, reference = {0};
+    TextCaretMap carets = {0};
+    Text mixed = text_from_cstr("\x1c" "A\x1d\x1e" "B\xc2\x85\r\nA\xe2\x80\xa8" "B\xe2\x80\xa9");
+    Text plain = text_from_cstr("\nA\n\nB\n\nA\nB\n");
+    // The source byte offsets retain the original separators, even for CRLF.
+    const size_t offsets[] = {0, 1, 2, 3, 4, 5, 7, 9, 10, 13, 14, 17};
+    TextLayoutOptions options = {.size = 16, .bounded = true, .width = 80, .height = 180,
+                                 .align = TEXT_ALIGN_CENTER, .line_spacing = 0.5};
+    CHECK(!text_layout(font, plain, &options, &reference));
+    CHECK(!text_edit_layout(font, mixed, &options, &layout, &carets));
+    CHECK(carets.count == sizeof offsets / sizeof *offsets);
+    CHECK(layout.count == 4 && layout.count == reference.count);
+    CHECK(layout.width == reference.width && layout.height == reference.height);
+    for (size_t i = 0; i < layout.count; ++i) {
+        CHECK(layout.glyphs[i].cluster == reference.glyphs[i].cluster);
+        CHECK(layout.glyphs[i].through == reference.glyphs[i].through);
+        CHECK(layout.glyphs[i].x == reference.glyphs[i].x && layout.glyphs[i].y == reference.glyphs[i].y);
+    }
+    for (size_t i = 0; i < carets.count; ++i) {
+        CHECK(carets.stops[i].offset == offsets[i]);
+        bool newline = i < plain.length && plain.data[i] == '\n';
+        CHECK(carets.stops[i].break_edge == newline);
+        CHECK(carets.stops[i].break_bytes == (newline ? offsets[i + 1] - offsets[i] : 0));
+    }
+    text_layout_destroy(&layout);
+    for (int64_t i = 0; i <= (int64_t)plain.length; ++i) {
+        int64_t visible = i;
+        CHECK(!text_reveal_layout(font, mixed, &options, &layout, &visible));
+        CHECK(visible == i && layout.count == reference.count && layout.height == reference.height);
+        text_layout_destroy(&layout);
+    }
+    ok = true;
+
+done:
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+    text_layout_destroy(&reference);
+    return ok;
+}
+
 static bool texture_font_reuse(void)
 {
     bool ok = false;
@@ -89,6 +132,7 @@ static bool texture_font_reuse(void)
     CHECK(!image_set_pixel(sheet, 3, 1, UINT32_C(0x222222ff)));
     CHECK(!font_default(&store, &regular));
     CHECK(!font_texture(&store, sheet, letters, options, &first));
+    CHECK(hard_breaks(first));
     CHECK(!text_display_layout(first, omega, &settings, &scratch, &view));
     CHECK(view->count == 1 && view->glyphs[0].face == first->primary);
     int64_t visible = 1;
@@ -400,6 +444,7 @@ int main(void)
     CHECK(label_directions(font));
     CHECK(display_layout_reuse());
     CHECK(texture_font_reuse());
+    CHECK(hard_breaks(font));
     CHECK(editing_carets(font));
     CHECK(reveal_limits(font));
     CHECK(cached_reveals(font));
