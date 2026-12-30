@@ -97,6 +97,9 @@ fn check_flag_reveal()
     draw.clear(#00000000)
     // The two texture cells form one grapheme even across color spans.
     draw.text(flag, vec2(3, 3), font = face, visible = 1, outline = 1, shadow = vec2(2, 2))
+    // Reuse the layout after a complete reveal and rewind to a partial cut.
+    draw.text(flag, vec2(14, 14), font = face, visible = 2)
+    draw.text(flag, vec2(14, 3), font = face, visible = 1)
     draw.text(flag, rect(3, 14, 2, 6), font = face, visible = 2)
     draw.target(nil)
     picture := canvas.to_image(paper)
@@ -105,6 +108,8 @@ fn check_flag_reveal()
     end
     assert(image.get_pixel(picture, 3, 14) == #ff0000)
     assert(image.get_pixel(picture, 5, 14) == #00ff00)
+    assert(image.get_pixel(picture, 14, 14) == #ff0000)
+    assert(image.get_pixel(picture, 16, 14) == #00ff00)
     free(picture)
     free(paper)
     free(flag)

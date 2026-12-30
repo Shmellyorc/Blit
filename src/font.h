@@ -22,6 +22,7 @@ typedef struct {
     FontBacking *faces;
     Font *builtin;
     struct TextLayoutCache *last_layout;
+    struct TextLayoutCache *last_reveal;
     AssetCache *idle;
 } FontStore;
 

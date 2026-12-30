@@ -4622,7 +4622,7 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
     int64_t visible = effects && effects[4].bound ? effects[4].value.as.integer : INT64_MAX;
     if (!failure) {
         failure = visible == INT64_MAX ? text_display_layout(font, styled.text, &options, &scratch, &layout)
-                                       : text_reveal_layout(font, styled.text, &options, &scratch, &visible);
+                                       : text_display_reveal(font, styled.text, &options, &scratch, &layout, &visible);
     }
     if (!failure && drawing) {
         double outline = effects[0].bound ? effects[0].value.as.decimal : 0;

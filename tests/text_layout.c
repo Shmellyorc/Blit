@@ -91,8 +91,13 @@ static bool texture_font_reuse(void)
     CHECK(!font_texture(&store, sheet, letters, options, &first));
     CHECK(!text_display_layout(first, omega, &settings, &scratch, &view));
     CHECK(view->count == 1 && view->glyphs[0].face == first->primary);
+    int64_t visible = 1;
+    CHECK(!text_display_reveal(first, text_from_cstr("ΩA"), &settings, &scratch, &view, &visible));
+    CHECK(store.last_reveal && view->glyphs[0].face == first->primary);
     CHECK(!font_add_fallback(first, regular));
-    CHECK(!store.last_layout);
+    CHECK(!store.last_layout && !store.last_reveal);
+    CHECK(!text_display_reveal(first, text_from_cstr("ΩA"), &settings, &scratch, &view, &visible));
+    CHECK(view->glyphs[0].face == regular->primary);
     CHECK(!text_display_layout(first, omega, &settings, &scratch, &view));
     CHECK(view->count == 1 && view->glyphs[0].face == regular->primary);
     CHECK(!font_texture(&store, sheet, letters, options, &same));
@@ -255,6 +260,59 @@ done:
     return ok;
 }
 
+static bool cached_reveals(Font *font)
+{
+    bool ok = false;
+    TextLayout scratch = {0};
+    const TextLayout *view;
+    TextLayoutOptions options = {.size = 16, .bounded = true, .width = 42};
+    Text hud = text_from_cstr("Score");
+    Text caption = text_from_cstr("A\r\né🇨🇦אב");
+    CHECK(!text_display_layout(font, hud, &options, &scratch, &view));
+    const TextGlyph *score = view->glyphs;
+    int64_t visible = 3;
+    CHECK(!text_display_reveal(font, caption, &options, &scratch, &view, &visible));
+    CHECK(visible == 2 && view != &scratch && !scratch.glyphs);
+    const TextGlyph *glyphs = view->glyphs;
+    const int64_t cuts[] = {5, 8, 3, 4, 0, -1, INT64_MAX};
+    const int64_t expected[] = {4, 8, 2, 4, 0, -1, INT64_MAX};
+    for (size_t i = 0; i < sizeof cuts / sizeof *cuts; ++i) {
+        CHECK(!text_display_layout(font, hud, &options, &scratch, &view));
+        CHECK(view->glyphs == score);
+        visible = cuts[i];
+        CHECK(!text_display_reveal(font, caption, &options, &scratch, &view, &visible));
+        CHECK(view->glyphs == glyphs && visible == expected[i]);
+    }
+
+    // A measured layout can serve a reveal. Replacing it clears the old cuts.
+    CHECK(!text_display_layout(font, caption, &options, &scratch, &view));
+    glyphs = view->glyphs;
+    visible = 5;
+    CHECK(!text_display_reveal(font, caption, &options, &scratch, &view, &visible));
+    CHECK(view->glyphs == glyphs && visible == 4);
+    CHECK(!text_display_layout(font, hud, &options, &scratch, &view));
+    visible = 3;
+    CHECK(!text_display_reveal(font, hud, &options, &scratch, &view, &visible));
+    CHECK(visible == 3);
+
+    char label[257];
+    memset(label, 'i', sizeof label);
+    memcpy(label + 253, "é", 3);
+    options.bounded = false;
+    for (size_t length = 256; length <= sizeof label; ++length) {
+        for (int i = 0; i < 2; ++i) {
+            visible = 254;
+            CHECK(!text_display_reveal(font, (Text){label, length}, &options, &scratch, &view, &visible));
+            CHECK(visible == 253 && (view == &scratch) == (length > 256));
+            text_layout_destroy(&scratch);
+        }
+    }
+    ok = true;
+done:
+    text_layout_destroy(&scratch);
+    return ok;
+}
+
 static bool label_directions(Font *font)
 {
     bool ok = false;
@@ -333,6 +391,7 @@ int main(void)
     CHECK(texture_font_reuse());
     CHECK(editing_carets(font));
     CHECK(reveal_limits(font));
+    CHECK(cached_reveals(font));
     status = 0;
 
 done:

@@ -81,6 +81,9 @@ const char *text_layout(const Font *font, Text input, const TextLayoutOptions *o
 // display layout or font change. Always destroy scratch after using the result.
 const char *text_display_layout(const Font *font, Text input, const TextLayoutOptions *options,
                                 TextLayout *scratch, const TextLayout **result);
+// Same lifetime as text_display_layout. Adjust the reveal to a complete grapheme.
+const char *text_display_reveal(const Font *font, Text input, const TextLayoutOptions *options,
+                                TextLayout *scratch, const TextLayout **result, int64_t *visible);
 void text_layout_forget(const Font *font);
 // Adjust the visible character count to the last complete grapheme.
 const char *text_reveal_layout(const Font *font, Text input, const TextLayoutOptions *options,

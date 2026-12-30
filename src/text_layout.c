@@ -175,28 +175,11 @@ static const char *decode_text(Text text, LayoutState *state)
     return NULL;
 }
 
-// Reuse the same boundaries for carets, line breaks, color sequences and
-// partial reveals. A single grapheme can cross several font runs.
-static const char *prepare_boundaries(LayoutState *state, int64_t *visible)
+// Either collect the stops for layout, resolve one reveal, or remember how
+// far each interior cut must move back for repeated reveals of a short label.
+static const char *read_boundaries(LayoutState *state, bool ascii, int64_t *visible, uint8_t *backtrack)
 {
-    if (state->checked_boundaries) return NULL;
-    // A reveal-only query runs after shaping. It needs a single stop,
-    // so do not build or mark a complete table for it.
-    if (!visible) state->checked_boundaries = true;
     Text text = state->input;
-    bool ascii = !visible && (text.length == state->length || ascii_text(text));
-    if (!state->carets && !state->color_sequences) {
-        if (ascii) return NULL;
-        // CRLF was folded during decoding. A cut between two ordinary
-        // scalars needs no further context. Otherwise let ICU decide.
-        size_t i = visible ? (size_t)*visible - 1 : 0;
-        size_t limit = visible ? (size_t)*visible + 1 : state->length;
-        for (; i < limit; ++i) {
-            uint32_t cp = state->points[i];
-            if (cp >= 0x80 && u_getIntPropertyValue((UChar32)cp, UCHAR_GRAPHEME_CLUSTER_BREAK) != U_GCB_OTHER) break;
-        }
-        if (i == limit) return NULL;
-    }
     FontStore *store = state->font->primary->store;
     UBreakIterator *iterator = NULL;
     int32_t boundary = 0;
@@ -225,7 +208,9 @@ static const char *prepare_boundaries(LayoutState *state, int64_t *visible)
             if (offset < end && bytes[offset - 1] == '\r' && bytes[offset] == '\n') ++offset;
             ++cluster;
         }
-        if (visible) {
+        if (backtrack) {
+            for (size_t i = previous + 1; i < cluster; ++i) backtrack[i] = (uint8_t)(i - previous);
+        } else if (visible) {
             if (cluster >= (size_t)*visible) {
                 if (cluster > (size_t)*visible) *visible = (int64_t)previous;
                 break;
@@ -245,7 +230,8 @@ static const char *prepare_boundaries(LayoutState *state, int64_t *visible)
             boundary = offset + 1;
         }
     } while (boundary != UBRK_DONE);
-    if (!failure && (visible ? cluster < (size_t)*visible : cluster != state->length)) {
+    bool complete = visible ? cluster >= (size_t)*visible : offset == end && (backtrack || cluster == state->length);
+    if (!failure && !complete) {
         failure = "incomplete Unicode grapheme boundaries";
     }
     if (iterator) {
@@ -257,6 +243,31 @@ static const char *prepare_boundaries(LayoutState *state, int64_t *visible)
         else ubrk_close(iterator);
     }
     return failure;
+}
+
+// Reuse the same boundaries for carets, line breaks, color sequences and
+// partial reveals. A single grapheme can cross several font runs.
+static const char *prepare_boundaries(LayoutState *state, int64_t *visible)
+{
+    if (state->checked_boundaries) return NULL;
+    // A reveal-only query runs after shaping. It needs a single stop,
+    // so do not build or mark a complete table for it.
+    if (!visible) state->checked_boundaries = true;
+    Text text = state->input;
+    bool ascii = !visible && (text.length == state->length || ascii_text(text));
+    if (!state->carets && !state->color_sequences) {
+        if (ascii) return NULL;
+        // CRLF was folded during decoding. A cut between two ordinary
+        // scalars needs no further context. Otherwise let ICU decide.
+        size_t i = visible ? (size_t)*visible - 1 : 0;
+        size_t limit = visible ? (size_t)*visible + 1 : state->length;
+        for (; i < limit; ++i) {
+            uint32_t cp = state->points[i];
+            if (cp >= 0x80 && u_getIntPropertyValue((UChar32)cp, UCHAR_GRAPHEME_CLUSTER_BREAK) != U_GCB_OTHER) break;
+        }
+        if (i == limit) return NULL;
+    }
+    return read_boundaries(state, ascii, visible, NULL);
 }
 
 static bool neutral_script(hb_script_t script)
@@ -903,23 +914,35 @@ const char *text_layout(const Font *font, Text input, const TextLayoutOptions *o
     return layout_text(font, input, options, result, NULL, NULL);
 }
 
-// Keep one short layout for a measurement followed by drawing, or repeated
-// labels. The glyphs refer to faces owned by this revision of the font.
+// Keep one short display layout and, only when needed, a separate reveal.
+// A dialogue advancing one character per frame should not evict a static HUD.
+// The glyphs refer to faces owned by this revision of the font.
+_Static_assert(INITIAL_TEXT_CAPACITY <= UINT8_MAX + 1, "reveal offsets must fit one byte");
 typedef struct TextLayoutCache {
     uint64_t revision;
     TextLayoutOptions options;
     TextLayout layout;
     size_t length;
     char bytes[INITIAL_TEXT_CAPACITY];
+    bool reveal_ready;
+    uint8_t backtrack[INITIAL_TEXT_CAPACITY];
 } TextLayoutCache;
+
+static void forget_layout(TextLayoutCache **slot, uint64_t revision)
+{
+    if (*slot && (*slot)->revision == revision) {
+        text_layout_destroy(&(*slot)->layout);
+        free(*slot);
+        *slot = NULL;
+    }
+}
 
 void text_layout_forget(const Font *font)
 {
     FontStore *store = font->primary->store;
-    if (store && store->last_layout && store->last_layout->revision == font_revision(font)) {
-        text_layout_destroy(&store->last_layout->layout);
-        free(store->last_layout);
-        store->last_layout = NULL;
+    if (store) {
+        forget_layout(&store->last_layout, font_revision(font));
+        forget_layout(&store->last_reveal, font_revision(font));
     }
 }
 
@@ -930,33 +953,66 @@ static bool same_options(const TextLayoutOptions *a, const TextLayoutOptions *b)
            a->line_spacing == b->line_spacing && a->align == b->align && a->direction == b->direction;
 }
 
+static bool matches_layout(const TextLayoutCache *cache, uint64_t revision, Text input, const TextLayoutOptions *options)
+{
+    return cache && cache->revision == revision && same_options(&cache->options, options) &&
+           text_equal((Text){cache->bytes, cache->length}, input);
+}
+
 const char *text_display_layout(const Font *font, Text input, const TextLayoutOptions *options,
                                 TextLayout *scratch, const TextLayout **result)
+{
+    return text_display_reveal(font, input, options, scratch, result, NULL);
+}
+
+const char *text_display_reveal(const Font *font, Text input, const TextLayoutOptions *options,
+                                TextLayout *scratch, const TextLayout **result, int64_t *visible)
 {
     *result = scratch;
     FontStore *store = font->primary->store;
     if (!store || !input.length || input.length > INITIAL_TEXT_CAPACITY) {
-        return text_layout(font, input, options, scratch);
+        return layout_text(font, input, options, scratch, NULL, visible);
     }
-    TextLayoutCache *cache = store->last_layout;
-    if (cache && cache->revision == font_revision(font) && same_options(&cache->options, options) &&
-        text_equal((Text){cache->bytes, cache->length}, input)) {
+    uint64_t revision = font_revision(font);
+    TextLayoutCache **slot = &store->last_layout;
+    bool hit = matches_layout(*slot, revision, input, options);
+    if (visible && !hit) {
+        slot = &store->last_reveal;
+        hit = matches_layout(*slot, revision, input, options);
+    }
+    TextLayoutCache *cache = *slot;
+    if (hit) {
+        // Only repeated partial reveals need a table. UTF-8 byte length
+        // bounds the number of code points even after folding CRLF.
+        if (visible && *visible > 0 && (uint64_t)*visible < input.length) {
+            if (!cache->reveal_ready) {
+                memset(cache->backtrack, 0, sizeof cache->backtrack);
+                if (!ascii_text(input)) {
+                    LayoutState state = {.input = input, .font = font};
+                    const char *failure = read_boundaries(&state, false, NULL, cache->backtrack);
+                    if (failure) return text_reveal_layout(font, input, options, scratch, visible);
+                }
+                cache->reveal_ready = true;
+            }
+            *visible -= cache->backtrack[*visible];
+        }
         *result = &cache->layout;
         return NULL;
     }
 
-    const char *failure = text_layout(font, input, options, scratch);
+    const char *failure = layout_text(font, input, options, scratch, NULL, visible);
     if (failure || scratch->capacity > INITIAL_TEXT_CAPACITY) return failure;
     if (!cache) {
         cache = malloc(sizeof *cache);
         if (!cache) return NULL;
-        store->last_layout = cache;
+        *slot = cache;
     } else {
         text_layout_destroy(&cache->layout);
     }
     memcpy(cache->bytes, input.data, input.length);
     cache->length = input.length;
-    cache->revision = font_revision(font);
+    cache->reveal_ready = false;
+    cache->revision = revision;
     cache->options = *options;
     cache->layout = *scratch;
     *scratch = (TextLayout){0};
