@@ -70,6 +70,28 @@ static bool light_intersections(void)
 {
     bool passed = false;
     LightVisibility view = {0};
+    // Fill a sector from its two ends, then close the gap exactly. A wall
+    // behind all three intervals should not require any scratch storage.
+    Vec2 lower[] = {{2, -2}, {2, -1}}, upper[] = {{2, 1}, {2, 2}};
+    Vec2 middle[] = {{4, -2}, {4, 2}}, hidden[] = {{6, -6}, {6, 6}};
+    OK(visibility_begin(&view, (Vec2){0}, 8));
+    OK(visibility_wall(&view, lower, 2));
+    OK(visibility_wall(&view, upper, 2));
+    OK(visibility_wall(&view, middle, 2));
+    OK(visibility_wall(&view, hidden, 2));
+    CHECK(view.clipped && !view.blocked && view.sides[0].count == 3);
+    CHECK(view.scratch.capacity == 0);
+    // Only the middle of this wall is visible. Keep the hidden prefix
+    // in place and preserve the last interval when updating the middle.
+    Vec2 nearer[] = {{3, -3}, {3, 3}};
+    for (unsigned i = 0; i < 2; ++i) {
+        if (i) OK(visibility_wall(&view, nearer, 2));
+        CHECK(view.sides[0].count == 3);
+        const LightSpan *s = view.sides[0].data;
+        CHECK(s[0].lo == -1 && s[0].hi == -0.5 && s[0].left == 4 && s[0].right == 4);
+        CHECK(s[1].lo == -0.5 && s[1].hi == 0.5 && s[1].left == (i ? 8.0 / 3 : 2) && s[1].right == s[1].left);
+        CHECK(s[2].lo == 0.5 && s[2].hi == 1 && s[2].left == 4 && s[2].right == 4);
+    }
     // Two walls cross at (4, 1). They occupy the same angular interval
     // but the nearest one changes at slope 1/4. Test both insertion orders.
     Vec2 walls[][2] = {{{4, -2}, {4, 2}}, {{6, 3}, {2, -1}}};

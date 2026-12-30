@@ -96,18 +96,21 @@ static bool overlay(LightVisibility *view, LightSide *side, LightSpan edge)
         if (side->data[mid].hi <= edge.lo) first = mid + 1;
         else end = mid;
     }
-    // A separated silhouette often cuts just one untouched interval.
+    // Adjacent faces often meet exactly at an endpoint of an untouched gap.
     LightSpan gap = side->data[first];
-    if (gap.left == 1 && gap.right == 1 && gap.lo < edge.lo && edge.hi < gap.hi &&
+    if (gap.left == 1 && gap.right == 1 && edge.hi <= gap.hi &&
         edge.left >= 1 && edge.right >= 1) {
-        if (!room(side, side->count + 2)) return false;
-        if (first + 1 < side->count) {
-            memmove(side->data + first + 3, side->data + first + 1, (side->count - first - 1) * sizeof *side->data);
+        bool before = gap.lo < edge.lo, after = edge.hi < gap.hi;
+        size_t extra = (size_t)before + after;
+        if (!room(side, side->count + extra)) return false;
+        if (extra && first + 1 < side->count) {
+            memmove(side->data + first + 1 + extra, side->data + first + 1,
+                    (side->count - first - 1) * sizeof *side->data);
         }
-        side->data[first].hi = edge.lo;
-        side->data[first + 1] = edge;
-        side->data[first + 2] = (LightSpan){edge.hi, gap.hi, 1, 1};
-        side->count += 2;
+        if (before) side->data[first++].hi = edge.lo;
+        side->data[first] = edge;
+        if (after) side->data[first + 1] = (LightSpan){edge.hi, gap.hi, 1, 1};
+        side->count += extra;
         view->clipped = true;
         return true;
     }
@@ -120,13 +123,19 @@ static bool overlay(LightVisibility *view, LightSide *side, LightSpan edge)
         double lo = old.lo > edge.lo ? old.lo : edge.lo;
         double hi = old.hi < edge.hi ? old.hi : edge.hi;
         double a = depth(edge, lo) - depth(old, lo), b = depth(edge, hi) - depth(old, hi);
-        if (!room(out, out->count + 3)) return false;
         if (a <= 0 && b <= 0) {
-            append(out, edge, start, lo);
-            out->data[out->count++] = old;
+            // Leave the unchanged prefix in place until this edge becomes visible.
+            if (!changed) {
+                first = end + 1;
+            } else {
+                if (!room(out, out->count + 2)) return false;
+                append(out, edge, start, lo);
+                out->data[out->count++] = old;
+            }
             start = hi;
             continue;
         }
+        if (!room(out, out->count + 3)) return false;
         changed = true;
         double left = lo, right = hi;
         if (a < 0 || b < 0) {
@@ -244,13 +253,14 @@ static const char *cast_wall(LightVisibility *view, const Vec2 *points, size_t c
 {
     bool inside = false;
     Vec2 p = view->center;
-    for (size_t i = 0; i < count && !view->blocked; ++i) {
-        Vec2 a = points[i], b = points[(i + 1) % count];
-        a.x -= p.x; a.y -= p.y;
+    Vec2 a = {points[0].x - p.x, points[0].y - p.y};
+    for (size_t i = 1; i <= count && !view->blocked; ++i) {
+        Vec2 b = points[i == count ? 0 : i];
         b.x -= p.x; b.y -= p.y;
         if ((a.y > 0) != (b.y > 0) && ((a.x * b.y > a.y * b.x) == (b.y > a.y))) inside = !inside;
         if (!segment(view, a, b)) return no_space;
         if (count == 2) return NULL;
+        a = b;
     }
     if (inside) view->blocked = true;
     return NULL;
