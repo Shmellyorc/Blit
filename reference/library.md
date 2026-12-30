@@ -609,7 +609,9 @@ across target changes. Changing blend mode preserves the order of queued work.
 
 The color blend modes use source-over coverage. Alpha, screen and erase
 can batch across draws. The other modes copy each draw's affected region
-on the GPU to sample the destination in order. [Compositing and Blending](https://www.w3.org/TR/compositing-1/#blending)
+on the GPU to sample the destination in order. In 0.4, overlapping color
+blends on Direct3D 12 retain contributions previously lost along odd
+pixel boundaries of a clip. [Compositing and Blending](https://www.w3.org/TR/compositing-1/#blending)
 
 ## Texture mapping
 

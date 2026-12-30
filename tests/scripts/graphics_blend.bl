@@ -98,5 +98,38 @@ assert(image.get_pixel(sample, 4, 3) == #00000000)
 assert(image.get_pixel(sample, 5, 3) == #336699)
 assert(image.get_pixel(sample, 8, 1) == #336699)
 free(sample)
+
+// Compare both odd clip edges with the same pair of draws in the interior.
+fn edge_pair(mode : blit.blend_mode)
+    draw.clear(#44158880)
+    blit.push_rect(rect(0, 0, 12, 6))
+    blit.push_rect(rect(1, 1, 8, 4))
+    blit.blend(mode)
+    draw.rect(rect(0, 0, 12, 6), #ff600058)
+    draw.rect(rect(0, 0, 12, 6), #ff600058)
+    blit.pop_clip()
+    blit.pop_clip()
+    pixels := canvas.to_image(other)
+    inside := image.get_pixel(pixels, 4, 2)
+    outside := image.get_pixel(pixels, 0, 0)
+    assert(inside != outside)
+    for y in 6 then
+        for x in 12 then
+            if x >= 1 and x < 9 and y >= 1 and y < 5 then
+                assert(image.get_pixel(pixels, x, y) == inside)
+            else
+                assert(image.get_pixel(pixels, x, y) == outside)
+            end
+        end
+    end
+    free(pixels)
+end
+edge_pair(blit.blend_mode.MULTIPLY)
+edge_pair(blit.blend_mode.ADD)
+edge_pair(blit.blend_mode.SUBTRACT)
+edge_pair(blit.blend_mode.DARKEN)
+edge_pair(blit.blend_mode.LIGHTEN)
+edge_pair(blit.blend_mode.DIFFERENCE)
+edge_pair(blit.blend_mode.OVERLAY)
 free(other)
 print("graphics_blend verified")

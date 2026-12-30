@@ -899,9 +899,10 @@ static const char *flush_effect(Graphics *graphics, const float *effect, GpuText
         return failure;
     }
     GpuTarget target = {.texture = surface->texture, .width = surface->width, .height = surface->height};
-    // D3D12 software rasterization can drop odd-edge effect fragments
-    // with a tight scissor. The mask still defines the precise coverage.
-    if (effect && surface->clips && !surface->scissor_enabled && graphics->clip_alignment == CLIP_EVEN_EDGES) {
+    // D3D12 software rasterization can drop effect and backdrop blend
+    // fragments at odd scissor edges. The mask still defines exact coverage.
+    if (graphics->clip_alignment == CLIP_EVEN_EDGES && (effect || surface->blend > BLEND_REPLACE) &&
+        surface->clips && !surface->scissor_enabled) {
         int right = (scissor.x + scissor.w + 1) & ~1;
         int bottom = (scissor.y + scissor.h + 1) & ~1;
         scissor.x &= ~1;
