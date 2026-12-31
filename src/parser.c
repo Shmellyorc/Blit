@@ -1108,13 +1108,13 @@ static bool ends_region(Parser *parser)
     }
 }
 
-static bool starts_return_value(Parser *parser)
+static bool starts_return_value(Parser *parser, bool region_body)
 {
     switch (parser->current.kind) {
     case TOK_NAME:
         return parser->next.kind != TOK_DECLARE && parser->next.kind != TOK_COLON &&
             !assignment_operator(parser->next.kind) && !starts_region(parser) &&
-            !(parser->region_depth &&
+            !(region_body && !binding_power(parser->next.kind) && parser->next.kind != TOK_LBRACE &&
               line_break_between(parser->lexer.source, parser->previous.span.end, parser->current.span.start) &&
               ends_region(parser));
     case TOK_FN:
@@ -1154,7 +1154,7 @@ static bool starts_legacy_receiver(Parser *parser)
            skip_parameter_list(&probe) && probe.current.kind == TOK_ARROW;
 }
 
-static Node *statement(Parser *parser)
+static Node *statement(Parser *parser, bool region_body)
 {
     Token start = parser->current;
     bool exported = match(parser, TOK_EXPORT);
@@ -1198,7 +1198,7 @@ static Node *statement(Parser *parser)
     case TOK_RETURN: case TOK_THROW: {
         advance(parser);
         Node *result = node(parser, kind == TOK_THROW ? AST_THROW : AST_RETURN, start.span);
-        if (result && (kind == TOK_THROW || starts_return_value(parser))) {
+        if (result && (kind == TOK_THROW || starts_return_value(parser, region_body))) {
             result->as.expression = expression(parser, 1);
             if (!result->as.expression) {
                 return NULL;
@@ -1295,7 +1295,7 @@ static Node **statements(Parser *parser, Node **tail, Span region)
             }
             advance(parser);
         } else {
-            Node *result = statement(parser);
+            Node *result = statement(parser, region.end != 0);
             if (!result) break;
             *tail = result;
             tail = &result->next;

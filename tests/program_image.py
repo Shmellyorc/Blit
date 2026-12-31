@@ -163,6 +163,33 @@ free(example)
     command(EMITTER, method, alternate)
     assert alternate.read_bytes() == with_regions
 
+    # A file-level region cannot close inside a function. A binary
+    # operator also distinguishes an identifier from a closing marker.
+    method.write_text("""region "helpers" then
+fn base(endregion : int) -> int
+    return
+        endregion
+end
+fn add(endregion : int) -> int
+    region "math" then
+        return
+            endregion + 1
+    endregion
+end
+fn done()
+    region "finish" then
+        return
+    endregion
+end
+endregion
+done()
+print(add(base(41)))
+""", encoding="utf-8")
+    command(EMITTER, method, alternate)
+    assert command(BLIT, "--no-jit", method).stdout.splitlines() == [b"42"]
+    assert command(BLIT, "--jit", method).stdout.splitlines() == [b"42"]
+    assert command(PLAYER, "--bytecode", alternate).stdout.splitlines() == [b"42"]
+
     # A saved receiver in deferred or awaited startup needs the new table.
     # Plain indexed calls and calls without a temporary receiver stay portable.
     startup = temporary / "startup.bl"
