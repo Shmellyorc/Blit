@@ -131,6 +131,8 @@ def result_help(row):
     if kind not in ("function", "static", "method"):
         return ""
     if result == "void":
+        if (mod, name) == ("tween", "play"):
+            return '<p><b>Awaited result</b> <code>tween.state</code> for this playback run.</p>'
         return ""
     text = ""
     if (mod, name) in ANY_RESULTS and result == "any":
@@ -141,7 +143,7 @@ def result_help(row):
     elif mod == "tilemap" and name == "loaded_room":
         text = "A room belongs to the stream. If it is not loaded, you get <code>nil</code>."
     elif result == "signal":
-        text = "Borrow this signal while its source is alive. Do not free it separately."
+        text = "The source owns this signal. Its lifetime follows the source."
     elif result == "voice":
         text = "Playback ends on completion or stop. The voice then expires."
     elif result == "tile_room":

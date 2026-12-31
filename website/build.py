@@ -37,6 +37,12 @@ def search(url, title, body):
     def plain(el):
         return " ".join(el.text_content().split())
 
+    for fold in root.xpath('.//div[@data-reference]'):
+        label = fold.get("data-reference")
+        name = label if label.startswith(title + " ") else title + " · " + label
+        yield [name, url + "#" + fold.get("id"), plain(fold)]
+        fold.drop_tree()
+
     name = title
     text = []
     where = url

@@ -20,6 +20,7 @@ from ui import (
     SECTION_TITLES,
     ROOT,
     SDK_NAME,
+    SDK_VERSION,
     PUBLISHED_VERSION,
     RELEASE_PENDING,
     SYMBOLS,
@@ -301,6 +302,7 @@ def documented_form(arguments):
 def collect_notes(source, current):
     # Keep the documented call forms alongside the compiler type table.
     # Include named arguments, default values and collection overloads.
+    default_module = next(iter(current), None)
     prose = re.sub(r"```.*?```", "", source, flags=re.S)
     for raw in re.findall(r"`([^`]+)`", prose):
         call = " ".join(raw.split()).split(" -> ")[0]
@@ -309,7 +311,9 @@ def collect_notes(source, current):
         match = re.fullmatch(r"(?:(\w+)\.)?(\w+)\((.*)\)", call)
         if not match or not documented_form(match[3]):
             continue
-        module = match[1] or current[0]
+        module = match[1] or default_module
+        if module is None:
+            continue
         if module == "buffer":
             module = "checked_binary"
         key = (module, match[2])
@@ -334,8 +338,8 @@ def collect_notes(source, current):
         if len(cols) != 2:
             continue
         for mod, fn in re.findall(r"(?:(\w+)\.)?(\w+)\(", cols[0]):
-            mod = "checked_binary" if mod == "buffer" else mod or current[0]
-            if sym(mod, fn) in SYMBOLS:
+            mod = "checked_binary" if mod == "buffer" else mod or default_module
+            if mod and sym(mod, fn) in SYMBOLS:
                 if mod == "core" and (mod, fn) in NOTES:
                     NOTES[mod, fn] += " " + cols[1].strip()
                 else:
@@ -472,7 +476,8 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
     if lib and marker:
         heading_html += '<span class="module-kind">' + ('Module' if imported(title) else 'Built in') + '</span>'
     if VERSION == "next":
-        body += '<p class="hint">Development documentation for the unreleased SDK.'
+        body += (f'<p class="hint">Development documentation for the unreleased SDK. '
+                 f'This edition covers the {SDK_NAME}.')
         if PUBLISHED_VERSION:
             published = link(root + PUBLISHED_VERSION + "/", f"Blit {PUBLISHED_VERSION}")
             body += f' Read the manual for {published} if you installed the published version.'
@@ -507,7 +512,13 @@ def imported(mod):
 
 
 def getting_started():
-    intro = f"""<p class="lesson">Build a small game in Blit. You’ll create a project, draw a square and move it with the arrow keys.</p>
+    edition = ""
+    if VERSION == "next" and PUBLISHED_VERSION:
+        edition = (f'<p class="hint">This walkthrough uses the {SDK_NAME}. '
+                   f'If you installed the published SDK, open the '
+                   f'{link(f"/docs/{PUBLISHED_VERSION}/", f"Blit {PUBLISHED_VERSION} manual")}.</p>')
+    intro = f"""<p class="lesson">Make a small game where the arrow keys move a square. The same frame loop can later update a character, read a controller and draw a level.</p>
+    {edition}
     <aside class="plan"><div><strong>What You’ll Do</strong>
     <ul class="ticks"><li>Create a new project</li><li>Add a game script</li><li>Draw a player</li><li>Run the game</li></ul></div>
     <a href="/examples/grove/"><img width="256" height="128" src="/assets/signal.webp" alt="Explore the forest mill example and its LDtk map"></a></aside>
@@ -518,10 +529,17 @@ def getting_started():
     <p>Replace the code in <code>main.bl</code> with this program, then save the file.</p>
     {code((DATA / "move.bl").read_text())}"""
     install_note = ""
-    if RELEASE_PENDING and PUBLISHED_VERSION:
-        install_note = (
-            f"These instructions cover {SDK_NAME}. For the currently published Blit {PUBLISHED_VERSION} SDK, "
-            f"follow the [matching manual](/docs/{PUBLISHED_VERSION}/). "
+    if VERSION == "next" and PUBLISHED_VERSION:
+        install_note = f"Published downloads currently come with Blit {PUBLISHED_VERSION}. "
+    elif RELEASE_PENDING and PUBLISHED_VERSION:
+        install_note = f"For the published SDK, follow the [Blit {PUBLISHED_VERSION} manual](/docs/{PUBLISHED_VERSION}/). "
+    development_topics = ""
+    if VERSION == "next":
+        development_topics = (
+            f"See the [{SDK_VERSION} migration guide]({DOC}migration/) "
+            f"for [regions]({DOC}language/functions-and-control-flow/#regions), "
+            f"[editor snippets and folding]({DOC}editors/#official-snippets-and-folding), "
+            f"and [scene startup data]({DOC}interfaces/layered-scenes/#give-a-scene-its-startup-data)."
         )
     steps = md(f"""## Run the Game
 
@@ -533,7 +551,7 @@ blit main.bl
 
 Hold Left or Right. The orange square moves 120 pixels per second. Close the window to stop the game.
 
-Blit runs the code above the functions once. On each frame, `update` changes the player’s position and `draw` clears the old frame before drawing the new one. Multiplying by `dt`, the time since the previous frame in seconds, keeps the speed steady when the frame rate changes.
+Blit runs the code above the functions once. On each frame, `update` changes the player’s position and `draw` clears the old frame before drawing the new one. Multiplying by `delta`, the time since the previous frame in seconds, keeps the speed steady when the frame rate changes.
 
 Try changing 120 to 240. The square moves twice as fast. If you hold a key long enough it will leave the screen. Hold the opposite key to bring it back, or use [math.clamp]({LIB}math/#clamp) to keep x between 0 and 288.
 
@@ -594,6 +612,8 @@ blit build
 ```
 
 A new project's build puts its assets in a separate `.blpk`. Distribute the entire output folder so the launcher, its package and any runtime libraries stay together. [Publishing profiles]({DOC}publishing/build-a-game/#publishing-profiles) control the target and assets.
+
+{development_topics}
 
 ## Troubleshooting
 
@@ -690,9 +710,12 @@ def guide():
     for url, (file, title, source) in CHAPTERS.items():
         if file == "editors":
             source = source.replace(
-                "from the `blit-vscode-extension` artifact in the\neditor extension workflow. The artifact also contains a SHA-256 manifest.",
-                "from [Downloads](/downloads/). Compare its SHA-256 hash with the release manifest.",
+                "download a matching `blit-vscode.vsix` from the editor extension\nworkflow and verify it against the accompanying SHA-256 manifest.",
+                ("install a verified VSIX built for your development SDK." if VERSION == "next" else
+                 "download the matching VSIX from [Downloads](/downloads/) and check its SHA-256 hash."),
             )
+            if VERSION == "next":
+                source = f"This guide covers the {SDK_NAME}. " + source.lstrip()
         if file == "migration":
             source = source.replace("to use compiled image format 3", "to use compiled image format 4")
         if title == "Errors":
@@ -882,8 +905,17 @@ def library():
     summaries, listings = quick_examples()
     if set(summaries) != set(ROWS):
         raise ValueError("Check standard library descriptions against the registry")
-    index = (f'<p>Browse every module and built-in type in the {SDK_NAME} by category. '
-             + link(PRACTICAL_INDEX, "Find practical guides by module") + ".</p>")
+    guide_sections = [
+        section.strip().split("\n", 1)
+        for section in re.split(r"^## ", (DATA / "module-guides.md").read_text(), flags=re.M)
+        if section.strip()
+    ]
+    guides = dict(guide_sections)
+    if len(guides) != len(guide_sections) or set(guides) != set(ROWS) or not all(guides.values()):
+        raise ValueError("Every public module and built-in type needs a guide introduction")
+    index = (f'<p>Browse the {SDK_NAME} by module or built-in type. Each reference includes '
+             'an example, calls and argument defaults. '
+             + link(PRACTICAL_INDEX, "Find practical guides by module") + " for longer examples.</p>")
     for group, (_, items) in NAV_LIB.items():
         index += f'<h3>{esc(group)}</h3><div class="module-directory">'
         index += "".join(
@@ -912,15 +944,7 @@ def library():
         if mod in BUILTIN_GUIDES:
             related += link(f"/docs/types/{mod}/", f"{mod} constructors and methods")
         examples = "".join(link(u, t) for u, t, _ in USES[mod])
-        body = f'<p>{esc(summaries[mod])}</p>'
-        if not imported(mod) and mod != "core":
-            body += "<p>Call instance members on a value of this type. Use the type name for static functions.</p>"
-        if mod == "steam":
-            body += (
-                "<p>Live services require the optional Steamworks bridge and an authorized application.</p>"
-            )
-        if mod == "locale":
-            body += "<p>Requires an SDK built with locale support.</p>"
+        body = md(guides[mod])
         body += ('<h3 id="practical-guides">Practical guides</h3><nav class="module-guides">'
                  + "".join(link(href, esc(title)) for href, title in PRACTICAL_GUIDES[mod])
                  + "</nav>")

@@ -308,42 +308,42 @@ blit.dither Mix nearby palette colors to approximate missing shades.
 blit.edge Width of the visible transition edge.
 blit.edge_color Color along the transition edge.
 blit.first Starting color or palette.
-blit.glow.intensity Multiplier for blurred color and alpha from 0 to 64. Defaults to 1.
-blit.glow.radius Gaussian radius in source pixels from 0 to 32. Defaults to 4.
-blit.glow.softness Width of the linear fade above the threshold from 0 to 1. Defaults to 0 for a hard cutoff.
-blit.glow.threshold Minimum luminance from 0 to 1 before blurring. Defaults to 0.
-blit.grade.brightness Brightness multiplier from 0 to 64. Defaults to 1.
-blit.grade.contrast Contrast multiplier about middle gray from 0 to 64. Defaults to 1.
-blit.grade.hue Hue rotation in degrees. Defaults to 0.
-blit.grade.mask RGBA multipliers applied after clamping. Defaults to opaque white.
+blit.glow.intensity Multiplier for blurred color and alpha from 0 to 64.
+blit.glow.radius Gaussian radius in source pixels from 0 to 32.
+blit.glow.softness Width of the linear fade above the threshold from 0 to 1. Zero uses a hard cutoff.
+blit.glow.threshold Minimum luminance from 0 to 1 before blurring.
+blit.grade.brightness Brightness multiplier from 0 to 64.
+blit.grade.contrast Contrast multiplier about middle gray from 0 to 64.
+blit.grade.hue Hue rotation in degrees.
+blit.grade.mask RGBA multipliers applied after clamping.
 blit.grade.saturation Saturation multiplier from 0 to 64. Use 0 for grayscale or 1 for the original saturation.
-blit.grade.sepia Mix in a brown photographic tone after hue. Use 0 for no change or 1 for full sepia. Defaults to 0.
-blit.grade.temperature Cool the colors toward blue at -1 or warm them toward red at 1. Applied after sepia and before clamping. Defaults to 0.
+blit.grade.sepia Mix in a brown photographic tone after hue. Use 0 for no change or 1 for full sepia.
+blit.grade.temperature Cool the colors toward blue at -1 or warm them toward red at 1. Applied after sepia and before clamping.
 blit.inner Draw the outline inside the shape.
 blit.key Color to match in a color key mask.
 blit.left Width of the left border.
 blit.levels Number of shades to keep.
 blit.light.center Position of the light in the current camera's coordinates.
 blit.light.radius Radius in logical units from 0 through 1000000. Zero draws nothing.
-blit.light.color Light tint and opacity. Defaults to opaque white.
-blit.light.intensity Brightness multiplier from 0 through 64. Values above 1 widen the bright core. Defaults to 1.
-blit.light.falloff Radial exponent from 0 through 64. Use 0 for an even disc or 1 for a linear fade. Defaults to 2.
-blit.light.direction Clockwise angle in degrees from the right. Defaults to 0.
-blit.light.spread Full cone angle in degrees from 0 through 360. Defaults to a circular light.
-blit.light.softness Fraction of each half of the beam to soften, from 0 through 1. Defaults to 0.
+blit.light.color Light tint and opacity.
+blit.light.intensity Brightness multiplier from 0 through 64. Values above 1 widen the bright core.
+blit.light.falloff Radial exponent from 0 through 64. Use 0 for an even disc or 1 for a linear fade.
+blit.light.direction Clockwise angle in degrees from the right.
+blit.light.spread Full cone angle in degrees from 0 through 360. Use 360 for a circular light.
+blit.light.softness Fraction of each half of the beam to soften, from 0 through 1.
 blit.light.normals Optional canvas of world-space surface normals aligned with the drawing target.
-blit.repeat.offset Scroll by any finite number of image pixels or logical canvas units. Both axes wrap independently. Defaults to zero.
-blit.repeat.scale Size multiplier on each axis. Use magnitudes from 0.000001 through 1000000. Defaults to one.
-blit.palette_replace.preserve_alpha Match exact RGB and keep each pixel’s alpha. Skip fully transparent pixels. Defaults to false for exact RGBA.
-blit.palette_swap.preserve_alpha Match unique RGB keys and keep each pixel’s alpha. Skip fully transparent pixels. Defaults to false for exact RGBA.
+blit.repeat.offset Scroll by any finite number of image pixels or logical canvas units. Both axes wrap independently.
+blit.repeat.scale Size multiplier on each axis. Use magnitudes from 0.000001 through 1000000.
+blit.palette_replace.preserve_alpha Match exact RGB and keep each pixel’s alpha. Skip fully transparent pixels. Use false to match exact RGBA.
+blit.palette_swap.preserve_alpha Match unique RGB keys and keep each pixel’s alpha. Skip fully transparent pixels. Use false to match exact RGBA.
 blit.light.blockers Optional array of rectangles, two-point walls or simple polygons in the same coordinates as the light. Casts shadows for this call.
-blit.light.shadow_radius Radius of the emitting disc in logical units from 0 through 1000000. Defaults to 0 for hard shadows.
-blit.light.shadow_samples Visibility samples across the disc from 1 through 255. Defaults to 64. One uses the center alone.
+blit.light.shadow_radius Radius of the emitting disc in logical units from 0 through 1000000. Zero casts hard shadows.
+blit.light.shadow_samples Visibility samples across the disc from 1 through 255. One sample uses the center alone.
 blit.light.height Height above the surface in logical units, positive and at most 1000000. Requires normals.
 blit.sun.direction Clockwise angle in degrees from right toward the sun.
-blit.sun.elevation Degrees above the horizon, from 0 to 90. Defaults to 45.
-blit.sun.color Sunlight tint and opacity. Defaults to opaque white.
-blit.sun.intensity Brightness multiplier from 0 through 64. Defaults to 1.
+blit.sun.elevation Degrees above the horizon, from 0 to 90.
+blit.sun.color Sunlight tint and opacity.
+blit.sun.intensity Brightness multiplier from 0 through 64.
 blit.sun.normals Optional canvas of world-space surface normals.
 blit.normal.source Normal map from an image, canvas or animation instance.
 blit.normal.position Place the pivot at a position, or supply a rectangle to size the selected region.
@@ -352,8 +352,8 @@ blit.normal.scale Horizontal and vertical scale. A negative component also refle
 blit.normal.rotation Clockwise rotation of the sprite and its normals in degrees.
 blit.normal.origin Pivot relative to the selected region.
 blit.lightmap.map Lighting image, canvas or animation. White keeps the original color. Transparent areas provide no light.
-blit.lightmap.map_linear Blend neighboring lightmap samples. Defaults to true.
-blit.lightmap.strength Mix between original colors at 0 and the full lighting effect at 1. Defaults to 1.
+blit.lightmap.map_linear Blend neighboring lightmap samples.
+blit.lightmap.strength Mix between original colors at 0 and the full lighting effect at 1.
 blit.mask Channels to keep in the result.
 blit.mode How to interpret the mask.
 blit.mode7.angle Clockwise viewing angle in degrees.
@@ -371,12 +371,12 @@ blit.ripple.source Image, canvas or animator to sample. The caller keeps ownersh
 blit.ripple.bounds Destination rectangle for the entire source. Distances use logical units in this coordinate system.
 blit.ripple.center Impact point in the same coordinates as the bounds. Each component must be between -1000000000 and 1000000000.
 blit.ripple.radius Distance from the impact to the middle of the band from 0 to 1000000. Increase it over time to expand the ring.
-blit.ripple.amplitude Signed displacement scale from -1000000 to 1000000. Defaults to 3. Zero draws the undisturbed source.
-blit.ripple.wavelength Distance between successive crests from 0.00001 to 1000000. Defaults to 16.
-blit.ripple.width Full width of the moving band from 0.00001 to 1000000. Defaults to 32.
+blit.ripple.amplitude Signed displacement scale from -1000000 to 1000000. Zero draws the undisturbed source.
+blit.ripple.wavelength Distance between successive crests from 0.00001 to 1000000.
+blit.ripple.width Full width of the moving band from 0.00001 to 1000000.
 blit.right Width of the right border.
 blit.second Ending color or palette.
-blit.source Source for the effect.
+blit.source Image, canvas or animation frame to sample for this draw. Keep the source live while drawing.
 blit.steps Number of places to shift the palette.
 blit.strength How strongly to apply the effect.
 blit.top Height of the top border.
@@ -394,7 +394,7 @@ color.from_hsv.value Brightness from 0 to 1.
 color.hue Hue angle in degrees.
 color.saturation Color intensity from 0 to 1.
 compress.level Compression level for the selected format.
-core.a Opacity from 0 to 255. Defaults to 255.
+core.a Opacity from 0 to 255.
 core.add.index Position to insert before. Omit to append.
 core.assert.message Error text to report if the test fails.
 core.b Blue channel from 0 to 255.
@@ -436,7 +436,7 @@ draw.line.width Line width in logical pixels.
 draw.target.target Canvas to draw on, or nil to draw on the window.
 draw.polygon.points Three to 128 vertices in contour order. The first point may be repeated at the end.
 draw.polygon.thickness Centered outline width in logical pixels.
-draw.text.align Line alignment and text block alignment. Defaults to font.align.TOP_LEFT.
+draw.text.align Line alignment and text block alignment.
 draw.text.direction Reading direction for the paragraph.
 draw.text.outline Width of the text outline.
 draw.text.bounds A vec2 anchor or a rect with the available text width and height.
@@ -510,27 +510,27 @@ net.immediate Disconnect without waiting for queued messages.
 net.retries Number of attempts to retry.
 noise.texture.width Image width in pixels from 1 to 16384. The image can contain up to 16777216 pixels.
 noise.texture.height Image height in pixels from 1 to 16384.
-noise.texture.scale Positive, finite pixels per noise unit on each axis. Defaults to vec2(32, 32).
-noise.texture.kind Noise basis. Defaults to noise.kind.PERLIN.
-noise.texture.seed Integer pattern seed independent of random. Defaults to 0.
-noise.texture.octaves Number of layers from 1 to 32. Defaults to 4.
-noise.texture.lacunarity Frequency multiplier of at least 1 between layers. Defaults to 2.
-noise.texture.gain Amplitude multiplier from 0 to 1 between layers. Defaults to 0.5.
-noise.texture.low Color at the bottom of the sample range. Defaults to opaque black.
-noise.texture.high Color at the top of the sample range. Defaults to opaque white.
-noise.texture.offset Finite pixel offset added before scaling. Defaults to vec2(0, 0).
-noise.texture.seamless Blend translated fields to make a repeating tile. Defaults to false.
+noise.texture.scale Positive, finite pixels per noise unit on each axis.
+noise.texture.kind Noise basis.
+noise.texture.seed Integer pattern seed independent of random.
+noise.texture.octaves Number of layers from 1 to 32.
+noise.texture.lacunarity Frequency multiplier of at least 1 between layers.
+noise.texture.gain Amplitude multiplier from 0 to 1 between layers.
+noise.texture.low Color at the bottom of the sample range.
+noise.texture.high Color at the top of the sample range.
+noise.texture.offset Finite pixel offset added before scaling.
+noise.texture.seamless Blend translated fields to make a repeating tile.
 noise.texture_weight.position Finite pixel position, including fractions. Stay inside the image unless seamless wrapping is enabled.
 noise.texture_weight.width Image width in pixels from 1 to 16384. The image can contain up to 16777216 pixels.
 noise.texture_weight.height Image height in pixels from 1 to 16384.
-noise.texture_weight.scale Positive, finite pixels per noise unit on each axis. Defaults to vec2(32, 32).
-noise.texture_weight.kind Noise basis. Defaults to noise.kind.PERLIN.
-noise.texture_weight.seed Integer pattern seed independent of random. Defaults to 0.
-noise.texture_weight.octaves Number of layers from 1 to 32. Defaults to 4.
-noise.texture_weight.lacunarity Frequency multiplier of at least 1 between layers. Defaults to 2.
-noise.texture_weight.gain Amplitude multiplier from 0 to 1 between layers. Defaults to 0.5.
-noise.texture_weight.offset Finite pixel offset added before scaling. Defaults to vec2(0, 0).
-noise.texture_weight.seamless Wrap positive and negative positions and blend the four translated fields. Defaults to false.
+noise.texture_weight.scale Positive, finite pixels per noise unit on each axis.
+noise.texture_weight.kind Noise basis.
+noise.texture_weight.seed Integer pattern seed independent of random.
+noise.texture_weight.octaves Number of layers from 1 to 32.
+noise.texture_weight.lacunarity Frequency multiplier of at least 1 between layers.
+noise.texture_weight.gain Amplitude multiplier from 0 to 1 between layers.
+noise.texture_weight.offset Finite pixel offset added before scaling.
+noise.texture_weight.seamless Wrap positive and negative positions and blend the four translated fields.
 particles.area Area where new particles appear.
 particles.blend How to combine particles with the background.
 particles.colors Colors along a particle’s lifetime.
@@ -595,14 +595,14 @@ physics.world Physics world containing the bodies.
 scene.add.data Startup value passed to the new scene's enter callback. Collections are copied for the instance.
 scene.replace.data Startup value passed to the new scene's enter callback. Collections are copied for the instance.
 xpack.add_scene.data Startup value passed to the new scene's enter callback. Collections are copied for the instance.
-scene.block_size Size of the blocks in the transition.
+scene.block_size Maximum block size in destination pixels for a pixelated transition.
 scene.delta Elapsed time in seconds for this update.
 scene.direction Direction in which the transition moves.
-scene.effect Effect to apply.
+scene.effect Synchronous custom draw callback taking the two source canvases, progress, and destination rectangle.
 scene.fade_color Color between the two scenes.
 scene.from Canvas to transition away from.
-scene.instance Scene instance to inspect or change.
-scene.layer Number that determines the scene’s order.
+scene.instance Manager-owned handle from scene.add, scene.replace or a scene lookup. Store it to distinguish instances of the same file.
+scene.layer Draw and update order. Lower layers run first and insertion order breaks ties.
 scene.progress Fraction of the transition completed, from 0 to 1.
 scene.style Transition to draw between the canvases.
 scene.to Canvas to transition to.
@@ -652,7 +652,7 @@ tilemap.grid Navigation grid to update.
 tilemap.height Number of rows in the map.
 tilemap.collision_shapes.cells Rectangle of whole cells inside the map with positive width and height.
 tilemap.collision_shapes.layer Layer name, zero-based index or -1 for all layers.
-tilemap.collision_shapes.position World position added to the layer offset. Defaults to vec2.ZERO.
+tilemap.collision_shapes.position World position added to the layer offset.
 tilemap.hit.world Point in local world pixels.
 tilemap.layer Layer name or zero-based index.
 tilemap.line_clear.start First point in map coordinates. Subtract the map placement from a world point.
@@ -685,8 +685,8 @@ tilemap.world_to_tile.layer Name or index of the layer whose current offset to r
 tilemap.world_to_tile.world Point in world pixels, before the camera transform.
 time.scale Game speed multiplier. Zero pauses scaled time.
 tween.callback Function to call when playback reaches this point.
-tween.key Name or index of the property to change.
-tween.target Object whose property will change. Keep it alive while the tween runs.
+tween.key Name of the property or index in the target collection. The track reads the starting value when it begins.
+tween.target Object whose property changes. The timeline borrows it and is canceled if it is released.
 vec2.amount Fraction of the way from the vector to the target.
 vec2.normal Direction perpendicular to the surface.
 vec2.vector Vector to use as the starting value.
@@ -708,3 +708,140 @@ draw.rounded_rect.radius Nonnegative corner radius in logical pixels.
 core.color.r Red channel, or the value of all three RGB channels in the grayscale form.
 core.color.g Green channel in the RGB form, or alpha when supplied as the second positional argument in the grayscale form.
 core.color.b Blue channel in the RGB form.
+core.count.value Optional item to count using equality. Omit it to get the collection length.
+core.set.value Replacement value for the addressed slot or key.
+core.add.value Value to append or insert. A managed value may transfer ownership when it is adopted.
+core.remove.value Value or identity to find and detach from an array when selecting by value.
+core.find.value Value to locate using equality. Use the predicate overload for a search based on an item's fields.
+core.type.value Value whose runtime type name you want to inspect.
+core.convert.value Scalar or enum value to convert to the requested type.
+core.create.kind Collection type to allocate, expressed as an array or dictionary type string.
+core.copy.deep Copy the owned descendants that support copying. Leave this false if only the outer collection needs to be independent.
+math.clamp.value Number to keep between the inclusive minimum and maximum.
+math.wrap.value Number to bring into the range by wrapping across its ends.
+math.remap.value Number expressed in the input range. The result is expressed in the output range.
+math.snap.value Number to round to the nearest increment.
+math.lerp.amount Fraction from the starting value toward the ending value.
+math.lerp_angle.amount Fraction of the shortest arc to cover.
+math.asin.value Sine result in the inclusive interval from −1 to 1.
+math.acos.value Cosine result in the inclusive interval from −1 to 1.
+math.atan.value Slope to convert to an angle in degrees.
+math.move_toward.delta Maximum step toward the target for this call.
+math.move_toward_angle.delta Maximum step in degrees to take along the shortest arc.
+math.move_toward_angle.value Starting angle in degrees.
+math.move_toward_angle.target Destination angle in degrees.
+math.log.value Positive number whose natural logarithm to return.
+math.log2.value Positive number whose base-two logarithm to return.
+math.log10.value Positive number whose base-ten logarithm to return.
+math.sqrt.value Nonnegative number whose square root to return.
+math.exp.value Exponent to apply to e.
+rect.grow.amount Distance to move each edge outward. Negative values shrink the rectangle.
+color.lerp.amount Fraction of the way from the starting color to the target color.
+color.lighten.amount Strength of the lightening effect, from 0 to 1. Alpha stays as it was.
+color.darken.amount Strength of the darkening effect, from 0 to 1. Alpha stays as it was.
+grid.width Number of cells per row. Use the same positive integer for both row-major conversions.
+grid.world_to_cell.position World-space point to convert to an integral cell.
+window.to_logical.position Position in physical drawable pixels, including the viewport offset.
+window.to_pixels.position Position in logical game coordinates, before viewport scaling.
+window.contains.position Position in physical drawable pixels to check against the visible logical surface. The right and bottom edges are excluded.
+window.set_position.position Top-left position in desktop units. Coordinates can be negative on displays left of or above the primary one.
+window.create.width Initial client width in operating-system window units.
+window.create.height Initial client height in operating-system window units.
+window.set_viewport.width Width of the logical drawing surface in game pixels.
+window.set_viewport.height Height of the logical drawing surface in game pixels.
+window.resize.width Requested client width in operating-system window units.
+window.resize.height Requested client height in operating-system window units.
+window.set_minimum_size.width Minimum client width in window units. Zero clears the horizontal limit.
+window.set_minimum_size.height Minimum client height in window units. Zero clears the vertical limit.
+window.set_maximum_size.width Maximum client width in window units. Zero clears the horizontal limit.
+window.set_maximum_size.height Maximum client height in window units. Zero clears the vertical limit.
+window.set_mode.width Requested exclusive fullscreen mode width in physical pixels.
+window.set_mode.height Requested exclusive fullscreen mode height in physical pixels.
+window.set_fullscreen.enabled True requests desktop fullscreen. False returns to windowed mode.
+window.set_borderless.enabled True removes window decorations. False restores ordinary decorations.
+window.set_vsync.enabled True synchronizes presentation to the display refresh rate.
+window.defer_close.enabled True leaves a native request pending so the game can confirm and close the window itself.
+draw.pixel.position Logical position of the pixel to fill.
+camera.create.position Initial focus in world coordinates.
+camera.set_position.position New focus in world coordinates. This moves the camera immediately.
+camera.follow.position World point to track, such as the player position from the latest update.
+camera.world_to_screen.position World point before the camera transform.
+camera.screen_to_world.position Logical screen point, such as the pointer position, before undoing the camera transform.
+camera.set_pixel_snap.enabled True snaps the camera translation to the physical pixel grid of the active target.
+blit.gradient.start Logical position where the first gradient color begins.
+blit.push_mask.position Logical position where the mask is placed on the destination.
+blit.palette_lerp.amount Blend fraction between the two palettes, from 0 through 1.
+blit.dissolve.amount Fraction of the dissolve revealed, from 0 through 1.
+blit.brightness.amount Brightness multiplier, from 0 through 64. Use 1 for the original brightness.
+blit.contrast.amount Contrast multiplier about midpoint gray, from 0 through 64. Use 1 for the original contrast.
+blit.saturation.amount Saturation multiplier relative to luminance, from 0 through 64. Use 0 for grayscale and 1 for unchanged saturation.
+image.width Width in source image pixels.
+image.height Height in source image pixels.
+image.resize.width Pixel width of the resized image.
+image.resize.height Pixel height of the resized image.
+image.create.width Width in pixels to allocate.
+image.create.height Height in pixels to allocate.
+image.from_pixels.width Pixel width of each row in the input data.
+image.from_pixels.height Number of rows in the input data.
+canvas.width Logical width of the drawing surface. Use canvas.pixel_size to inspect backing resolution.
+canvas.height Logical height of the drawing surface. Use canvas.pixel_size to inspect backing resolution.
+Static, dynamic, kinematic or character body type. It determines how the body moves and how it participates in the simulation.
+physics.create.position Initial origin of the body in world pixels.
+physics.set_position.position New body origin in world pixels, which moves the attached shapes with it.
+physics.joint.kind Joint type that determines how the two bodies can move relative to each other.
+physics.apply_force.amount Force vector. Its magnitude is measured in kilogram-pixels per second squared.
+physics.apply_impulse.amount Impulse vector in kilogram-pixels per second.
+physics.one_way.enabled True restricts contact to the requested side of the shape. False restores ordinary two-sided contact.
+physics.raycast.start World-space point from which the ray is cast.
+audio.spatial.position Sound source position in world coordinates, in the same space as the listener.
+audio.listener.position Listener position in the same world coordinates used by the sound sources.
+audio.bus_mute.enabled True silences the named bus and its descendants until the mute is cleared.
+audio.bus_solo.enabled True adds this bus subtree to the solo mix. False removes it from that mix.
+audio.bus_filter.kind Filter response to apply, such as a low-pass filter for muffled sound.
+input.context_enable.enabled True lets bindings in this context respond. False also releases the context's currently held actions.
+input.mouse_warp.position Destination pointer position in logical window coordinates.
+input.mouse_capture.enabled True allows the window to keep receiving mouse events during a drag outside it.
+input.mouse_confine.enabled True restricts the pointer to the window or the supplied area.
+input.mouse_relative.enabled True enables relative pointer movement for controls such as camera look.
+runtime.measure.enabled True starts collecting timings and counters. False stops collection and clears measurements.
+animation.create.width Width in pixels of one frame on the sprite sheet.
+animation.create.height Height in pixels of one frame on the sprite sheet.
+pathfinding.grid.width Number of columns in the navigation grid.
+pathfinding.grid.height Number of rows in the navigation grid.
+pathfinding.route.start Exact starting position in local cell units, where whole coordinates are cell centers.
+pathfinding.route.end Exact destination in local cell units. The returned waypoints include it on success.
+pathfinding.line_clear.start First point of the proposed straight move in local cell units.
+pathfinding.line_clear.end Last point of the proposed straight move in local cell units.
+time.repeat.enabled True restarts the timer after each expiry. A repeating timer requires a positive duration.
+scene.active Whether the scene runs updates, its coroutines and its scene subscriptions. This also controls whether it is paused.
+scene.visible Whether the scene participates in drawing. A scene can stay visible while its updates are paused.
+scene.input_enabled Whether the scene receives input. Use false to suppress action values and input events inside it.
+scene.path Project-relative path to the scene script, or a path relative to the calling expansion pack.
+scene.transition.bounds Destination rectangle in screen coordinates. Omit it to cover the current target.
+scene.transition.seed Value that makes the dissolve order repeatable for the same rectangle and seed.
+scene.transition.linear Override the active target's sampling policy for this composition.
+xpack.add_scene.path Scene path relative to the pack's script root.
+net.connect.data Unsigned 32-bit value delivered to the server's connection listener.
+net.send.value Message encoded as JSON, or a packed byte array to send as binary.
+tcp.send.data String or packed bytes to write to the stream. Use the returned byte count to handle a partial send.
+udp.send.data String or packed bytes for a single datagram.
+ws.send.data String for a text message or packed bytes for a binary message.
+net.channel Negotiated channel index for the outgoing message.
+rpc.channel Reliable ordered channel index for the request or notification.
+resource.preload.images Optional array of project-relative image paths. These requests occupy the first batch indices.
+resource.preload.sounds Optional array of project-relative paths to decoded sounds. Their indices follow the images.
+resource.take_preloaded.index Zero-based slot in the batch. Count all image requests before the sound requests.
+resource.valid.value Handle to test directly, without first indexing or dereferencing a released object.
+resource.info.value Handle to inspect. Pass it directly if you need to check an expired handle.
+compress.encode.format Compression codec used to write the payload.
+compress.decode.format Codec expected in the supplied bytes. Match the format used when writing the payload.
+archive.create.format Compression codec for new entries when compression is enabled.
+noise.fractal.kind Noise family to sample for each octave.
+binary.value Numeric value to encode at the byte offset. It must fit the field type.
+binary.encode.value Scalar or collection to serialize into an owned packed byte array.
+binary.save.value Save state to serialize. Managed data keeps its current owner.
+checked_binary.value Numeric value to write with its checked field type and byte order.
+json.encode.value Serializable scalar, array or dictionary to turn into JSON text.
+date.value Date whose instant or calendar fields the operation reads.
+array.contains.value Entry to look for using ordinary equality.
+enum.contains.value Name, numeric value or member to check against this enum.

@@ -65,18 +65,19 @@ or another indented block. Regions can nest and do not affect what the program d
 profiler's JSON report to the selected destination. Set `blit.profiler.path`
 when using a profiler outside `PATH`.
 
-If you type `draw.text("Start", vec2.ZERO)` before importing `draw`, put the
-cursor on the underlined `draw`, open **Quick Fix** and choose **Import draw**.
-The editor inserts `import draw` near the top of the file. Review or undo
-the change like any other edit.
+If you start a label with `draw.text("Start", vec2.ZERO)` and forget the
+import, BlitLS can recognize the module name. Put the cursor on the
+underlined `draw`, open **Quick Fix** and choose **Import draw**. The
+action puts the import in the file's import area. It is an ordinary
+editor edit and can be undone.
 
-The action is available for recognized standard library calls in editors
-that support versioned code actions. It checks that the edited file
-compiles and the call resolves to the intended function. Other errors or
-a conflicting name can prevent a suggestion. If you already imported the
-module under an alias, use that alias. Bare function names and project
-files do not trigger an import. Quick Fix is available even when automatic
-suggestions are disabled.
+Quick Fix checks that the new call resolves to the intended library
+function in an editor that supports versioned code actions. A conflict
+or another source error can prevent the suggestion. If you imported
+`draw` as `paint`, use `paint.text` in the call. A bare function name or
+an unresolved project import leaves Quick Fix without enough information
+to insert this library import. Automatic suggestions can be off while
+you use Quick Fix.
 
 After a dot, the language server completes fields and methods from the
 receiver's type. It follows declared return types, imported types, fields
@@ -88,49 +89,56 @@ In a quoted path, completion replaces the current path component and
 keeps the rest of the path. For `convert`, the `to` argument offers
 built-in scalar types alongside visible variables and enums.
 
-While you edit, completion, hover, signature help and Go to Definition
-can work around up to two unrelated broken statements on separate lines.
-BlitLS analyzes a temporary copy and keeps diagnostics tied to your open
-file. Inside `score := convert(score, number)`, the argument refers to the
-outer `score`. After that line, the new local takes over. If BlitLS cannot
-resolve its type, it may withhold suggestions until you fix the declaration.
-For example, after `ship := missing`, typing `sh` inside that block no
-longer suggests an outer `ship`, and typing `ship.` withholds its fields.
-The outer name is still available in the initializer and after the block ends.
-If another branch declares its own `ship`, BlitLS can suggest its fields
-even when the first branch has an error. A declaration that reads a
-broken local, such as `ship := ship` in a nested block, can still lack
-type information. Reusing a name in separate functions also works.
+As you type, the editor can still offer help before a whole file is ready
+to compile. BlitLS can often recover around up to two unrelated broken
+statements on separate lines for completion, hover, signature help and
+Go to Definition. It works on a temporary copy for that analysis and
+still reports diagnostics against the buffer you see.
 
-In `for ship in 0..ship.speed then`, the range reads the outer `ship`.
-Inside the loop, `ship` is the loop
-variable. If analysis stops before reaching it, BlitLS withholds the
-outer value's fields. Incomplete syntax can still obscure scope boundaries.
-Fix the reported errors before renaming a symbol.
+Scope follows the source around the cursor. In
+`score := convert(score, number)`, the value inside the call is the
+outer `score`. After the declaration, the new local takes over. That is
+also why entering `ship := missing` can temporarily hide the outer
+`ship` from suggestions. The new declaration's type is still unknown.
+The outer binding is visible in the initializer and beyond the block.
+
+An independent branch or function can have its own `ship` and get
+its own suggestions. A nested declaration that reads a broken local,
+such as `ship := ship`, may lack type information. In
+`for ship in 0..ship.speed then`, the range reads the outer value,
+and the loop body sees its loop variable. If parsing stops too soon
+to reach that binding, BlitLS withholds misleading field suggestions.
+Fix the reported source errors before trying a rename.
 
 In Beacon Crossing, a typed `hero` exposes `hero.cell.x` and the methods of
 `hero.cell`, a `vec2`. The `unit` in the heterogeneous update loop has type
 `any`. Its receiver methods resolve when the game runs.
 
-Completion details, hover and signature help show the explicit call arguments
-and return type. For example, `position.move_toward(target, delta)` takes a
-target vector and a step distance. The static constructor
-`color.from_hsv(hue, saturation, value)` takes the color components.
+Completion details and hover explain the arguments and result. For
+`position.move_toward(target, delta)`, the receiver is already set.
+The arguments pick a target vector and a step distance. A static call
+such as `color.from_hsv(hue, saturation, value)` takes all of its values
+from the argument list.
 
-Enable `blit.completion.functionArguments` to have function suggestions insert
-a call. Tab and Shift+Tab move between the required arguments. For example,
-completing `position.move_toward` inserts fields for `target` and `delta`.
-Blit applies defaults for omitted arguments. To supply one, type the start of
-its name inside the parentheses and choose the suggestion ending in `=`.
-Signature help shows which arguments have defaults. An existing argument list
-stays in place when you complete its function name. The setting is off by default
-so completion can insert bare function names for callbacks. Other editors with
-snippet support can opt in with `initializationOptions.functionArgumentPlaceholders`.
+Leaving function argument completion off inserts the name by itself.
+That is handy when you are passing a callback. If you'd like the
+editor to draft a call, switch on `blit.completion.functionArguments`.
+Tab and Shift+Tab move among the required argument fields. A suggestion
+chosen while editing the name of an existing call preserves its
+arguments. Other editors with snippet support can opt in using
+`initializationOptions.functionArgumentPlaceholders`.
 
-Use **Go to Definition** on a built-in type or constructor in VS Code or
-VSCodium to open its local API reference. The reference is generated by the
-connected SDK. Run `blitls --builtin vec2` or `blitls --builtin rect` to read it
-from a terminal.
+Inside a call, type part of a parameter name and choose the suggestion
+ending in `=`. This can set a later option while leaving an earlier
+one at its default. Signature help shows the default values and
+highlights the current parameter. When you name an argument, the
+highlight follows its name. Blit applies any omitted defaults when
+the program runs.
+
+Choose **Go to Definition** on a built-in in VS Code or VSCodium to
+open the API reference from the connected SDK. You can read the same
+reference in a terminal with `blitls --builtin vec2` or
+`blitls --builtin rect`.
 
 ## Asset paths and texture fonts
 

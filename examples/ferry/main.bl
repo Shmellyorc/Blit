@@ -23,7 +23,7 @@ fn enter()
     island = scene.add("island.bl", data = "dawn.svg")
 end
 
-fn update(dt : number)
+fn update(delta : number)
     if input.key_pressed("Escape") then
         window.close()
         return

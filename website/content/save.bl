@@ -1,6 +1,6 @@
 import binary
 
-state := {level := 3, score := 150}
+state := { level := 3, score := 150 }
 binary.save("progress.bls", state)
 free(state)
 

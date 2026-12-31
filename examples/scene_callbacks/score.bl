@@ -1,4 +1,6 @@
-export counter := dict { points : int = 0 }
+export counter := dict {
+    points : int = 0
+}
 
 export (self : counter) fn award(amount : int)
     self.points += amount

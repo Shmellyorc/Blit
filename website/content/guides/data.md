@@ -12,7 +12,10 @@ print(image.size(tile))
 free(tile)
 ```
 
-Repeated loads of the same image, decoded sound, or font can share their underlying data. Release each returned handle after its last use. Blit manages how long it keeps unused data, and edits to one image handle stay local to that handle.
+A handle and its backing data have different lifetimes. Two handles may
+share the same decoded pixels, but the game owns each handle
+independently. The asset cache can keep unused backing data available
+for another load after both handles have been freed.
 
 ### Load one sprite independently in two places
 
@@ -38,21 +41,19 @@ free(first)
 free(second)
 ```
 
-The same resource cache can share decoded sounds and fonts internally.
-It manages unused data itself. Keep the handles needed by your game and
-release them when the owning state is finished.
-
-A single owning image binding can also serve every actor that borrows it.
-Keep that binding in a shared module and free it in the module's `exit()`.
-Entities can store a borrowed reference, and freeing an entity leaves the
-shared image available to the others.
+With one shared handle, an edit would be visible to every actor using it.
+That arrangement is useful for a shared sprite sheet that a module owns.
+A factory parameter borrows it, so putting that parameter in an entity
+dictionary gives the actor access without making the actor responsible
+for freeing the image. The module's `exit()` can release it after the
+actors have finished.
 
 ```blit
 import image
 
 atlas := image.create(8, 8, #1488ff)
 fn make_food(sprite : image) -> dict
-    return {sprite := sprite}
+    return { sprite := sprite }
 end
 
 foods := [make_food(atlas), make_food(atlas)]
@@ -112,7 +113,7 @@ is alive, then free the dictionary.
 ```blit
 import image
 
-sprites := {marker := image.create(8, 8, #e8d067)}
+sprites := { marker := image.create(8, 8, #e8d067) }
 print(image.size(sprites.marker))
 free(sprites)
 ```
@@ -411,7 +412,7 @@ Write a save in a scratch project, release the original state and read the score
 ```blit
 import binary
 
-run := {level := 3, score := 150}
+run := { level := 3, score := 150 }
 binary.save("run.bls", run)
 free(run)
 saved := binary.load("run.bls")
@@ -438,8 +439,15 @@ existing new slot. On the first run it prints `150 3`.
 import binary
 import fs
 
-old_run := dict { version := 1, points := 0 }
-run := dict { version := 2, score := 0, lives := 3 }
+old_run := dict {
+    version := 1
+    points := 0
+}
+run := dict {
+    version := 2
+    score := 0
+    lives := 3
+}
 
 fn upgrade()
     if fs.exists("run-v2.bls") or not fs.exists("run-v1.bls") then return end

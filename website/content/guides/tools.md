@@ -85,38 +85,58 @@ In VS Code user settings, point the extension at the SDK executable. This exampl
 
 ### Insert and navigate snippets
 
-In VS Code or VSCodium, type a snippet prefix and accept it from the suggestions.
-Use Tab and Shift+Tab to move between fields. To wrap selected code, select it
-and run **Insert Snippet**. You can keep using personal and workspace snippets.
+A snippet supplies a small piece of source with editable fields. In VS Code
+or VSCodium, type `forrev` to start a reverse collection loop, then use
+Tab and Shift+Tab to move through its fields. The cursor stops at the
+bindings and collection so you can fill them in before writing the body.
 
-| Prefixes | Snippets |
-| --- | --- |
-| `for`, `forrev`, `fordict`, `fordictrev`, `forrange`, `forcond` | Collection loops, dictionary loops, numeric ranges, and conditional loops |
-| `array`, `arrayval`, `arraytype`, `arraytypeval` | Empty and initialized arrays, with or without an element type |
-| `dict`, `dictval`, `dicttype`, `dicttypeval`, `dictdef` | Empty, initialized, typed, and named dictionaries |
-| `fn`, `fnexport`, `fnmethod`, `fnmethodexport` | Functions and named dictionary receiver methods |
-| `if`, `ifelse`, `switch`, `try`, `defer`, `enum`, `region`, `print` | Control flow, source organization, and console output |
-| `enter`, `exit`, `update`, `draw` | Scene callbacks |
-
-`forrev` and `fordictrev` place `reverse` after `in`. The `forrange` snippet
-uses `0..10`, which stops before 10. `forcond` expands to a loop beginning
-with `for condition then`. Use the gutter at a region's opening line to fold
-it.
+Select a few complete statements and choose **Insert Snippet** to wrap
+them in a region or a conditional. The snippet inserts the markers and
+indents the selected code. Use the gutter by the opening marker to fold a
+region. Your user and workspace snippets are still available. The
+[editor guide](/docs/next/editors/#official-snippets-and-folding) lists the
+built-in prefixes.
 
 ### Complete a function call
 
-Enable `blit.completion.functionArguments` to insert a call and editable fields
-for the required arguments when accepting a function suggestion. Tab moves through
-the fields. Signature help shows optional parameters, and named argument
-completion can insert their names. Completion preserves a call's existing
-arguments. The setting starts off so normal suggestions insert the function name
-alone.
+A bare function name is useful when you are choosing a callback. If most
+of your completions become calls, turn on the Blit setting below. BlitLS
+can then insert an argument list with editable fields for the required
+parameters. Completing the name of a call that already has arguments
+keeps the existing list.
+
+```json
+{
+    "blit.completion.functionArguments": true
+}
+```
+
+Inside a call, try the start of an argument name. For example, with the
+`paint_label` function below, type `cen` after the comma and accept
+`centered =`. That lets the call keep the default `size`. Signature help
+shows the defaults and highlights the active parameter as the cursor
+moves. With a named argument, the highlight follows its name even when
+earlier optional parameters are skipped.
+
+```blit
+fn paint_label(text : string, size : int = 16, centered : bool = false)
+    print(text, size, centered)
+end
+
+paint_label("Start", centered = true)
+```
 
 ### Fix a missing import
 
-When BlitLS underlines a recognized module in a call such as
-`draw.text("Start", vec2.ZERO)`, use the lightbulb or **Quick Fix** to choose
-**Import draw**. Quick Fix works when automatic suggestions are turned off.
+A recognized library call can have a missing module name. Type
+`draw.text("Start", vec2.ZERO)` in a file without `import draw`, then put
+the cursor on `draw`. **Quick Fix** can offer **Import draw** and insert
+it in the import area. Open Quick Fix even if automatic suggestions are
+disabled.
+
+BlitLS checks that the proposed edit resolves the call. Another error or
+a conflicting binding can prevent the action. When the module already
+has an alias such as `paint`, use that alias in the call.
 
 ### Try field completion
 
@@ -398,9 +418,9 @@ Save each block as a separate test file and run it with `blit test score.test.bl
 import test
 
 test.run("double coins", fn() -> void
-    coins := 3
-    assert(coins * 2 == 6)
-end)
+        coins := 3
+        assert(coins * 2 == 6)
+    end)
 ```
 
 ### Clean up after a test
@@ -411,11 +431,11 @@ The deferred release runs when the test function exits.
 import test
 
 test.run("add an item", fn() -> void
-    bag := []
-    defer free(bag)
-    add(bag, "key")
-    assert(count(bag) == 1)
-end)
+        bag := []
+        defer free(bag)
+        add(bag, "key")
+        assert(count(bag) == 1)
+    end)
 ```
 
 ### Run the folder

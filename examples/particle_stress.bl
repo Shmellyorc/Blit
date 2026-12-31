@@ -24,9 +24,9 @@ last_frame := 0.0
 fn sprite_sources()
     sheet := image.create(8, 2, #67d8c7)
     for y in 2 then
-        for x in 2..4 then image.set_pixel(sheet, x, y, #a295ee) end
-        for x in 4..6 then image.set_pixel(sheet, x, y, #ed9a87) end
-        for x in 6..8 then image.set_pixel(sheet, x, y, #f4ca82) end
+        for x in 2 .. 4 then image.set_pixel(sheet, x, y, #a295ee) end
+        for x in 4 .. 6 then image.set_pixel(sheet, x, y, #ed9a87) end
+        for x in 6 .. 8 then image.set_pixel(sheet, x, y, #f4ca82) end
     end
     teal := image.slice(sheet, 0, 0, 2, 2)
     violet := image.slice(sheet, 2, 0, 2, 2)
@@ -71,7 +71,7 @@ fn enter()
     last_frame = time.unscaled_elapsed()
 end
 
-fn update(dt : float)
+fn update(delta : number)
     frames += 1
     now := time.unscaled_elapsed()
     if benchmark and frames > 21 then
@@ -86,7 +86,7 @@ fn update(dt : float)
     t := time.elapsed()
     particles.set_position(comets, vec2(width / 2 + math.sin(t * 65) * 86, height / 2 + math.cos(t * 96) * 41))
     // Advance the stress pool once per frame so a refill stays live through drawing.
-    particles.update(pool, dt)
+    particles.update(pool, delta)
     missing := total - particles.count(pool)
     if missing > 0 then particles.burst(pool, missing) end
     if smoke and frames >= 12 then

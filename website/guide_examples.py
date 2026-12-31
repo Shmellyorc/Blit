@@ -4,7 +4,7 @@ import re
 from itertools import groupby
 
 from lxml import html
-from ui import DATA, md
+from ui import DATA, md, slug
 
 
 def load_examples():
@@ -53,6 +53,7 @@ def add_reference(article, nodes, section, show_intro):
     def is_note(node):
         return node.tag in {"p", "ul", "ol", "table", "blockquote"} and not node.get("id")
 
+    reference_count = 0
     for prose, group in groupby(nodes, is_note):
         items = list(group)
         if not prose:
@@ -68,7 +69,11 @@ def add_reference(article, nodes, section, show_intro):
         summary = html.Element("summary")
         summary.text = section + (" reference" if last else " details")
         details.append(summary)
-        notes = html.Element("div", {"class": "reading"})
+        reference_count += 1
+        anchor = "reference-" + slug(section)
+        if reference_count > 1:
+            anchor += f"-{reference_count}"
+        notes = html.Element("div", {"class": "reading", "id": anchor, "data-reference": summary.text})
         notes.extend(items)
         details.append(notes)
         article.append(details)

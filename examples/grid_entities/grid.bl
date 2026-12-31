@@ -5,7 +5,10 @@ export const columns := 15
 export const rows := 9
 export const beacon := vec2(13, 7)
 
-export entity := dict { id : int, cell : vec2 }
+export entity := dict {
+    id : int
+    cell : vec2
+}
 export signal move_requested(id : int, destination : vec2)
 
 export fn walkable(cell : vec2) -> bool

@@ -2,30 +2,36 @@
 
 ## Resource conventions
 
-Use `create` to allocate a new resource, `load` to read an asset into
-memory, and `open` to access a stream, archive or connection. Constructors
-named for their result include `physics.world`, `pathfinding.grid` and
-`animation.instance`. Use `net.server` and `net.client` to create ENet
-hosts with their respective roles.
+Loading a sprite gives your game a handle to the image. That handle is
+how you draw, inspect or edit the image later. The label on a constructor
+often tells you what it does. `create` usually allocates, `load` reads an
+asset, and `open` begins using a file, archive or connection. Some
+constructors are named for what they make, such as `physics.world`,
+`pathfinding.grid` and `animation.instance`. ENet uses the two roles
+`net.server` and `net.client`.
 
-Pass the resource as the first argument to queries and setters that act
-on it. Inspection functions such as `fs.info` and `net.stats` return
-dictionary snapshots. Release owned snapshots and handles with `free`.
-Each library documents borrowed handles, including physics bodies returned by queries.
+A creator usually gives the caller an owned handle. A query can have a
+different contract. For example, a physics cast gives you an owned
+dictionary describing the hit. The body in that dictionary is a borrow.
+Freeing the result releases the dictionary while the body continues
+to live in its world. For an inspection call such as `fs.info` or
+`net.stats`, you own the snapshot. Methods that operate on a resource
+generally take the resource as their first argument.
 
-Storing a borrowed handle in a dictionary or array preserves its lifetime.
-Only an owning reference can transfer ownership into a collection. A named
-dictionary's `exit` method runs before its owned resources are released. Keep
-shared images, fonts and other resources in their importing module and
-release them in that module's zero-argument `exit`. Every scene and instance
-can borrow the same live handle. Independent loads still get independent
-handles and share cached backing where the asset cache permits.
+A room's actors can borrow images from a shared module. Putting the
+image borrow in an actor dictionary keeps the same owner, so freeing
+an actor leaves the module's image live. If the room puts an owned
+image in the dictionary, the dictionary can take over responsibility
+for it. A named dictionary's `exit()` runs while its owned resources
+are still available, and module exit runs after its dependents are done.
+Independent loads get their own handles even when the asset cache
+shares data under those handles.
 
-Check for nil when a query can miss, such as `fs.info` or
-`physics.raycast`. Check the result of a boolean request such as
-`window.set_monitor` before assuming it took effect. Invalid values,
-expired handles and other runtime errors can be handled with `try` and
-`catch`.
+Treat a miss as part of the API. `fs.info` can return `nil` when a file
+is absent, and `physics.raycast` can return `nil` when a ray crosses only
+empty space. A move request such as `window.set_monitor` returns a
+boolean to tell you whether it took effect. A bad argument or expired
+handle raises an error that code can handle with `try` and `catch`.
 
 ## Window and drawing surface
 
@@ -103,26 +109,28 @@ source pixels relative to the region, or in logical units for a canvas.
 That pivot maps to the destination position and is also the center of
 clockwise `rotation`. Negative explicit scale mirrors around the pivot.
 
-Pass 3 to 128 vertices to `draw.polygon`, in either clockwise or
-counterclockwise order. The function reads the caller's array for the
-duration of the call. A repeated closing point and collinear points
-along a straight edge are accepted. Outlines are centered on the edges,
-with miter joins and bevels at sharp or crowded corners. The stroke can
-overlap where edges run close together. Coordinates must be finite and
-within ±1 billion logical pixels. Self-intersections, touching or
-overlapping nonadjacent edges, folded edges, repeated interior vertices,
-zero area, holes and multiple contours are unsupported. Invalid points
-or geometry raise a runtime error before anything is drawn.
+Give `draw.polygon` 3 through 128 vertices in clockwise or counterclockwise
+order. A repeated closing point or extra points along a straight edge are
+fine. The call reads the vertex array and leaves its ownership with the caller.
 
-Coordinates, widths, radii and thicknesses use logical pixels. Window drawing
-rasterizes at the drawable's pixel density. A 320×180 logical viewport in a
-1280×720 drawable can move one physical pixel with a 0.25 logical-pixel
-translation. Offscreen canvases use the window density by default. Width and
-outline thickness must be positive. Primitives draw in call order with
-source-over compositing. Colors accept straight RGBA and the GPU composes
-premultiplied RGBA. Low-alpha colors may round when read back as straight bytes.
-Sprites upload on first draw and after pixel edits. Earlier queued draws retain
-their pixel data. Linear filtering clamps within the selected source region.
+The outline follows the center of each edge. It uses miters and bevels at
+sharp or crowded corners, and can overlap where edges run close together.
+Points must be finite and within ±1 billion logical pixels. The contour
+must have area and cannot contain holes, multiple contours, folded edges or
+repeated interior vertices. Nonadjacent edges must neither touch nor cross.
+An invalid outline raises a runtime error before any drawing takes place.
+
+Coordinates, radii and stroke widths use logical pixels. On a 320×180
+logical surface backed by 1280×720 drawable pixels, a shift of 0.25 logical
+pixels moves one physical pixel. Canvases follow window density by default.
+Line width and outline thickness must be positive.
+
+Primitives composite in call order with source-over blending. Pass colors
+as straight RGBA. The GPU blends premultiplied color, so reading back a
+very transparent pixel as straight bytes can round its channels. A sprite
+uploads on its first draw and again after pixel edits. An earlier queued
+draw keeps the pixels it used, and linear filtering stays within the
+chosen source region.
 
 The five viewport scaling choices are `window.scale.FIT` (uniform scale with
 the full surface visible), `window.scale.STRETCH` (independent axis scales),
@@ -247,39 +255,39 @@ Create a transparent render target with
 | `canvas.set_filter(canvas, filter) -> void` | Selects `window.filter.NEAREST` or `window.filter.LINEAR`. Omit the filter to inherit the window setting again. |
 | `canvas.to_image(canvas) -> image` | Synchronizes queued drawing and returns an owned straight RGBA image at backing resolution. |
 
-`canvas.resolution.WINDOW_DENSITY` follows the window's logical-to-drawable
-scale, including independent axis scales. A 320×180 canvas at 4× has a
-1280×720 raster. Coordinates, cameras and composition still use 320×180.
-At non-integer densities the backing dimensions round to whole pixels.
-A drawable density change preserves the image and re-rasterizes its clips.
-A canvas starts at 1× when created before a window and follows the window
-once it opens. An existing canvas retains its last density when the window
-closes. Choose `canvas.resolution.FIXED` for a backing texture with exactly
-the declared pixel dimensions.
+A canvas has drawing coordinates and an underlying raster. With
+`canvas.resolution.WINDOW_DENSITY`, a 320 by 180 canvas at four times
+drawable density has 1280 by 720 backing pixels. Camera positions and
+composition still use the original 320 by 180 coordinate space. Blit
+follows the window's density on each axis and rounds the backing size
+to whole pixels. When density changes, it preserves the image and
+rasterizes the clips again.
 
-A canvas created without a filter inherits the window's current filter.
-Choose a filter at creation or with `canvas.set_filter` to keep an independent
-setting. Sampling a completed canvas uses the destination target's filter.
-Ordinary draws follow the active target. Source-pixel effects, scalable
-font sampling and displacement map sampling use the math required by
-those operations.
+A canvas created before a window starts at 1× and picks up the
+window's density when it opens. It keeps its last density if the window
+closes. Choose `canvas.resolution.FIXED` when the declared size also needs
+to be the exact raster size, such as a pixel test or a texture export.
 
-Use `draw.target(canvas)` to draw offscreen and `draw.target(nil)` to restore
-the window target. Sample from a different target when composing two passes.
-The caller owns the canvas. Freeing the selected canvas restores the window
-target. Canvases work without an open window when the host provides a GPU
-renderer.
+A canvas with no filter of its own follows the window setting. Set a
+filter independently at creation or with `canvas.set_filter`. The
+surface receiving a draw controls the ordinary sampling, including when
+it samples a completed canvas. Effects that work in source pixels,
+scalable fonts and displacement maps use their own sampling requirements.
 
-`system.screenshot() -> image` captures the window at its logical viewport
-dimensions and samples the rendered raster at logical pixel centers.
-At different display densities, the nearest raster pixel can fall on
-different sides of a thin edge. For a pixel test with a fixed sampling
-grid, draw to a canvas with `canvas.resolution.FIXED` and read it with
-`canvas.to_image()`. In an extreme cropped viewport, regions beyond the
-retained raster are transparent.
-Use `image.save(snapshot, "screenshot.png")` to save a PNG and free the snapshot
-when finished. `system.notify(until_focused = false) -> void` requests window
-attention when the host provides it.
+A typical composition switches to the canvas with `draw.target(canvas)`,
+draws one layer and returns to the window with `draw.target(nil)` before
+drawing the canvas. A canvas can work without an open window if a GPU
+renderer is available. You own it, and freeing the active canvas also
+restores the window target.
+
+A window screenshot samples the raster at the centers of logical
+viewport pixels. A thin line can land on different sides of those
+sample points at different densities. For an exact pixel grid, read
+a fixed-size canvas with `canvas.to_image()`. Parts of an extremely
+cropped window viewport outside the retained raster read as transparent.
+Save an owned screenshot with `image.save(snapshot, "screenshot.png")`
+and free it afterward. `system.notify(until_focused = false) -> void`
+requests window attention where supported.
 
 ## Cameras
 
@@ -339,17 +347,19 @@ Drawing still uses the destination's own size. Coordinate conversions and
 off, each destination can constrain the original target independently.
 Pass the pane size to conversions made while a different target is active.
 
-Positive zoom ranges from 0.000001 to 1,000,000. Smoothing and shake strength or
-duration allow zero through 1,000,000. Shake frequency is positive and at most
-1,000. All drawing uses the selected camera's transform for the destination
-size, so the same camera can be applied to differently sized targets.
-When the camera has bounds, each update clamps the desired focus before
-applying the same frame-rate-independent exponential follow as an unbounded
-camera. A view-size, zoom or bounds change projects the stored focus into
-the new allowed area. Updates use the current logical drawing target when
-one is active. With no target, conversions can still take an explicit size.
-Offset, shake and pixel snapping affect the rendered view after the base
-focus is constrained.
+A bounded camera first clamps its desired focus to the area the view can
+show. It then applies the same frame-rate-independent smooth follow used
+for an unbounded camera. A change to the view size, zoom or map bounds
+projects the stored focus into the new allowed area. Offset, shake and
+pixel snapping affect the rendered view after this constraint.
+
+The transform depends on the current logical destination size. The same
+camera can draw into two differently sized targets. For a conversion with
+no active target, pass an explicit size.
+
+Zoom ranges from 0.000001 through 1,000,000. Smoothing, shake strength and
+shake duration range from 0 through 1,000,000. Shake frequency must be
+positive and can be at most 1,000.
 
 ## Fonts and text
 
@@ -406,18 +416,20 @@ Other text colors tint them. For fixed-size color fonts, Blit scales the
 embedded bitmap and its position relative to the baseline together.
 The primary face still sets the line height.
 
-The returned size includes character spacing and spacing between lines.
-It excludes outline, shadow and the extra room in the rectangle.
-Compare the measured height with the rectangle height to detect overflow.
-Top-aligned overflow extends below the rectangle, centered overflow extends
-above and below, and bottom-aligned overflow extends above it. Use
-`blit.push_rect` and `blit.pop_clip` when you want to clip the result.
-A rectangle must have a nonnegative width and height. Wrapping keeps a
-Unicode grapheme together, even across font changes. A single grapheme,
-such as a letter with a combining accent or a flag made from two regional
-indicators, can exceed a narrow rectangle. Check the measured width too
-if the text must stay inside a panel. Each line uses its own kerning and
-joining forms. A ligature may separate at a line break between letters.
+Use the measured size to decide whether a label fits before you choose
+where to draw it. Spacing between characters and lines contributes to
+that size. Outlines, shadows and unused space inside the rectangle do
+not. If measured height exceeds the rectangle, top-aligned text extends
+downward, bottom-aligned text extends upward, and centered text
+extends on both sides. Use `blit.push_rect` and `blit.pop_clip` if the
+panel must hide that overflow. Its width and height must be nonnegative.
+
+A character the player sees can contain more than one Unicode code
+point, such as a letter and a combining accent. Blit keeps that
+grapheme on the same line even across different fonts. One grapheme can
+be wider than a narrow panel, so check the measured width as well.
+Kerning and joining forms apply separately to each line. A ligature
+can separate if the text wraps between its letters.
 
 For paragraph direction use `font.direction.AUTO`, `font.direction.LTR` or
 `font.direction.RTL`. Size zero uses 16 pixels for scalable faces and the
@@ -431,14 +443,18 @@ smooth. Shadows on texture fonts and color glyphs use the RGB channels
 of `shadow_color`. The alpha of each glyph pixel multiplies the shadow
 alpha. Texture font shadows follow the destination's sampling filter.
 
-Text can be a string or an array of strings and dictionaries containing
-`text` and an optional `color`. HarfBuzz shapes each font and script run.
-SheenBidi orders directional runs, and line breaks and source text positions
-remain consistent between measurement and drawing. Omit `visible` to draw all
-text or give it a nonnegative count of Unicode code points in source order.
-The count spans all styled runs. A partial grapheme waits for its last code
-point, even when the fonts or colors differ. Ligatures also appear together.
-Wrapping and alignment always use the complete text.
+A paragraph can be one string, or a list mixing strings with dictionaries
+that have `text` and an optional `color`. HarfBuzz shapes each font and
+script run, and SheenBidi orders the directional runs. Measurement and
+drawing use the same line breaks and source positions.
+
+When dialogue appears a little at a time, give the draw call the entire
+paragraph and a nonnegative `visible` count. The count follows Unicode
+code points in source order, across all colors and fonts. A grapheme
+appears only once its last code point is reached, and ligatures appear
+together. The whole paragraph determines alignment and wrapping even
+when most of it is still hidden, so the lines stay in place as it appears.
+Omit `visible` to show all the text.
 
 Each hard break starts a new line and consumes one reveal step. Blit
 recognizes LF, CR, CRLF and the Unicode line and paragraph separators
@@ -774,25 +790,27 @@ shadow into it. For a reusable soft silhouette, average several projections
 with fixed feet and different top corners. Use a fractional clip with
 `REPLACE` so transparent samples also contribute to the average.
 
-The normal canvas stores surface directions in world space. Each RGB
-channel encodes one component, with 128 neutral. Red points right,
-green down and blue toward the viewer. Use `#8080ff` for a flat surface.
-An exact neutral vector (`#808080`) also falls back to flat at every
-opacity. At low alpha, premultiplied storage can round different
-directions to the same bytes. Linear filtering can also mix a neutral
-vector with its neighbors. Use `#8080ff` for a reliable flat direction
-along filtered edges. `blit.normal` borrows an image,
-canvas or animation instance. It normalizes each vector, reflects the
-axes with negative scale and rotates by the sprite angle. Stretching
-changes the footprint without tilting the normals. Camera rotation
-moves pixels without changing the stored world directions.
+A normal canvas tells a light which way each surface faces. Its RGB
+channels encode the world-space components, with 128 neutral. Red
+points right, green down and blue toward the viewer. Use `#8080ff`
+for a surface facing the viewer. The exact neutral vector
+`#808080` also falls back to flat, but linear filtering can mix it
+with neighboring directions and very low premultiplied alpha can round
+distinct directions to the same bytes. Use `#8080ff` for flat
+filtered edges.
 
-Each light multiplies its brightness by the positive part of the dot
-product between the surface normal and the direction toward the light.
-The result is clamped before applying the normal canvas's opacity and
-the light color's alpha. An entirely transparent normal texel receives
-no light. The active target cannot also be an input. Free the borrowed
-sources when you finish using them.
+`blit.normal` borrows an image, canvas or animation instance. It
+normalizes each vector, reflects it for negative scale and rotates
+it for the sprite angle. Stretching changes the footprint while
+keeping its surface directions. Rotating the camera moves the image
+without rotating those world-space directions.
+
+A light is strongest on a surface facing it. Blit uses the positive
+part of the dot product between the normal and the direction to the
+light. It clamps that amount before applying normal opacity and
+light alpha. A fully transparent normal pixel receives no light.
+Keep the input sources alive for the pass and sample from a
+different surface than the active target.
 
 A lightmap multiplies the source RGB by the map's premultiplied RGB. White
 preserves the source colors. Black or transparent pixels provide no light.
@@ -861,15 +879,18 @@ For selective glow, pass just the lights on a transparent canvas. Radius zero
 selects the bright pixels without spreading them. A radius of 4 with the
 remaining defaults produces the same result as `blit.blur(source, bounds, 4)`.
 
-Before blur, `blit.glow` compares straight RGB luminance (0.2126 red, 0.7152
-green, 0.0722 blue) against `threshold`. At zero softness, pixels at or above
-the threshold contribute their original color and coverage. Positive softness
-ramps the contribution linearly from zero at the threshold to full strength at
-`threshold + softness`. If the sum exceeds 1, even white contributes less than
-full strength. Both settings accept 0 through 1. After the two Gaussian passes,
-`intensity` scales premultiplied color and alpha from 0 through 64 and each
-channel clamps to 1. The intermediate canvas uses 8-bit channels. Very faint
-light can round to zero. Invalid settings raise an error.
+`blit.glow` first selects which source pixels will spread their light.
+It calculates straight RGB luminance with weights of 0.2126 red, 0.7152
+green and 0.0722 blue. With zero softness, a pixel at or above the
+threshold contributes its original color and coverage. Positive softness
+ramps the contribution from zero at the threshold to full strength at
+`threshold + softness`. If that sum exceeds 1, even white contributes
+less than full strength. Both settings range from 0 through 1.
+
+After two Gaussian passes, intensity scales the premultiplied color and
+alpha by a factor from 0 through 64. Each channel clamps to 1. The
+intermediate canvas uses 8-bit channels, so faint light can round to zero.
+Invalid settings raise an error.
 
 See [the animated blit showcase](../examples/blit_showcase.bl) for palette
 cycling, moving feathered clips, projection and wave deformation.
@@ -964,12 +985,16 @@ kilograms per square meter at the world's configured pixel scale.
 | `physics.gravity_scale(body)`, `physics.set_gravity_scale(body, scale)` | Query or change the multiplier for the world's gravity. |
 | `physics.apply_force(body, amount, point)`, `physics.apply_impulse(body, amount, point)` | Apply a force or impulse to a dynamic body. Omit the world-space point to act at its center of mass. |
 
-Omit the world argument to use the VM's default world. During the automatic
-window loop, automatic worlds step at 60 Hz after each `fixed_update` call
-and before `update` and `draw`. Use `physics.update` for headless simulation
-or choose `automatic = false` for a manually advanced world. Free a body to
-remove all of its shapes. Freeing a world stops its simulation and invalidates
-operations on its bodies. The owning body handles can still be freed.
+With an automatic world, the solver steps at 60 Hz, after each
+`fixed_update` and before the frame update and draw. A fixed callback
+can set a force for that step. Drawing later sees the resulting
+position. Omit the world argument when you want the VM's default world.
+
+Use `physics.update` for headless simulation, or create a world with
+`automatic = false` when the game needs to choose when it steps. Freeing
+a body removes its shapes. Freeing a world stops its simulation and
+invalidates operations on those bodies, although you can still free
+the body handles you own.
 
 These functions add body-local shapes. Each body can have multiple shapes.
 The shared material options are `density = 1`, `friction = 0.6`,
@@ -1013,35 +1038,39 @@ set to zero are excluded even when their layer matches the query.
 | `physics.cast_circle(center, radius, motion, …)`, `physics.overlap_circle(center, radius, …)` | A world circle. |
 | `physics.cast_capsule(first, second, radius, motion, …)`, `physics.overlap_capsule(first, second, radius, …)` | A capsule joining two world points. |
 
-A cast returns an owned dictionary with a borrowed `body`, a world-space
-`point`, a surface `normal`, and a `fraction` from zero through one along the
-requested displacement. A miss returns nil. An initial hit can have a zero
-normal. Check it before reflecting motion.
+Use a cast when you want to know how far a shape can move before it hits
+something. The returned `fraction` is between zero and one along the
+requested displacement. A hit gives you an owned dictionary with that
+fraction, the world-space `point`, the `normal` and a borrowed `body`.
+A miss returns `nil`. A cast that starts in contact can report a zero
+normal, so check the normal before using it to reflect motion.
 
-`physics.raycast`, `physics.cast_rect`, `physics.cast_circle`, and
-`physics.cast_capsule` accept a final optional `ignore_initial = false`.
-Set it to true to skip every hit at fraction zero, including initial
-overlaps, and find the nearest positive hit. Other shapes on the same
-body remain eligible. Box2D uses a contact tolerance, so a cast starting
-at a previous hit can register immediate contact even when moving away.
-Skipping initial hits also skips contacts when moving into a wall. Use an
-overlap query to detect penetration before moving.
+A cast from the end of a previous cast can see immediate contact even
+when moving away, because Box2D applies a contact tolerance.
+`physics.raycast`, `physics.cast_rect`, `physics.cast_circle` and
+`physics.cast_capsule` default to `ignore_initial = false`. Setting
+that argument to true skips all hits at fraction zero and finds the
+nearest positive hit, including another shape of the same body. That
+also skips an initial overlap when moving into a wall. Use an overlap
+query first if you need to know whether your starting shape penetrates
+anything.
 
-Overlap queries return an owned array
-with one borrowed reference per matching body. Freeing a result leaves its
-bodies alive.
+An overlap query answers which bodies occupy an area now. It gives you
+an owned array with one borrowed reference for each matching body.
+Free the result when done and let the original owners manage the bodies.
 
-`physics.nearest` returns `nil` on a miss. A hit is an owned dictionary
-with a borrowed `body`, the closest world-space `point` and the `distance`
-in pixels. It measures to the collision geometry, including offsets. Inside
-a shape it returns the query point and zero distance. The radius includes
-its boundary and must be greater than zero and at most 1,000,000,000.
+`physics.nearest` checks how close you are to actual collision geometry,
+including a shape's offset from its body. The owned hit gives you a
+borrowed body, a world-space point and the distance in pixels. Inside a
+shape, the point is your query position and the distance is zero. A
+miss is `nil`. The radius includes the boundary and must be greater
+than zero and at most 1,000,000,000.
 
-Overlap arrays follow body handle order. For equal measured distances
-`nearest` uses that same order, then the lowest X and Y on a single body.
-Handle order can change when bodies are freed and replaced. Box2D stores
-coordinates with finite precision. At large world coordinates, subpixel
-gaps and nearly equal distances can round to the same value.
+Overlap results follow handle order. Nearest uses the same order to
+break ties between bodies, then lowest X and Y on one body. Handle
+order can change as bodies are replaced. Box2D's finite coordinate
+precision can round nearly equal distances or subpixel gaps together
+at large coordinates.
 
 ### Contact signals
 
@@ -1141,13 +1170,15 @@ error. Offline output uses the same mixer and returns actual PCM samples.
 | `audio.spatial(voice, position, near = 32, far = 512)`, `audio.listener(position)` | Position a voice and the listener in two dimensions. Distance attenuation is linear between the specified near and far distances. |
 | `audio.render(frames) -> array[float]` | Renders 1 through 480,000 frames in offline mode. The owned array interleaves left and right samples. |
 
-When you store a block from `audio.render`, you own it. Call `free(block)`
-when you finish reading it. A bare `audio.render(800)` advances playback
-and releases the unused block. A direct sample read such as
-`left := audio.render(800)[0]` also releases the temporary block after
-reading the sample. Each call advances playback, so keep one block to read
-both channels from the same frame. These rules also apply through aliases
-of the built-in function.
+An offline render gives you interleaved stereo samples and moves the
+mixer forward. To compare left and right for the same frame, read them
+from one block. A second call renders a later block. Save the block if
+you need more than one sample and free it after use.
+
+A call such as `audio.render(800)` can advance the mixer as a statement
+and release the discarded PCM. A direct read such as
+`left := audio.render(800)[0]` takes the sample before releasing its
+temporary block. The same rules apply through an alias of the built-in.
 
 Pass world coordinates to both `audio.listener` and `audio.spatial`.
 Moving the listener updates positioned voices, including paused voices.
@@ -1168,46 +1199,41 @@ representable distance. Ties keep `near`. For example, `near = 10` and
 `far = 10.0000001` become 10 and approximately 10.000000954. The rounded
 distance can jump from full volume to silence in one step.
 
-A sound is the clip you load. A voice is one playback of that clip.
-For example, playing the same bell twice gives you two voices you can
-pause or stop separately.
+One sound can play several times at once. Think of a bell ringing before
+its previous ring has faded. Each call gets an independent voice, with
+its own position, pause state and volume. Free the source sound when you
+will no longer start new plays. Existing voices keep using the source
+they need, and Blit manages the decoded sample cache.
 
-Call `free()` on the sound when you no longer need to play it again.
-Anything already playing will keep going. Blit caches decoded samples and
-clears unused audio over time. You don’t need to manage the cache.
+A paused voice still exists. When a voice ends or you stop it, its
+handle expires. A future playback of the same bell has a different
+handle. To wait for a specific bell, save
+`done := audio.finished(voice)` while the voice is live. Then `await done`.
+The call returns the signal immediately. Waiting on the returned signal
+suspends the coroutine until the voice reports its outcome.
 
-A paused voice is still valid. Once playback finishes or you stop the voice,
-its handle expires. That handle can never control a later playback, even
-if you play the same clip again.
+A listener can also respond without making the caller wait. It gets
+`FINISHED` at the end, `STOPPED` after a stop, or `ERROR` if a streamed
+read fails. The voice owns the signal.
 
-To wait for the bell, save `done := audio.finished(voice)` while the voice
-is valid, then use `await done`. Awaiting the call directly returns the
-signal immediately. Each voice has its own completion signal.
+Playback follows the audio clock. Pausing game time can freeze motion
+and leave the music playing. Use `audio.pause(voice)` when the voice
+should also stop advancing.
 
-To respond without waiting, connect a listener to the signal. Blit owns
-the signal. The listener receives `FINISHED` when the clip reaches
-the end, `STOPPED` when you stop it, or `ERROR` if a stream read fails.
+`audio.cursor(voice)` tracks consumption of the source frames, including
+wraps and pitch changes. Decoder read-ahead alone leaves it in place.
+For example, with half-speed playback a 44.1 kHz stream advances by
+22,050 source frames in one second. Pitch changes keep the fractional
+position between samples. Resampling and the device buffer can put the
+sound heard at the speakers slightly behind the cursor.
 
-Pausing the game clock won’t pause the music. Device playback, fades and
-other mixer changes follow the audio clock. Call `audio.pause(voice)` if
-you want the sound to pause with the game.
-
-For a cue tied to playback, read `audio.cursor(voice)` while the voice is
-alive. It tracks the source frames the mixer consumes, including changes
-in pitch and loop wraps. Reading ahead to fill a buffer won’t trigger a
-cue early. Changing pitch keeps the fractional source position. For
-example, half speed consumes 22,050 frames of a 44.1 kHz stream in the
-first second. Resampling and output buffering can delay what you hear.
-
-At the end of a sound, the mixer finishes interpolating the last samples.
-The cursor can reach the sound length while the voice is still alive.
-Use `audio.finished` to react to completion. A seek must be strictly
-before the end, even when restoring a saved cursor.
-
-A paused voice keeps its position. If you seek while paused, you can read
-the new position immediately. The mixer applies it when playback resumes.
-With looping enabled, a seek at or beyond the loop end starts at the loop
-beginning. Disable looping first to play the tail of the sound.
+The cursor can reach the sound length while the last interpolated
+samples are still playing. Use the completion signal when timing the
+next sound. A seek has to be strictly before the sound's end. On a
+paused voice, the pending cursor shows the position you requested
+and the mixer applies it on resume. With looping enabled, seeking to
+or beyond the loop end goes to its beginning. Disable the loop to play
+the remaining tail.
 
 For a long track, use `audio.stream()`. Blit shares information about the
 track but lets each voice play from its own position. With device output,
@@ -1223,10 +1249,13 @@ the start.
 
 ### Audio buses
 
-The mixer has a permanent `Master` bus and supports up to 63 additional named
-buses. Names use up to 64 UTF-8 bytes. Every bus routes through its parent to
-`Master`. Routing rejects cycles. Call `audio.start(offline = true)` before
-configuring buses for offline rendering.
+Use a bus for voices you want to control together. Music and effects
+can have their own gains and effects, while the permanent `Master` bus
+still controls their combined output. Each bus routes through a parent
+on its way to `Master`. Blit rejects routes that loop back to the same
+bus. A game can add up to 63 named buses, with names of up to 64 UTF-8
+bytes. For offline audio, start with `audio.start(offline = true)` before
+configuring the buses.
 
 | Function | Behavior |
 | --- | --- |
@@ -1380,28 +1409,31 @@ end
 input.bind("jump", ["key:Space", "pad:south"])
 ```
 
-Each action remembers one press. A later press replaces it. Releasing the
-button keeps the request, and holding it does not repeat it. A successful
-call consumes it across fixed steps, updates and scenes. A shorter window
-that misses leaves the request available for a longer window.
-Neither consuming nor clearing changes `action_pressed`, `action_down`,
-`action_released` or fixed-step edge delivery.
+A buffered jump is one request. A newer press replaces it, releasing
+the key leaves it pending, and holding the key does not create another.
+Once gameplay claims the request, other steps and scenes cannot claim it
+again. A short time window that misses leaves it available to a caller
+using a longer window. Ordinary pressed, held and released queries
+still observe their own state.
 
-The default window accepts only the current input poll, including every
-catch-up step in the same frame. A positive window includes its deadline.
-Age advances at each poll in unscaled seconds, even when game time is paused.
-Replays use recorded intervals. The window must be nonnegative and fit
-the nanosecond clock. The window uses the same [duration rounding](#time) as a timer.
-A press while airborne can expire before the next
-fixed step, so check in a contact callback if the landing itself matters.
+With the default duration, the press is recent only for the current
+input poll, including any catch-up steps within that frame. A positive
+duration includes its deadline. Age advances at each poll in unscaled
+seconds, even during a game pause. Replay uses the recorded intervals.
+The value must be nonnegative and fit the nanosecond clock, with the
+same [duration rounding](#time) used for timers. If the moment of
+landing matters, a contact callback can test for the press before the
+next fixed step.
 
-Losing focus, closing the window, disabling a context, replacing a binding
-or restoring a profile clears the affected requests. Disconnecting,
-remapping or reassigning a controller clears requests from that controller.
-Mapping a held Steam Input control updates the held state without queuing a
-press. Remapping drops any request from the previous mapping.
-Changing scenes alone keeps shared actions. Disable the gameplay context
-while a menu is open or clear individual presses on entry.
+Blit clears affected requests on focus loss, window close, context
+disable, replacement of bindings and profile restore. Controller
+disconnects, remaps and reassignments clear requests from that
+controller. Mapping a control that is already held through Steam
+Input updates the held state without making a new press.
+
+A scene change alone keeps shared action state. If a menu should take
+over the controls, turn off the gameplay context while it is open or
+clear the specific requests that should stop at the boundary.
 
 #### Saving and rebinding controls
 
@@ -1505,19 +1537,25 @@ nonlooping ping-pong clip returns to its first frame before finishing. A
 completed clip reports progress 1. After a seek to 1, the next positive
 advance wraps a loop or completes a one-shot.
 
-For editable sequences, get `clip_info`, edit its frame array and call
-`set_clip` with the resulting order and timing. Insert, remove, reorder or
-duplicate entries using ordinary array operations. Free the snapshot afterward.
-The definition retains the frame image data independently, with shared backing
-storage. Edits affect every instance sharing that definition. Replacing a
-selected clip restarts its frame position, preserving playing or paused state
-when it has frames. Renaming preserves the selection and progress. Deleting
-selects `default` or the first remaining clip and stops affected instances;
-deleting the last clip creates an empty `default`. Empty clips can be selected
-and played safely, remain stopped, report frame `-1` and draw nothing.
-A positive duration must be below one hour. An FPS must produce a positive
-representable duration below one hour. Speed is independent per player.
-The existing single-sheet particle API uses definitions from `animation.create`.
+To change the frame order, get a `clip_info` snapshot, edit the
+frame array, then pass it and the timing back to `set_clip`. You can
+add, remove, reorder or duplicate frames using ordinary array
+operations. Free your snapshot afterward. The definition retains
+the frame image data with shared backing storage, and the edit
+reaches every instance using that definition.
+
+What happens to playback depends on how you edit the clip.
+Replacing a selected clip restarts its frame position while keeping
+a playing or paused instance in that state if its new clip has
+frames. Renaming keeps progress and selection. Deleting a clip
+stops its affected instances and selects `default` or the first
+remaining clip. Deleting the last clip creates an empty `default`.
+An empty clip stays stopped, reports frame `-1` and draws nothing.
+
+A positive frame duration must be under one hour. An FPS choice
+must convert to a positive, representable duration under that
+limit. Each player still has its own speed. The single-sheet
+particle API uses definitions made with `animation.create`.
 
 Deep-copying an owner containing an instance creates independent playback state
 with fresh signals. Copied definition handles share the clip data.
@@ -1581,24 +1619,30 @@ the temporary and its anonymous tracks. Named children still in their
 original variables remain available to the error handler. If the expression
 reassigned a variable, the replacement stays in place.
 
-Use `tween.play(line)` to start and continue immediately. Use
-`result := await tween.play(line)` when the next step depends on the outcome.
-The result is `tween.state.FINISHED` on completion, `STOPPED` on explicit stop
-and `CANCELED` if the timeline is restarted, freed or loses its target.
-A listener can replay the timeline without changing a completed run's result.
-Emitting the signal yourself does not finish a run. A direct wait can resume
-in the same tick after synchronous listeners, before signal waiters.
-A named timeline remains yours to free. An inline timeline passed directly to
+When a timeline is a visual effect running alongside gameplay, call
+`tween.play(line)` and keep going. If a scene change has to wait for
+a fade, use `result := await tween.play(line)`. That expression waits
+for this run, then gives you `tween.state.FINISHED`, `STOPPED` or
+`CANCELED`. It is canceled if it is restarted, freed or loses its
+target. A completion listener can replay the timeline while the
+awaiting caller still receives the outcome of the original run.
+
+The result comes from playback. Emitting the signal by hand does not
+finish the run. A direct wait can resume in the same tick after the
+synchronous listeners and before signal waiters. Free named timeline
+handles yourself. An inline timeline passed directly to
 `await tween.play(...)` is released when the wait ends.
 
-Automatic timelines follow the scaled game clock unless `unscaled` is enabled.
-A paused scene suspends its waiting task. To freeze an automatic timeline too,
-pause and resume it in the scene hooks. For `automatic = false`, another task
-must call `tween.update` while you wait.
-Completed sequence tracks apply their end values before the next tracks read
-their starting values. Deep copying a collection that owns a tween raises an
-error. Create a reusable sequence or parallel timeline from the original
-tracks to play an independent instance.
+Automatic timelines follow the scaled clock unless you select
+`unscaled`. A scene pause suspends its waiting coroutine. If the
+animation should freeze too, pause and resume the timeline in the
+scene callbacks. A manual timeline needs another task to call
+`tween.update` while the waiter is paused at `await`.
+
+In a sequence, one track applies its end value before the next reads
+its start value. A fresh sequence or parallel timeline built from the
+tracks makes a separate playback. A collection that owns a tween
+cannot be deep-copied.
 
 ## Tilemaps
 
@@ -1698,7 +1742,7 @@ import tilemap
 map := tilemap.create(1, 1, 8, 8, automatic = false)
 strip := image.create(16, 8, #304060)
 for y in 8 then
-    for x in 8..16 then image.set_pixel(strip, x, y, #ffc555) end
+    for x in 8 .. 16 then image.set_pixel(strip, x, y, #ffc555) end
 end
 off := tilemap.add_tileset(map, strip)
 free(strip)
@@ -1812,19 +1856,24 @@ rotation as individual cell edits.
 | `tilemap.move_layer(map, layer, position)` | Moves a layer to a zero-based index in the final draw order. Use `tilemap.layer` again if you cached the indices of affected layers. |
 | `tilemap.dirty_region(map, layer = 0, reset = false) -> any` | Returns an integral rectangle containing cell changes since the last reset, or `nil` when there are none. Pass `reset = true` to read and clear it in one call. Imported maps start with an empty dirty region. |
 
-Cell edits affecting imported artwork replace overlapping art anchored
-in those cells. A layer's dirty bounds can include unchanged cells between
-edits. Bounds can extend beyond the new map after shrinking it. Read the
-dirty region for local navigation updates and reset it after the update
-succeeds. Rebuild a generated navigation grid when its required dimensions
-change. Existing collision groups follow their original layer through
-reordering. Synchronize collision after edits and resize, or to clear the
-bodies after removing their layer.
+Editing a tile changes what the renderer sees. It also replaces imported
+artwork anchored in the edited cells if it overlaps. A navigation grid or
+a group of collision shapes is a separate representation and can still
+describe the previous wall. Use the dirty bounds to update local
+navigation, then reset the bounds after the update succeeds. The bounding
+rectangle can cover unchanged cells between edits. After a resize, it can
+also extend beyond the new map. Rebuild the navigation grid if its
+dimensions need to change.
 
-Clear operations visit allocated chunks and release empty chunks.
-Drawing visits the visible chunk range and refreshes occupancy only in
-changed chunks as they become visible. Tile edits reuse the tileset images
-and do not trigger a full-map texture upload.
+Generated collision groups follow their layers through reordering.
+Synchronize them after edits or resizing, and sync a removed layer to
+clear its old bodies. This lets the game choose when the simulation should
+start using the new geometry.
+
+Clear operations visit allocated chunks and release those that become
+empty. The renderer visits the visible chunk range and refreshes
+occupancy in changed chunks as they appear. A tile edit can reuse the
+tileset images without uploading a new full-map texture.
 
 ### Map imports
 
@@ -1924,19 +1973,22 @@ affects coverage through alpha only. Opacity and overlapping placements
 follow the color pass. Unpaired tiles and image layers write flat normals
 using their own artwork's coverage. Empty cells leave the target alone.
 
-Use the Blit tile ID from `tilemap.add_tileset` or the matching sheet in
-`tilemap.info(map).tilesets`. Store the info snapshot and free it after
-reading the ID. Each image in a Tiled image collection is independent.
-For a placed image, get its Blit ID with `tilemap.get`. For an unplaced
-image, pass the tileset's `first_gid` plus the editor's zero-based local
-ID to `tilemap.from_gid`. Collections can have gaps. Check for `nil`
-before using the result. Only Tiled maps define positive global IDs.
-Lookups use the imported tilesets of this map and allocate no resources.
-An interior tile of a sheet, a tile without artwork, or a size mismatch
-raises a runtime error and leaves the previous pairing intact. The map
-keeps a snapshot.
-Editing or freeing the supplied image is safe. Replacing the pairing,
-clearing it or freeing the map releases the map's reference.
+Choose the tile ID before attaching a normal image. For a sheet, use the
+ID returned by `tilemap.add_tileset` or look it up in the map's tilesets.
+`tilemap.info(map)` returns an owned snapshot, so keep it in a variable
+and free it after reading the ID.
+
+Each image in a Tiled image collection is a separate tile. Use
+`tilemap.get` for an image already placed in the map. For an unplaced
+one, add its zero-based local ID to the tileset's `first_gid` and call
+`tilemap.from_gid`. Only Tiled defines positive global IDs. A gap returns
+`nil`. The lookup stays within the map's imported tilesets and allocates
+nothing.
+
+The map snapshots the normal image. The original can be edited or freed
+after you attach it. Replacing the pairing, clearing it or freeing the
+map releases its snapshot. An interior tile of a sheet, a tile with no
+artwork or a mismatched size raises an error and keeps the previous pairing.
 
 Draw color and normals at the same position, layer selection, camera and
 target size. Clear the normal canvas to opaque `#8080ff` to avoid masking
@@ -2226,19 +2278,20 @@ free the catalog once all streams have finished with it.
 | `tilemap.load_adjacent(stream, level = 0) -> array[tile_room]` | Loads distinct, resolved neighbors in link order and returns an owned snapshot of borrowed rooms. The source level can remain unloaded. If any neighbor fails to load, the previously loaded set is preserved. |
 | `tilemap.unload_room(stream, level = 0) -> bool` | Frees one room and returns whether it was loaded. An active iterator over owned room data prevents unloading until iteration ends. |
 
-A room has read-only properties `map` (its tilemap), `data` (its mutable
-dictionary), and `index` (its zero-based catalog index). Store owned
-entities, collision, navigation grids, images, and other room resources in
-`data`. Unloading the room frees the dictionary, its owned contents, and
-the map. References into the released room, including entries in earlier
-snapshots, become stale. Freeing the stream unloads its remaining rooms.
+The stream keeps a room while it is loaded. The room exposes its map,
+a mutable `data` dictionary and its zero-based catalog index through
+read-only fields. Put room-specific entities, physics, navigation
+or images in `data` if they should go away when the player leaves.
+Unloading releases the map and the dictionary with everything it
+owns. Borrows from earlier snapshots become stale. Freeing a stream
+unloads all its remaining rooms.
 
-Keep persistent players, cameras, HUDs, global data, and audio under
-separate ownership. Use `remove` to transfer a selected entity or other
-owned value out of room data before unloading. When a room needs a
-reference to persistent state, use `add(array, value, adopt = false)` to
-store a borrowed value in a room-owned array. Games decide when to load rooms,
-initialize their data, and move from one room to another.
+Keep the player, HUD, camera and other state that crosses the
+boundary with their own owners. If a room owns a companion that should
+come with the player, detach it with `remove` before unloading and
+keep the returned owning value. A room-owned array can borrow a
+persistent value with `adopt = false`. The game decides when the
+new room needs to load and how to initialize it.
 
 ```blit
 import tilemap
@@ -2404,25 +2457,27 @@ free(points)
 free(board)
 ```
 
-Every leg must pass `line_clear`, including the two endpoint connections.
-The same contact and input validation rules apply. Free movement allows
-all directions regardless of the grid’s diagonal and corner settings.
-Use `find` for cell movement with those settings.
+Whether you request grid cells or exact waypoints depends on how your
+character moves. `find` obeys the grid's step and corner settings.
+`route` can choose any direction, and every leg must clear the same
+obstacle check as `line_clear`, including legs that lead in from the
+exact endpoints.
 
-The search considers a direct crossing and connects each endpoint to
-visible centers in the three-by-three area around its nearest center.
-Halfway ties use the greater index. It searches between centers using
-eight directions. It then looks ahead up to eight turns for clear shortcuts.
-On weighted terrain, a shortcut must cost less than the section it replaces.
-A single leg can cross several cells with different weights.
-A narrow winding passage with no usable centers may still be missed.
+The route checks a direct crossing first and also connects each endpoint
+to visible centers in a three-by-three neighborhood around its nearest
+center. A halfway tie uses the greater index. The search can take eight
+directions between centers, then try shortcuts up to eight turns ahead.
+With weights, it uses a shortcut only when it costs less than the part
+it replaces. A winding passage without usable cell centers can still
+be missed.
 
-Each segment costs the distance traveled by the actor’s center in each
-cell times that cell’s weight, summed across the segment. Motion along
-a boundary uses the greater cell index. The radius affects clearance only.
-The search compares these routes without guaranteeing the shortest curve
-through open space. `cost` reports the separate cell-based distance.
-Replan from the current position after terrain changes.
+A leg's cost adds up the distance through each cell times that cell's
+weight. A segment running along a boundary uses the greater index.
+Radius changes clearance while the center still sets the cost.
+`cost` reports the separate cell-based distance. This approach can
+find a useful free-movement path without guaranteeing the shortest
+curve through open space. Replan from the actor's current position
+when the terrain changes.
 
 ### Check a straight move
 
@@ -2575,21 +2630,26 @@ and emitters. Deep copies of owners containing an emitter are unsupported.
 | `particles.trail(emitter, samples, interval = 1 / 60.0, width = 1)` | Reserves a ring of 2 to 32 history positions per particle, drawn with increasing opacity toward the particle. Interval is in seconds and width in pixels. Pass zero samples to disable it. Each emitter supports at most 8,388,608 reserved trail positions. |
 | `particles.draw(emitter)`, `particles.drawn(emitter)` | Draw on the current window or canvas through the current camera and clip. The previous target blend is restored afterward. Query how many particles the most recent successful draw submitted. |
 
-An emitter retains shared image pixels and animation definitions, so a
-source owner's release or later copy-on-write image edit leaves the
-emitter's visuals available. Style and curve updates apply to live particles.
-A trail can cross the view even when its particle is offscreen.
-`particles.drawn` counts submitted particles, excluding their trail
-segments. A clip can still hide a submitted particle.
-With additive blending and an unrotated camera, consecutive horizontal
-or vertical segments moving in the same direction can share one draw.
-Turns, reversals and separate particles still blend in order. This can
-reduce the draw and upload counts in `runtime.stats()`.
-Trail reconfiguration resets history at the current positions. Histories
-interpolate positions between simulation samples. Elastic collisions with
-constant velocity fold across any number of wall hits. For accelerated or
-damped trajectories, an axis that reaches 64 impacts in one update comes
-to rest at its wall for the remainder of that update.
+The emitter holds the shared pixels or animation data it needs to
+draw. Releasing the original owner or editing a separate copy of its
+image leaves those visuals available. Style and curve changes take
+effect on particles already alive.
+
+A trail can appear on screen while its particle is offscreen.
+`particles.drawn` counts particles submitted by the last draw.
+It excludes trail segments, and a clip can hide a particle after
+submission. For additive blending with an unrotated camera,
+consecutive axis-aligned segments moving in the same direction can
+share a draw. Turns, reversals and other particles still blend in
+order. `runtime.stats()` can show the difference in draw and upload
+counts.
+
+Changing the trail settings resets its history at each particle's
+current position. The trail interpolates positions between
+simulation samples. With constant velocity, an elastic collision
+can fold across any number of wall hits in one update. With
+acceleration or damping, an axis that reaches 64 impacts rests
+at the wall for the rest of that update.
 
 ## Runtime statistics
 
@@ -2689,36 +2749,31 @@ When several entries request the same image or the same sound from the
 same source, Blit reads it once per batch. An image request and a sound
 request are always separate. Each index gives you an independent handle.
 
-A new batch reads the file again and checks its contents. A matching path,
-timestamp or size alone is insufficient. Missing or corrupt files still
-report errors. Blit can reuse unchanged pixels and an existing texture, or
-share decoded samples held by a sound handle or even a single playing voice.
-Streams do not supply decoded samples for reuse. Each voice keeps its own
-playback position, loop settings, pitch and volume.
+Preloading prepares a particular file's contents. If the name matches a
+previous request, Blit still checks what is in the file. The same name,
+timestamp or size alone is insufficient. Unchanged pixels may reuse an
+existing texture. Decoded samples can be reused while a handle, voice
+or cached result holds them. A stream does not provide decoded samples
+to reuse. Each voice still has its own playback settings.
 
-When the last handle is freed, unchanged image data may stay idle for up
-to 15 seconds. A preload that verifies the same contents before expiry or
-eviction can reuse that data without decoding it again. Edited pixels never
-stand in for the original file. The batch holds its own references until
-you take the results or free the batch. The usual batch budget still applies.
+Unused image backing can stay in the cache for up to 15 seconds after the
+last handle is freed. A preload that verifies matching contents before
+expiry or eviction can reuse that backing. Edited pixels stay separate
+from the original file. A ready result can add a backing reference even
+before you take it, so editing the live image can give that handle a
+private copy. The waiting result keeps the original pixels.
 
-Ready results can increase `resource.info(value).backing_references` for
-an image or sound before you call `resource.take_preloaded()`.
-Editing the original image while a batch holds a reference can allocate
-a private copy sooner. The waiting results
-keep their original pixels even if you edit or free your handle. Freeing
-the batch releases its untaken results.
+Check a batch with `resource.info(batch)`. Its `completed` count includes
+failures. Taking a result transfers an image or sound handle you own.
+A pending slot gives `nil`. A failed or already taken slot raises an
+error. A decode failure includes the type, index and path. Indices
+include images first, so in a batch of two images and one sound, the
+sound is at index 2. Catching a failed request leaves other results
+available.
 
-Read `resource.info(batch)` during normal frames for the total, completed and
-failed request counts. Failed requests count toward completion.
-`resource.take_preloaded(batch, index)` transfers an owned image or sound.
-It returns nil while the request is pending and raises an error if the request
-failed or has already been taken. A read or decode failure identifies the
-asset type, combined request index and path. With two images and one sound,
-the sound is at index 2. Catching a failed request leaves the other results
-available. Free the batch to cancel outstanding work and release results
-still held by it. Taken results have their own lifetimes. You can submit the
-next batch immediately after freeing the previous one.
+Freeing the batch cancels outstanding work and releases results you
+did not take. A result you already took keeps its separate lifetime.
+You can start a new batch immediately after freeing the previous one.
 
 Cancellation is cooperative. For example, a canceled SVG preload can stop
 between elements, between the fill and stroke of a shape, while drawing
@@ -2738,15 +2793,17 @@ blit --root . examples/preloading.bl -- tests/fixtures/audio/bands.flac
 
 ### Asset watches
 
-Use `resource.watch(asset, path)` during development from source. Pass an
-image or decoded sound and an existing loose file in the project. Blit checks
-up to 64 watches on unscaled quarter-second intervals using file size and
-timestamps. A same-size edit must change a timestamp reported by the file
-system. When the file changes, Blit decodes it in the background and
-applies a successful update between frames. All names for the watched
-handle see the update. Existing image copies and slices keep their pixels.
-Other sound handles and voices already playing keep their original audio.
-Streaming still follows the usual rules for streamed sounds.
+During source development, `resource.watch(asset, path)` connects an
+existing loose file to an image or decoded sound handle. Blit checks
+up to 64 watches every quarter second of unscaled time. It compares size
+and reported timestamps, so an edit that keeps the same size needs to
+change a reported timestamp to be detected.
+
+Blit decodes a changed file in the background and applies a successful
+reload between frames. Every alias of the watched handle sees the
+update. Image copies and slices keep their pixels. Other sound handles
+and voices already playing keep their original audio. Streamed sounds
+still use their normal streaming rules.
 
 Blit can apply up to four small image edits together between frames. It
 loads large images and sounds individually. Each watched handle has its
@@ -2799,75 +2856,87 @@ import has a separate ordinary module state.
 | `scene.flush()` | Applies queued lifecycle changes from the host. From a scene callback, signal dispatch or detached coroutine, changes wait for the next safe host boundary. |
 | `scene.fixed_update(delta)`, `scene.update(delta)`, `scene.draw()` | Drive the corresponding phases from the host's manual loop. Deltas are finite nonnegative seconds. The automatic loop drives scenes after the host callback for each phase. |
 
-`scene.get` resolves paths the same way as `scene.add`, within the project or
-the calling expansion pack. The lookup includes queued additions, inactive
-scenes and invisible scenes. Instances queued for removal are excluded
-immediately. The scene manager owns the returned handle, so it needs no
-`free()` call.
+The path identifies the file, while the handle identifies one running
+instance of that file. Use the handle returned by `scene.add` if the same
+menu can open more than once. `scene.get` finds an instance when the path
+is unique. It resolves it the same way as `scene.add`, within the project
+or the calling pack. The lookup includes queued, inactive and invisible
+instances. A queued removal leaves the lookup immediately. The manager
+owns the result.
 
-Scene files can define `enter()` or `enter(data)`, `fixed_update(dt)`, `update(dt)`, `draw()`,
-`pause()`, `resume()`, and `exit()`. Callbacks return void and run
-synchronously. They may start ordinary coroutines. The runtime dispatches each
-phase by ascending layer with insertion order breaking ties. The active flag
-controls update callbacks, pending scene coroutines and subscriptions. The
-visible flag independently controls drawing. The input flag suppresses input
-events, text, action values and pointer readings in that instance. Input device management and binding configuration remain
-program-wide. Adding an instance leaves other layers active.
+The runtime visits scenes in ascending layer order for each phase. If
+two scenes share a layer, the one added first runs first. Scene
+callbacks are `enter()` or `enter(data)`, `fixed_update(delta)`,
+`update(delta)`, `draw()`, `pause()`, `resume()` and `exit()`. They return
+`void` and run synchronously. They can start ordinary coroutines.
 
-Coroutines retain their launching scene contexts even when they invoke a
-function bound to a different instance. Pausing a participating scene pauses
-those tasks, and removing one cancels them. On removal, their defers unwind
-before `exit()`. The runtime then removes the scene's signal connections
-and releases its owned globals.
-The receiver lifecycle runs for owned instances released with those globals.
-Imported module globals remain shared across simultaneous scenes and scene
-reentry. A module's `exit()` runs at application shutdown, after the scenes
-and the entry, in reverse module initialization order.
-An outstanding iterator on a borrowed scene collection can delay resource
-release until the iterator closes. Scene callbacks and closures carry an
-instance identity, so an exported callback saved past removal raises a clear
-runtime error. Scene source is loaded from the project filesystem in a
-development run. Compilation caches previously loaded files for that run.
+An inactive scene stops its updates, scene coroutines and subscriptions.
+Visibility controls whether its draw callback runs, so an inactive
+world can stay on screen while a pause menu is open. Input is separate
+again. Disabling input masks events, actions, text and pointer reads
+inside that scene. Configuring bindings and managing devices still
+affects the program. Adding an overlay by itself leaves the world active.
+
+A coroutine remembers the scene where it started, including when it
+calls a function bound to another scene instance. Pausing a scene
+involved in the work pauses the task. Removal cancels it and runs its
+defers before `exit()`, so a loading task can release a pending batch
+while the scene's own state is still available. Blit then disconnects
+signals and releases owned scene globals, including receiver cleanup
+on any named dictionaries they own. An outstanding iterator over a
+borrowed scene collection can delay resource release until it closes.
+
+Ordinary modules can be shared by several scenes, so their globals are
+still available while another room opens. Each module's `exit()` runs
+during application shutdown after scene and entry cleanup, in reverse
+module initialization order. A scene callback or closure saved after
+that scene is removed still carries its original instance identity.
+Calling it raises a runtime error. In a source run Blit loads scene files
+through the project filesystem and caches their compiled forms for the run.
 
 ### Hand off a preload between scenes
 
-When the new scene submits a preload in `enter`, release the previous
-batch first. A single `scene.replace` or a removal and addition queued
-together can enter a lower layer before the old scene's tasks are canceled.
-A removed handle stops being alive immediately, even while cleanup is pending.
+Picture a transition curtain hiding a room swap. The new room wants to
+preload its art as soon as it enters, but the old room may still own a
+batch. Blit has one game preload at a time. Queuing both scenes together
+can start a lower incoming layer before it cancels the outgoing room's
+task. A removed handle already looks dead at that point, even though
+cleanup is pending.
 
-1. Give one scene task ownership of the batch. Put `defer free(batch)`
-   immediately after `resource.preload`. It runs on completion, failure or
-   cancellation. Keep any taken image or sound under its own owner.
-2. In the foreground host, call `scene.remove(old)` and `scene.flush()`
-   before queuing the new scene. The flush cancels the outgoing task and
-   runs its cleanup. An iterator reading an old scene collection can still
-   delay `exit` and release of the globals. Freeing the batch only in
-   `exit` would leave the loader occupied in that case.
-3. After a successful flush, call `scene.add` with the new startup data
-   and flush again. The loader accepts the next batch even if the worker
-   is finishing canceled work. Keep other preload producers idle during
-   the handoff. Use the result or progress of the new batch to decide
-   when to reveal the scene.
+Give the old room's loading task the batch and register
+`defer free(batch)` right after creating it. That releases the loader on
+completion, failure or cancellation. Images and sounds the task has
+already taken have separate owners. Leaving batch cleanup to `exit()`
+can be too late when an iterator still holds on to an old scene collection.
 
-Run both flushes outside scene callbacks, signal dispatch and detached
-tasks. A transition coroutine can ask the host to do this in its next
-`update`. This sequence removes the old scene before validating the new
-one. Plan a fallback if the path or startup data can be invalid. If
-`enter` throws, handle the error and flush the failed scene's removal
-before retrying. See `examples/ferry` for a complete transition.
+Have the foreground host call `scene.remove(old)` and `scene.flush()`
+first. This cancels the old task and runs its defers. Then queue the new
+scene with `scene.add` and flush again. The new batch can be accepted
+while the worker finishes canceling the old work. Leave other preload
+producers idle and reveal the room when its new batch is ready.
+
+A transition coroutine can ask for the swap in the host's next
+`update()`. A flush from a scene callback, a signal dispatch or a detached
+task leaves changes queued until a safe host boundary. The separate
+flushes remove the old room before the new one is validated. Have a
+fallback if the next scene path, startup data or `enter()` can fail.
+Flush removal of a failed instance before retrying. See
+[Island Ferry](../examples/ferry/main.bl) for the full handoff.
 
 ### Startup data
 
-Use the optional final argument `data` with `scene.add`, `scene.replace` or
-`xpack.add_scene` when the scene declares one parameter in `enter`. The parameter
-can have a type and a default. Omit `data` for a scene with zero parameters
-or to use a declared default. Passing data to a scene without a parameter,
-omitting required data, or passing a value of the wrong type raises an
-error from the call. A replacement checks the new scene and copies its
-data before retiring the outgoing instance. It never inherits the old
-startup data. If an initializer or `enter` later fails during activation,
-the outgoing scene is not restored.
+Give a scene startup data when it needs something from the caller to
+get started, such as which rooms a transition will open. Declare one
+`enter` parameter and pass `data` to `scene.add`, `scene.replace` or
+`xpack.add_scene`. The parameter may have a type and a default. A
+scene with a zero-argument `enter()` takes no startup data. A required
+parameter needs a matching value.
+
+Replacement checks the new scene and copies its data before retiring
+the outgoing instance. It does not inherit the outgoing startup data.
+If activation later fails in an initializer or `enter`, Blit does not
+restore the old instance. This lets the caller distinguish an invalid
+request from a scene that failed while starting.
 
 ```blit startup-host.bl
 import scene
@@ -2896,61 +2965,64 @@ fn exit()
 end
 ```
 
-The caller keeps its original collection. When the call runs, Blit makes
-a separate deep copy for that instance. Owned descendants are copied, and
-aliases between collection entries refer to the copies. A collection entry
-that borrows a managed value outside the tree is rejected. Values such as
-strings and numbers are passed as values.
+In the host example, the array belongs to the host. Queuing the scene
+takes a snapshot, which is why the host can free its array before
+`scene.flush()`. Each new instance gets a deep copy of the collection.
+Owned descendants become separate values, and aliases inside the tree
+refer to their corresponding copies. A borrow to a managed value
+outside the tree is rejected. Numbers and strings pass as values.
 
-When you pass an inline array or dictionary, Blit copies the startup data
-before releasing the temporary container. A named child that you still own
-and its aliases remain usable, even if the call fails. For example, after
-`scene.add("shop.bl", data = { stock := inventory })`, you can still edit
-and free `inventory`. Ordinary collection literals assigned to a variable
-keep their usual ownership rules.
+An inline argument such as
+`scene.add("shop.bl", data = { stock := inventory })` also gives the
+scene its own copy of the startup collection. Blit releases the
+temporary container and preserves the host's live `inventory` and its
+aliases, including when the call fails. A literal assigned to a
+variable uses the ordinary collection ownership rules.
 
-This also applies when an index or field selects the startup value from a
-temporary collection. For example, `defer scene.add("shop.bl", data =
-[{ stock := inventory }][0])` evaluates the index at registration. The
-parent stays alive until the deferred call has copied the data. Changes to
-`inventory` before that call are visible in the copy. With `await scene.add`,
-the parent also survives suspension while evaluating a later argument.
-Failure or cancellation releases the temporary and preserves live caller
-bindings. Wait until the operation finishes before freeing the original.
-If two pending calls need the same child, give each its own copy. Borrowing
-a child from another pending container still fails the snapshot check.
+If a deferred scene call selects its data from a temporary container,
+the selection and the snapshot happen at different times. In
+`defer scene.add("shop.bl", data = [{ stock := inventory }][0])`,
+Blit evaluates the index when registering the defer and keeps the
+parent alive until the call runs. The snapshot can therefore include
+a change to `inventory` made before that later call.
 
-Recompile older programs to get this cleanup. When a deferred or awaited
-startup call needs to keep a temporary receiver alive across an index or field
-lookup, the compiler marks that guard in the bytecode. This includes calls
-through a function value that could be a scene startup call. Players
-predating the guard reject marked programs with `BL4002` before execution.
+An awaited call keeps the temporary alive while a later argument is
+suspended for the same reason. Failure or cancellation releases the
+temporary. Keep the original owner alive until the operation finishes.
+When two pending calls need the same child, give each its own copy.
+A borrow from one pending container into another fails validation.
 
-Supplying `data` to a known `scene.replace` or `xpack.add_scene` also requires
-a [version 7 player](publishing.md#compiled-programs), even for a direct call.
-Build the game, packs and player together. New players accept older images.
+This last pattern needs a rebuilt program and its matching player.
+The compiler marks the temporary-lifetime protection in the bytecode,
+including potential scene calls through a function value. Older
+players reject marked images with `BL4002`. A known `scene.replace` or
+`xpack.add_scene` call with `data` also needs a
+[version 7 player](publishing.md#compiled-programs), even as a direct call.
+New players can load compatible older images.
 
-The copy is ready at the normal entry boundary, including for a scene
-queued inactive. Removing a queued scene releases its copy. Startup files
-named only in data strings follow the ordinary rules for publishing
-dynamically selected scene paths.
+A pending instance already has its data by the time it enters. This
+includes a scene queued inactive. Removing a pending scene releases
+the copy. If a path appears only as a string in startup data, include
+the corresponding compiled scene using the rules for dynamic paths
+in [publishing](publishing.md#build-a-game).
 
 ### Methods and closures in startup data
 
-A stored method still calls the receiver it was bound to. A closure keeps
-its original captures. Copying the surrounding dictionary leaves those
-references intact. Keep the original owner alive for as long as a callback
-needs it. Access through a released receiver raises the usual stale
-reference error.
+Copying a dictionary can give the scene its own score record while a
+callback inside it still updates the host. A stored method keeps the
+receiver it had when it was bound. A closure keeps its original
+captures. Keep those original owners alive until the last call. A call
+through a released receiver raises a stale-reference error.
 
-Run `blit examples/scene_callbacks/main.bl` from the source tree. The host
-stores `round_data.score.award` as `award_host` before queuing the round.
-In the [round example](../examples/scene_callbacks/main.bl),
-`options.award_host(5)` adds five points to the host's score. To change
-the scene's own score, call `options.score.award(2)` directly. The round
-starts at 10 and finishes at 12. The host changes its score to 20 before
-entry and reaches 25. The replacement takes a fresh snapshot at 25. Its
-local award brings its score to 27 and the stored method takes the host to 30.
+The [round example](../examples/scene_callbacks/main.bl) makes the
+difference visible. Run `blit examples/scene_callbacks/main.bl` from
+the source tree. The round captures a starting score of 10. The host
+changes its own score to 20 before the round enters. The round's
+`options.award_host(5)` takes the host to 25, while
+`options.score.award(2)` takes the round's own score to 12.
+
+The replacement takes its snapshot when the host is at 25. It follows
+the same two paths, ending at 27 in the round and 30 in the host.
 
 ### Canvas transitions
 
@@ -3323,7 +3395,18 @@ An ellipsis marks a shortened preview.
 
 When removing by value or identity, Blit first checks the current element of active iterators on that array, starting with the most recently opened iterator. If none matches, it removes the first matching entry in array order.
 
-A shallow copy creates an independent outer collection and borrows nested collections. A deep copy creates a copy of every owned descendant. Borrowed references inside the copied ownership tree are redirected to the corresponding copies, preserving aliases and cycles. External borrows remain references to their original allocations. Copying a collection that contains a stale reference raises an error.
+Use a shallow copy when you need a separate list or dictionary but want
+its entries to keep referring to the same managed values. For example,
+sorting a shallow copy of a room's registry changes the order of the
+copy while each actor remains owned by the room.
+
+A deep copy gives you new versions of the resources owned inside the
+collection, if those resources support copying. Blit redirects
+internal borrows to their counterparts in the copy. Two entries that
+pointed to the same owned record still point to the same record as each
+other in the new tree. A borrow outside that tree still points to the
+original resource. Creating the copy raises an error if it encounters
+a stale reference.
 
 An owning collection runs the `exit()` callbacks of its owned named dictionary
 instances before releasing their resources, including on replacement and
@@ -3622,7 +3705,13 @@ print(math.round((1 - weight) * 10))
 | `is_absolute(path)` | Recognizes leading separators, rooted drives such as `C:/`, and UNC roots such as `//server/share`. |
 | `resolve(path)` | Resolves a relative path against the project root, which can be set with `--root`. |
 
-Path transformations are lexical. They operate on nonexisting paths and do not resolve symbolic links. Normalized separators are `/`. Relative paths retain leading `..` segments. Absolute roots absorb attempts to walk above them. Drive-relative forms such as `C:file` are invalid.
+Joining or normalizing a path works on its text. It can describe a file
+that has yet to be created, and it does not follow symbolic links. Blit
+uses `/` for the normalized separator. Upward segments such as `..`
+stay in a relative path when needed. With an absolute root, traversal
+stops at that root. On Windows, use an absolute drive path such as
+`C:/file` or a relative path such as `file`. A drive-relative path
+such as `C:file` is invalid.
 
 ## Files and streams
 
@@ -3675,13 +3764,43 @@ program, package or archive member. Long scene paths may also start with
 | `WRITE_READ` | Yes | Yes | Truncated | Created |
 | `APPEND_READ` | Yes | At end | Preserved | Created |
 
-`read(file, size)` returns an owned packed byte array and can return fewer bytes at EOF. Omit size to read the rest of the stream. Individual reads are limited to 256 MiB. `write(file, bytes)` accepts a packed byte array and returns the number of bytes written. `seek(file, offset, origin = fs.origin.START)` moves by a signed byte offset from the start, current position or end. The other origins are `fs.origin.CURRENT` and `fs.origin.END`. `tell(file)` returns the current byte position. An `APPEND_READ` stream begins at offset zero. Writes in either append mode always go to EOF. `flush(file)` reports buffered write errors. `free(file)` closes the owner and invalidates borrows. A shallow collection copy can borrow its files. Deep copies reject owned open files.
+A stream has a current byte position. Reading returns an owned packed
+array and advances by the number of bytes read. A read at the end of
+the file can return fewer bytes than requested. Omit the size to read
+the rest of the stream. Each read is limited to 256 MiB. A write takes
+packed bytes and returns how many bytes it wrote. `flush(file)`
+reports errors in pending writes.
+
+`tell(file)` reads the current position. The call
+`seek(file, offset, origin = fs.origin.START)` takes a signed byte offset
+from the start by default. Use `CURRENT` or `END` from
+the same enum to make that offset relative to where you are or to the
+end of the stream. An `APPEND_READ` file starts reading at offset zero.
+Writes in either append mode still go to the end.
+
+You own the stream and the arrays it returns separately. Freeing the
+stream closes it and invalidates its borrows. A shallow collection
+copy can still borrow an open file from its owner. A deep copy
+rejects an owned open file.
 
 A failed direct write with `fs.write_text` or `fs.write_bytes` can leave an empty or partial file. Keep named bytes if you need to retry and check the file position before resuming a stream.
 
-Use `fs.replace_text` or `fs.replace_bytes` to keep the previous version on a write, close or replacement error. Like `binary.save`, both finish writing a private temporary file in the destination directory before publishing it. Empty content creates a zero-length file. The directory must exist and allow creation and replacement. Budget space for the entire new file alongside the old one. Both calls return no value and raise a catchable runtime error on failure. Blit attempts to remove the temporary file on failure. A named byte array remains yours. Blit releases a freshly created temporary input after the call.
+If a save slot already contains a file you want to keep on an ordinary
+write error, use `fs.replace_text` or `fs.replace_bytes`. Like
+`binary.save`, they write a temporary file in the destination directory
+and finish it before replacing the requested name. That requires room
+for the new file alongside the old one, and permission to create and
+replace files in that directory. Empty content intentionally produces
+a zero-length file.
 
-Use a trusted directory where only trusted users can rename files or change access rules. These replacement rules also apply to `binary.save`, checked saves, `fs.copy` destinations and completed archives.
+A write, close or replacement error raises a catchable error and
+Blit tries to remove the temporary file. You still own a named input
+array. Passing an anonymous owning byte array consumes the temporary
+after the call. A successful call returns no value.
+
+Use a directory whose other writers you trust. The same replacement
+rules apply to `binary.save`, checked saves, `fs.copy` destinations
+and completed archives.
 
 - A new file receives normal creation permissions. If another writer creates that name first, the call fails.
 - Existing regular files retain their access restrictions. Linux preserves the owner, group, mode and POSIX access ACL. Windows verifies the owner, group, discretionary access list and integrity label. A lock, read-only attribute or inability to preserve access can prevent replacement. Linux rejects world-writable directories without the sticky bit. Windows rejects public write grants to Everyone or anonymous users on the destination directory. These checks cannot establish that every other writer is trusted.
@@ -3715,20 +3834,20 @@ assert(binary.read_u32(bytes, 0, binary.endian.BIG) == 65536)
 free(bytes)
 ```
 
-Keep a named byte array when you need to reuse it and free it when finished.
-When you pass a temporary byte array directly to a binary reader or writer,
-compression call, file write, checked buffer write, `archive.add`,
-`image.decode`, `image.from_pixels` or `audio.decode`, Blit releases that
-array after the call. Each returned collection has its own lifetime.
+A packed array can be a short-lived input to the next operation.
+When you pass it directly to a binary read or write, compression,
+a file write, a checked buffer write, `archive.add`, `image.decode`,
+`image.from_pixels` or `audio.decode`, the built-in releases that
+temporary after using it. A returned collection or resource has its
+own lifetime. Keep a named array if you need the original input later.
 
-The same rule covers a temporary packed byte payload passed to `net.send`,
-`tcp.send`, `udp.send`, `ws.send`, `steam.cloud_write` or the `body` of
-`http.start`. Each operation reads the bytes or makes its own copy before
-returning. Blit can release the temporary even for a partial send or a
-rejected message. Store the bytes first if you might retry. Named and
-borrowed buffers keep their original lifetime. This rule applies to the
-packed payload itself. It does not transfer ownership of a JSON collection,
-request headers or RPC argument list.
+Sending a packed byte payload through `net.send`, `tcp.send`,
+`udp.send`, `ws.send`, `steam.cloud_write` or the `body` of `http.start`
+also reads or copies the bytes before returning. The temporary can
+be freed even when a send is partial or a message is rejected. Store
+the bytes first for retry code. Named buffers and borrows keep their
+owners, as do the JSON collections, headers and RPC argument lists
+used by other parts of these APIs.
 
 ```blit
 import binary
@@ -4032,8 +4151,8 @@ Discovery runs module setup without invoking test callbacks. Each selected test 
 import test
 
 test.run("integer arithmetic", fn() -> void
-    assert(17 % 5 == 2)
-end)
+        assert(17 % 5 == 2)
+    end)
 ```
 
 ## Time

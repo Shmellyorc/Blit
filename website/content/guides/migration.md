@@ -1,3 +1,18 @@
+## Migrating Blit projects / Moving from Blit 0.3.1 to 0.4.0
+
+### Match the editor and compiler
+
+Keep a copy of the stable editor tools with the stable SDK. A region is
+part of Blit source in 0.4.0. Use the matching compiler and BlitLS on
+a file that uses one, and install the compatible extension if you want
+the official snippets and editor folding.
+
+Try a [nested region](/docs/next/language/functions-and-control-flow/#regions)
+and the [call completion and import examples](/docs/next/tools/language-server/#complete-a-function-call)
+in a small script before changing your project settings. The compiler
+checks source syntax. Completing a function with editable argument fields
+or applying a Quick Fix is an editor operation.
+
 ## Migrating Blit projects / Source and package compatibility
 
 If you called a variable `switch`, give it a descriptive name such as `lever`. You can now use `switch` to branch on it.
@@ -15,7 +30,9 @@ end
 Create two separate players. Only the first one collects a coin, so this prints `1 0`.
 
 ```blit
-player := dict { coins : int }
+player := dict {
+    coins : int
+}
 first : player
 second : player
 first.coins += 1
@@ -49,7 +66,7 @@ site. Here the result takes ownership after the helper returns.
 
 ```blit
 fn describe(data : array) -> dict
-    return {size := count(data)}
+    return { size := count(data) }
 end
 
 data := [10, 20]
@@ -193,7 +210,7 @@ Check both English forms with one loop.
 ```blit
 import locale
 
-for n in 1..3 then
+for n in 1 .. 3 then
     if locale.plural(n, "en") == locale.plural_form.ONE then
         print(n, "coin")
     else
@@ -271,5 +288,5 @@ import noise
 
 print(noise.fractal(0.25, 0.75))
 print(noise.fractal(0.25, 0.75,
-    kind = noise.kind.SIMPLEX))
+        kind = noise.kind.SIMPLEX))
 ```

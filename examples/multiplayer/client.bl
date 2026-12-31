@@ -54,7 +54,7 @@ fn enter()
     server = net.connect(host, address, port, data = rules.protocol())
 end
 
-fn update(delta : float)
+fn update(delta : number)
     net.poll(host)
     if drew_move then
         print("Relay Circuit connection, movement and board verified")
@@ -77,7 +77,7 @@ fn update(delta : float)
     else if input.key_pressed("Up") then dy = -1
     else if input.key_pressed("Down") then dy = 1 end
     if dx != 0 or dy != 0 then
-        command := {kind := "move", dx := dx, dy := dy}
+        command := { kind := "move", dx := dx, dy := dy }
         net.send(server, command)
         free(command)
     end

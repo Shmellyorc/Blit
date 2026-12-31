@@ -63,10 +63,14 @@ website build uses the same Showcase without browser play links.
 
 ## Content updates
 
+Use `delta : number` for frame and fixed-update callbacks in published examples.
+Put enum members and named dictionary fields on separate lines, even for a
+single member or field. Run the matching SDK's formatter on changed examples.
+
 - For new or changed public symbols, regenerate with `website/.venv/bin/python website/catalog.py build-release --write`. Review the TSV and input fingerprint. Keep the public library behavior tables current and supply missing descriptions in `content/notes.txt` and enum group usage in `content/enum-notes.txt`. Check defaults, platform availability, required imports, ownership transfer, errors and overloads against the implementation. The inventory check catches missing slots and signature drift. It cannot verify all prose.
 - Add diagnostics to the public compiler table and the cause and repair inventory in `manual.py`. Extend the compiler checks for executable examples.
 - Write a short introduction and a practical tip for each current Guides chapter in `content/lessons.md`. Match the source heading exactly. Include cleanup advice when a chapter creates resources.
-- Use `content/modules.txt` to point each module to a tested chapter listing or use `content/quick.md` for a standalone example. Add plain text hints in `content/parameters.txt`. Use a parameter name for a shared explanation, `module.parameter` for a narrower one or `module.function.parameter` for an exception. The compiler catalog still supplies every signature.
+- Give each library module a short directory summary in `content/modules.txt` and a practical introduction in `content/module-guides.md`. Point the module at a tested chapter listing or use `content/quick.md` for a standalone example. Add plain text hints in `content/parameters.txt`. Use a parameter name for a shared explanation, `module.parameter` for a narrower one or `module.function.parameter` for an exception. The compiler catalog still supplies every signature.
 - Render `road.bl` and `grove.bl` from `content/` in a scratch directory. Keep `grove.ldtk` beside the script. Verify the exported frames against `assets/road.webp` and `assets/signal.webp`. The Signal Ridge platformer has its own capture in `assets/signal-ridge.webp`.
 - Add runnable projects and explicit file lists to `examples.py`. Keep sample assets in the source archive. Use captures from the corresponding program. Only verified examples with images belong in the showcase.
 - Record approved partners in `content/partners.json` with `name`, `url` and `role`. Require owner approval of the description and link. Keep an empty array when none are announced.

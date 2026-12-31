@@ -179,11 +179,11 @@ import input
 window.create(320, 180, "Keys")
 x := 16.0
 
-fn update(dt : float)
+fn update(delta : number)
     if input.key_pressed("Space") then
         print("Jump")
     end
-    if input.key_down("Right") then x += 80 * dt end
+    if input.key_down("Right") then x += 80 * delta end
 end
 
 fn draw()
@@ -291,7 +291,10 @@ assigned controller ID for separate hints.
 
 ### Share an action
 
-Map a key and a gamepad button to one action. Inspect the stored bindings after releasing the original list.
+The game can ask for `jump` whether the player uses a keyboard or a
+gamepad. The binding call copies the list of control names so a
+settings screen can discard the list it used to edit the mapping.
+The list returned for inspection is a separate snapshot.
 
 ```blit
 import input
@@ -306,10 +309,12 @@ free(saved)
 
 ### Buffer a jump until landing
 
-Press Space just before touching down. The landing check runs first, so an
-airborne frame leaves the press available. Land within 80 milliseconds and the character
-jumps again. Holding Space gives one jump. Press R to reset and
-discard a queued jump.
+A press can arrive between simulation steps or just before a landing.
+If the game checks only on the exact landing frame, it can miss what
+the player meant. Here the landing check runs first and only a grounded
+step can claim the press. Press Space just before touching down. Land
+within 80 milliseconds and the character jumps. Holding Space still
+gives one jump. Press R to reset and discard a queued jump.
 
 ```blit
 import draw
@@ -324,15 +329,15 @@ fn enter()
     input.bind("jump", ["key:Space", "pad:south"])
 end
 
-fn fixed_update(dt : float)
+fn fixed_update(delta : number)
     if input.key_pressed("R") then
         input.clear_press("jump")
         height = 90.0
         speed = 0.0
         return
     end
-    speed -= 720 * dt
-    height += speed * dt
+    speed -= 720 * delta
+    height += speed * delta
     if height <= 0 then
         height = 0.0
         speed = 0.0

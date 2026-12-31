@@ -20,13 +20,13 @@ time.timer Create an owned stopped timer. Repeat and unscaled both default to fa
 time.start Start or restart a timer, optionally replacing its duration in seconds.
 time.stop Cancel the current timer wait.
 time.repeat Enable or disable restarting on completion. Repeating timers need a positive duration.
-pathfinding.find Return an owned array of cells on a cheapest route. Set radius in cells to plan for a disc.
-pathfinding.find_into Reuse an output array for a route. An unreachable goal clears the array and returns false.
+pathfinding.find Return an owned route in grid cells, or an empty route when the goal is unreachable. Use a radius in cells for a character that needs clearance. For fractional start and end points, use pathfinding.route.
+pathfinding.find_into Write a cell route into an output array you own. This lets repeated searches reuse the same storage. An unreachable goal clears the output and returns false.
 pathfinding.cost Return the cheapest grid cost for this radius, or nil if unreachable.
 pathfinding.reachable Return an owned array of cells within budget that the character can reach at this radius.
 pathfinding.next_step Return one cell toward a shared destination, the current cell at the goal, or nil if unreachable. Group calls by goal and radius.
-pathfinding.route Return owned waypoints between exact positions for free movement. Account for terrain weights and a radius in cells.
-pathfinding.line_clear Check a straight move between fractional cell positions. A point or disc must clear blocked cells and the grid boundary.
+pathfinding.route Return an owned list of waypoints between exact positions in cell coordinates. Terrain weights affect which shortcuts it takes. See [Plan from an exact position](library.md#plan-from-an-exact-position) for converting and using these waypoints.
+pathfinding.line_clear Test whether a straight move clears the grid boundary and blocked cells. Supply positions and radius in cell units, including fractional positions. Use a physics cast for tests against generated body shapes.
 geometry.point_in_rect Test a point against rectangle bounds.
 geometry.point_in_circle Test whether the point lies inside the circle defined by center and radius.
 geometry.point_on_segment Test whether the point lies along the finite segment between the endpoints.
@@ -37,7 +37,7 @@ geometry.circle_intersects_rect Test whether the circle reaches the given rectan
 geometry.segments_intersect Check the finite segments from a to b and c to d for intersection.
 geometry.polygons_intersect Check two sets of polygon vertices for intersection.
 noise.perlin Sample gradient noise at the supplied coordinates.
-noise.simplex Sample simplex noise at a position.
+noise.simplex Sample simplex noise at the supplied coordinates. Use the result to vary terrain or texture detail smoothly across space.
 noise.cellular Sample a cellular pattern useful for regions and stone textures.
 noise.value Sample noise interpolated from lattice values.
 noise.texture Create an owned image from a noise field. Reuse it across frames and free it when finished.
@@ -80,26 +80,26 @@ canvas.size Read the declared logical width and height.
 canvas.pixel_size Read the backing texture width and height in raster pixels.
 canvas.resize Replace the surface with a transparent one of the requested dimensions.
 canvas.set_filter Set nearest or linear sampling for draws to this canvas, or restore window-filter inheritance.
-canvas.to_image Copy the backing raster into an owned CPU image. Free the result after use.
+canvas.to_image Finish queued drawing to the canvas and read back a straight RGBA image. Its size is the canvas's backing resolution, which can differ from its logical size. Release the resulting owned image independently of the canvas.
 camera.create Create an owned view transform. Enable pixel snapping for pixel art.
 font.create Load a bitmap font with one cell per character in the supplied glyph order.
 font.from_image Build a bitmap font using the character order supplied for the image.
 font.charset Immutable glyph-order strings. ASCII and RAYLIB follow U+0020 through U+007E. UPPERCASE follows A through Z, LOWERCASE follows a through z, and DIGITS follows 0 through 9. ALPHANUMERIC starts with one space followed by uppercase letters, lowercase letters, and digits in that order.
 blit.blend Select how subsequent draws combine with the destination.
 physics.overlap_point Return an owned array of borrowed bodies containing the world point. Lines and chains have no filled area.
-physics.nearest Find the closest collision shape within a positive radius. Returns nil or an owned hit with borrowed body, world point and distance in pixels.
+physics.nearest Find the closest matching shape to a point within the query radius. Return an owned hit dictionary with a borrowed body, or `nil` on a miss.
 physics.joint Connect two bodies with a constraint. Choose the joint kind before specifying kind-specific anchors, limits and motor settings.
 physics.joint_force Query the constraint force as a vector.
 physics.joint_torque Read the torque exerted by the joint.
 physics.joint_length Read the length of a distance joint.
 physics.set_joint_length Change the target length of a distance joint.
-physics.contact_enter Obtain the signal for new contacts.
-physics.contact_exit Obtain the signal for contacts that end.
+physics.contact_enter Return the body's borrowed contact signal. Listen for the other body and sensor flag after the physics step.
+physics.contact_exit Return the body's borrowed signal for contacts that ended. Use it to clear contact-sensitive state.
 physics.one_way Configure a platform to block motion on the side facing its normal.
 physics.move_and_slide Move a character, resolve contacts and return an owned dictionary describing the motion.
 input.action_down Check whether an action is currently active.
 input.action_pressed Test for the frame in which an action became active.
-input.consume_press Take the latest press once for this action, context and player. Omit seconds for this poll only or allow a window in unscaled seconds.
+input.consume_press Claim the latest press once for this action, context and player. With no duration only the current input poll qualifies. A positive limit uses unscaled seconds. Held and released state and ordinary edge queries keep their own behavior. See [Actions and contexts](library.md#actions-and-contexts) for a buffered jump.
 input.clear_press Discard the pending press without changing held or released state.
 input.action_released Test for the frame in which an action became inactive.
 input.action_value Read the mapped strength of an action.
@@ -127,10 +127,10 @@ tilemap.build_navigation Create an independent pathfinding grid from map layers 
 tilemap.update_navigation Refresh the grid or a rectangle in map cells. After a definition change, pass tile to reapply all rules only where a rule layer uses that placed ID. Other weights and obstacles stay intact. A temporary rules array is released after the call.
 tilemap.draw_background Draw the imported level background.
 tilemap.load_world Open a multi-level project for subsequent level or room loading.
-scene.transition Composite two canvases at the supplied progress using a built-in transition or effect callback.
+scene.transition Composite two canvases on the active target at progress from zero to one. Use a built-in transition or a synchronous effect callback. Use a different drawing target from both input canvases.
 net.connected Receive connection notifications through the host’s signal.
 net.disconnected Receive notifications when a peer leaves the host.
-net.received Receive incoming messages through the host’s signal.
+net.received Observe messages on the host's borrowed signal. Managed payloads are borrowed during dispatch. Make an independent copy if you need to retain data after the callback.
 net.rejected Observe rejected messages on this host.
 steam.init Start the optional Steamworks bridge. Handle initialization failure if the bridge or client is unavailable.
 steam.shutdown Shut down the active Steamworks session.
@@ -139,22 +139,22 @@ locale.load Load a translation catalog from the project. Requires localization s
 test.run Register a named callback without arguments for the headless test runner.
 monitor.poll Process display changes before querying current monitor information.
 monitor.events Read an owned array of monitor IDs and event kinds from the last poll.
-resource.valid Check whether a resource handle is still live.
+resource.valid Return whether a supported resource handle is still live. Check the handle itself before dereferencing a previously released object.
 resource.info Return inspection data for a resource. Free owned snapshots after reading them.
-resource.preload Queue image or sound paths for background loading. Repeated requests for the same source and type share one decode. Free the owned batch to cancel remaining work.
-resource.take_preloaded Take one owned handle by zero-based index, images first. Pending requests return nil. A failed load reports its asset type, index and path.
+resource.preload Start a batch of image or sound loads. Matching requests can share a decode while keeping separate result handles. Free the batch to cancel remaining work and release anything you have yet to take. See [Asset preloading](library.md#asset-preloading).
+resource.take_preloaded Take one owned image or sound handle by zero-based index, with images first. A pending slot returns `nil`. A failed or already-taken slot raises an error. A taken handle remains usable after the batch is freed.
 resource.watch Watch a loose image or decoded sound for changes when running from source.
-resource.unwatch Stop watching an asset for changes.
+resource.unwatch Stop checking a resource's watched file for changes. Its current contents remain available through the existing handle.
 runtime.measure Turn collection of runtime measurements on or off.
-runtime.stats Take an owned dictionary snapshot of runtime statistics.
+runtime.stats Take an owned snapshot of the current runtime counters. Free it after inspecting the frame, draw or resource figures you need.
 string.equals Compare strings, optionally ignoring case through Unicode case folding.
 array.reverse Reverse the elements in place.
 array.contains Check whether an element equals the supplied value.
-array.slice Copy a range into an owned array of the same element type.
-array.resize Change array length, dropping excess entries or filling new slots.
-array.sort Stably sort the array in place. An optional comparator takes two values and returns whether the first precedes the second.
+array.slice Create a new array from a range of the original. The returned array has the same element type and borrows managed entries. Free the result after use. Keep the original owner alive if you read a borrowed entry from the slice.
+array.resize Change the number of entries in place. Shrinking releases removed entries that the array owns. Growing fills new slots with the element type's default when that type has one.
+array.sort Sort the array in place while preserving the order of equal entries. A custom comparator describes a strict ordering and runs synchronously. If it fails, the array keeps its original order.
 dict.keys Return the keys in an owned array.
-dict.values Return an owned array of values. Managed entries are borrowed.
+dict.values Collect the values in insertion order. The returned array is independently owned, while managed entries still belong to their original owners.
 dict.contains Test for a key even when the stored value is nil.
 vec2.x Horizontal coordinate.
 vec2.y Vertical coordinate.
@@ -235,7 +235,6 @@ audio.cursor Read the voice’s position in source seconds. It tracks frames con
 audio.seek Queue a position in seconds from zero up to, but excluding, the sound length. Disable looping first to seek past the loop end.
 audio.load Load a WAV, FLAC, MP3 or Ogg Vorbis file from your project or a mounted archive. Use up to 128 MiB of input and ten minutes of decoded sound. Freeing the sound leaves current playback alone.
 audio.decode Decode WAV, FLAC, MP3 or Ogg Vorbis bytes in memory. The input limit is 128 MiB and the decoded sound can last up to ten minutes.
-
 animation.sequence Create an editable definition with an empty default clip.
 animation.set_clip Add or replace an ordered sequence of whole images, slices, regions and optional frame timing.
 animation.rename_clip Rename a clip while preserving playback selection.
@@ -280,3 +279,318 @@ color.GRAY Opaque gray with each RGB channel set to 128.
 color.invert Invert the RGB channels and keep the original alpha.
 color.with_alpha Replace the alpha channel and keep the original RGB channels.
 draw.rounded_rect Draw a rounded rectangle with an optional inward outline. The radius clamps to half the shorter side. A zero radius draws an ordinary rectangle.
+audio.finished Return the completion signal for one voice. Obtain the borrowed signal before the voice expires. A listener receives FINISHED, STOPPED or ERROR. Awaiting the signal waits for the emission without returning its argument.
+audio.play Start one voice from the sound on the selected bus. Separate calls can play the same source concurrently. The voice expires on completion or stop. Use seconds for loop points, with the loop end excluded.
+audio.set_pitch Change the rate at which a voice advances through its source. The new pitch preserves the position between samples, so an existing voice continues from its current progress.
+core.copy Create an owned copy of a collection. A shallow copy borrows managed children. A deep copy clones supported owned descendants and preserves their internal aliases. Borrowed values outside the tree keep their original owner.
+core.remove Detach one entry and return it, or return nil when it is absent. A detached owned value becomes the caller's responsibility. A detached borrow still depends on its original owner.
+draw.target Select the canvas for subsequent drawing, or pass nil to return to the window surface. Finish a canvas pass before using its output as a draw source on another target.
+image.copy Return a separately editable image handle. Edits to the result leave the input unchanged. Keep named inputs alive yourself and release the result when finished. See [CPU images](library.md#cpu-images) for the anonymous input rule.
+image.with_alpha Create an editable image from the first input's RGB and the second input's alpha. Both inputs must have equal dimensions. Release the result separately from any named input you own. See [CPU images](library.md#cpu-images) for temporary inputs.
+physics.cast_circle Sweep a circle through a world-space displacement. The owned hit includes a fraction along that displacement and a borrowed body. Use ignore_initial to skip contact at the starting position. A miss returns nil.
+scene.add Queue a new instance of a scene. The call checks its entry and snapshots any supplied startup collection. The manager owns the handle. See [Startup data](library.md#startup-data) for how a scene receives the copy.
+scene.replace Queue another scene in place of the selected instance. Omitted flags and layer inherit from the old one. The call validates the new entry and data before retiring the old instance. See [Startup data](library.md#startup-data) for what happens if activation itself fails.
+scene.remove Queue removal of one instance and exclude it from further update and draw phases immediately. Cleanup runs at a safe boundary. The manager releases its state after exit and any pending iterator cleanup.
+tween.play Start playback from the beginning. A plain call returns immediately. Await the call to receive the `tween.state` result for this run. See [Tween timelines](library.md#tween-timelines) for what happens when a run is stopped or canceled.
+xpack.add_scene Queue a compiled scene relative to the mounted pack's script root. The mount must allow scripts. Layer order and [startup data](library.md#startup-data) follow the regular scene rules.
+math.sin Return the sine of an angle in degrees. Multiply it by an amplitude for periodic motion, such as a hovering pickup.
+math.cos Return the cosine of an angle in degrees. Use it with sine to find a point on a circle.
+math.tan Return the tangent of an angle in degrees. The result gives the slope of that direction and is undefined at odd multiples of 90 degrees.
+math.asin Return the angle in degrees whose sine is the given value. The input must be between −1 and 1.
+math.acos Return the angle in degrees whose cosine is the given value. Clamp a rounded dot product to −1 through 1 before calling it.
+math.atan Return the angle in degrees whose tangent is the given slope. Use `atan2` when you have both components and need to distinguish quadrants.
+math.atan2 Return the direction of the pair `(x, y)` in degrees. Passing both components distinguishes vectors that have the same slope but point in opposite directions.
+math.min Return the smaller of two numbers. Comparison is exact and the selected value keeps its original numeric representation. A tie returns the first value.
+math.max Return the larger of two numbers. Comparison is exact and the selected value keeps its original numeric representation. A tie returns the first value.
+math.abs Return the nonnegative magnitude of a number. The minimum signed integer raises an overflow error because its positive counterpart cannot fit.
+math.sign Return −1 for a negative number, 0 for zero, and 1 for a positive number. Use it when you need direction without magnitude.
+math.sqrt Return the nonnegative square root. Inputs outside the real domain and nonfinite results raise errors.
+math.pow Raise the base to the supplied exponent. A result outside the real domain or a nonfinite result raises an error.
+math.exp Return e raised to the given exponent. Use it for growth or falloff expressed in natural units. A nonfinite result raises an error.
+math.log Return the natural logarithm of a positive number, using base e.
+math.log2 Return the base-two logarithm of a positive number. A doubling adds one to the result.
+math.log10 Return the base-ten logarithm of a positive number. A tenfold increase adds one to the result.
+math.deg_to_rad Convert a degree angle to radians for an interface that expects radians.
+math.rad_to_deg Convert a radian angle to degrees for Blit functions that work with angles.
+math.lerp_angle Interpolate between degree angles along the shortest arc. A half-turn takes the negative direction. The result is relative to the starting angle and can lie outside `[0, 360)`.
+math.move_toward_angle Take a bounded step in degrees toward an angle along the shortest arc. A half-turn takes the negative direction. The result is relative to the starting angle and can lie outside `[0, 360)`.
+text.starts_with Return whether a string begins with the exact prefix. Use it to match a command or naming prefix.
+text.ends_with Return whether a string ends with the exact suffix. Use it to check an extension or naming suffix.
+text.pad_left Add copies of one padding code point before a string until it reaches the requested minimum code-point length. Use it for leading zeros or right-aligned labels.
+text.pad_right Add copies of one padding code point after a string until it reaches the requested minimum code-point length. Use it for left-aligned labels in plain text.
+grid.cell_to_world Return the world position of a cell's top-left corner. Use it to draw a marker at a grid location.
+grid.world_to_cell Return the cell containing a world point. The conversion floors both coordinates, including negatives, so points just left of the origin map to column −1.
+grid.to_1d Turn a cell into a zero-based row-major index for a flat array. Width must be a positive whole number.
+grid.to_2d Turn a zero-based row-major index back into a cell. Use the same positive whole width as the forward conversion.
+grid.in_bounds Return whether a cell is inside the grid starting at `(0, 0)`. The upper edge on each axis is excluded.
+grid.in_region Return whether a cell is inside a region at the supplied origin. Each start edge is included and each end edge is excluded.
+grid.in_circle Return whether a cell's center is within the circle, including the edge. Use it to check one cell without allocating a shape list.
+grid.in_ring Return whether a cell's center lies between the ring's inner and outer radii, including the boundaries.
+grid.in_ellipse Return whether a cell's center is inside or on the ellipse. A zero radius on one axis limits membership to the center coordinate on that axis.
+grid.clamp Bring a cell inside the grid by stopping it at the nearest edge. Supply positive whole dimensions.
+grid.wrap Carry a cell across opposite edges of a grid with positive whole dimensions. Negative coordinates wrap too.
+grid.manhattan Return the sum of the horizontal and vertical distances. This describes travel on a grid with four directions and unit step costs.
+grid.chebyshev Return the larger of the horizontal and vertical distances. It gives the step count when diagonal moves cost the same as straight moves.
+grid.euclidean Return the straight-line distance between the two points.
+grid.circle Return the cells whose centers lie inside or on a circle. The radius can be fractional.
+grid.ring Return the cells whose centers lie between the inner and outer radii. Both boundaries are included.
+grid.ellipse Return the cells whose centers lie inside or on an ellipse. A zero radius on an axis includes only its center coordinate on that axis.
+fs.write_text Replace the file contents with the UTF-8 bytes of the supplied string. The file is truncated first. Use `fs.replace_text` when the previous file needs to survive a write error.
+fs.append_text Add the string's UTF-8 bytes to the end of a file. The existing contents stay in place.
+fs.write_bytes Replace the file contents with a packed `array[byte]` as supplied. The file is truncated first. Use `fs.replace_bytes` to preserve the previous file on a write error.
+fs.append_bytes Add packed bytes unchanged at the end of a file. The existing contents stay in place.
+date.from_timestamp Convert signed Unix seconds to a date for calendar arithmetic or display in the selected zone.
+date.timestamp Return the date's instant as signed Unix seconds for storage or comparison.
+date.is_leap_year Return whether the year has February 29 in the Gregorian calendar.
+date.days_in_month Return the number of days in the requested Gregorian month, including leap February.
+system.platform Return the typed operating system or web platform identifier. Use it to select behavior specific to the host platform.
+system.architecture Return the typed processor or WebAssembly architecture identifier. Use it when the executable's architecture matters.
+system.get_clipboard Read Unicode text from the desktop clipboard. Linux uses SDL with an active window and a desktop clipboard helper without one.
+system.set_clipboard Copy Unicode text to the desktop clipboard. Linux uses SDL with an active window and a desktop clipboard helper without one.
+system.open_url Pass an absolute URL to the desktop handler so the player can open it outside the game.
+system.open_folder Pass an existing host directory to the desktop file manager, for example to show the player's save folder.
+window.close Close the window and end its automatic frame loop. Calling it again with no window open is allowed.
+window.is_open Return whether the window is currently open. A manual loop can use this when deciding whether to keep drawing.
+window.size Return the client size in operating-system window units. Use it with desktop window sizing and limits.
+window.pixel_size Return the physical drawable size in pixels. It can differ from window units on a high-density display.
+window.logical_size Return the drawing surface size in game coordinates. Use it to lay out a HUD before presentation scaling.
+window.to_logical Translate a drawable-pixel position to game coordinates through the current viewport. Positions outside the game surface stay outside.
+window.to_pixels Translate a game position to drawable pixels through the current viewport. Coordinates outside the logical surface remain useful for offscreen calculations.
+window.set_fullscreen Request desktop fullscreen or return to windowed presentation. Check the result before updating the game's display settings.
+window.set_borderless Request a window with or without system decorations. Check the result before reflecting the change in a settings menu.
+window.set_vsync Request presentation synchronized with the display. Turning it off requires a supported unsynchronized or mailbox mode.
+window.set_fps_cap Limit the presentation rate to 1 through 1,000 frames per second. Pass zero to remove this cap.
+window.set_minimum_size Set the smallest client size in operating-system units. Zero clears the constraint along that axis.
+window.set_maximum_size Set the largest client size in operating-system units. Zero clears the constraint along that axis.
+window.is_focused Return whether SDL last observed that the window had focus. A closed window returns false.
+window.is_minimized Return whether SDL last observed the window minimized. A closed window returns false.
+window.is_maximized Return whether SDL last observed the window maximized. A closed window returns false.
+window.position Read the top-left desktop position in whole desktop units, which can be negative. Return `nil` where this information is unavailable, including native Wayland.
+window.set_position Request a desktop window position in whole desktop units, which can be negative. Use the success result to detect window-system restrictions.
+window.minimize Ask the window system to minimize the window. Return false if it is closed or the request is rejected.
+window.maximize Ask the window system to maximize the window. Return false if it is closed or the request is rejected.
+window.restore Ask the window system to restore the window's normal state. Return false if it is closed or the request is rejected.
+window.get_mode Return the current display mode, or `nil` when the window is closed. Use it to initialize the game's display menu.
+window.set_mode Request a display mode, optionally with a display and mode dimensions or refresh rate. Check the result before saving the selection.
+window.defer_close Ask the window to wait for a decision on native close requests. A game can use this to offer to save before closing.
+window.events Return an owned array of window events from the latest poll, such as resize or a deferred close request. Free the array after handling it.
+window.get_filter Return the sampling filter used to present the logical surface, or `nil` when the window is closed.
+window.set_filter Choose how the logical surface is sampled when it is presented. It returns false if the window is closed.
+window.get_scale Return the selected `window.scale` viewport mode, or `nil` when the window is closed.
+window.viewport_scale Return the effective drawable pixels per logical unit on each axis, or `nil` when the window is closed.
+window.get_vsync Return the applied synchronization setting, or `nil` when the window is closed.
+window.get_fps_cap Return the requested frame cap, with zero for uncapped rendering. A closed window returns `nil`.
+image.from_pixels Copy packed straight RGBA rows into a new owned image. The caller's pixel array keeps its own lifetime.
+image.pixels Copy an image to an owned packed straight RGBA array in top-to-bottom order. Free the array after you finish reading or exporting it.
+image.save Encode the image using the path's PNG, JPEG, BMP or WebP extension and replace the file after successful encoding. JPEG stores opaque RGB. Quality from 1 through 100 applies to JPEG and WebP, and WebP also supports lossless mode.
+image.encode Return an owned packed byte array in the requested PNG, JPEG, BMP or WebP format. JPEG stores opaque RGB. Quality from 1 through 100 applies to JPEG and WebP, with an optional lossless mode for WebP.
+image.get_pixel Return the color at one zero-based pixel inside the image. Use it to inspect or compare an exact pixel.
+image.set_pixel Replace the color at one zero-based pixel inside the image. Edits to a slice detach its shared backing when needed.
+image.fill Replace every pixel in the image with one color. This is useful for clearing an image you intend to edit on the CPU.
+image.flood_fill Replace the four-connected set of pixels exactly matching the seed pixel. Return the number changed, which makes it possible to detect a no-op fill.
+image.slice Return an owned subimage for an integral pixel rectangle inside the source. It shares pixels until edited. You can pass a rectangle or `x, y, width, height`.
+image.crop Return an owned copy of an integral pixel rectangle inside the source. It copies pixels immediately. You can pass a rectangle or `x, y, width, height`.
+camera.position Return the camera's current smoothed focus in world coordinates. This is the part of the map the camera is actually following.
+camera.offset Return the logical screen offset that shifts the camera's view away from the center.
+camera.zoom Return the current world-to-screen zoom factor.
+camera.rotation Return the camera's view rotation in degrees.
+camera.set_position Move the camera focus immediately in world coordinates. Use it for a cut or teleport without waiting for the camera to catch up.
+camera.set_offset Shift the camera's view by an offset in logical screen pixels, such as to leave room in front of the player.
+camera.set_zoom Change how large world units appear on the logical drawing surface.
+camera.set_rotation Rotate the view in degrees. A positive angle turns the view counterclockwise.
+camera.world_to_screen Project a world point to logical screen coordinates. Omit the size to use the current drawing target.
+camera.screen_to_world Convert a logical screen position to a world point, for example to pick a map object under the pointer. Omit the size to use the active target.
+blit.brightness Multiply the source brightness for this draw. Use 1 to retain it. The multiplier can range from 0 through 64.
+blit.contrast Expand or compress color contrast around midpoint gray for this draw. Use 1 to retain it. The multiplier can range from 0 through 64.
+blit.saturation Scale the colors away from or toward their luminance. Zero removes saturation and 1 preserves it. The multiplier can range through 64.
+physics.gravity Return a world's gravity vector in pixels per second squared.
+physics.set_gravity Change a world's acceleration in pixels per second squared. A body can adjust the effect with its own gravity scale.
+physics.position Return the body's origin in world coordinates. Use it to draw a sprite that follows the body.
+physics.set_position Move the body's origin directly to a world position. Use it for deliberate relocation, such as a respawn.
+physics.rotation Return the body's orientation in degrees.
+physics.set_rotation Set the body's orientation in degrees.
+physics.velocity Return the body's linear velocity in pixels per second. A static body has no velocity.
+physics.set_velocity Set the body's linear velocity in pixels per second. Use it to control motion directly.
+physics.angular_velocity Return how quickly the body rotates, in degrees per second. A static body has no angular velocity.
+physics.set_angular_velocity Set the body's rotation speed in degrees per second.
+physics.mass Return the body's mass as used by the simulation.
+physics.set_mass Override a dynamic body's mass independently of its shapes. Use it when two similarly shaped objects should respond differently to force.
+physics.gravity_scale Return the body's multiplier for world gravity.
+physics.set_gravity_scale Set the factor that multiplies world gravity for this body, such as zero for a floating object.
+physics.apply_force Apply a force to a dynamic body. Omit the world-space point to act at its center of mass. An off-center force can also turn the body.
+physics.apply_impulse Give a dynamic body an immediate impulse, such as knockback. Omit the world-space point to act at its center of mass.
+physics.cast_rect Sweep an axis-aligned rectangle along a displacement. Return an owned hit dictionary, or `nil` if nothing blocks the cast. Its body is borrowed.
+physics.overlap_rect Return an owned array of borrowed bodies overlapping the given axis-aligned rectangle. Use it to check occupancy without sweeping the shape.
+physics.cast_capsule Sweep a world-space capsule along a displacement. Return an owned hit dictionary with a borrowed body, or `nil` on a miss.
+physics.overlap_capsule Return an owned array of borrowed bodies overlapping a capsule between two world points.
+audio.is_alive Return whether the voice handle still refers to a playback, even if that voice is paused. An expired handle returns false.
+audio.is_playing Return whether the voice is currently playing. A paused or expired voice returns false.
+audio.pause Pause a voice and keep its position for a later `audio.resume`.
+audio.resume Continue a live, paused voice from its current or pending seek position.
+audio.stop End this playback and expire the voice. The completion signal reports that the voice was stopped.
+audio.set_volume Set a voice's gain from 0 through 16. Use 1 for its original level.
+audio.set_pan Set a voice's left-right balance from −1 through 1. Zero centers it.
+audio.spatial Place a voice in world coordinates and set its near and far attenuation distances. Gain falls linearly between those distances.
+audio.listener Change the listener position used for positioned voices. This also updates positioning for voices that are paused.
+audio.bus_rename Change a named bus's label, such as when adapting a mixer setup.
+audio.bus_route Move a bus and its descendants to a different parent in the mixer.
+audio.bus_volume Set a bus's gain from 0 through 16. This scales the mixed output passing through that bus.
+audio.bus_mute Silence or restore the whole bus subtree without changing its gain or solo selection. Mute takes precedence over solo.
+audio.bus_solo Include this bus and its subtree in the solo mix. Multiple solos combine, and an ancestor passes the selected descendants without mixing in its own voices.
+audio.route Send a live voice through a different named bus.
+audio.voice_bus Return the name of the bus the voice currently plays through.
+audio.bus_effect_remove Remove one effect from the bus's processing chain by its effect ID.
+audio.bus_effect_move Move an effect to a zero-based processing position within its bus. This changes the order in which effects receive the signal.
+audio.bus_effect_clear Remove all effects on the given bus.
+input.key_down Return whether a named physical key such as `"Left Shift"` is held. Operating-system repeat events leave the held state unchanged.
+input.key_pressed Report the press edge of a named physical key. Use it to start an action once. With `shortcut = true`, the press must have included Ctrl or a GUI modifier.
+input.key_released Report the release edge of a named physical key. Use it to finish an action on key-up.
+input.mouse_down Return whether the named button is held. Names include `"left"`, `"middle"`, `"right"`, `"back"` and `"forward"`.
+input.mouse_pressed Report the press edge of a named mouse button, useful for picking an object once on mouse-down.
+input.mouse_released Report the release edge of a named mouse button, useful for finishing a drag on mouse-up.
+input.mouse_position Return the pointer position in logical window coordinates. Use it for UI hit testing or convert it through the camera for world picking. A window must be open.
+input.mouse_delta Return accumulated pointer movement in logical window units. Use the movement for dragging or relative controls.
+input.device Return whether the latest meaningful input came from a keyboard or mouse, or a gamepad. Use it to select a prompt style without reacting to small stick fluctuations.
+input.device_gamepad Return the ID of the latest meaningful input device when it was a gamepad, or `nil` otherwise. Use it to pick a prompt for that controller.
+input.gamepad_down Return whether a named button is held on the controller. Face buttons use the physical positions `"south"`, `"east"`, `"west"` and `"north"`.
+input.gamepad_pressed Report when a named controller button first goes down. Physical face-button names work across controller layouts.
+input.gamepad_released Report when a named controller button goes up. SDL names such as `"start"` and `"dpup"` are also accepted.
+input.gamepad_info Return an owned dictionary describing a controller, including its name, type, player assignment and rumble availability. Free the snapshot after reading it.
+input.gamepad_assign Give a connected controller to player 1 through 32, or pass zero to remove its assignment.
+input.context_enable Enable or disable a named input context. Disabling it releases its held actions, which lets a modal screen suspend gameplay controls.
+input.context_enabled Return whether the named context is enabled. New contexts start enabled.
+input.cursor Choose a system pointer shape, such as a crosshair while aiming.
+input.cursor_visible Show or hide the system pointer independently of its shape.
+input.text_start Start native text entry. Supply the logical text rectangle and caret offset so the platform can position its input method.
+input.text_stop Stop native text entry when the active text field closes or loses focus.
+input.text_active Return whether native text entry is active, for example to check whether a text field has started its session.
+input.text Return committed UTF-8 text from the current input batch. Insert this text into your field.
+input.text_editing Return an owned snapshot of text still being composed and its `start` and `length`. An empty composition reports −1 for both offsets. Use it for a temporary preview and free the snapshot afterwards.
+input.touches Return an owned snapshot of currently active touch contacts. Use IDs to keep a drag tied to the same contact across frames.
+input.touch_changes Return an owned array of touch events in order, with contact IDs, logical positions and deltas, pressure, and a down, move, up or cancel kind.
+input.save_bindings Atomically save the current bindings as a versioned JSON profile. Use the saved file to retain player remaps across runs.
+input.load_bindings Load a versioned JSON binding profile. A missing file returns false. A malformed profile raises an error and keeps the active bindings in place.
+input.capture_defaults Take a snapshot of the game's default bindings after configuring them, so user remapping can be reset later.
+input.restore_defaults Replace active bindings with the snapshot taken by `input.capture_defaults`.
+input.next_control Return and consume the captured binding string, or return `nil` if no key or control is ready.
+input.cancel_capture Stop learning a binding and drop any unread capture, such as when the player closes the remapping prompt.
+animation.pause Pause the selected clip at its current frame.
+animation.resume Continue playback from the paused frame.
+animation.stop Stop playback and reset to the first frame in the current direction. A completed one-shot stays on its final frame.
+animation.set_speed Set the instance's playback multiplier from 0.01 through 32 without editing the clip definition.
+animation.set_frame Seek to a zero-based frame in the current clip. Seeking does not emit animation events.
+animation.frame Return the current zero-based index within the clip. Use it to compare the timing of separate instances.
+animation.cell Return the current sheet cell index. A frame using a rectangle instead of a sheet cell returns `nil`.
+animation.is_playing Return whether the instance is playing. Use it to check whether a one-shot has finished.
+animation.is_paused Return whether the instance has been paused.
+animation.event Return a borrowed signal whose listener receives a frame's event `tag` and zero-based `frame`. Use it to synchronize effects such as footsteps.
+animation.finished Return a borrowed signal that fires on clip completion and passes no arguments to listeners. Bind it to a variable to await a one-shot.
+animation.current_clip Return the selected clip name, or `nil` when the instance has no clip.
+animation.progress Return normalized playback progress, or `nil` when the instance has no selected clip.
+animation.has_clip Check whether a definition or playback instance has a clip with this exact name.
+animation.clips Return an owned snapshot of clip names in insertion order. Supply either the animation definition or a playback instance.
+tween.sequence Copy the supplied child tracks into an owned timeline that runs them in order. You can free the original owners after creating it.
+tween.parallel Copy the supplied child tracks into an owned timeline that runs them together. Tracks cannot overlap on the same property. You can free the original owners afterwards.
+tween.pause Pause a running timeline while preserving its position and current property values.
+tween.resume Continue a paused timeline from the same position.
+tween.stop Stop playback at the current value. A caller awaiting that run receives the stopped outcome.
+tween.status Return the exact playback state, such as `PAUSED`, `FINISHED` or `CANCELED`. Use it when a stopped or interrupted transition needs a different response.
+tween.is_playing Return whether the timeline is currently playing. Use `tween.status` when you need to distinguish the other states.
+tilemap.size Return the map dimensions in cells. Use this to size a navigation grid or overview.
+tilemap.tile_size Return the tile dimensions in pixels. Use them to convert lengths between map cells and world pixels.
+tilemap.in_bounds Return whether an integral cell coordinate can be addressed in the map.
+tilemap.get Return the Blit tile ID stored at the cell. Use `tilemap.cell` if the draw transform matters as well.
+tilemap.cell Return an owned snapshot containing the tile ID and its horizontal, vertical and diagonal transform flags. Diagonal transposes first, then the flips apply on the output axes.
+tilemap.draw Draw tiles to the active window or canvas using its current camera and culling. Layer −1 draws every visible layer. The background option draws the imported level background first.
+tilemap.drawn Return how many tile and image-layer sprites the most recent successful draw submitted. Use it to examine how much work culling leaves.
+tilemap.animate Copy frame tile IDs and positive durations into an animation. Automatic maps use scaled time unless unscaled is enabled. Manual maps start at time zero and advance explicitly.
+tilemap.advance Advance animation time for a manual tilemap. Use it when a replay or custom clock needs to control the displayed frame.
+tilemap.solid Check whether this cell contains collision geometry. The current animation frame and layer visibility leave the collision unchanged.
+tilemap.hit Test a point in local world pixels against tile collision. Cell transforms and layer offsets are included.
+tilemap.pixel_size Return the level's full size in pixels. Use it to size a camera's world bounds.
+tilemap.world_position Return the position the level was given in the authored world. Use it to place several loaded levels consistently.
+pathfinding.size Return the width and height of the navigation grid in cells.
+pathfinding.contains Return whether a coordinate is integral and lies inside the grid.
+pathfinding.origin Return the map cell represented by grid cell `(0, 0)`. A standalone grid has origin `(0, 0)`.
+pathfinding.block Set or clear an obstacle in one cell. A new grid starts with every cell open.
+pathfinding.blocked Report whether a cell is blocked so you can check a destination before asking for a route.
+pathfinding.set_weight Change the cost of entering a cell, from 0.000001 through 1,000,000. Higher weights make routes prefer cheaper alternatives when available.
+pathfinding.weight Return a cell's terrain weight. Unmodified cells have weight 1.
+particles.rate Set the emitter's continuous birth rate, from 0 through 1,000,000 particles per second.
+particles.start Start continuous emission, optionally for a duration in seconds. Each start resets the fractional birth clock.
+particles.position Return the emitter's current position.
+particles.set_position Move the emitter in its configured coordinate space. Existing local-space particles move with it, while world-space particles keep their world positions.
+particles.seed Restart the emitter's random stream from a seed so a burst can be reproduced with the same calls.
+particles.stop Stop future continuous births and leave live particles to finish their lifetimes.
+particles.clear Remove the emitter's live particles immediately.
+particles.emitting Return whether continuous emission is currently running.
+particles.count Return the number of live particles.
+particles.capacity Return the reserved pool capacity. Compare it with the live count when tuning a burst.
+particles.peek Return an owned particle snapshot with world position, velocity, age, lifetime and rotation. Free it after reading. Live indices may change when particles expire.
+particles.draw Draw the emitter through the current camera and clip on the active target. The target's previous blend is restored afterwards.
+particles.drawn Return the number of particles submitted by the emitter's most recent successful draw.
+scene.current Return the manager-owned handle for the scene currently running, or `nil` in the host. Use it when a scene needs to refer to its own instance.
+scene.alive Report whether a specific scene handle is pending or live. Use it to check a stored handle before acting on that instance.
+scene.fixed_update Drive the fixed-step callbacks from a manual host loop. Pass finite nonnegative seconds for the simulation step.
+scene.update Drive the ordinary frame update callbacks from a manual host loop. Pass finite nonnegative seconds for that frame.
+scene.draw Draw the visible scenes in layer order from a manual host loop. An automatic host calls this phase after its own drawing callback.
+net.client Create an owned client host bound to an ephemeral IPv4 port. Free it when the client no longer needs its connections.
+net.port Return the host's bound port. Use it to discover the assigned port after starting a local server.
+net.alive Report whether the peer handle still refers to a live connection slot. A connecting peer is alive before it can send.
+net.stats Return an owned snapshot of a peer's state, address, channel count, reliable-packet latency and loss. Free the dictionary after reading it.
+net.poll Service a host and deliver queued events. Return the count processed. The optional initial wait is capped at 0.25 seconds.
+net.flush Submit queued outgoing traffic immediately without dispatching incoming events. Use it when an outbound message should leave before the next poll.
+steam.result Collect a completed ticket once. Return `nil` while it is pending. Release any owned collection you receive.
+steam.cancel Retire the local ticket so the game stops waiting for it. Steam may still carry out the operation.
+steam.achieved Return whether the named Steam achievement is unlocked.
+steam.unlock Mark the named achievement as unlocked. Call `steam.store_stats` to persist the change.
+steam.store_stats Ask Steam to persist current stats and achievements, for example after an unlock or at the end of a level.
+steam.cloud_read Return an owned packed byte array for a cloud file, or `nil` if it is missing. Free the result after loading the game data.
+steam.cloud_write Write packed bytes to Steam Cloud under a simple filename. Files are limited to 16 MiB.
+steam.lobby_create Request a new lobby. Collect the ticket to obtain the lobby ID.
+steam.lobby_join Request membership in an existing lobby. Collect the ticket to obtain the joined lobby ID.
+steam.lobby_leave Leave the selected lobby when the player disconnects or returns to the menu.
+steam.lobby_members Return the lobby members' Steam IDs in an owned array. Free it after updating the lobby view.
+steam.lobby_get Read the value stored under a lobby metadata key.
+steam.lobby_set Publish a lobby metadata value, such as connection information for the game's own transport.
+steam.overlay Open the selected Steam overlay dialog when the overlay is available.
+steam.overlay_ready Return whether the overlay is available before showing a control that opens it.
+steam.input_start Activate the configured Steam Input action set for a zero-based controller index.
+steam.input_bind Map a Steam digital action to a Blit action already defined by the game. Poll Steam once per input frame to update it.
+steam.input_stop Stop Steam Input and release its contribution to the game's action state.
+tcp.accept Return an owned socket for a queued client, or `nil` if no client is waiting. Close each accepted socket by freeing its handle when done.
+tcp.status Return `tcp.state.CONNECTING` or `tcp.state.CONNECTED` for a stream. A failed or expired connection raises an error.
+socket.local_address Return an owned dictionary with the socket's local numeric address and port. Use it to learn the chosen port after an ephemeral bind.
+socket.peer_address Return an owned dictionary with a connected stream's remote numeric address and port. Free the snapshot after reading it.
+locale.use Select the active language for subsequent catalog lookups.
+locale.language Return the current language tag. The host's preferred tag is active at startup.
+locale.system_language Return the host's preferred language tag even if the player selected a different language for the game.
+locale.font Return an owned font copy from the requested language and its fallback chain, or `nil` if none is available.
+locale.set_font Store a font for a loaded language catalog to use during lookup. Omit the font to clear that association.
+monitor.count Return the number of connected displays. Return zero when video is unavailable.
+monitor.primary Return the ID of the primary display, or `nil` when video is unavailable. It is useful as a fallback for a stale saved display choice.
+monitor.name Return the system-reported UTF-8 name for a display, useful for a selection menu.
+monitor.connected Report whether a display ID still refers to a connected monitor.
+monitor.position Return the monitor's origin in desktop units. Displays to the left or above the primary display can have negative coordinates.
+monitor.bounds Return the full desktop-coordinate rectangle of a monitor, including its position and size.
+monitor.size Return the monitor's current pixel resolution.
+monitor.refresh_rate Return the monitor's current refresh rate in hertz.
+monitor.scale Return the recommended content scale for the monitor.
+checked_binary.read_bytes Return an owned packed byte array from a byte field. Free it after using the field contents.
+checked_binary.write_bytes Write a packed byte array as a checked byte field. The buffer stores its four-byte little-endian length prefix followed by the bytes.
+checked_binary.read_text Return the UTF-8 string from a checked text field. The encoded field includes a four-byte length prefix even for an empty value.
+checked_binary.write_text Write a UTF-8 string as a checked text field, with a four-byte little-endian length before the text.
+checked_binary.size Return the payload capacity of the checked buffer in bytes.
+checked_binary.field Return an owned descriptor for the checked field covering an offset, or `nil` if the offset falls in a gap.
+scene.get Find the manager-owned instance for a scene path, or return `nil` if none matches. More than one match raises an ambiguity error. Hold on to the handle returned by `scene.add` if you create several instances of the same file.
+scene.flush Apply queued scene changes at a safe callback boundary. A host can use this to finish removing the old scene and release its preload before queuing the next one.
+scene.configure Change selected layer or participation flags for an existing scene. Omitted fields stay as they are. Changing one flag leaves the others independent, so a paused scene can remain visible.
+fs.exists Return whether the project-relative or host path exists. Use it to check whether an optional file such as a save is present.
+fs.remove Remove a file or an empty directory at the selected path. A directory with contents needs separate handling.
+physics.add_circle Add a circle shape around a body-local offset. Use it for a round collider or sensor on an existing body.
+physics.add_line Add a two-sided body-local line segment. It can represent a barrier that collides from either side.
+physics.overlap_circle Return an owned array of borrowed bodies whose shapes overlap the given world circle. Use it for area checks without moving a body.
+blit.push_circle Intersect the active clip with a circle. Use it to draw a spotlight or a round portrait, then pop the clip to restore the previous drawing area.
+animation.update Advance an instance on a manual clock. Supply elapsed seconds explicitly when the game controls playback timing.
+tween.update Advance a manual timeline by the supplied elapsed seconds. Use it when playback follows a custom clock or deterministic replay.
+scene.clear Queue the removal of all existing scenes. The manager applies cleanup at a safe boundary.

@@ -96,10 +96,10 @@ fn build_town()
     for y in 8 then
         if y != 6 then house(4, y) end
     end
-    for y in 2..9 then
+    for y in 2 .. 9 then
         if y != 3 and y != 7 then house(8, y) end
     end
-    for x in 5..8 then house(x, 5) end
+    for x in 5 .. 8 then house(x, 5) end
     for i in 3 then
         tilemap.set(town, parcels[i].x, parcels[i].y, 4)
     end
@@ -158,9 +158,9 @@ fn choose_destination(target : vec2)
     message = "Routing through the town"
 end
 
-fn move_courier(dt : float)
+fn move_courier(delta : float)
     if waypoint >= count(route) then return end
-    step_time += dt
+    step_time += delta
     if step_time < 0.075 then return end
     step_time -= 0.075
     tilemap.set(town, courier.x, courier.y, 0, buildings)
@@ -184,7 +184,7 @@ fn move_courier(dt : float)
     end
 end
 
-fn fixed_update(dt : float)
+fn fixed_update(delta : number)
     ticks += 1
     if input.key_pressed("Escape") then window.close() end
     if input.key_pressed("R") then restart() end
@@ -197,10 +197,10 @@ fn fixed_update(dt : float)
     else if not smoke and input.mouse_pressed("left") then
         choose_destination(tilemap.pick(town, window.mouse(), camera = eye))
     end
-    move_courier(dt)
+    move_courier(delta)
 end
 
-fn update(dt : float)
+fn update(delta : number)
     if smoke and (deliveries == 3 or ticks >= 600) then
         assert(deliveries == 3 and steps >= 25, "courier finished {deliveries} deliveries after {steps} path cells")
         window.close()
@@ -213,7 +213,7 @@ fn draw()
     blit.gradient(rect(0, 0, 384, 240), #203754, #13233a, finish = vec2(0, 1))
     draw.camera(eye)
     tilemap.draw(town, layer = 0)
-    for i in waypoint..count(route) then
+    for i in waypoint .. count(route) then
         draw.circle(tilemap.tile_to_world(town, route[i], center = true), 2, #d9f5bf)
     end
     if not smoke then

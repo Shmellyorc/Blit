@@ -30,7 +30,15 @@ def downloads(items):
         summary = f"Blit {VERSION} downloads will be available after publication."
         if PUBLISHED_VERSION:
             summary += f" The published downloads below are for Blit {PUBLISHED_VERSION}."
+    elif VERSION == "next" and PUBLISHED_VERSION:
+        summary = f"Download the published Blit {PUBLISHED_VERSION} SDK for your platform."
     hero = banner("Downloads", summary)
+    if VERSION == "next" and PUBLISHED_VERSION:
+        hero += ('<p class="reading">Use the '
+                 + link(f"/docs/{PUBLISHED_VERSION}/", f"Blit {PUBLISHED_VERSION} manual")
+                 + ' with these downloads. The '
+                 + link(DOC, f"Blit {SDK_VERSION} development manual")
+                 + ' covers the upcoming SDK.</p>')
     notes = release_notes(items)
     build = """<section id="source" class="source ruled"><h2>Build from source</h2><div class="steps">"""
     for ic, t, d, u in [
@@ -141,7 +149,7 @@ To explore games built by the Blit project, visit the [showcase](/showcase/)."""
 
 Three trials per workload on PikaOS x86-64, Ryzen 7 1700X and Radeon RX 6600. Release build with GCC, SDL offscreen Vulkan and RADV. Values are median thread CPU seconds for each workload, including a separate run mode that waits for GPU completion after submissions. Fencing changes the workload. CPU time does not measure GPU latency.
 
-| Workload | Earlier build | Current build |
+| Workload | Earlier build | Comparison build |
 | --- | --- | --- |
 | Simulation | 7.810 s | 7.422 s |
 | Sprites | 4.875 s | 4.829 s |
@@ -154,7 +162,7 @@ The simulation uses fixed virtual time with 100,000 movers, 5,000 changing entit
 ## Reproduce the comparison
 
 - Earlier build [158ebf83de9073a81c7294146f2b64cf718dd5b4]({GIT}/commit/158ebf83de9073a81c7294146f2b64cf718dd5b4)
-- Current build [06c061bfbc04ce9464c6a714428377fd37106818]({GIT}/commit/06c061bfbc04ce9464c6a714428377fd37106818)
+- Comparison build [06c061bfbc04ce9464c6a714428377fd37106818]({GIT}/commit/06c061bfbc04ce9464c6a714428377fd37106818)
 
 Use the [benchmark procedure]({DOC}release/performance-workload/) and the same assets for both revisions. Keep separate profiles for VM, MIR and generated C. These scene results do not isolate individual execution backends.
 

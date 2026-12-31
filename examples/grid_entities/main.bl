@@ -63,7 +63,7 @@ fn enter() -> void
     end
 end
 
-fn update(delta : number) -> void
+fn update(delta : number)
     if input.key_pressed("Escape") then
         window.close()
         return

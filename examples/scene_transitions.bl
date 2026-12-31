@@ -8,8 +8,8 @@ import window
 
 names := ["Crossfade", "Fade through color", "Circle", "Wipe", "Slide", "Pixelate", "Dissolve", "Custom shutters"]
 styles := [scene.transition_type.CROSSFADE, scene.transition_type.FADE, scene.transition_type.CIRCLE,
-           scene.transition_type.WIPE, scene.transition_type.SLIDE, scene.transition_type.PIXELATE,
-           scene.transition_type.DISSOLVE]
+    scene.transition_type.WIPE, scene.transition_type.SLIDE, scene.transition_type.PIXELATE,
+    scene.transition_type.DISSOLVE]
 land : any = nil
 orbit : any = nil
 selected := 0
@@ -21,7 +21,7 @@ frames := 0
 fn paint_landscape(target : canvas)
     draw.target(target)
     draw.clear(#172f4aff)
-    for row in 24..290 then
+    for row in 24 .. 290 then
         if row > 180 then
             draw.line(vec2(0, row), vec2(688, row), #4e606bff)
         else if row > 84 then
@@ -41,7 +41,7 @@ end
 fn paint_orbit(target : canvas)
     draw.target(target)
     draw.clear(#131c35ff)
-    for star in 0..124 then
+    for star in 0 .. 124 then
         x := (star * 47 + star * star * 3) % 688
         y := (star * 71 + star * star * 7) % 322
         shade := #627798ff
@@ -61,7 +61,7 @@ end
 
 fn shutters(first : canvas, second : canvas, amount : float, area : rect)
     draw.blit(first, vec2(area.x, area.y))
-    for row in 0..9 then
+    for row in 0 .. 9 then
         top := row * 36
         height := math.clamp(amount * 36, 0, 36)
         if height > 0 then
@@ -83,7 +83,7 @@ fn enter()
     draw.target(nil)
 end
 
-fn update(delta : float)
+fn update(delta : number)
     if input.key_pressed("Escape") then
         window.close()
         return
@@ -122,7 +122,7 @@ fn draw()
     end
     if selected < count(styles) then
         scene.transition(first, second, progress, style = styles[selected], bounds = area,
-                         fade_color = #efd19fff, block_size = 44, seed = 10621)
+            fade_color = #efd19fff, block_size = 44, seed = 10621)
     else
         scene.transition(first, second, progress, bounds = area, effect = shutters)
     end

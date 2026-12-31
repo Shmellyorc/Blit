@@ -2,7 +2,9 @@ import draw
 import input
 import "./grid" as g
 
-export player := dict { using g.entity }
+export player := dict {
+    using g.entity
+}
 export npc := dict {
     using g.entity
     home : vec2
@@ -15,7 +17,9 @@ export enemy := dict {
     direction : int = 1
     elapsed : float
 }
-export sign := dict { using g.entity }
+export sign := dict {
+    using g.entity
+}
 
 export (hero : player) fn update(delta : number) -> void
     offset := vec2(0, 0)

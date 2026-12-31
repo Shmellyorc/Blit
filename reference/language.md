@@ -2,67 +2,72 @@
 
 ## Entry lifecycle
 
-Blit initializes imported modules in dependency order. For each module it
-runs the statements outside functions, followed by a zero-argument `enter()`
-returning `void`, if defined. Next it runs the entry file's top-level
-statements, then calls the entry file's `enter()`, if defined. Modules first
-imported by a scene initialize when that dependency is needed, and retain
-their state across scene removals and additions.
+Before `main.bl` can use a sprite module, Blit runs the module's
+top-level code and calls its optional `enter()`. Then it does the
+same for `main.bl`. A module's `enter()` takes no arguments and
+returns `void`.
 
-This order matters for game assets. Suppose `enter()` loads your sprite
-sheet. An imported file that builds an animation at the top of the file
-will try to read that sheet too early. Put that work in a function and
-call it once the sheet has loaded.
+A scene can be the first to import a module. Blit initializes the module
+then, and keeps its state when the scene closes. A second scene can
+use that same module without initializing it again.
 
-Imported files can export ordinary functions called `fixed_update`, `update`
-and `draw`, with their own parameters and result types. Functions named
-`enter` or `exit` with other signatures are ordinary functions too. Call
-these through the import name, as in `player.update(actor, dt)`. Each scene
-runs its own callbacks with its own state. You can import `draw` and still write
-`fn draw()` in the entry file. The name `draw.clear` uses the import.
+This ordering gives you a place to load common assets. A sprite sheet owned
+by the sprite module can be ready by the time the entry creates its actors.
+If the entry loads the sheet instead, have the sprite module expose a function
+for building animations. The entry can call it after the load, when the
+image exists.
 
-If a window is open after startup, defining any of the three frame callbacks
-starts the game loop. Each frame, Blit checks for events, runs timers and
-resumes waiting coroutines. Then it calls whichever functions you defined
-in this order.
+A game with an open window and any of the three entry frame callbacks gets an
+automatic loop. Blit polls events, services timers and resumes ready coroutines
+before calling the functions you supplied.
 
-1. `fixed_update(dt)` runs once per fixed step. Each step covers 1/60 of a
-   second on the scaled game clock. A frame can have no steps or up to
-   eight if the game needs to catch up.
-2. `update(dt)` runs once. Use `dt` for the scaled seconds since the last
-   frame, or `time.unscaled_delta()` for elapsed time without scaling.
-3. `draw()` runs once. Blit then presents the frame.
+1. `fixed_update(delta)` advances the simulation in 1/60-second steps on the
+   scaled game clock. Depending on how much time has passed, a frame can
+   have no fixed steps or up to eight catch-up steps.
+2. `update(delta)` runs once for that frame. Its argument is elapsed scaled
+   seconds. Use `time.unscaled_delta()` for work such as a pause menu animation
+   that should keep moving while game time is paused.
+3. `draw()` sees the updated state. Blit presents the frame after it returns.
 
-Entry callbacks return `void`. You can use `await` in `enter()` and start
-independent coroutines from frame callbacks. During the automatic loop,
-`await time.frame()` resumes on the next frame before the update.
+Write the timing parameter as `delta : number` in both update callbacks.
+In a frame update, multiplying a speed by `delta` gives the distance to
+move this frame. In a fixed update, the same calculation uses the fixed
+simulation step.
 
-Closing the window or calling `system.exit` ends the loop. Blit runs
-deferred cleanup for pending coroutines before it calls your optional
-`exit()` function. Keep `exit()` synchronous. A fatal error or forced
-debugger stop still runs deferred cleanup but skips entry and scene exit
-callbacks.
+Entry callbacks return `void`. The entry's `enter()` can wait with `await`.
+Frame callbacks can start separate coroutines. During the automatic loop,
+`await time.frame()` resumes before the next frame update.
 
-After scenes and the entry finish cleanup, imported modules' zero-argument
-`exit()` functions returning `void` run in reverse initialization order.
-This happens before runtime services shut down and before memory diagnostics.
-Only initialized modules participate. A failed module `enter()` invokes its
-`exit()` for partial cleanup. Module callbacks are synchronous. Use ordinary
-functions for asynchronous loading or developer-controlled operations. Prior
-explicit calls to a completed module `enter()` or `exit()` have no effect.
-An explicit module `exit()` ends its lifecycle early, so leave shared resource
-cleanup to automatic shutdown to keep dependents safe.
+The entry and each scene have their own frame callbacks. An imported
+helper can also export a function called `update`. Call that one
+yourself, as in `player.update(actor, delta)`. The helper can choose its
+parameters and return type. An imported `enter` or `exit` also works
+as an ordinary function if its signature differs from the module
+callback. See [Layered scenes](library.md#layered-scenes) for scene
+callbacks and state.
 
-To run your own loop, leave out the frame callbacks and call `window.poll()`
-and `window.present()` yourself. With no window open after startup, Blit
-finishes pending coroutines and exits. When you run `blit test`, Blit runs
-the registered tests with window creation disabled.
+The entry file can import `draw` and define `fn draw()` in the same
+file. Inside the callback, a call to `draw.clear()` uses the import.
 
-Texture fonts detect their glyph cells when the font loads. An image or
-`.texturefont` loaded during initialization can be reused by later draw callbacks.
-Each cell is an independently enclosed rectangle, so the sheet can place
-tall glyphs alongside stacked short glyphs. The [font reference](library.md#fonts-and-text)
-describes the separator, character order and valid padding.
+Closing the window or calling `system.exit` ends the frame loop. Blit
+unwinds deferred work in pending coroutines before calling the entry's
+optional, synchronous `exit()`. Scenes also clean up before the shared
+modules. An abrupt stop, such as a fatal error or forced debugger stop,
+runs defers but skips the entry and scene exit callbacks.
+
+Modules exit in reverse initialization order, so a module can still use
+its dependencies during cleanup. Blit calls only the `exit() -> void`
+callbacks of initialized modules, before it shuts down runtime services
+and reports outstanding allocations. If a module's `enter()` fails, its
+`exit()` can clean up partial work. Module callbacks are synchronous.
+Use an ordinary function for loading that needs to wait. Explicitly calling
+a completed stage again has no effect. Calling a module's `exit()` early
+can release assets its dependents still use.
+
+An entry with no frame callbacks can drive its own loop with `window.poll()`
+and `window.present()`. If startup leaves no window open, Blit finishes
+pending coroutines and exits. `blit test` runs registered tests with window
+creation disabled.
 
 ## Switch statements
 
@@ -142,7 +147,9 @@ name. Parameter checking, named arguments, return values, and ownership follow
 the ordinary function rules. The function receives only the declared arguments.
 
 ```blit
-player_data := dict { position : vec2 }
+player_data := dict {
+    position : vec2
+}
 
 fn player_data.at(x : number, y : number) -> player_data
     return player_data { position = vec2(x, y) }
@@ -167,7 +174,9 @@ To update older source, move each receiver group before `fn` when you
 next rebuild the game. Existing compiled games still run.
 
 ```blit
-export player := dict { health : int = 100 }
+export player := dict {
+    health : int = 100
+}
 
 (unit : player) fn apply_damage(amount : int)
     unit.health -= amount
@@ -183,40 +192,41 @@ assert(hero.damage(5) == 95)
 free(hero)
 ```
 
-Call a receiver method through an instance and supply the arguments after
-the receiver. The method borrows that dictionary for the call. Mutations
-update the original instance, including when it is stored in a packed array,
-and the owner remains responsible for releasing it. Deferred calls and
-coroutines require the receiver to remain live until their work finishes.
+In a call like `actor.take_damage(3)`, Blit supplies `actor` as the
+receiver. The method uses the original dictionary, so a health assignment
+updates the same object even if it is inside an array. This is a borrow.
+A deferred call or coroutine that uses the receiver still needs its owner
+to keep it live until the work finishes.
 
-Export both the named dictionary and its public methods to make them
-available to another module. The defining module can call its private
-methods. Calls through a dynamic value enforce the same visibility.
+A mixed collection can give you an `any` value. In Beacon Crossing,
+players, guards and signs all share a registry. They can respond to
+`unit.update(delta)` in different ways because the runtime selects the
+method from the actual named dictionary type. A statically known receiver
+can be checked at compile time. An incorrect call through a dynamic value
+is reported when it runs.
 
-When a mixed collection yields an `any` value, a call resolves the method
-using the instance's actual named dictionary type. Each type can implement
-the same method names with its own behavior. A missing method or wrong
-argument raises a compile-time diagnostic for a known receiver and a runtime
-diagnostic for a dynamic receiver. Dictionary key operations such as
-`contains` inspect the stored fields. Give a receiver method a name
-distinct from the record's fields.
+Export both the type and a method if another module needs to call it.
+A dynamic call observes the same visibility. Dictionary operations such
+as `contains` still look at stored fields, so name the method separately
+from the fields. A `using` declaration includes fields from another type.
+Methods for the new type are declared separately.
 
-`using` inserts fields into the named dictionary. Declare its methods
-separately. The Beacon Crossing example in `examples/grid_entities` uses
-one registry and dispatches `unit.update(delta)` and `unit.draw()` for
-players, walkers, guards and signs.
+A receiver's `enter() -> void` and `exit() -> void` run once for the
+instance. With direct construction, `enter()` runs after the fields are
+initialized. When a factory returns a collection, Blit waits until the
+factory's assignments and defers are finished. The same rule applies to
+ordinary functions, nested factory calls and an instance owned by the
+returned collection.
 
-Zero-argument receiver methods named `enter()` and `exit()` returning `void`
-are instance lifecycle callbacks. Direct construction enters when the named
-dictionary's fields are initialized. In a function returning a collection,
-Blit waits for construction to finish, including assignments and deferred
-work before return. This covers ordinary functions, named factories, nested
-factory calls and an owned instance returned as part of a collection.
-Publishing the owning value into a longer-lived binding or collection also
-completes construction. Finish initializing an instance before publishing it.
+Handing the owning value to a longer-lived binding or collection completes
+construction too. Set everything that `enter()` depends on before handing
+the instance over. For a pickup, that might be its sprite and the location
+where the room placed it.
 
 ```blit
-food := dict { ready : bool = false }
+food := dict {
+    ready : bool = false
+}
 
 (self : food) fn enter()
     assert(self.ready)
@@ -238,29 +248,31 @@ free(collected)
 free(entities)
 ```
 
-Freeing a record calls its `exit()` before releasing the record and its owned
-resources. Freeing or clearing an owning collection runs cleanup for its
-owned instances, including nested collections. All callbacks in that released
-tree can still access its owned resources during cleanup. Removing or moving
-an owned instance preserves its lifecycle. Borrows never acquire a lifecycle
-of their own. A copied named dictionary has a new lifecycle, while a shallow
-copy's borrowed children keep their existing lifetimes.
+When the final owner frees an entered instance, Blit calls `exit()` while
+its fields and owned resources are still available. An actor can use
+`exit()` to disconnect a signal listener before Blit frees the actor's
+inventory and other owned data. The same sequence runs when freeing or
+clearing a collection that owns several actors. All the callbacks in the
+released tree can still use its owned resources while cleanup runs.
 
-Callbacks run synchronously. A lifecycle callback cannot await, launch a
-suspending function, recursively destroy its own instance or reenter its
-lifecycle. It may disconnect signals, clear borrowed or scalar fields on its
-own receiver and perform ordinary synchronous work. The released tree's owned
-resources remain attached throughout cleanup.
-An instance freed before construction completes has no exit callback. If
-`enter()` fails, `exit()` can undo partial work, and the original error is
-preserved. An error in cleanup still lets the runtime release the owned tree.
-Legacy explicit calls are permitted once per stage. An explicit `enter()` on
-an already entered instance or `exit()` on an already exited instance does
-nothing. Calling `enter()` after `exit()` or `exit()` before construction
-completes is an error. Automatic lifecycle handling never schedules receiver
-`update()` or `draw()`; call those methods in your game's own update and draw
-loops. A bound receiver method, such as `food_item.on_move`, can be connected
-to a signal. Disconnect it in `exit()` if the signal outlives the instance.
+Moving an owning entry to another collection leaves its current lifecycle
+in place. Borrowing it leaves responsibility with its owner. Copying a
+named dictionary creates a separate instance lifecycle. With a shallow
+copy, borrowed children still follow their original owners.
+
+Callbacks run synchronously. They can disconnect signals and clear
+borrowed or scalar fields on their own receiver. They cannot suspend,
+launch a suspending function, destroy their receiver recursively or
+reenter its lifecycle. An instance freed before construction finishes
+has no exit callback. If `enter()` fails, `exit()` can undo partial
+work and the original error is preserved. If cleanup fails, Blit still
+releases the owned tree.
+
+Code that explicitly calls a legacy lifecycle stage can do so once at
+the appropriate point. Calling an already completed stage again has no
+effect. Calling `enter()` after `exit()`, or `exit()` before construction
+completes, is an error. An ordinary receiver's `update()` and `draw()`
+are methods your game calls from its own loops.
 
 ### Strings
 
@@ -456,97 +468,98 @@ function wrapper. A named dictionary method still borrows its receiver.
 
 ### Arrays and ownership
 
+A level can use one array for item names, another for tile rows, and a packed
+byte array for pixels. The map owns the rows created inside its array literal.
+Freeing the map releases the rows. The inventory and pixel buffer have their
+own owners.
+
 ```blit
-numbers := [1, 2, 3]
-names : array[string] = []
-grid : array[array[number]] = [[1, 2], [3, 4]]
-pixels := array[byte](32)
-pixels[0] = 255
-add(names, "Blit")
-free(numbers)
-free(names)
-free(grid)
-free(pixels)
+inventory : array[string] = []
+add(inventory, "Key")
+
+tiles : array[array[number]] = [[1, 1], [1, 0]]
+tiles[1][1] = 2
+
+sprite_pixels := array[byte](32)
+sprite_pixels[3] = 255
+
+free(sprite_pixels)
+free(tiles)
+free(inventory)
 ```
 
-The first item in an array is at index 0. Use `add` to grow it and `remove`
-to take an item out.
+An array starts at index zero. The element type determines what you can
+add or assign later. If Blit can infer a type from a literal, it uses it.
+An empty literal or a mix of unrelated values usually gives
+`array[any]`. A variable, parameter or return annotation can specify a
+more precise type. For numeric data, `array[byte](length)`,
+`array[short](length)`, `array[int](length)` and `array[float](length)`
+create packed arrays filled with zeroes.
 
-Blit looks at the items in an array literal to work out the element type.
-An empty array or a mix of unrelated types gives you `array[any]`.
-If a variable, parameter or return type specifies the element type, Blit
-uses that type instead. New items and replacements must match it.
+`add(items, value, index = i)` inserts before the stated index. Using the
+length as the index appends. While a loop is running, an insertion
+before its next position is skipped. An insertion inside its unvisited
+range is visited. Appending falls outside the current iteration.
 
-For a block of numbers, `array[byte](length)`, `array[short](length)`,
-`array[int](length)` and `array[float](length)` give you packed arrays
-filled with zeroes.
+`reverse()` changes the array in place and `contains()` tests ordinary
+equality. A `slice(start, length)` has its own outer array and the same
+element type. Its managed entries are borrows. Both arguments are
+nonnegative exact integers, and the slice can end at the array's length.
+Shrinking with `resize()` releases the removed owned entries. Growing uses
+element defaults. Use `add` with explicit values for types such as named
+dictionaries and enums that need initialization here.
 
-`add(items, value, index = i)` inserts before index `i` and shifts the existing
-elements. An index equal to the length appends. During iteration, additions
-before the next position are skipped and additions inside the unvisited range
-are visited. Appending is outside the current iteration.
+`sort()` changes the order in place and preserves relative order among
+equal elements. Strings sort by Unicode code-point order. To sort other
+values, give it a synchronous comparison that returns `true` when the
+first argument strictly precedes the second. Keep the comparison
+consistent even if it reads outside data. The array and its owned
+values are protected from mutation during comparisons. If a
+comparison fails, the original order is preserved.
 
-`items.reverse()` reverses the array in place. `items.contains(value)` uses
-ordinary equality. `items.slice(start, length)` returns an owned array of the
-same type with borrowed references to any managed entries. Both arguments
-must be nonnegative exact integers. The end may reach the array length.
-`items.resize(size)` releases removed entries and grows arrays using their
-element defaults. Use `add` to supply explicit values for named dictionaries,
-enums, and other elements that require initialization.
+**Who frees the child?** When a parent array adopts an owned row, the
+parent takes responsibility for the row. Clearing or freeing the parent
+then releases its owned rows. There is only one owner of a child.
+Adding a borrow never upgrades it to an owner. When a second collection
+already owns the child or adoption would create an ownership cycle, the
+new entry is a borrow. Use `adopt = false`, or `false` as the third
+argument to `add`, when you intend to keep the existing owner.
 
-`items.sort()` stably orders numbers or strings in place. Strings sort by
-Unicode code-point order. To sort other values, pass a synchronous comparator
-that returns `true` when its first argument strictly precedes its second.
-The comparator must define a consistent strict order. Changes to external data
-used for comparisons can affect that order. During comparison, the array and
-its owned values are protected from mutation. If comparison fails, the array
-keeps its original order.
+Reading by index gives you a borrow of a managed entry, as does copying
+a managed reference to another binding. When you remove an owned entry,
+responsibility moves to the result. You can free it or give it to a new
+owner. Removing a borrowed entry leaves its original owner responsible.
 
-When you own an array, call `free()` when you finish with it. If you add
-a newly created array to another array, the outer array normally takes
-care of it. Clearing or freeing the outer array also frees the children
-it owns.
+Think of a helper that looks through a room's inventory. Its parameter
+borrows the array. Returning that same parameter, even in a new
+dictionary, leaves the room responsible for freeing it. A helper can
+return an owner when it creates a collection or removes an owned entry.
 
-Only an owning reference can transfer ownership to a collection. A borrowed
-reference stays borrowed, even when no collection currently owns the resource.
-Only one collection can own a child. If another collection already owns it or
-taking it would create a cycle, the new entry borrows it instead.
-Use `add` with `adopt = false`, or pass `false` as the third argument,
-to borrow deliberately. Clearing the array leaves borrowed children alive.
+When you pass a fresh allocation to an ordinary borrowing parameter,
+give it a name at the call site so you can still free it after the call.
+An anonymous owning argument can leave no owner you can reach.
+`BL5002` points to the lost allocation and the borrowed argument.
+A factory that needs an owned child can create it itself, or the
+caller can attach it through the owning reference after the call.
 
-If you remove an owned child, you now need to free it or give it to
-another owner. Removing a borrowed child leaves that job with its owner.
-Reading by index, assigning an array to a second name or passing it as
-an ordinary argument also gives you a borrowed reference. A function
-can give you ownership of an array it creates or detaches.
+Reassigning an owning binding releases its previous array. Blit rejects
+a replacement that depends on an object that cleanup would free. Freeing
+a borrow or using a resource after it was released also raises an error.
+On an uncaught error, Blit cleans up abandoned local allocations. At
+shutdown, allocation warnings point to remaining top-level owners.
 
-An ordinary function parameter always borrows its argument. Returning the
-parameter directly or putting it in a returned dictionary preserves that
-borrow. Keep the owner accessible at the call site, particularly for a new
-allocation. Passing an anonymous owning allocation to a borrowed parameter
-can leave you with no owner to free; BL5002 identifies the allocation and
-the borrowed argument. Construct owned children inside a factory or attach
-them to the returned collection at the owning call site.
+Some built-ins finish reading an anonymous array before returning.
+For example, `count([1, 2, 3])` returns a number, and
+`animation.add(hero, "walk", [0, 1])` reads the frames into the clip.
+Blit releases those anonymous input arrays after use. Direct array
+`contains` and dictionary `contains` and `keys` can also release a
+temporary receiver. The library lists the supported inputs. Named
+owners and borrows keep their usual lifetimes.
 
-Reassigning a variable that owns an array frees the previous array. Blit
-rejects a replacement that depends on something it would free. You’ll
-also get an error if you free a borrowed value or use a value after
-its owner has freed it.
-
-On an uncaught error, Blit cleans up abandoned local allocations in the
-functions it leaves. At shutdown, warnings point to the source lines
-where any remaining top-level allocations were made.
-
-Some built-in functions accept temporary arrays or dictionaries, such as
-`count([1, 2, 3])` and `animation.add(hero, "walk", [0, 1])`. Blit releases
-these caller-owned temporaries after the call reads their contents. The
-library reference identifies the supported parameters. For these calls,
-a collection held by an owning binding or borrowed from another owner
-keeps its original lifetime. Array `contains` and dictionary `contains`
-and `keys` also release a temporary they are called directly on. Keep an
-owner alive when using operations that can return borrowed children,
-such as `get`, array `slice` and dictionary `values`. A loop can keep these
-owners alive for you when the lookup is part of its source expression.
+An operation that can return a borrowed child needs a live parent.
+This includes `get`, array `slice` and dictionary `values`. Keep the
+owner while reading the result. A loop can hold a temporary parent
+for you when the lookup is part of its source expression.
 
 A direct lookup can also borrow from a fresh temporary. Here the
 triangle belongs to the dictionary returned by `hitbox()`. Blit releases
@@ -562,26 +575,27 @@ end
 print(geometry.point_in_polygon(vec2(2, 2), hitbox().vertices))
 ```
 
-For supported synchronous inputs such as polygon vertices, palette
-colors and light blockers, Blit keeps the parent array or dictionary
-alive through the call. It then releases the temporary and the values it
-owns. This works with nested indices, field lookups and aliases of the
-same built-in. Named owners and borrowed inputs keep their lifetimes.
-For transfers that accept several data formats, this cleanup applies only
-to packed bytes.
+The point test can finish using the vertices before the call returns.
+For supported synchronous inputs, such as polygon vertices, palette
+colors and light blockers, Blit keeps the temporary parent alive through
+the call and then releases it with its owned contents. This also works
+with nested indices, fields and aliases of the same built-in. Named
+owners and existing borrows keep their normal lifetimes. For transfer
+functions that accept several data formats, this cleanup covers packed
+bytes.
 
-Keep a named parent when reusing a child, passing it to a function you
-write, deferring the call or using a lookup helper that may return a
-borrow. Keep that parent alive until the last use of the child and free
-the parent once. Storing an indexed child alone does not transfer ownership.
+Use a named parent when a later call needs the child again, when an
+ordinary function borrows it, or when a lookup helper can hand back a
+borrow. A deferred use also needs a live parent. A variable holding only
+the selected child is still a borrow.
 
-When a built-in returns a fresh byte array and you discard the result as
-a statement, Blit releases those bytes. This also applies through a function
-alias, `await` or `defer`. The call still runs and can fail. BL2004 warns
-about known calls whose output goes unused. Stream reads can intentionally
-skip data, so they stay silent. See [Binary primitives](library.md#binary-primitives)
-for the covered operations. Keep the normal ownership rules for results
-you use and for functions you write.
+Some built-ins also release unused results. A fresh byte array dropped
+as a statement is freed even if the call was made through an alias,
+`await` or `defer`. The call still runs and can fail. `BL2004` warns
+when the compiler can identify a discarded result. Stream reads can
+skip data deliberately and stay silent. See
+[Binary primitives](library.md#binary-primitives) for the covered
+operations. If you use the result, it follows ordinary ownership.
 
 ### Dictionaries
 
@@ -626,7 +640,11 @@ free(values)
 ```
 
 ```blit
-ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+ore_type := enum {
+    Dirt = 43
+    Copper = 2
+    Gold = - 8
+}
 ore_textures : dict[ore_type, rect] = {
     ore_type.Dirt := rect(0, 0, 12, 12)
     ore_type.Copper := rect(12, 0, 12, 12)
@@ -721,7 +739,7 @@ assert(convert(enemy_state.DEAD, "int") == 11)
 
 Declare enums at module scope. Member values start at zero and increment after each member. An explicit signed 64-bit integer sets that member’s value and restarts the sequence. Members from the same enum with the same integer value are equal. An enum value belongs to its declaring enum and requires explicit conversion for numeric arithmetic. The value is stored directly and needs no allocation or cleanup.
 
-Export a type with `export enemy_state := enum { ... }`. When it is imported, use its qualified type name in annotations and its qualified member name in expressions.
+Put `export` before the enum declaration to make its type visible to importers. Use the qualified type name in annotations and the qualified member name in expressions.
 
 When a typed binding or dictionary field omits its initializer, Blit uses
 the first member in declaration order, regardless of its numeric value.
@@ -749,7 +767,11 @@ provide the same methods.
 Each list belongs to the caller. Keep it while you need it and free it afterward.
 
 ```blit
-route := enum { Coast Hills Summit }
+route := enum {
+    Coast
+    Hills
+    Summit
+}
 labels := route.names()
 choices := route.values()
 matches := labels[1].equals
@@ -789,7 +811,12 @@ compiler can evaluate produce a compile-time error. Invalid runtime
 inputs raise a runtime error.
 
 ```blit
-ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 Stone = 0 }
+ore_type := enum {
+    Dirt = 43
+    Copper = 2
+    Gold = - 8
+    Stone = 0
+}
 by_name := convert("Copper", ore_type)
 by_value := convert(-8, ore_type)
 assert(by_name == ore_type.Copper and by_value == ore_type.Gold)
@@ -872,29 +899,30 @@ spawn(vec2(10, 20), speed = 80)
 spawn(vec2(10, 20), health = 200, speed = 80)
 ```
 
-Blit evaluates the written arguments in call order, then evaluates each
-omitted default once in parameter order before running the body. Supplying
-an argument skips its default entirely. A default can use earlier parameters
-and names from the function's declaration scope. A self-reference or a
-reference to a later parameter is an error. Defaults follow the same type
-and numeric conversion rules as supplied arguments. A missing required
-argument, an unknown argument name, a duplicate argument, or a value of
-the wrong type is an error.
+Defaults are evaluated when the call happens. Blit first evaluates the
+arguments you wrote, in the order you wrote them. It then evaluates the
+missing defaults in parameter order, once each, before entering the
+function. A supplied argument skips its default. A default can refer to
+an earlier parameter or something in the function's declaration scope.
+Its own parameter and later parameters are unavailable at that point.
 
-Source-free builds keep defaults in the compiled program. The VM evaluates
-omitted defaults before the function body runs. MIR and generated C can
-execute eligible bodies with either supplied or omitted arguments. If the
-body falls back to bytecode, the defaults are not evaluated again.
+The rule is the same for a module export, a stored function and a receiver
+method. Blit binds the receiver first, so `heal()` can set a default from
+the current health of that actor. The same type and conversion rules apply
+to defaults and explicit arguments. Missing required arguments, unknown
+names, duplicate assignments to one parameter and wrong types are errors.
 
-The same rules apply across modules, through function values, and to
-receiver methods. A receiver is bound before defaults are evaluated, so a
-default can read its fields.
+Compiled programs keep these defaults. The VM evaluates them before the
+body, even when the body can use MIR or generated C. Falling back to
+bytecode leaves those argument values in place.
 
 ```blit
-export player_data := dict { health : number }
+export player_data := dict {
+    health : number
+}
 
 export (self : player_data) fn heal(amount : number = 10,
-                                    limit : number = self.health + amount) -> void
+    limit : number = self.health + amount) -> void
     if self.health + amount <= limit then self.health += amount
     else self.health = limit end
 end
@@ -920,7 +948,7 @@ as long as the closure needs it.
 ```blit
 fn build_reader(values : array[int] = [4, 7]) -> dict
     read := fn(index : int = 0) -> int return values[index] end
-    return {values := values, read := read}
+    return { values := values, read := read }
 end
 
 reader := build_reader()
@@ -931,8 +959,8 @@ free(reader)
 ### Loops
 
 ```blit
-for i in 5 then print(i) end               // 0, 1, 2, 3, 4
-for i in 2..10 step 2 then print(i) end     // 2, 4, 6, 8
+for i in 5 then print(i) end // 0, 1, 2, 3, 4
+for i in 2 .. 10 step 2 then print(i) end // 2, 4, 6, 8
 for i in reverse 10 step 2 then print(i) end // 9, 7, 5, 3, 1
 for health > 0 then health -= 1 end
 for then break end
@@ -1094,16 +1122,31 @@ damaged.emit(10)
 damaged.disconnect(show_damage)
 ```
 
-A signal accepts typed positional or named arguments. Listeners receive arguments in the declaration’s parameter order, and managed arguments are borrowed. Connections are kept in registration order. Disconnecting a listener prevents its pending invocation in a dispatch. A listener connected during dispatch participates in a later emission.
+Imagine an enemy emits damage and two systems respond. The listeners
+receive the values in the order declared by the signal, even if the
+emitter uses named arguments. Managed values are borrowed. Listeners run
+in registration order. Disconnecting one can cancel its turn during the
+current emission. A listener connected during that emission waits for a
+later one.
 
-Connections are scoped to the host or the scene that calls `connect`. Repeating
-`connect` with the same callable in that context has no effect. Use `disconnect`
-in that same context. If a listener is bound to another scene, both scenes must
-be active for the connection to receive an emission. Removing either scene
-disconnects it. The connection keeps the callback alive.
-Captured allocations retain their original owners and are checked when used.
+A connection belongs to the host or scene that called `connect`.
+Connecting the same callable again in that context has no effect.
+Disconnect it from that same context. When a listener is bound to another
+scene, both scenes must be active for it to receive an event, and removing
+either one ends the connection. The signal keeps the callable available.
+A captured resource still depends on its own owner.
 
-`await damaged` resumes after an emission and yields no value. If an awaited signal is destroyed, the coroutine receives a runtime error. Module declarations are released at shutdown. Local signals follow explicit allocation ownership, so free a local signal or give it an owner. Declaring a signal as a named dictionary field creates an independent signal for each dictionary instance. Freeing the owner disconnects listeners and invalidates the signal. Deep copies create independent signals with the same signatures and empty listener lists.
+Use `await damaged` when a coroutine only needs to know that an event
+happened. It resumes with no result. To use the amount, handle it in a
+listener. Destroying a signal while a coroutine is waiting raises a
+runtime error in that coroutine.
+
+A module declaration lives until shutdown. Give a local signal an owner
+or free it when finished. Each named dictionary instance gets a separate
+signal for a signal field, which makes it possible for two doors to have
+different listeners. Freeing the owning instance disconnects its signal
+and invalidates it. A deep copy gets an independent signal with the
+same signature and an empty listener list.
 
 ## Imports and exports
 
@@ -1171,7 +1214,11 @@ Save the exported type in `ores.bl`. Use the module alias to refer to it
 from another file.
 
 ```blit ores.bl
-export ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+export ore_type := enum {
+    Dirt = 43
+    Copper = 2
+    Gold = - 8
+}
 ```
 
 Save `survey.bl` beside it. Use the type in annotations and

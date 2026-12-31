@@ -20,7 +20,7 @@ end
 
 Replace the first example with this one. Watch the dot move across the window. When it reaches the right edge, it jumps back to the left.
 
-Blit calls `update` before drawing. At 60 frames per second, `dt` is about 1/60 of a second. Multiplying it by 60 moves the dot about one pixel that frame. At half the frame rate it moves about two pixels per frame, so the speed stays the same.
+Blit calls `update` before drawing. At 60 frames per second, `delta` is about 1/60 of a second. Multiplying it by 60 moves the dot about one pixel that frame. At half the frame rate it moves about two pixels per frame, so the speed stays the same.
 
 ```blit
 import window
@@ -29,8 +29,8 @@ import draw
 window.create(320, 180, "Running")
 x := 0.0
 
-fn update(dt : float)
-    x += 60 * dt
+fn update(delta : number)
+    x += 60 * delta
     if x > 320 then x = 0 end
 end
 
@@ -76,7 +76,10 @@ end
 Use a typed state when a raw number would be hard to read.
 
 ```blit
-mode := enum { MENU PLAY }
+mode := enum {
+    MENU
+    PLAY
+}
 state := mode.MENU
 switch state
     case mode.MENU then print("Start")
@@ -125,8 +128,8 @@ Division keeps the fractional part. The remainder tells you how many items are l
 
 ```blit
 coins : int = 7
-print(coins / 2)  // 3.5
-print(coins % 2)  // 1
+print(coins / 2) // 3.5
+print(coins % 2) // 1
 ```
 
 ### Read a level setting
@@ -170,7 +173,7 @@ Changing a vector component on the copy leaves the spawn point intact.
 spawn := vec2(20, 12)
 player := spawn
 player.x += 4
-print(spawn.x, player.x)  // 20 and 24
+print(spawn.x, player.x) // 20 and 24
 ```
 
 ### Place a hitbox
@@ -234,8 +237,8 @@ Compare a bonus on each coin with a bonus on the whole score.
 
 ```blit
 coins := 3
-print(10 + coins * 2)    // 16
-print((10 + coins) * 2)  // 26
+print(10 + coins * 2) // 16
+print((10 + coins) * 2) // 26
 ```
 
 ### Guard a division
@@ -260,14 +263,22 @@ Bit 2 represents a collected key. Set the bit and test it independently of the o
 const key := 1 << 2
 flags := 1
 flags = flags | key
-print((flags & key) != 0)  // true
+print((flags & key) != 0) // true
 ```
 
 ## Types and numbers / Arrays and ownership
 
 ### Borrow a row
 
-The row and `board[0]` refer to the same array. Editing the row changes the board, so this prints `7`. Free the board once when you finish using both.
+Think of ownership as responsibility for releasing an allocation. The board
+owns both rows. Reading `board[0]` gives you a way to reach the first row,
+so changing it through `row` changes the board and prints `7`.
+
+That access is a *borrow*. Giving it a second variable name neither copies
+the row nor extends its lifetime. Freeing the board releases both rows
+and makes `row` stale. The same distinction applies to many library
+handles. Check a function's return contract to see whether you own the
+result or are borrowing from another object.
 
 ```blit
 board := [[0, 0], [0, 0]]
@@ -277,9 +288,37 @@ print(board[0][1])
 free(board)
 ```
 
+### Keep a copy after its source goes away
+
+A shallow copy owns a new outer collection. The two arrays in the example
+below share access to the same row. A deep copy also copies owned
+descendants, so its row can survive the original board.
+
+Deep copying takes more work and keeps borrows to objects outside the
+original ownership tree. It also requires every owned resource in the
+tree to support copying. For a room registry that borrows a shared
+sprite, keep the sprite's module alive even if you deep-copy the registry.
+
+```blit
+board := [[7, 0]]
+shallow := copy(board)
+saved := copy(board, deep = true)
+shallow[0][0] = 4
+assert(board[0][0] == 4)
+assert(saved[0][0] == 7)
+free(shallow)
+free(board)
+assert(saved[0][0] == 7)
+free(saved)
+```
+
 ### Count entries in a temporary array
 
-`count()` reads the array length and releases the temporary before returning. An array assigned to a variable keeps its owner and can be used again after `count()`.
+A built-in such as `count()` can read a temporary array and then release it.
+This works because the result is a number independent of the array.
+A call that may return a borrowed child needs a live owner. Ordinary
+function parameters borrow, so keep a named owner when passing an
+allocation to a function you write.
 
 ```blit
 print(count([4, 8, 12]))
@@ -294,7 +333,7 @@ releasing the original scores does not affect the top three.
 ```blit
 scores := [20, 50, 10, 30]
 scores.sort()
-scores.reverse()
+scores.reverse ()
 leaders := scores.slice(0, 3)
 free(scores)
 assert(leaders[0] == 50)
@@ -306,13 +345,19 @@ free(leaders)
 
 ### Keep ownership at the call site
 
-The helper borrows its argument. Freeing the wrapper leaves the original
-array live. Move the owner into a collection when that collection should
-be responsible for releasing it.
+A function can build a wrapper for an existing array without taking it
+over. The `items` parameter is a borrow, so returning a dictionary that
+contains it leaves ownership at the call site. Freeing the wrapper
+leaves the array alive.
+
+When the caller places its owning reference in `bag`, the bag takes
+responsibility for releasing the array. Removing that owned entry
+moves responsibility to `detached`. The original name can still refer
+to the array while it lives. Free the array through its current owner.
 
 ```blit
 fn inspect(items : array) -> dict
-    return {items := items}
+    return { items := items }
 end
 
 items := [1, 2, 3]
@@ -393,8 +438,12 @@ and two enum values. The enum types distinguish their keys even though both
 members have value 7.
 
 ```blit
-terrain := enum { Dirt = 7 }
-ore := enum { Copper = 7 }
+terrain := enum {
+    Dirt = 7
+}
+ore := enum {
+    Copper = 7
+}
 labels := {
     title := "Materials"
     "Iron Ore" := "Crafting"
@@ -488,7 +537,9 @@ free(textures)
 Each hero gets a separate bag. Adding a key to one bag leaves the other empty.
 
 ```blit
-hero := dict { bag : array[string] }
+hero := dict {
+    bag : array[string]
+}
 a := hero()
 b := hero()
 add(a.bag, "key")
@@ -501,11 +552,22 @@ free(b)
 
 ### Free an entity and its owned children
 
-The factory fills the fields before `enter()` runs. Freeing the collection
-calls `exit()` before releasing each entity and its owned inventory.
+A factory is useful when an instance needs work after its fields first
+exist. Blit waits until the factory finishes construction, so `enter()`
+can already see the health and inventory. Creating an instance directly
+from its type runs `enter()` when those fields have been initialized.
+
+On destruction, Blit runs `exit()` while the receiver and its owned
+inventory are still live. That is when a receiver can disconnect a
+listener from a longer-lived signal. The owning array then releases
+the instances and their inventories. Moving an instance to a new
+owner keeps the same lifecycle.
 
 ```blit
-actor := dict { health : int, inventory : array[string] }
+actor := dict {
+    health : int
+    inventory : array[string]
+}
 
 (self : actor) fn enter()
     assert(self.health == 100)
@@ -533,7 +595,10 @@ free(actors)
 A paused game skips the update. Change `PAUSED` to `PLAYING` to see the other branch.
 
 ```blit
-mode := enum { PLAYING, PAUSED }
+mode := enum {
+    PLAYING
+    PAUSED
+}
 current := mode.PAUSED
 if current == mode.PLAYING then
     print("Update")
@@ -550,7 +615,11 @@ after freeing both lists. The methods below remember the selected label
 and route.
 
 ```blit
-route := enum { Coast Hills Summit }
+route := enum {
+    Coast
+    Hills
+    Summit
+}
 labels := route.names()
 choices := route.values()
 matches := labels[1].equals
@@ -570,8 +639,13 @@ Both the variable and the dictionary field start as `ore_type.Dirt`. Dirt
 was declared first, even though Stone has the lower value.
 
 ```blit
-ore_type := enum { Dirt = 43 Stone = 0 }
-ore := dict { type : ore_type }
+ore_type := enum {
+    Dirt = 43
+    Stone = 0
+}
+ore := dict {
+    type : ore_type
+}
 default_type : ore_type
 sample : ore
 assert(default_type == ore_type.Dirt and sample.type == ore_type.Dirt)
@@ -601,7 +675,13 @@ free(bag)
 
 ### Remember a value
 
-The returned function keeps its own counter. These calls print 1 and 2.
+A closure keeps access to a binding from its enclosing function. The
+two calls to `advance` share one captured `value`, so they print 1 and 2.
+Calling `counter()` again creates a separate binding for the new closure.
+
+This keeps small pieces of callback state together. If the captured
+value is a borrow of a collection or native resource, keep its owner
+alive separately. A stored callback can outlive the resource it refers to.
 
 ```blit
 fn counter() -> fn
@@ -637,29 +717,48 @@ spawn(vec2(10, 20), speed = 80)
 
 ### Group related code
 
-Place regions around complete declarations or statements, at file level or
-inside a function or another statement block. Fold a region from its opening line
-in VS Code or VSCodium. Regions can nest, and variables still belong to the
-enclosing scope. This example prints `8`.
+In a file that holds the HUD, a region can keep its constants and drawing
+helpers together. A nested region can fold the body of a calculation.
+The compiler treats the enclosed statements as part of the surrounding
+block, so the constant and function are visible later in the file and
+the local `remaining` remains visible below the inner marker.
+
+A region can wrap complete statements in a switch case body.
+The case label, dictionary field and enum member each belong to
+a different part of the grammar. Place the markers around the enclosing
+declaration to fold those together.
 
 ```blit
-region "Player" then
-    fn move_player(steps : int) -> int
-        region "Movement" then
-            distance := steps * 2
+region "HUD" then
+    max_energy := 8
+
+    fn energy_fraction(spent : number) -> number
+        region "Charge" then
+            remaining := max_energy - spent
         endregion
-        return distance
+        return remaining / max_energy
     end
 endregion
 
-print(move_player(4))
+assert(energy_fraction(2) == 0.75)
 ```
+
+Put each marker on its own line to fold the region in VS Code or VSCodium.
+See [Editor integration](/tools/editors/) for the snippet and folding workflow.
 
 ## Errors / Deferred cleanup
 
 ### Release on an early return
 
-The deferred block prints `Leaving` before the caller prints `10`. The array is released on both return paths.
+The `return` expression reads the score first. Before the caller receives
+that number, the function leaves its block, prints `Leaving` and frees
+the array. Both branches share the same cleanup.
+
+Defers run in reverse registration order so a later step can still use
+something an earlier one owns. A deferred call saves its arguments when
+registered. A deferred block reads variables when it runs. If you
+reassign a resource while working, that difference can change which
+handle a cleanup step sees.
 
 ```blit
 fn first_score()
@@ -679,7 +778,15 @@ print(first_score())
 
 ### Wait for a result
 
-The first message appears immediately. The next line waits for `bonus` and prints `25`.
+A call that reaches `await time.wait` suspends its coroutine. The
+scheduler can keep updating frames, timers or other coroutines during
+that wait. Awaiting the call suspends the caller as well, so it can
+use the result on the next line.
+
+A call without `await` continues in the background if it suspends.
+Use that form when the caller has independent work and has no immediate
+need for the result. Give any resources the coroutine borrows an owner
+that will outlive the work, or await it before freeing them.
 
 ```blit
 import time

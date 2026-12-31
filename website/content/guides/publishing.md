@@ -18,7 +18,11 @@ free(args)
 
 ### Compare source and compiled output
 
-Run the first command from your project. If you have a trusted standalone `game.blc` built from the same script, run the second command too. Both should print `canyon`.
+Running from source checks the current compiler and runtime together.
+Running the compiled program checks what a packaged player receives.
+Use the same source, SDK and argument on both paths. The two runs should
+print `canyon`, including when you move the compiled program outside
+the source directory.
 
 ```sh
 blit main.bl -- canyon
@@ -49,7 +53,11 @@ The following are alternatives. For `windows-demo`, use the profile below and in
 
 ### Limit a demo to one level
 
-In a separate project, save this as `main.bl`. Use the manifest below as `blit.project`. Launch the demo build to see `1` and the full build to see `8`.
+A profile can select assets and set a feature flag the game can read.
+This project shares one entry script across both builds. Its demo
+profile sets `demo`, so the same level-selection code prints `1` in the
+demo and `8` in the full build. Save this as `main.bl` in a separate
+project and use the manifest below.
 
 ```blit
 import system

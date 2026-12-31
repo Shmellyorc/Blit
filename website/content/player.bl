@@ -1,4 +1,6 @@
-export actor := dict { position : vec2 }
+export actor := dict {
+    position : vec2
+}
 
 export fn actor.create(entity : dict) -> actor
     return actor(position = entity.position)

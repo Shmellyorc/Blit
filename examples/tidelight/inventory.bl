@@ -22,7 +22,7 @@ end
 
 fn within(bounds : rect, point : vec2) -> bool
     return point.x >= bounds.x and point.x < bounds.x + bounds.width and
-        point.y >= bounds.y and point.y < bounds.y + bounds.height
+    point.y >= bounds.y and point.y < bounds.y + bounds.height
 end
 
 fn depot_item(row : int) -> int

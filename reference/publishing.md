@@ -40,29 +40,31 @@ The default asset root is the directory containing the image. The player also
 accepts `--virtual-time`, `--debug-memory`, `--diagnostics=json`, and
 `--crash-report FILE`. Use `--` to pass arguments through to the Blit program.
 
-Images contain indexed bytecode and VM metadata in little-endian encoding. The
-loader checks the format version, engine tables, checksum, operand references and
-register dataflow. The player reads compatible images from versions 3 through 7.
+A compiled image has bytecode and the tables the VM needs to run it.
+The loader checks its little-endian data, format version, checksum,
+operand references and register use before executing it. The 0.4.0
+player can read compatible images from versions 3 through 7.
 
-The compiler writes version 7 for a statically identified `scene.replace` or
-`xpack.add_scene` call that supplies `data`, by name or by position. Players
-that predate this extension reject the image with `BL4002` before it runs.
-Calls that omit `data` keep their previous format. If the target is only
-known at runtime, as with a function parameter, an older player can run
-earlier code and then reject the argument. Even catching that error can
-leave a named child of an indexed temporary unusable. Recompile these
-calls and use the matching player to get the full ownership protections.
+Passing `data` to a known `scene.replace` or `xpack.add_scene` call
+requires format 7, whether you name the parameter or pass it by position.
+An older player stops with `BL4002` before it runs the image. Calls
+that omit the argument keep the previous format. Through a function
+parameter, the compiler may have to leave target resolution until
+runtime. An older player can then start the program and reject the call
+later. Catching that failure can still leave a named child of an indexed
+temporary unusable. Rebuild with the current compiler and matching
+player for the newer ownership protection.
 
-Otherwise, the compiler writes version 6 when any function declares default parameters.
-These images include the default counts and the bytecode that initializes
-omitted arguments. Without parameter defaults, programs that define named
-dictionary receiver methods use version 5. Other programs use version 4,
-which includes enum-keyed dictionary literals.
-Package with a player from the same SDK build. Updates to
-the encoded tables or the meaning of a native or bytecode operand require a
-format compatibility review and version bump when incompatible. Rebuild images
-from project source when moving to an incompatible SDK. Treat images as
-executable code and load them from trusted publishers.
+Without those version 7 requirements, functions with parameter defaults
+need version 6 so the player has the code and metadata to fill omitted
+arguments. Named dictionary receiver methods otherwise use version 5.
+Other programs use version 4, which also supports enum-keyed dictionaries.
+
+Build the image and select its player from the same SDK. If an engine
+table or operand changes in an incompatible way, an image format needs
+a new compatibility decision and version. Rebuild from source when
+moving across that boundary. A compiled image runs code, so treat it
+like a program you would only get from a trusted publisher.
 
 Diagnostics keep relative script names and source positions, including Unicode
 and UTF-16 columns. Debug builds retain additional local-variable metadata.
@@ -321,51 +323,53 @@ heap sizes representable. Browser and device limits can still prevent
 startup or growth. Blit reports a missing or mismatched runtime when
 publishing.
 
-The command prints the path to `index.html`. Serve that directory over HTTPS
-or localhost with the JavaScript, CSS, `blit-player.wasm`, `blit-unicode.dat.gz`,
-`game.json`, `game.blpk`, and `LICENSES.txt` together. Serve the WebAssembly module
-as `application/wasm`. The compressed Unicode data supplies localization and
-text boundaries. Blit tries WebGPU first and uses WebGL 2 automatically when
-the browser cannot supply a WebGPU device. Players need a browser and graphics
-driver that can initialize one of these APIs. The browser package uses the
-VM and a separate, unencrypted archive.
+The build prints the path to the browser launcher. Serve the whole
+directory over HTTPS or localhost. Keep the JavaScript, CSS, player,
+`blit-unicode.dat.gz`, `game.json`, `game.blpk` and `LICENSES.txt`
+with it. Serve `blit-player.wasm` as `application/wasm`. The Unicode
+data supplies language and text boundaries, and the separate,
+unencrypted package supplies the game and its assets.
 
-When the WebGPU queue fills, the player yields to the browser until a
-display texture is available. On a slower GPU the frame rate can drop while
-the browser continues to process input. Use the elapsed time passed to
-`update` for movement instead of assuming a fixed number of frames per second.
+The browser player uses the VM. It tries WebGPU first and falls back
+to WebGL 2 if the browser cannot provide a WebGPU device. When the GPU
+queue fills, the game can wait for a display texture while the browser
+continues to handle input. Movement based on the `update` delta keeps
+its speed even when display frames take longer.
 
-For local preview, serve the output directory with
-`python3 -m http.server --bind 127.0.0.1` and open
-`http://127.0.0.1:8000/`. Use **Play** to start the game and grant the
-browser a user gesture for audio. The startup controls disappear, and the
-canvas follows the browser content size. The game's viewport scale and filter
-control how its logical surface fits the canvas. Games can request fullscreen
-with `window.set_fullscreen(true)` after player input, subject to browser
-and embedding permissions. Customize the included HTML and CSS to add page
-controls or decorations.
+For a loopback preview, run
+`python3 -m http.server --bind 127.0.0.1` in the build directory and
+open `http://127.0.0.1:8000/`. **Play** starts the game and gives the
+browser a user gesture for audio. The startup controls disappear, and
+the canvas follows the available browser space. The game's scale and
+filter decide how its logical surface fits there. After a user gesture
+the game can request `window.set_fullscreen(true)`, subject to browser
+and embedding permissions. The included HTML and CSS are the place
+to customize the page around the game.
 
 If startup reports an insecure page, use HTTPS or localhost. If neither
 renderer starts, the message distinguishes missing WebGPU support, a missing
 adapter, and initialization failure. Browser and driver support determine
 which graphics APIs and devices are available.
 
-The browser drives the same `enter`, `fixed_update`, `update`, `draw`
-and `exit` callbacks. The browser may pause frames in a background tab.
-Games can save during play through the virtual filesystem. Saves use IndexedDB
-when allowed by the site and browser and belong to the project ID on that
-origin. Relative saves keep their existing paths. `fs.userdata(game_id)` creates a
-separate directory for each valid, case-sensitive ID under the project's
-`.blit-userdata` directory. Reserve that directory for this purpose. A change
-of project ID, browser profile or origin (including port) selects different storage.
+The browser drives the same `enter`, `fixed_update`, `update`,
+`draw` and `exit` callbacks. A background tab can pause frames.
+Save meaningful progress during play because closing the tab can
+interrupt pending writes and can skip `exit`.
 
-A successful write or replacement updates the virtual filesystem. IndexedDB
-synchronization follows in the background. The player waits for pending writes
-on normal exit. If synchronization fails, for example because storage is full,
-the player logs the error and warns that recent changes may be lost. If opening
-storage fails or another tab holds the save lock, the player warns that saves
-are temporary. Closing the tab or browser abruptly can interrupt writes and
-skip `exit`. Save during play and reserve `exit` for cleanup.
+The game writes to a virtual filesystem. When the browser permits
+IndexedDB, the player synchronizes that data in the background. A write
+can succeed in the virtual filesystem before it reaches storage.
+Normal player exit waits for pending writes. Storage limits and other
+synchronization errors produce warnings about possible data loss. If the
+site cannot open storage, or another tab holds its save lock, the player
+warns that saves are temporary.
+
+The storage identity follows the project ID, origin and browser profile.
+Moving a localhost server to another port therefore changes which
+saves the game sees. Relative saves keep their paths. If a project
+needs separate save directories, `fs.userdata(game_id)` reserves one
+under `.blit-userdata` for each valid, case-sensitive ID. Keep that
+directory for the player to manage.
 
 The `web` feature tag is available in browser packages. Use `http` and
 `ws` for browser networking. Cross-origin HTTP requires the server to permit

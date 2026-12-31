@@ -23,7 +23,7 @@ canvas | Resize a surface | Draw a badge once | Read a pixel back | Compare logi
 camera | Center the player | Convert a click to world space | Keep the HUD still
 font | Measure a label | Check character coverage | Add color symbols to a label | Size a dialogue box to its text | Wrap a sign to a measured width | Center a button label
 animation | Slice a two-frame sheet | Step to the next frame | Pause one actor
-tween | Move halfway | Ease into a slide | Wait before moving
+tween | Move halfway | Ease into a slide | Wait before moving | Fade a panel before showing a score
 particles | Limit a burst | Expire particles manually | Draw a fountain
 patch | Draw a tiled panel
 ninepatch | Draw a tiled panel
@@ -35,7 +35,7 @@ grid | Trace a row | Include diagonals | Reuse a selection
 spatial | Find nearby items | Move an item | Remove an item
 pathfinding | Walk around a wall | Make mud expensive | Guide a group through a gate | Follow a route from an exact position | Steer a boat through an open gate
 physics | Drop a ball | Find the floor | Listen for a landing | Shorten a tether | Stop at a platform | Build a ramp from vertices
-scene | Give a scene its own file | Keep gameplay on screen while a menu takes input | Open and close the overlay | Preview a wipe
+scene | Give a scene its own file | Find and close a unique menu | Keep gameplay on screen while a menu takes input | Open and close the overlay | Preview a wipe
 locale | Choose a plural form | Insert a player name | Count crates
 text | Clean a player name | Edit a menu list
 net | Start a local host | Inspect a new connection | Send a ready message

@@ -67,6 +67,9 @@ player may reject it only when the call runs.
 
 ## Upgrading from Blit 0.2.1
 
+This section records the move from 0.2.1 to 0.3.0. If your project is
+already on 0.3.1, start with the 0.4.0 migration notes above.
+
 Keep a copy of the complete old SDK, your project and a known-good save.
 Extract the new SDK into a separate directory and select its `bin` directory
 on your PATH. Confirm the installed version in `share/blit/sdk-version.txt` and
@@ -210,7 +213,7 @@ call site or let the factory create the child itself.
 
 ```blit
 fn describe(value : array) -> dict
-    return {size := count(value), child := value}
+    return { size := count(value), child := value }
 end
 
 values := [1, 2, 3]
@@ -218,7 +221,7 @@ description := describe(values)
 free(description)
 assert(values[0] == 1)
 
-owner := {child := values}
+owner := { child := values }
 detached := remove(owner, "child")
 free(owner)
 free(detached)

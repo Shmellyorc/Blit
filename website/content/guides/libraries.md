@@ -145,9 +145,9 @@ Compare one octave with four. The additional layers sample progressively higher 
 ```blit
 import noise
 
-for n in 1..5 then
+for n in 1 .. 5 then
     print(noise.fractal(0.3, 0.7,
-        kind = noise.kind.SIMPLEX, octaves = n))
+            kind = noise.kind.SIMPLEX, octaves = n))
 end
 ```
 
@@ -170,8 +170,8 @@ mist := noise.texture(128, 64, scale = vec2(36, 9),
     low = #dcefff00, high = #dcefffee)
 drift := 0.0
 
-fn update(dt : number)
-    drift += 7 * dt
+fn update(delta : number)
+    drift += 7 * delta
     if drift >= 128 then drift -= 128 end
 end
 
