@@ -2617,6 +2617,29 @@ fn test()
         hint = client.query("textDocument/signatureHelp", request)
         assert hint["activeParameter"] == active, (line, hint)
 
+    for before, typed, after, label, overload, active in (
+        ("rect(vec2.ZERO, ", "si", ")", "size", 1, 1),
+        ("rect(position = vec2.ZERO, ", "si", ")", "size", 1, 1),
+        ("rect(", "po", ", size = vec2.ONE)", "position", 1, 0),
+        ("rect(", "si", ", position = vec2.ZERO)", "size", 1, 1),
+        ("rect(0, 0, ", "wi", ", height = 1)", "width", 0, 2),
+        ("rect(vec2.ZERO, ", "wi", ")", None, 1, 1),
+    ):
+        version += 1
+        start = prelude + "    " + before
+        current = start + typed + after + suffix
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                               "contentChanges": [{"text": current}]})
+        request = choose(uri, current, prelude.count("\n"), before + typed, True)
+        items = client.query("textDocument/completion", request)
+        labels = {entry["label"]: entry for entry in items if entry["label"].endswith(" =")}
+        if label:
+            check_edit(current, labels[label + " ="], start, after + suffix, label + " = ")
+        else:
+            assert not labels, labels
+        hint = client.query("textDocument/signatureHelp", request)
+        assert (hint["activeSignature"], hint["activeParameter"]) == (overload, active), hint
+
     version += 1
     current = prelude + "    api.score(3, bonus = 4, bo)" + suffix
     client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},

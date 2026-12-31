@@ -1621,6 +1621,37 @@ static bool other_argument(const Source *source, CallContext call, Text name)
     }
 }
 
+static bool uses_coordinate_form(const Program *program, const Source *source, CallContext call, Signature coordinate)
+{
+    NativeId id = signature_native_id(coordinate);
+    uint32_t index = native_coordinate_parameter(id);
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
+    Token name = lexer_next(&lexer);
+    if (name.kind == TOK_NAME && lexer_next(&lexer).kind == TOK_ASSIGN) {
+        Text argument = token_text(source, name);
+        if (text_equal(argument, coordinate.parameters[index].name) ||
+            (id == NATIVE_RECT && text_equal(argument, coordinate.parameters[1].name))) return true;
+    }
+    if (other_argument(source, call, coordinate.parameters[index].name) ||
+        (id == NATIVE_RECT && other_argument(source, call, coordinate.parameters[1].name))) return true;
+    size_t start = index == 0 ? call.open.span.end : call.coordinate_start;
+    if (!start) return false;
+    lexer = (Lexer){.source = source, .diag = &diag, .cursor = start};
+    name = lexer_next(&lexer);
+    if (name.kind != TOK_NAME) return false;
+    Type type = coordinate.parameters[index].type;
+    const SemanticReference *ref = symbol_at(program, source, name.span.start);
+    if (ref && ref->type == type) return true;
+    if (!equals(token_text(source, name), type_name(type))) return false;
+    Token next = lexer_next(&lexer);
+    if (next.kind == TOK_LPAREN) return true;
+    if (next.kind != TOK_DOT) return false;
+    Token member = lexer_next(&lexer);
+    ref = member.kind == TOK_NAME ? symbol_at(program, source, member.span.start) : NULL;
+    return ref && ref->type == type;
+}
+
 static void complete_named_arguments(Completion *list, const Program *program, CallContext call, Signature sig)
 {
     const Source *source = list->source;
@@ -1636,6 +1667,8 @@ static void complete_named_arguments(Completion *list, const Program *program, C
          !memchr(source->data + list->edit_end, '\n', next.span.start - list->edit_end))) return;
 
     if (other_argument(source, call, (Text){0})) return;
+    Signature coordinate = coordinate_signature(sig);
+    if (coordinate.count && uses_coordinate_form(program, source, call, coordinate)) sig = coordinate;
     for (size_t i = call.positional; i < sig.count; ++i) {
         const ParameterInfo *parameter = &sig.parameters[i];
         if (!completion_prefix(list, parameter->name) || other_argument(source, call, parameter->name)) {
@@ -1812,35 +1845,6 @@ static void write_signature(WireOutput *out, const Program *program, Text name, 
         }
     }
     wire_raw(out, "]}");
-}
-
-static bool uses_coordinate_form(const Program *program, const Source *source, CallContext call, Signature coordinate)
-{
-    NativeId id = signature_native_id(coordinate);
-    uint32_t index = native_coordinate_parameter(id);
-    Diagnostic diag = {0};
-    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
-    Token name = lexer_next(&lexer);
-    if (name.kind == TOK_NAME && lexer_next(&lexer).kind == TOK_ASSIGN) {
-        Text argument = token_text(source, name);
-        if (text_equal(argument, coordinate.parameters[index].name) ||
-            (id == NATIVE_RECT && text_equal(argument, coordinate.parameters[1].name))) return true;
-    }
-    size_t start = index == 0 ? call.open.span.end : call.coordinate_start;
-    if (!start) return false;
-    lexer = (Lexer){.source = source, .diag = &diag, .cursor = start};
-    name = lexer_next(&lexer);
-    if (name.kind != TOK_NAME) return false;
-    Type type = coordinate.parameters[index].type;
-    const SemanticReference *ref = symbol_at(program, source, name.span.start);
-    if (ref && ref->type == type) return true;
-    if (!equals(token_text(source, name), type_name(type))) return false;
-    Token next = lexer_next(&lexer);
-    if (next.kind == TOK_LPAREN) return true;
-    if (next.kind != TOK_DOT) return false;
-    Token member = lexer_next(&lexer);
-    ref = member.kind == TOK_NAME ? symbol_at(program, source, member.span.start) : NULL;
-    return ref && ref->type == type;
 }
 
 static size_t signature_parameter(const Source *source, CallContext call, Signature sig, size_t offset)
