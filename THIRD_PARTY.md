@@ -21,7 +21,7 @@ and Steven Worley's [A Cellular Texture Basis Function](https://raytracing-bg.ne
 - Blit uses stb_image and stb_image_write by Sean Barrett and contributors for PNG, JPEG and BMP. [stb license](licenses/stb.txt), [stb project](https://github.com/nothings/stb)
 - Blit uses libwebp by Google and contributors for WebP. [libwebp license](licenses/webp.txt), [patent grant](licenses/webp-patents.txt), [WebP project](https://developers.google.com/speed/webp)
 - Blit uses PlutoSVG and PlutoVG by Samuel Ugochukwu and contributors to rasterize SVG images. [PlutoSVG license](licenses/plutosvg.txt), [PlutoVG license](licenses/plutovg.txt), [FreeType rasterizer license](licenses/plutovg-freetype.txt).
-- Blit uses FreeType for glyph rasterization. [FreeType license](licenses/freetype.txt), [FreeType project](https://freetype.org/)
+- Blit uses FreeType 2.15.0 for glyph rasterization on native and browser targets. [FreeType license](licenses/freetype.txt), [FreeType project](https://freetype.org/)
 - Blit uses HarfBuzz for OpenType shaping and SheenBidi for Unicode bidirectional text. [HarfBuzz license](licenses/harfbuzz.txt), [SheenBidi license](licenses/sheenbidi.txt)
 - Blit uses ICU4C for Unicode casing and case folding. The locale library also uses ICU and its Unicode CLDR data for language identifiers, plural rules and number formatting. [ICU license and notices](licenses/icu.txt), [ICU documentation](https://unicode-org.github.io/icu/)
 - Blit uses ENet by Lee Salzman and contributors for reliable and unreliable UDP channels. [ENet MIT license](licenses/enet.txt), [ENet project](https://github.com/lsalzman/enet)

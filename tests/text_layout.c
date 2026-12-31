@@ -22,6 +22,10 @@ static bool display_layout_reuse(void)
     TextLayoutOptions options = {.size = 18};
     char label[] = "WWW";
     CHECK(!font_default(&store, &font));
+    FT_Int major, minor, patch;
+    FT_Library_Version(store.freetype, &major, &minor, &patch);
+    printf("Linked FreeType %d.%d.%d\n", major, minor, patch);
+    CHECK(major == FREETYPE_MAJOR && minor == FREETYPE_MINOR && patch == FREETYPE_PATCH);
     CHECK(!font_clone(font, &other));
     CHECK(!text_display_layout(font, text_from_cstr(label), &options, &scratch, &view));
     CHECK(view != &scratch && !scratch.glyphs && view->count == 3);

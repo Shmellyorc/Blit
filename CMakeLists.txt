@@ -295,8 +295,39 @@ add_library(blit_crypto STATIC "${blit_monocypher_SOURCE_DIR}/src/monocypher.c")
 target_include_directories(blit_crypto SYSTEM PUBLIC "${blit_monocypher_SOURCE_DIR}/src")
 set_target_properties(blit_crypto PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 
-find_package(Freetype 2.11 QUIET)
-if(TARGET Freetype::Freetype)
+# Emscripten's sysroot can contain a different FreeType port. Both browser
+# widths must compile the same pinned sources, regardless of that cache.
+set(BLIT_FREETYPE_VERSION 2.15.0)
+if(VCPKG_TOOLCHAIN AND NOT EMSCRIPTEN)
+    find_package(Freetype ${BLIT_FREETYPE_VERSION} EXACT REQUIRED)
+elseif(NOT EMSCRIPTEN)
+    find_package(Freetype ${BLIT_FREETYPE_VERSION} EXACT QUIET)
+endif()
+if(NOT EMSCRIPTEN AND TARGET Freetype::Freetype)
+    # Matching headers alone do not rule out an old library in CMake's cache.
+    if(NOT CMAKE_CROSSCOMPILING)
+        include(CMakePushCheckState)
+        include(CheckCSourceRuns)
+        cmake_push_check_state(RESET)
+        set(CMAKE_REQUIRED_LIBRARIES Freetype::Freetype)
+        unset(BLIT_FREETYPE_MATCH CACHE)
+        check_c_source_runs([=[
+            #include <ft2build.h>
+            #include FT_FREETYPE_H
+            int main(void) {
+                FT_Library lib;
+                FT_Int major, minor, patch;
+                if (FT_Init_FreeType(&lib)) return 1;
+                FT_Library_Version(lib, &major, &minor, &patch);
+                FT_Done_FreeType(lib);
+                return major != FREETYPE_MAJOR || minor != FREETYPE_MINOR || patch != FREETYPE_PATCH;
+            }
+        ]=] BLIT_FREETYPE_MATCH)
+        cmake_pop_check_state()
+        if(NOT BLIT_FREETYPE_MATCH)
+            message(FATAL_ERROR "Check the cached FreeType headers and library. Blit requires FreeType ${BLIT_FREETYPE_VERSION}.")
+        endif()
+    endif()
     set(BLIT_FREETYPE_TARGET Freetype::Freetype)
 else()
     function(blit_fetch_freetype)
@@ -305,8 +336,8 @@ else()
         set(FT_DISABLE_BZIP2 ON)
         set(FT_DISABLE_BROTLI ON)
         FetchContent_Declare(blit_freetype
-            URL https://download-mirror.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz
-            URL_HASH SHA256=36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f)
+            URL https://download-mirror.savannah.gnu.org/releases/freetype/freetype-${BLIT_FREETYPE_VERSION}.tar.xz
+            URL_HASH SHA256=93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5)
         FetchContent_MakeAvailable(blit_freetype)
     endfunction()
     blit_fetch_freetype()

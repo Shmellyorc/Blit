@@ -16,6 +16,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Disconnected builds can override the downloaded sources with a local tree.
+_Static_assert(FREETYPE_MAJOR == 2 && FREETYPE_MINOR == 15 && FREETYPE_PATCH == 0,
+               "Blit requires FreeType 2.15.0. Check cached headers and source overrides.");
+
 static void clear_cache(FontBacking *face)
 {
     for (size_t i = 0; i < face->cache_capacity; ++i) {
