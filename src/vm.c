@@ -5544,6 +5544,20 @@ static Value physics_body_value(ObjectHandle body)
     return (Value){VALUE_PHYSICS_BODY, {.object = {.handle = body}}};
 }
 
+static const ParameterInfo contact_parameters[] = {
+    {.name = {"other", 5}, .type = TYPE_PHYSICS_BODY}, {.name = {"sensor", 6}, .type = TYPE_BOOL},
+};
+static const SignalInfo contact_signals[] = {
+    {.name = {"contact_enter", 13}, .parameters = contact_parameters, .count = 2},
+    {.name = {"contact_exit", 12}, .parameters = contact_parameters, .count = 2},
+};
+
+static bool contact_body_live(Vm *vm, Value value)
+{
+    PhysicsBody *body;
+    return heap_get_physics_body(&vm->heap, value, &body) == HEAP_OK && physics_body_is_live(body);
+}
+
 static bool dispatch_physics_contacts(Vm *vm, Frame caller)
 {
     if (vm->dispatching_physics) {
@@ -5557,8 +5571,7 @@ static bool dispatch_physics_contacts(Vm *vm, Frame caller)
     for (size_t i = 0; ok && i < vm->physics.contact_count && !vm->exit_requested; ++i) {
         PhysicsContact contact = vm->physics.contacts[i];
         Value values[] = {physics_body_value(contact.other), value_bool(contact.sensor)};
-        PhysicsBody *other;
-        if (heap_get_physics_body(&vm->heap, values[0], &other) == HEAP_OK && physics_body_is_live(other)) {
+        if (contact_body_live(vm, values[0])) {
             ok = dispatch_native_signal(vm, vm->fiber, caller, contact.signal, site, values);
         }
     }
@@ -11692,13 +11705,6 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_physics_joint(vm, frame, id, args, result);
     }
     if (id == NATIVE_PHYSICS_CONTACT_ENTER || id == NATIVE_PHYSICS_CONTACT_EXIT) {
-        static const ParameterInfo parameters[] = {
-            {.name = {"other", 5}, .type = TYPE_PHYSICS_BODY}, {.name = {"sensor", 6}, .type = TYPE_BOOL},
-        };
-        static const SignalInfo contacts[] = {
-            {.name = {"contact_enter", 13}, .parameters = parameters, .count = 2},
-            {.name = {"contact_exit", 12}, .parameters = parameters, .count = 2},
-        };
         PhysicsBody *body;
         if (!check_heap(vm, frame, span, heap_get_physics_body(&vm->heap, args[0].value, &body))) {
             return false;
@@ -11708,7 +11714,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         }
         bool ending = id == NATIVE_PHYSICS_CONTACT_EXIT;
         AllocationSite site = {&frame->fn->module->source, span};
-        HeapStatus status = heap_physics_contact_signal(&vm->heap, args[0].value, ending, &contacts[ending],
+        HeapStatus status = heap_physics_contact_signal(&vm->heap, args[0].value, ending, &contact_signals[ending],
                                                         frame->id, site, result);
         return check_heap(vm, frame, span, status);
     }
@@ -12694,6 +12700,10 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
         for (size_t i = 0; ok && i < limit && (!vm->exit_requested || vm->cleanup_depth); ++i) {
             SignalState *current = heap_signal(&vm->heap, handle);
             if (!current) {
+                break;
+            }
+            // An earlier contact listener can remove the other body or destroy its world.
+            if (i && current->definition->parameters == contact_parameters && !contact_body_live(vm, values[0])) {
                 break;
             }
             SignalListener entry = current->listeners[i];

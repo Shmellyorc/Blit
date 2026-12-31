@@ -71,4 +71,39 @@ assert(not alive)
 free(sensor_pad)
 free(ball)
 free(world)
+
+// The first listener can retire the other body or the entire world.
+arena := physics.world(automatic = false)
+platform := physics.create(physics.body.STATIC, vec2(0, 45), arena)
+falling := physics.create(physics.body.DYNAMIC, vec2(0, 0), arena)
+physics.add_rect(platform, vec2(200, 10))
+retired := 0
+fn retire(other : physics_body, sensor : bool)
+    assert(other == falling and not sensor)
+    if retired == 0 then
+        free(falling)
+    else
+        free(arena)
+    end
+    retired += 1
+end
+fn observe(other : physics_body, sensor : bool)
+    assert(false)
+end
+event := physics.contact_enter(platform)
+event.connect(retire)
+event.connect(observe)
+for round_index in 2 then
+    if round_index == 1 then
+        falling = physics.create(physics.body.DYNAMIC, vec2(0, 0), arena)
+    end
+    physics.add_circle(falling, 5)
+    for tick in 60 then
+        physics.update(world = arena)
+        if retired > round_index then break end
+    end
+    assert(retired == round_index + 1)
+end
+free(platform)
+free(falling)
 print("physics contacts verified")
