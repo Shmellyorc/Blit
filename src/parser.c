@@ -644,6 +644,12 @@ static Node *call(Parser *parser, Node *callee)
                 arg->name_span = name.span;
                 named = true;
             } else if (named) {
+                // A partially typed label can still leave a usable call for editor analysis.
+                if (parser->recover_calls && token_argument_label(parser->current.kind) &&
+                    (parser->next.kind == TOK_RPAREN || parser->next.kind == TOK_COMMA || parser->next.kind == TOK_EOF)) {
+                    advance(parser);
+                    continue;
+                }
                 diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span,
                                "BL1003", "positional argument follows a named argument");
                 return NULL;

@@ -1289,6 +1289,7 @@ typedef struct {
     size_t argument_tokens;
     bool call;
     bool named;
+    bool named_before;
     bool nested;
 } CallContext;
 
@@ -1323,6 +1324,7 @@ static CallContext enclosing_call(const Source *source, size_t offset)
         } else if (token.kind == TOK_COMMA && depth) {
             CallContext *frame = stack + depth - 1;
             if (!frame->named && ++frame->positional == 1) frame->coordinate_start = token.span.end;
+            frame->named_before |= frame->named;
             frame->argument_start = token.span.end;
             frame->argument_tokens = 0;
             frame->named = false;
@@ -1834,6 +1836,30 @@ static bool uses_coordinate_form(const Program *program, const Source *source, C
     return ref && ref->type == type;
 }
 
+static size_t signature_parameter(const Source *source, CallContext call, Signature sig, size_t offset)
+{
+    size_t active = active_parameter(source, call, sig, offset);
+    if (!call.named_before || call.named || call.nested || call.argument_tokens > 1) return active;
+
+    Text prefix = {0};
+    if (call.argument_tokens) {
+        Span word = word_at(source, offset);
+        Diagnostic diag = {0};
+        Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
+        Token first = lexer_next(&lexer);
+        if (first.span.start != word.start || !token_argument_label(first.kind)) return active;
+        prefix = slice(source, word);
+    }
+    size_t available = sig.count;
+    for (size_t i = call.positional; i < sig.count; ++i) {
+        Text name = sig.parameters[i].name;
+        if (argument_already_named(source, call, name)) continue;
+        if (available == sig.count) available = i;
+        if (starts_with(name, prefix)) return i;
+    }
+    return available == sig.count ? active : available;
+}
+
 static void signature_help(const Program *program, const Source *source, size_t offset, WireOutput *out)
 {
     CallContext call = enclosing_call(source, offset);
@@ -1876,17 +1902,7 @@ static void signature_help(const Program *program, const Source *source, size_t 
     wire_int(out, alternate_active ? 1 : 0);
     if (sig.count && sig.count != NO_INDEX) {
         wire_raw(out, ",\"activeParameter\":");
-        size_t active = active_parameter(source, call, sig, offset);
-        // After the first named argument of a two-parameter call, only
-        // the other parameter can follow. Leave completion lookup alone.
-        if (sig.count == 2 && sig.parameters && !call.argument_tokens && !call.positional &&
-            call.argument_start > call.open.span.end) {
-            Diagnostic ignore = {0};
-            Lexer args = {.source = source, .cursor = call.open.span.end, .diag = &ignore};
-            Token first = lexer_next(&args);
-            if (text_equal(token_text(source, first), sig.parameters[0].name)) active = 1;
-        }
-        wire_int(out, (int64_t)active);
+        wire_int(out, (int64_t)signature_parameter(source, call, sig, offset));
     }
     wire_raw(out, "}");
 }

@@ -2500,7 +2500,7 @@ with tempfile.TemporaryDirectory(prefix="blit region completion ") as temporary,
     prelude = '''import "library" as api
 region "Gameplay" then
 Player := dict { health := 100 }
-(self : Player) fn heal(amount : int, limit : int = 100) -> int
+(self : Player) fn heal(amount : int, limit : int = 100, enabled : bool = true) -> int
     self.health += amount
     return self.health
 end
@@ -2578,6 +2578,19 @@ fn test()
         named = next(completion for completion in items if completion["label"] == "limit =")
         check_edit(current, named, prelude + suffix + before, ending,
                    "limit" if ending.startswith(" =") else "limit = ")
+
+    for ending in ("", ")", ", enabled = true)"):
+        version += 1
+        before = prelude + suffix + "player := Player()\nresult := player.heal(amount = 2, "
+        current = before + "li" + ending
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                               "contentChanges": [{"text": current}]})
+        request = choose(uri, current, before.count("\n"), ", li", True)
+        items = client.query("textDocument/completion", request)
+        named = next(completion for completion in items if completion["label"] == "limit =")
+        check_edit(current, named, before, ending, "limit = ")
+        hint = client.query("textDocument/signatureHelp", request)
+        assert hint["activeParameter"] == 1 and "limit : int = 100" in hint["signatures"][0]["label"], hint
 
     version += 1
     current = prelude + "    api.score(3)" + suffix.removesuffix("endregion\n")
