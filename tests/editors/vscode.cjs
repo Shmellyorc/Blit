@@ -195,18 +195,19 @@ async function checkLanguageTools(folder, configuration) {
     // Ctrl+. can request an empty range away from the parser diagnostic.
     const formatted = document.getText();
     const end = document.positionAt(formatted.length);
-    for (const token of ["image", "animation."]) {
-        const name = token.replace(".", "");
-        assert.ok(await editor.edit(edit => edit.insert(end, token)));
-        const cursor = document.positionAt(document.getText().length);
+    for (const token of ["image", "animation.", "math.floor()"]) {
+        const name = token.split(".")[0];
+        const body = `fn location(pos : vec2) -> vec2\n    ${token}\nend\n`;
+        assert.ok(await editor.edit(edit => edit.insert(end, body)));
+        const cursor = document.positionAt(formatted.length + body.indexOf(token) + token.length);
         const fix = await until(async () => {
             const items = await vscode.commands.executeCommand("vscode.executeCodeActionProvider",
                 document.uri, new vscode.Range(cursor, cursor), vscode.CodeActionKind.QuickFix.value);
             return items.find(item => item.title === "Import " + name);
         }, "Quick Fix for " + token);
         assert.ok(await vscode.workspace.applyEdit(fix.edit));
-        const imports = name === "image" ? "import draw\nimport image\n" : "import animation\nimport draw\n";
-        assert.equal(document.getText(), formatted.replace(/^import draw\n/, imports) + token);
+        const imports = ["draw", name].sort().map(module => `import ${module}\n`).join("");
+        assert.equal(document.getText(), formatted.replace(/^import draw\n/, imports) + body);
         const all = new vscode.Range(new vscode.Position(0, 0), document.positionAt(document.getText().length));
         assert.ok(await editor.edit(edit => edit.replace(all, formatted)));
     }

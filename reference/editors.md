@@ -78,6 +78,11 @@ on the underlined `draw` in `draw.text("Start", vec2.ZERO)`. The editor
 inserts just the import near the top of the current file. Finish the
 expression after importing. A trailing dot still needs a member name.
 
+You can also request an import while writing a call. For example, put the
+cursor inside `math.floor()` and choose **Import math**. This works while
+you are still writing the function's return value. The editor keeps the
+argument diagnostic until you supply a number, as in `math.floor(pos.x)`.
+
 BlitLS checks the name and import in memory before offering a versioned
 edit. If several calls need imports, fix the underlined names one at a
 time. Unrelated errors or conflicting names can prevent a suggestion.

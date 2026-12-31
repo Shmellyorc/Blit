@@ -133,9 +133,10 @@ suggests native libraries, quoted project paths, module exports, enum members an
 typed fields and methods. For a missing standard library import,
 `textDocument/codeAction` can return a `quickfix` with one versioned
 import insertion. Send the current Blit `BL2002` diagnostic for a call.
-For an unfinished expression such as `image` or `image.`, a cursor range
-at the name or just after the dot is enough. The server checks the
-proposed change in memory. See [Editor integration](editors.md).
+For an unfinished expression such as `image`, `image.` or `math.floor()`,
+a cursor range at the name, after the dot or inside the empty call is
+enough. The server checks the import in memory. A missing return value
+can remain after the edit. See [Editor integration](editors.md).
 `textDocument/formatting` honors the client's indent
 width from 1 to 16 and its choice of spaces or tabs.
 

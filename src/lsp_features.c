@@ -2911,23 +2911,40 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
 // there is no need to guess a call signature. Only the import edit is returned.
 static char *unfinished_import(Source *source, size_t start, size_t end, Span *receiver)
 {
+    // The cursor may be on the receiver, on its member, or in the empty
+    // parentheses inserted by the editor. Never consume supplied arguments.
     size_t at = end;
-    if (after_member_dot(source, at)) --at;
+    if (at && source->data[at - 1] == ')') --at;
+    if (at && source->data[at - 1] == '(') --at;
     while (at < source->length && identifier_byte((unsigned char)source->data[at])) ++at;
     Span name = word_at(source, at);
-    if (name.start == at || start < name.start || after_member_dot(source, name.start)) return NULL;
+    if (after_member_dot(source, name.start)) name = word_at(source, name.start - 1);
+    if (name.start == name.end || start < name.start || after_member_dot(source, name.start)) return NULL;
     const NativeLibrary *library = native_library(slice(source, name));
     if (!library) return NULL;
+    NativeLibraryFunction member = native_library_function_at(library, 0);
+    at = name.end;
     if (at < source->length && source->data[at] == '.') {
-        ++at;
+        size_t from = ++at;
+        while (at < source->length && identifier_byte((unsigned char)source->data[at])) ++at;
+        if (at > from) {
+            Text field = slice(source, (Span){from, at});
+            NativeId id = native_library_function(library, field);
+            if (id == NATIVE_COUNT) return NULL;
+            member = (NativeLibraryFunction){id, field};
+            if (at < source->length && source->data[at] == '(') {
+                ++at;
+                if (at < source->length && source->data[at] == ')') ++at;
+                else if (at < source->length && source->data[at] != '\r' && source->data[at] != '\n') return NULL;
+            } else if (end <= name.end) return NULL;
+        }
     } else {
         // Whitespace and comments are legal before a member access.
         Diagnostic diag = {0};
         Lexer lexer = {.source = source, .diag = &diag, .cursor = at};
         if (lexer_next(&lexer).kind == TOK_DOT) return NULL;
     }
-    if (at < source->length && !strchr(" \t\r\n),]}", source->data[at])) return NULL;
-    NativeLibraryFunction member = native_library_function_at(library, 0);
+    if (end > at || (at < source->length && !strchr(" \t\r\n),]}", source->data[at]))) return NULL;
     if (member.id == NATIVE_COUNT) return NULL;
 
     size_t length = sizeof("type(.)") - 1 + library->name.length + member.name.length;
@@ -2939,7 +2956,7 @@ static char *unfinished_import(Source *source, size_t start, size_t end, Span *r
              library->name.data, (int)member.name.length, member.name.data);
     memcpy(copy + name.start + length, source->data + at, source->length - at);
     source->data = copy;
-    source->length += length - (at - name.start);
+    source->length = source->length - (at - name.start) + length;
     receiver->start = name.start + sizeof("type(") - 1;
     receiver->end = receiver->start + library->name.length;
     return copy;
@@ -3019,6 +3036,31 @@ static NativeId import_candidate(const Source *source, const Module *module, Spa
     return native_library_function(library, token_text(source, member));
 }
 
+// Analysis can stop before the cursor or before recording later bindings.
+// For a partial check, require a real receiver token (not a comment or
+// string) and reject any other occurrence that could declare this name.
+static bool only_module_uses(const Source *source, Span receiver)
+{
+    Text name = slice(source, receiver);
+    bool found = false;
+    TokenKind previous = TOK_EOF;
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag};
+    for (;;) {
+        Token token = lexer_next(&lexer);
+        if (diag.code) return false;
+        if (token.kind == TOK_EOF) return found;
+        // A qualified field or a type annotation cannot introduce a binding.
+        bool qualified = previous == TOK_DOT || previous == TOK_COLON || previous == TOK_ARROW;
+        if (!qualified && token.kind == TOK_NAME && text_equal(name, token_text(source, token))) {
+            if (same_span(token.span, receiver)) found = true;
+            token = lexer_next(&lexer);
+            if (token.kind != TOK_DOT) return false;
+        }
+        previous = token.kind;
+    }
+}
+
 static void import_action(LanguageServer *server, const EditorDocument *doc, const Source *source,
                           const Program *program, Span receiver, bool unfinished, WireOutput *out)
 {
@@ -3042,6 +3084,7 @@ static void import_action(LanguageServer *server, const EditorDocument *doc, con
     size_t added = 0;
     Program check = {0};
     bool compiled = false;
+    bool partial = false;
     for (;;) {
         size_t length = sizeof("import ") - 1 + next.length + (crlf ? 2 : 1);
         if (changed.length > SIZE_MAX - length) break;
@@ -3060,15 +3103,26 @@ static void import_action(LanguageServer *server, const EditorDocument *doc, con
 
         Diagnostic diag = {0};
         compiled = lsp_compile_override(server, &changed, &check, &diag);
-        if (compiled || !diag.code || strcmp(diag.code, "BL2002") || !same_file(diag.source, &changed)) break;
+        if (compiled || !diag.code || !same_file(diag.source, &changed)) break;
         const Module *current = find_module(&check, source->path);
-        if (import_candidate(&changed, current, diag.span, false, NULL) == NATIVE_COUNT) break;
+        bool binding_error = !strcmp(diag.code, "BL2002");
+        if (!binding_error || import_candidate(&changed, current, diag.span, false, NULL) == NATIVE_COUNT) {
+            // A typed function may still need a return. An unfinished
+            // expression can also have a different type than its probe.
+            bool type_error = !strcmp(diag.code, "BL2001");
+            const Import *import = current ? module_import(current, name) : NULL;
+            partial = ((unfinished && (type_error || binding_error)) ||
+                       (type_error && diag.span.start == diag.span.end)) &&
+                      import && import->library == native_library(name) && only_module_uses(source, receiver);
+            break;
+        }
         next = slice(&changed, diag.span);
         program_destroy(&check);
     }
-    if (compiled) {
+    if (compiled || partial) {
         const SemanticReference *ref = symbol_at(&check, &changed, member);
-        bool valid = ref && ref->native && ref->kind == SEMANTIC_FUNCTION && ref->callable == id;
+        bool valid = ref ? ref->native && ref->kind == SEMANTIC_FUNCTION && ref->callable == id :
+                           partial && unfinished;
         // Imports take precedence over ordinary bindings, including parameters
         // in other functions. Never silently redirect an existing receiver.
         for (size_t i = 0; valid && i < check.references.count; ++i) {
@@ -3105,12 +3159,12 @@ void lsp_code_actions(LanguageServer *server, const EditorDocument *doc, Heap *h
         Diagnostic issue = {0};
         bool compiled = repair ? lsp_compile_override(server, &source, &current, &issue) :
                                  lsp_compile(server, doc->path, true, &current, &issue);
-        if (!compiled && issue.code && !strcmp(issue.code, "BL2002") && same_file(issue.source, &source)) {
-            // A previous missing call may be diagnosed before the cursor.
+        if (!compiled && issue.code && same_file(issue.source, &source)) {
+            // A cursor request can follow another unfinished statement.
             // Diagnostic-based fixes still require the exact current span.
-            if (same_span(issue.span, receiver) ||
-                (repair && import_candidate(&source, find_module(&current, source.path),
-                                            issue.span, false, NULL) != NATIVE_COUNT)) {
+            bool binding_error = !strcmp(issue.code, "BL2002");
+            if (repair ? binding_error || !strcmp(issue.code, "BL2001") :
+                         binding_error && same_span(issue.span, receiver)) {
                 import_action(server, doc, &source, &current, receiver, repair != NULL, out);
             }
         }

@@ -1801,6 +1801,44 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             assert change["edits"] == [{"range": {"start": start, "end": start}, "newText": f"import {name}\n"}]
             revision += 1
 
+            # An unfinished non-void function still needs a return after
+            # importing. Check every module in this context, too.
+            code = f"fn get_location(pos : vec2, sprite : image) -> vec2\n    {token}\nend"
+            assert replace(code, revision)
+            revision += 1
+            [action] = cursor_fixes(code, token, 1)
+            assert action["title"] == "Import " + name
+            fixed = f"import {name}\n{code}"
+            assert replace(fixed, revision)
+            revision += 1
+            assert not cursor_fixes(fixed, token, 2)
+
+    code = "fn get_location(pos : vec2) -> vec2\n    math.floor()\nend"
+    [issue] = replace(code, revision)
+    revision += 1
+    assert issue["code"] == "BL2002"
+    assert fixes([issue])[0]["title"] == "Import math"
+    for token in ("math", "math.", "math.floor", "math.floor(", "math.floor()"):
+        [action] = cursor_fixes(code, token, 1)
+        [edit] = action["edit"]["documentChanges"][0]["edits"]
+        assert edit["newText"] == "import math\n"
+    [issue] = replace("import math\n" + code, revision)
+    revision += 1
+    assert issue["code"] == "BL2002" and "number of arguments" in issue["message"]
+    assert issue["range"]["start"] == {"line": 2, "character": 4}
+    [issue] = replace(code.replace("floor()", "floor(pos.x)"), revision)
+    revision += 1
+    assert fixes([issue])[0]["title"] == "Import math"
+
+    for expression, token, name in (("return math.", "math.", "math"), ("math.floor(", "math.floor(", "math"),
+                                    ("math.floor", "math.floor", "math"), ("math.floor()\n    audio.", "audio.", "audio"),
+                                    ("blit.\n    paint.blit()", "blit.", "blit")):
+        body = code.replace("math.floor()", expression)
+        assert replace(body, revision)
+        revision += 1
+        [action] = cursor_fixes(body, token, body[:body.index(token)].count("\n"))
+        assert action["title"] == "Import " + name
+
     header = '// Player 🚀\r\nimport fs as files\r\n'
     code = header + 'img_pipe := image.\r\nfn exit() free(img_pipe) end\r\n'
     assert replace(code, revision)
@@ -1819,7 +1857,10 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     for marked in ("// image.|", 'print("image.| ")', "other.image.|", "imaginary.|",
                    "import image|", "import image as art\nimage.|", "import image\nimage.|",
                    'import "/lib/Rules.bl" as image\nimage.|', "fn f(image : any)\n    image.|\nend",
-                   "fn f(image : any) end\nimage.|", "print(1))\nimage.|"):
+                   "fn f(image : any) end\nimage.|", "print(1))\nimage.|",
+                   "fn f() -> int\n    math.|\nend\nfn g(math : any) end",
+                   "fn f() -> int\n    math.florr()|\nend", "import math as m\nmath.floor()|",
+                   "print(missing)\n// math.floor()|", 'print(missing)\nprint("math.| ")'):
         before, after = marked.split("|")
         replace(before + after, revision)
         revision += 1
