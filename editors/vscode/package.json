@@ -2,7 +2,7 @@
   "name": "blit",
   "displayName": "Blit",
   "description": "Language, formatting, and debugging support for Blit.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "Shmellyorc",
   "icon": "icons/blit-extension.png",
   "license": "MIT",
