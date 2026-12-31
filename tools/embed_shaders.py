@@ -46,7 +46,13 @@ def compile_shaders(dxc, tint, spirv_cross, directory):
     with tempfile.TemporaryDirectory() as temporary:
         output = Path(temporary) / "drawing.bin"
         for stage, profile in (("vertex", "vs_6_0"), ("fragment", "ps_6_0")):
-            for name, flags, width in (("spirv", ["-spirv", "-fspv-target-env=vulkan1.0"], 4), ("dxil", [], 1)):
+            formats = [("spirv", ["-spirv", "-fspv-target-env=vulkan1.0"], 4)]
+            if stage == "fragment":
+                for group in ("plain", "mapping", "filters"):
+                    formats.append((f"dxil_{group}", ["-D", f"BLIT_DXIL_{group.upper()}=1"], 1))
+            else:
+                formats.append(("dxil", [], 1))
+            for name, flags, width in formats:
                 subprocess.run(
                     [dxc, "-nologo", "-WX", "-O3", "-Qstrip_debug", "-E", f"draw_{stage}",
                      "-T", profile, *flags, "-Fo", str(output), "drawing.hlsl"],

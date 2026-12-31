@@ -119,17 +119,26 @@ float4 mapped_color(VertexOutput input)
     uint mode = (uint)effect[0].x;
     float2 dims = effect[1].xy;
     float2 uv = effect_uv(input.uv, input.bounds, mode);
+    // DXIL variants cover disjoint sets of batch modes. Keep one source
+    // for their calculations and the combined shader on other backends.
+#ifndef BLIT_DXIL_FILTERS
     if (mode == 16) {
         float4 base = sample_page(input.source, texture_coords(uv, input.bounds, dims));
         float4 light = sample_page((uint)effect[6].x, texture_coords(uv, effect[5], effect[1].zw));
         return lightmap_color(base, light, effect[2].x);
     }
+#endif
+#ifndef BLIT_DXIL_MAPPING
     if (mode == 15) {
         return transition_color(input, uv, effect[0].zw, effect[2], effect[3], effect[4]);
     }
     if (mode >= 9 && mode <= 14) {
         return filter_texture(input, mode, uv, dims, effect[2], effect[3], effect[4]);
     }
+#endif
+#ifdef BLIT_DXIL_FILTERS
+    return 0;
+#else
     if (mode == 8) {
         return gradient_color(uv, effect[2], effect[3], effect[4]);
     }
@@ -150,6 +159,7 @@ float4 mapped_color(VertexOutput input)
         return 0;
     }
     return sample_page(input.source, texture_coords(uv, input.bounds, dims));
+#endif
 }
 
 float3 blend_colors(uint mode, float3 backdrop, float3 source)
@@ -170,6 +180,10 @@ float4 draw_fragment(VertexOutput input) : SV_Target0
 {
     float2 target_uv = input.position.xy * clip_options.xy;
     float4 sample_color;
+#if defined(BLIT_DXIL_MAPPING) || defined(BLIT_DXIL_FILTERS)
+    bool lighting = false;
+    sample_color = mapped_color(input);
+#else
     bool lighting = input.source >= 4u && input.source < 16u;
     if (lighting) {
         float4 normals = float4(0, 0, 0, 0);
@@ -185,11 +199,16 @@ float4 draw_fragment(VertexOutput input) : SV_Target0
             default: sample_color = texture3.Load(texel); break;
             }
         } else {
+#ifdef BLIT_DXIL_PLAIN
+            sample_color = sample_page(input.source & 3u, clamp(input.uv, input.bounds.xy, input.bounds.zw));
+#else
             sample_color = effect[0].x > 0 ? mapped_color(input) :
                            sample_page(input.source & 3u, clamp(input.uv, input.bounds.xy, input.bounds.zw));
+#endif
         }
         if ((input.source & 16u) != 0u) sample_color = write_normal(sample_color, input.source, input.axis);
     }
+#endif
     if (!lighting && input.distance_smoothing > 0.0) {
         const float edge = 128.0 / 255.0;
         float coverage = smoothstep(edge - input.distance_smoothing, edge + input.distance_smoothing, sample_color.a);
