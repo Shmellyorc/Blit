@@ -24,5 +24,10 @@ draw_test(candidate "${root}/src/gpu_draw.c")
 if(CONTROL_HEADER)
     configure_file("${root}/src/gpu_draw.c" baseline/gpu_draw.c COPYONLY)
     configure_file("${CONTROL_HEADER}" baseline/shaders/drawing_embedded.h COPYONLY)
+    target_compile_definitions(candidate PRIVATE TEST_EFFECTS)
     draw_test(control "${CMAKE_CURRENT_BINARY_DIR}/baseline/gpu_draw.c")
+    target_compile_definitions(control PRIVATE
+        shader_fragment_dxil_plain=shader_fragment_dxil
+        shader_fragment_dxil_mapping=shader_fragment_dxil
+        shader_fragment_dxil_filters=shader_fragment_dxil)
 endif()

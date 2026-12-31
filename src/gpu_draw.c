@@ -13,8 +13,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-static SDL_GPUShader *create_shader(SDL_GPUDevice *device, bool fragment)
+typedef enum { DRAW_VERTEX, DRAW_FRAGMENT, DRAW_MAPPING, DRAW_FILTERS } DrawShader;
+
+static SDL_GPUShader *create_shader(SDL_GPUDevice *device, DrawShader stage)
 {
+    bool fragment = stage != DRAW_VERTEX;
     SDL_GPUShaderFormat flags = SDL_GetGPUShaderFormats(device);
     SDL_GPUShaderCreateInfo info = {
         .entrypoint = fragment ? "draw_fragment" : "draw_vertex",
@@ -35,8 +38,16 @@ static SDL_GPUShader *create_shader(SDL_GPUDevice *device, bool fragment)
         info.code_size = fragment ? sizeof shader_fragment_spirv : sizeof shader_vertex_spirv;
     } else if (flags & SDL_GPU_SHADERFORMAT_DXIL) {
         info.format = SDL_GPU_SHADERFORMAT_DXIL;
-        info.code = fragment ? shader_fragment_dxil : shader_vertex_dxil;
-        info.code_size = fragment ? sizeof shader_fragment_dxil : sizeof shader_vertex_dxil;
+        if (stage == DRAW_FILTERS) {
+            info.code = shader_fragment_dxil_filters;
+            info.code_size = sizeof shader_fragment_dxil_filters;
+        } else if (stage == DRAW_MAPPING) {
+            info.code = shader_fragment_dxil_mapping;
+            info.code_size = sizeof shader_fragment_dxil_mapping;
+        } else {
+            info.code = fragment ? shader_fragment_dxil_plain : shader_vertex_dxil;
+            info.code_size = fragment ? sizeof shader_fragment_dxil_plain : sizeof shader_vertex_dxil;
+        }
     } else if (flags & SDL_GPU_SHADERFORMAT_MSL) {
         info.format = SDL_GPU_SHADERFORMAT_MSL;
         info.code = shader_metal;
@@ -83,12 +94,16 @@ static bool white_texture(GpuDraw *draw)
 bool gpu_draw_init(GpuDraw *draw, SDL_GPUDevice *device)
 {
     draw->device = device;
-    draw->vertex_shader = create_shader(device, false);
+#ifdef _WIN32
+    SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(device);
+    draw->dxil = !(formats & SDL_GPU_SHADERFORMAT_SPIRV) && (formats & SDL_GPU_SHADERFORMAT_DXIL);
+#endif
+    draw->vertex_shader = create_shader(device, DRAW_VERTEX);
     if (!draw->vertex_shader) {
         return false;
     }
-    draw->fragment_shader = create_shader(device, true);
-    if (!draw->fragment_shader) {
+    draw->fragment.shader = create_shader(device, DRAW_FRAGMENT);
+    if (!draw->fragment.shader) {
         return false;
     }
     SDL_GPUSamplerCreateInfo sampler = {
@@ -107,6 +122,18 @@ bool gpu_draw_init(GpuDraw *draw, SDL_GPUDevice *device)
     return white_texture(draw);
 }
 
+static void release_program(SDL_GPUDevice *device, GpuDrawProgram *program)
+{
+    for (size_t i = 0; i < sizeof program->targets / sizeof program->targets[0]; ++i) {
+        if (program->targets[i].pipeline) {
+            SDL_ReleaseGPUGraphicsPipeline(device, program->targets[i].pipeline);
+        }
+    }
+    if (program->shader) {
+        SDL_ReleaseGPUShader(device, program->shader);
+    }
+}
+
 void gpu_draw_destroy(GpuDraw *draw)
 {
 #ifdef __EMSCRIPTEN__
@@ -119,11 +146,6 @@ void gpu_draw_destroy(GpuDraw *draw)
     SDL_GPUDevice *device = draw->device;
     if (!device) {
         return;
-    }
-    for (size_t i = 0; i < sizeof draw->targets / sizeof draw->targets[0]; ++i) {
-        if (draw->targets[i].pipeline) {
-            SDL_ReleaseGPUGraphicsPipeline(device, draw->targets[i].pipeline);
-        }
     }
     if (draw->presentation.pipeline) {
         SDL_ReleaseGPUGraphicsPipeline(device, draw->presentation.pipeline);
@@ -148,16 +170,19 @@ void gpu_draw_destroy(GpuDraw *draw)
     if (draw->white) {
         SDL_ReleaseGPUTexture(device, draw->white);
     }
-    if (draw->fragment_shader) {
-        SDL_ReleaseGPUShader(device, draw->fragment_shader);
-    }
+    release_program(device, &draw->fragment);
+#ifdef _WIN32
+    release_program(device, &draw->mapping);
+    release_program(device, &draw->filters);
+#endif
     if (draw->vertex_shader) {
         SDL_ReleaseGPUShader(device, draw->vertex_shader);
     }
     *draw = (GpuDraw){0};
 }
 
-static SDL_GPUGraphicsPipeline *create_pipeline(GpuDraw *draw, SDL_GPUTextureFormat format, unsigned blend)
+static SDL_GPUGraphicsPipeline *create_pipeline(GpuDraw *draw, SDL_GPUShader *fragment,
+                                                SDL_GPUTextureFormat format, unsigned blend)
 {
     SDL_GPUVertexBufferDescription buffer = {.pitch = sizeof(GpuVertex), .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX};
     SDL_GPUVertexAttribute attributes[] = {
@@ -191,7 +216,7 @@ static SDL_GPUGraphicsPipeline *create_pipeline(GpuDraw *draw, SDL_GPUTextureFor
         color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
     }
     SDL_GPUGraphicsPipelineCreateInfo info = {
-        .vertex_shader = draw->vertex_shader, .fragment_shader = draw->fragment_shader,
+        .vertex_shader = draw->vertex_shader, .fragment_shader = fragment,
         .vertex_input_state = {
             .vertex_buffer_descriptions = &buffer, .num_vertex_buffers = 1,
             .vertex_attributes = attributes, .num_vertex_attributes = sizeof attributes / sizeof attributes[0],
@@ -278,9 +303,23 @@ static bool draw_sdl_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, Gp
     unsigned blend = composition ? composition->blend : BLEND_ALPHA;
     unsigned pipeline_mode = blend >= BLEND_REPLACE ? BLEND_REPLACE : blend;
     if (composition && composition->coverage) pipeline_mode = composition->coverage;
-    GpuDrawPipeline *slot = presenting ? &draw->presentation : &draw->targets[pipeline_mode];
+    GpuDrawProgram *program = &draw->fragment;
+#ifdef _WIN32
+    // The combined DXIL shader faults on the ARM64 software renderer. The
+    // effect mode is uniform for a batch, so no draw or pass needs splitting.
+    if (draw->dxil && composition && composition->effect) {
+        float mode = composition->effect[0];
+        bool filter = mode >= TEXTURE_PIXELATE && mode <= TEXTURE_TRANSITION;
+        program = filter ? &draw->filters : &draw->mapping;
+        if (!program->shader) {
+            program->shader = create_shader(draw->device, filter ? DRAW_FILTERS : DRAW_MAPPING);
+            if (!program->shader) return false;
+        }
+    }
+#endif
+    GpuDrawPipeline *slot = presenting ? &draw->presentation : &program->targets[pipeline_mode];
     if (!slot->pipeline || slot->format != format) {
-        SDL_GPUGraphicsPipeline *pipeline = create_pipeline(draw, format, pipeline_mode);
+        SDL_GPUGraphicsPipeline *pipeline = create_pipeline(draw, program->shader, format, pipeline_mode);
         if (!pipeline) {
             return false;
         }

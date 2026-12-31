@@ -19,7 +19,7 @@ void image_copy_premultiplied(uint8_t *destination, size_t pitch, ImageView view
     abort();
 }
 
-static bool draw_test(GpuDraw *draw, GpuTexture *surface, SDL_GPUTextureFormat format)
+static bool draw_test(GpuDraw *draw, GpuTexture *surface, SDL_GPUTextureFormat format, TextureMode mode)
 {
     GpuTarget target = {.texture = surface, .clear = true, .width = 320, .height = 192};
     GpuVertex vertices[] = {
@@ -28,12 +28,17 @@ static bool draw_test(GpuDraw *draw, GpuTexture *surface, SDL_GPUTextureFormat f
         gpu_vertex((Vec2){0, 384}, 0, 0, 320, 192, 0xff0000ff),
     };
     GpuMesh mesh = {.vertices = vertices, .count = 3};
+    float effect[GPU_EFFECT_VECTORS][4] = {
+        {(float)mode, 0, 320, 192}, {1, 1, 1, 1}, {1, 1, 1, 1},
+    };
+    GpuComposition composition = {.width = 320, .height = 192, .effect = mode ? effect[0] : NULL};
+    printf("Batch %d\n", (int)mode);
     Uint64 start = SDL_GetTicks();
     for (int i = 0; i < 61; ++i) {
         SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(draw->device);
         if (!commands) return false;
         if (!i) puts("Record first draw");
-        if (!gpu_draw_triangles(draw, commands, target, format, NULL, 0, false, NULL, &mesh)) {
+        if (!gpu_draw_triangles(draw, commands, target, format, NULL, 0, false, &composition, &mesh)) {
             SDL_CancelGPUCommandBuffer(commands);
             return false;
         }
@@ -70,7 +75,12 @@ int main(void)
         };
         if (gpu_draw_init(&draw, device)) {
             surface = gpu_texture_create(&draw, &info);
-            ok = surface && draw_test(&draw, surface, info.format);
+            ok = surface && draw_test(&draw, surface, info.format, 0);
+#ifdef TEST_EFFECTS
+            if (ok) ok = draw_test(&draw, surface, info.format, TEXTURE_PLAIN);
+            if (ok) ok = draw_test(&draw, surface, info.format, TEXTURE_PIXELATE);
+            if (ok) ok = draw_test(&draw, surface, info.format, 0);
+#endif
         }
     }
     if (!ok) fprintf(stderr, "%s\n", SDL_GetError());

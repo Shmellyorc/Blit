@@ -68,6 +68,11 @@ typedef struct {
     SDL_GPUGraphicsPipeline *pipeline;
 } GpuDrawPipeline;
 
+typedef struct {
+    SDL_GPUShader *shader;
+    GpuDrawPipeline targets[COVERAGE_INTERSECT + 1];
+} GpuDrawProgram;
+
 typedef struct AtlasEntry AtlasEntry;
 
 typedef struct {
@@ -98,7 +103,11 @@ struct GpuDraw {
     WebGlDraw *webgl;
 #endif
     SDL_GPUShader *vertex_shader;
-    SDL_GPUShader *fragment_shader;
+    GpuDrawProgram fragment;
+#ifdef _WIN32
+    bool dxil;
+    GpuDrawProgram mapping, filters;
+#endif
     SDL_GPUTexture *white;
     SDL_GPUSampler *sampler[2];
     SDL_GPUBuffer *vertices;
@@ -108,7 +117,6 @@ struct GpuDraw {
     SDL_GPUTransferBuffer *image_upload;
     Uint32 buffer_capacity;
     Uint32 image_capacity;
-    GpuDrawPipeline targets[COVERAGE_INTERSECT + 1];
     GpuDrawPipeline presentation;
     uint64_t draw_calls;
     RenderMetrics *metrics;
