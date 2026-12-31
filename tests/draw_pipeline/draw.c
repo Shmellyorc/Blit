@@ -5,6 +5,19 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 #include <stdio.h>
+#include <stdlib.h>
+
+// A solid draw uses the internal white texture. No image decoder or upload is needed.
+void image_copy_premultiplied(uint8_t *destination, size_t pitch, ImageView view, int padding, bool rotated)
+{
+    (void)destination;
+    (void)pitch;
+    (void)view;
+    (void)padding;
+    (void)rotated;
+    fputs("Unexpected image upload\n", stderr);
+    abort();
+}
 
 static bool draw_test(GpuDraw *draw, GpuTexture *surface, SDL_GPUTextureFormat format)
 {
