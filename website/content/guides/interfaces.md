@@ -243,45 +243,30 @@ render the old and new views to separate canvases and composite them with
 
 ### Give a scene its startup data
 
-Pass `data` to `scene.add`, `scene.replace` or `xpack.add_scene` for a scene
-that declares one parameter in
-`enter`. For example, queue a transition with
-`scene.add("scenes/transition.bl", layer = 100, data = ["scenes/game.bl", "scenes/hud.bl"])`.
-The transition can declare `fn enter(items : array[string])` and keep the
-array in a scene variable for later callbacks. Assign `paths = items`
-inside `enter`. If you pass `items` to a helper, the helper borrows the
-array. Keep `paths` as the owner and call `free(paths)` in `exit`.
+A new scene often needs a level choice, an inventory or a transition
+route. Startup data gives the instance its own copy at the moment it is
+queued. The host can keep changing the selection while the pending
+scene uses the values it received. This same boundary applies to
+`scene.add`, `scene.replace` and `xpack.add_scene`.
 
-Each queued instance gets a deep copy of the collection. Nested owned values
-are copied and aliases between entries keep their relationships. A borrowed
-entry pointing outside the collection causes an error. Free the scene's copy
-when finished with it, for example in `exit`.
+Collection data is copied with its owned descendants. Aliases within
+that tree still refer to the same copied objects. A borrow to a managed
+object outside the tree is rejected, because the new scene would have
+to depend on a lifetime it does not control. See the
+[startup data reference](/docs/next/interfaces/layered-scenes/#startup-data)
+for deferred calls and temporary arguments.
 
-You can pass a named list inside an inline dictionary such as
-`data = { stock := inventory }`. The caller keeps `inventory` and any
-aliases to it. The scene can edit or free its copy independently.
-If the scene path is missing, the caller still owns the list.
+The new scene receives the copy in `enter(data)`. If later callbacks
+need it, assign it directly to an owning scene variable in `enter`.
+A helper can read it, but the helper's parameter is a borrow. The
+owning variable is the one to release in `exit`.
 
-An index can select a startup dictionary from a temporary list, as in
-`data = [{ stock := inventory }][0]`. A deferred call selects the dictionary
-immediately and copies it when the call runs. An awaited call keeps the
-list alive while later arguments finish. Keep `inventory` alive until the
-call finishes. The scene can then use its copy even after you free the
-original.
-
-Rebuild and distribute the player with the game when using this deferred
-or awaited temporary list pattern. Older players reject the newly compiled
-game with `BL4002`. Existing compiled games still load on a new player.
-Recompile them to pick up the cleanup.
-
-A stored method still acts on its original receiver. A closure also keeps its
-original captures. If a callback needs an object owned by the caller, keep
-that object alive until the last call. To change a copied dictionary, call
-its method directly in the scene. In [Host and round scores](/examples/scene-callbacks-main/),
-`options.score.award(2)` changes the round's score and the previously bound
-`options.award_host(5)` changes the host's score. Run `blit main.bl`
-in the extracted folder. The first round starts at 10. The replacement
-starts at 25 because it takes a fresh snapshot of the host's counter.
+A method value or closure inside the copied data behaves like the same
+callback elsewhere. Its original receiver or captured values still
+matter. In [Host and round scores](/examples/scene-callbacks-main/),
+`options.score.award(2)` updates the round's copied score, while
+`options.award_host(5)` uses the receiver it was originally bound to.
+The replacement scene begins with a fresh snapshot at 25 points.
 
 ### Cross between levels that preload assets
 

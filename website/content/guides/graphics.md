@@ -200,6 +200,8 @@ free(layer)
 
 ### Draw a badge once
 
+The badge needs a small pass of its own. Drawing into a canvas stores the result, so later frames can draw it as one source. The canvas is separate from the window surface, even when both use the same logical coordinates.
+
 Restore the window target before sampling the badge. A position draws it at its original size, and a destination rectangle scales it. Both draws reuse the same offscreen surface.
 
 ```blit
@@ -469,6 +471,8 @@ end
 ## Clips and masks
 
 ### Crop a health bar
+
+This bar separates artwork from the amount currently visible. A clip changes which pixels reach the destination, so the filled part always uses the same source design. The clip affects later draws until it is popped.
 
 The clip limits the long rectangle to 90 visible pixels. Pop it before drawing the border.
 
@@ -1175,6 +1179,8 @@ free(clip)
 
 ### Grade the world and keep the HUD in color
 
+A separate world surface gives the grade a specific input. It can change the map and sprites together while the HUD is drawn afterward on the main surface with its own colors.
+
 Draw the world into a canvas, switch to the window and apply the color
 adjustments in one draw. Here the world fades to gray when the player
 runs out of oxygen. Drawing the warning light last keeps it red.
@@ -1423,6 +1429,8 @@ river’s shape in your game logic for collision checks. Reading the
 glow back from the screen would include light outside the river.
 
 ### Cast a shadow from a fence
+
+A light's blockers describe geometry from the light's point of view. The light pass converts those blockers into shadowed pixels. Keep light and blocker coordinates in the same space so the shadow moves with the fence.
 
 A pair of points blocks light from either side. This fence leaves gaps
 above and below it. A small box casts a separate shadow beside the gap.

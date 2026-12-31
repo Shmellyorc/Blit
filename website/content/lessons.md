@@ -1,50 +1,50 @@
 ## Entry lifecycle
 
-When does a player get its sprite? Blit runs imported files before it calls the main file’s `enter()`. If you load a sprite sheet in `enter()`, wait until after that load to create animations that use the sheet.
+Blit starts with the files your game depends on. An imported module finishes its top-level code and optional `enter()` before the file that depends on it starts. The same dependency can serve several scenes without reloading its shared resources each time.
 
-Keep movement in `update` and drawing in `draw`. Release the resources your game owns in `exit` on a normal shutdown. Imported modules can initialize their own shared resources in `enter` and release them in `exit` when the application finishes.
+Keep shared module assets alive until shutdown. Scenes and the entry finish their cleanup before the imported modules release their resources.
 
 ## Switch statements
 
-A door might open with any of three keys. Use one `case` for all three, then handle a locked door in `else`. Blit checks the cases in order and runs the first match.
+A `switch` is a choice based on one value. A door can compare its key against several accepted values while keeping the success code in one case. Each matching body has its own scope, so its temporary variables stay local to that choice.
 
-Put the most specific match first if two cases could accept the same value.
+Blit evaluates the selector once and takes the first match. For decisions that combine unrelated conditions, an `if` chain usually expresses the rule more directly.
 
 ## Programs and bindings
 
-Start with a counter for the player’s score. The first assignment creates the variable. Each later assignment changes its value. Try printing the score before and after a pickup.
+A binding gives a value a name in the current scope. Use `:=` to declare it and `=` to update it. A type annotation also determines what can be assigned later and, for types with defaults, what the binding contains before any explicit assignment.
 
-Use `:=` to declare a variable and `=` to change it. A second declaration in the same block is an error.
+Use a named dictionary when several fields describe the same kind of object. Each instance has its own state, and factories and receiver methods give callers a consistent way to create and work with it.
 
 ## Types and numbers
 
-Use whole numbers to count coins and fractional numbers to move a sprite. A position has two coordinates, so keep them together in a `vec2`. Use an array for an ordered inventory and a dictionary to look up an item by name.
+A value such as a number, color or vector can move between bindings without sharing mutable collection storage. An array or dictionary instead has an owner. More than one expression can refer to that same allocation, and freeing its owner affects every borrow.
 
-Copying a vector gives you a separate position. Reading an array from a dictionary gives you access to that same array. Keep its owner alive while you use it.
+An array is useful when position matters. A dictionary is useful when the key matters. In either case, follow the owner of a nested allocation.
 
 ## Expressions and evaluation
 
-A health bar needs a fraction between empty and full. Group the calculation with parentheses so each part happens in the order you expect. Check the maximum health before dividing by it.
+Precedence tells Blit how to group an expression. Evaluation tells it which parts actually run. Both matter when a calculation includes a function call or when an operand is only valid after a condition succeeds.
 
-Put a safety check on the left of `and`. Blit skips the right side when the check fails.
+A short-circuit condition can protect a later operation. In `maximum > 0 and health / maximum < 0.25`, the division runs only when the maximum is positive.
 
 ## Functions and control flow
 
-Put a rule such as damage calculation in one function. Call it for each enemy and return the new health. This keeps the rule in one place even when attacks come from different sources.
+A function gives a rule a name, inputs and a result. The same damage calculation can serve enemies, traps and a unit test. Defaults describe ordinary calls, while named arguments show what a particular caller has chosen to override.
 
-Write positional arguments first. Name a later argument when you want to skip an earlier parameter with a default.
+A region folds source in the editor. The surrounding block still controls the lifetime and scope of its variables.
 
 ## Errors
 
-What should happen if a save file won’t load? Catch the error where you can offer another choice. Let it reach the caller if that caller has the information needed to recover.
+A runtime error leaves the current block and looks for a matching `catch`. Handle the error where the program can recover, such as at the menu that can offer another save slot. Defers run as the block unwinds, so temporary resources can be released before recovery begins.
 
-Use `defer` just after opening a resource when the function should release it on every way out, including an early return.
+A coroutine keeps its registered defers while it waits. They run when the coroutine returns or is canceled.
 
 ## Imports and exports
 
-Give the score its own file so the HUD and the game can share the same total. Export the operations the rest of the game needs and leave the running total private.
+A module gives related code one place to keep state. A score module can export operations for reading and adding points while keeping its counter private. A second import uses the same instance of an ordinary module for this run.
 
-Importing a file runs its top-level code and its optional zero-argument `enter`. Keep shared images owned by that module and free them in its `exit`. Other modules and instances can borrow those images across scene changes.
+Initialize shared assets in the module that owns them. Its dependents finish their cleanup first, which is why a borrowed image can survive several scene changes without having to be loaded again.
 
 ## Internal graphics shaders
 
@@ -66,9 +66,9 @@ Use `--check` in a build script. It reports differences without modifying anyone
 
 ## Language server
 
-BlitLS helps your editor suggest fields and jump to definitions. Open the project folder and try completion on a value whose type you know, such as a vector.
+BlitLS uses the same language and library information as the compiler. The editor uses that information to look up names, draft calls and show which parameter a cursor is editing. The formatter and debugger are separate SDK tools.
 
-If the editor lists different arguments from the compiler, check that both tools come from the same SDK.
+Match the editor tools to your SDK. This edition covers named argument suggestions, active parameter highlighting and Import Quick Fix in 0.4.0.
 
 ## Execution backends
 
@@ -96,21 +96,21 @@ Keep startup measurements separate from steady play. Loading textures during the
 
 ## Editor integration
 
-Open the folder that contains your game. Set up one SDK for checking, formatting and debugging. Follow a function to its definition, then run the same script from a terminal.
+The extension supplies editor commands and snippets. The SDK supplies the compiler, language server, formatter and debugger. They work together, so the version of the language server determines which syntax and library calls the editor understands.
 
-When a tool works in a terminal but the editor cannot find it, restart the editor after changing PATH or set the executable path explicitly.
+For side-by-side SDKs, set the language server and debugger paths explicitly. That lets a stable project use its own tooling while you try the 0.4.0 editor features in another workspace.
 
 ## Resource conventions
 
-When you load an image you decide when it goes away. A function that draws the image can use it without taking over cleanup. That kind of access is called a borrow.
+A resource handle identifies a live object, such as an image, file or socket. A loader often returns a new owned handle, while a query can return a borrow or a separate inspection snapshot. Look at the return contract to decide who is responsible for cleanup.
 
-Free each resource you own once, after its last use. If you only borrowed a value, leave cleanup to its owner.
+An owner can move without changing the underlying object. A borrow can still read or use that object while its owner is alive. Freeing the owner invalidates outstanding borrows, even if they are stored in variables or callbacks.
 
 ## Window and drawing surface
 
-Choose the size of the world you want the player to see. For pixel art, try drawing at 320 by 180 and opening a window twice that size. The drawing coordinates stay the same.
+The OS window, physical pixels and logical drawing surface describe different sizes. With a 320 by 180 logical surface, the game can position a sprite at the same coordinates on both a small window and a high-density display.
 
-When you define a draw callback, Blit presents the frame for you. Call `window.present()` yourself only in a manual loop.
+The viewport determines how that surface fits the window. Use the window's coordinate conversions for input and choose the sampling policy to suit the art. The automatic loop presents the completed frame after drawing.
 
 ## Monitors
 
@@ -120,99 +120,99 @@ A monitor can disappear while the settings menu is open. Refresh the list after 
 
 ## Canvases
 
-Draw the background of a menu once, then draw that canvas behind the changing labels. Repaint it only when the background changes.
+A canvas lets a draw pass produce an image for a later pass. Drawing a menu background once and compositing it under changing text saves the work of painting the whole background again.
 
-Switch back with `draw.target(nil)` before drawing to the window. Free both the canvas and any separate images you created from it.
+A pass has one current destination. Switch targets before sampling the result. Canvas size, pixel density and sampling determine how that result looks when you scale or composite it.
 
 ## Cameras
 
-Move the camera to follow the player instead of subtracting the player’s position from every sprite. Convert a mouse click to world coordinates before testing which object it hit.
+The camera defines what part of the world a view can see. Moving the camera changes where each world point appears on screen while actors keep their world positions.
 
-Call `draw.camera(nil)` before drawing the score. That keeps the HUD in the same place as the player moves.
+Picking runs the mapping backwards. Convert the pointer through the same camera and view as the world draw. Clear the camera when drawing a HUD whose position belongs to the screen.
 
 ## Fonts and text
 
-Measure the label before you center it. A longer translation may need another line, so measure with the same font, size and wrapping width you plan to draw with.
+Text layout chooses glyphs, line breaks and alignment before it draws pixels. The same sentence can need a different amount of room after translation or with a different fallback font.
 
-Free each font handle you obtain, including the one returned by `font.default()`.
+Use the same font, size, spacing and wrap width for measurement and drawing. Keep the font alive across both operations.
 
 ## Clips and masks
 
-To draw a shrinking health bar, clip a full bar to the width that remains. For a round portrait or a soft edge, use a mask that controls which pixels show through.
+A clip limits drawing to part of the target, while an image mask can give the visible area a soft edge. A health bar can draw the same full bar at every value and vary only the portion that survives clipping.
 
-Pair each pushed clip or mask with `blit.pop_clip()`. Otherwise the next sprite can be cut off too.
+The clip stack affects later draws too. Keep a clip around the pass it belongs to and pop it before drawing anything outside that pass.
 
 ## Palette operations
 
-Give two teams different uniforms from one sprite. Collect the colors you want to change, choose replacements in the same order and check the result against the original.
+A palette effect maps source colors to replacements. A shared sprite can display different team colors while keeping the same shape and frame data.
 
-Release the arrays you keep for the palette and any new image returned by a color operation.
+Check whether the operation changes drawing or returns a new image. A returned image or palette array needs its own owner if you keep it.
 
 ## Blend modes
 
-A torch can brighten a wall by adding light to pixels already on screen. Draw the wall first, select the blend mode, then draw the light.
+A blend mode describes how a source draw combines with the pixels already in the target. An additive torch needs the wall underneath it first. The same torch drawn before the wall produces a different picture.
 
-Switch back to ordinary alpha blending before drawing labels or menus.
+Keep blending decisions local to a pass. Restore ordinary alpha blending before drawing UI that should preserve its original colors.
 
 ## Texture mapping
 
-A flat image can become a tiled wall, a waving flag or a road that narrows toward the horizon. Pick the effect first, then choose the part of the screen where it should appear.
+Texture mapping decides which part of an image each destination pixel samples. Repeating those samples fills an area with a tile. Changing the mapping across rows can make a flat road appear to recede.
 
-Try the [Mode 7 road](/examples/road/). Change the camera height and leave the road texture alone to see how the projection works.
+Blit can place a source in an atlas or a separate texture. Placement, wrapping and filtering matter most near the edges of a sampled region.
 
 ## Image effects
 
-Try drawing the same sprite twice, once normally and once with a color or visibility effect. Both draws can use the same source image.
+A draw effect changes how a sprite appears in a pass. A hit flash can reuse the same image and animation as an ordinary draw. Editing image pixels suits a change you want to keep or write to a file.
 
-Use an effect for a temporary change such as a hit flash. Edit the image itself when you want the change to appear in a saved file.
+Both approaches can use a shared source. Give a separately returned image its own owner and release it when it is no longer needed.
 
 ## CPU images
 
-Use an image when you need to read pixels, change a tile or save the result. A slice gives you a rectangular part of a sheet that you can keep after freeing the sheet.
+An image can supply a texture for drawing and still expose pixels for editing or saving. Repeated loads can share cached data until a handle needs its own changes.
 
-Repeated loads can share pixel data. Editing one loaded image leaves the others alone. Free each image separately.
+A slice is a handle for a region of an image. It can outlive the source handle. Release each owned handle separately.
 
 ## Rigid-body physics
 
-Start with a world, a ball and a floor. A body tells Blit how an object moves. Its shape tells Blit where a collision can happen. Step the world and check where the ball lands.
+A body represents motion. Its shapes tell the solver where it can touch other bodies. A world advances those bodies together, which is why moving a sprite and stepping its physics body are separate operations.
 
-Use manual stepping for a repeatable test. Release joints and bodies before freeing the world.
+Use fixed steps for simulation and world queries for tests against the current shapes. Draw from the simulated state. A body found through a query can be borrowed even when the query result itself is yours to free.
 
 ## Audio playback
 
-A sound is the clip you load. A voice is one play of that clip. Load a coin sound once and play it for every pickup, even if the previous chime is still ringing.
+A sound is the material you load. Each play creates a voice with its own playback state. Two pickups can ring together because their voices share a source without sharing a cursor.
 
-Use a voice to stop or fade just one play. Freeing the sound leaves voices that are already playing alone.
+A bus adjusts a group of voices. Control an individual voice for a seek, stop or fade. A saved completion signal lets a coroutine continue after that particular play finishes.
 
 ## Input
 
-A jump should happen once per press. Walking should continue for as long as the player holds a direction. Compare the two checks in the first example.
+Input has a duration and a transition. Walking usually follows held state, while taking off starts on a press. Blit also lets one consumer claim a press for a short time, which can make a jump entered just before landing count.
 
-Use actions when players can rebind a control. The movement code can ask for the same action whether it comes from a key or a gamepad.
+Actions give game code a name for the player's intent. Bindings and contexts decide which controls feed that name. Gamepad initialization happens when an operation first needs it.
 
 ## Sprite animation
 
-Cut a sprite sheet into frames and give each sequence a name. Share that definition across characters and create a playback instance for each character that needs its own timing.
+An animation definition describes which frames go together. Instances hold progress through that definition, so two actors can use the same artwork while playing at different times.
 
-Pause one instance and check that the others keep moving. Free the instances and the animation definition when you leave the scene.
+Decide where the shared definition should live. An actor can own its playback instance while the scene or a module keeps the definition available.
 
 ## Tween timelines
 
-Use a tween to slide a menu into view over a set time. Put tracks in a sequence to play them one after another, or in parallel to change several properties together.
+A tween moves a property from one value to another over time. Sequence tracks wait for earlier tracks. Parallel tracks advance together. This is useful when a few timed changes should behave as one animation.
 
-A tween borrows the object it animates. Freeing that object cancels the tween. Free the tween handle too.
+A tween can borrow its target, so ending a scene can end its playback too. Await the run if later work depends on completion or cancellation, then release the tween handle through its owner.
 
 ## Tilemaps
 
-A tile layer tells you what to draw. An entity layer can tell you where to create the player. In LDtk or Tiled, give each layer a useful name so your code can find it even after you reorder the map.
+A map describes what a level contains. Tile layers feed drawing and collision, while entity data can guide what gameplay objects you create. Named layers give code a stable reference when an editor changes their order.
 
-Use the layer’s name for lookup and its type to decide what to read. Free a layer information dictionary after you finish inspecting it.
+Refresh generated collision or navigation if an edit changes what their copies of the map should contain.
 
 ## Pathfinding
 
-Start with a grid of walkable cells and mark the walls. Once the character can get around obstacles, give mud a higher cost and see which route it chooses.
+Navigation combines where a character can fit with the cost of getting there. A long route around mud can be cheaper than a short route through it. A character with a radius also needs clearance along the route.
 
-A route can become outdated when a door closes. Update the navigation data and request a new route before moving again.
+Use grid cells for turn-based movement and fractional waypoints for free movement. When terrain changes, update the navigation data before making the next plan.
 
 ## Particles
 
@@ -228,15 +228,15 @@ The snapshot itself is a dictionary. Free it after reading the fields you need, 
 
 ## Resource inspection
 
-Inspect an image when the wrong sprite appears, or check the state of a load before switching levels. A snapshot describes the asset at the moment you ask.
+An inspection result describes a loaded resource at the time you ask. Preloading handles a different problem by letting work begin while another scene remains interactive.
 
-Free the snapshot separately. It is safe to keep using the original asset afterward.
+A preload batch owns pending work. Taking a completed item produces an independently owned handle. This is what lets a loading scene hand its results to a scene that will outlive it.
 
 ## Layered scenes
 
-Keep gameplay in one file and a pause menu in another. Add the menu above the game, choose which layer receives input and close the menu to return to play.
+A scene instance owns its own top-level state and runs its own callbacks. Ordinary imports are shared, so a HUD and two instances of a room can still draw with an image owned by one module.
 
-Each scene instance has its own state. Save the instance you plan to close if more than one copy of the same scene can be open.
+Activity, visibility and input are independent. A pause menu can leave the world visible while stopping updates and keeping input for itself. The host applies queued lifecycle changes at a boundary where callbacks can finish safely.
 
 ## Localization
 
@@ -396,33 +396,33 @@ Start a timer before waiting for it. Keep it alive until the wait finishes, then
 
 ## Project manifests
 
-Keep the entry file, output name and asset rules in `blit.project`. Build from the project folder first. If an asset works during development but vanishes from the package, check which paths the manifest includes.
+The project manifest is the agreement between your source tree and your package. It gives the game an identity, tells the publisher which entry to compile and describes which assets and targets to include.
 
-Use the schema that matches your SDK. Settings added in a newer SDK may be absent from an older compiler.
+A file can load from the development tree and still be missing from a package. Compare the asset rules and test from a clean output directory to find that difference.
 
 ## Compiled programs
 
-Run the same script from source and as a compiled program. Give both runs the same level name and compare what they print. This separates a packaging problem from a change in game logic.
+Publishing separates game source from the player that runs the compiled program. Image format and runtime features set the compatibility boundary. A packaged game also needs the assets that its scripts resolve at runtime.
 
-Use the compiler and player from the same SDK. A newer compiled file may need a newer player.
+Use a compiler and target player from the same SDK. Replaying from a directory containing only the package helps expose accidental dependencies on source files.
 
 ## Build a game
 
-Build a standalone copy before sharing a project. Start with the default settings, then create profiles if the demo and full game need different files.
+A build takes a script, project options and selected assets and produces a runnable package. Profiles let a demo and the full game share source while choosing different entry points or files.
 
-Test from a fresh folder containing only the output. Keep the launcher and its companion files together.
+Test from a clean output folder. Dynamic asset paths that work in the source tree can fail if the package omitted their files.
 
 ## Runtime targets
 
-Select the platform your players use. Desktop builds include a player for the chosen system. The {{sdk}} also supplies browser players for WASM32 and WASM64.
+Desktop packages pair the game with a player compiled for the target operating system and architecture. Browser packages pair it with a WebAssembly player, loader and browser-specific graphics choices.
 
-The browser memory mode sets a growth limit. A game starts smaller and grows as needed. The browser still has to support the chosen target.
+Test browser startup, resizing and saves on your chosen target. The browser supplies those services.
 
 ## Build an expansion
 
-Package a bonus level separately from the main game. Set the destination game ID, build the pack and inspect it before trying to load the level.
+An XPack adds material to a game already installed. Its target game identity tells the base game which pack belongs to it, and mounting the pack makes its assets available through the virtual filesystem.
 
-Test with a clean copy of the base game. That catches resources the expansion was reading from your development folder.
+Keep the pack with a known copy of the base game for testing. Use a clean folder to catch assets that happened to resolve from your development tree.
 
 ## Optional Steamworks bridge
 
@@ -432,9 +432,9 @@ The local bridge and a running client serve different roles. Having the library 
 
 ## Migrating Blit projects
 
-Make a copy of the project before updating it. Run the compiler on the entry file, fix the first error and repeat. Then play through startup, a scene change and shutdown.
+Moving to a new SDK can change how source compiles, how a call behaves or which player a compiled program requires. The migration chapter groups those differences so you can identify which ones affect an existing project.
 
-Keep your old SDK and a known save until you have checked the new build. Use the edition selector to look up earlier behavior.
+Keep a working build and save from the older SDK. On the new build, exercise startup, one scene replacement and shutdown as well as compilation. Those paths expose changes in ownership and timing.
 
 ## Build and test
 

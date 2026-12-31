@@ -79,8 +79,9 @@ def tools():
     page("/tools/", "Development tools", "Build, inspect and publish a game with the Blit SDK.",
          banner("Tools", "Build, inspect and publish a game.")
          + f"""<article class="reading tool-intro"><h2>From source to a standalone game</h2>
-         <p>Write game logic in Blit, check it with the compiler and publish a standalone game.
-         Preview texture fonts and use the SDK tools to inspect your game.</p></article>"""
+         <p>The compiler checks your script. The debugger and profiler help when a script runs
+         but behaves differently than you expected. The publisher gathers the compiled program,
+         a player and the assets it needs into a standalone build.</p></article>"""
          + f'<div class="samples tool-cards">{cards}</div>', "/tools/", "toolbox", "tools")
 
     title, summary = TOOLS["texture-font-editor"]
@@ -103,11 +104,13 @@ def tools():
                      "blitprof --output profile.json main.bl", DOC + "tools/profiling/"),
         "formatter": ("Run the formatter on changed scripts before review. The editor can apply the same formatting to an open document.",
                       "blitfmt --check main.bl\nblitfmt --write main.bl", DOC + "tools/formatting/"),
-        "blitls": ("Follow a typed field into a built-in API or find a receiver method's declaration. "
-                   "The server reads open editor buffers as well as project files.",
+        "blitls": ("BlitLS reads open buffers and project files to understand how your code fits together. "
+                   "With matching 0.4.0 tools, try named argument completion, active parameter highlighting "
+                   "and Import Quick Fix while working on a call.",
                    "blitls --builtin vec2", DOC + "tools/language-server/"),
-        "editors": ("Open the game folder in VS Code or VSCodium with the matching Blit extension. Start the debugger, use the SDK "
-                    "formatter and get property and enum suggestions while editing blit.project.",
+        "editors": ("Open your project folder in VS Code or VSCodium and pair the extension with its SDK. "
+                    "The 0.4.0 integration includes snippets and folding for regions. "
+                    "See the guide for Vim and Neovim setup as well.",
                     "blit --check main.bl", DOC + "editors/"),
         "publishing": ("Use blit.project to select the entry script, package identity and asset rules. Build the standalone game "
                        "and replay it from the resulting directory. The publisher uses the installed targets and game resources.",

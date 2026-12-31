@@ -24,7 +24,7 @@ PROJECTS = {
         (
             "first-blit",
             "Draw an illustration",
-            "Load the supplied hilltop artwork as a WebP image and blit it at its original size. Close the window to release the image.",
+            "The script loads the hilltop illustration once and draws the same image on every frame. Its exit callback releases the image when the window closes.",
             "hilltop",
             300,
             216,
@@ -37,7 +37,7 @@ PROJECTS = {
         (
             "first-game",
             "Your first window",
-            "Clear the window each frame and draw a coral square at (64, 64).",
+            "The smallest drawing loop opens a window once, then clears and paints its logical surface in the draw callback.",
         ),
         (
             "limits",
@@ -47,7 +47,7 @@ PROJECTS = {
         (
             "window",
             "Logical pixels",
-            "Watch a circle move across the window for three seconds. The drawing surface keeps its logical size.",
+            "A circle moves for three seconds in logical coordinates. Resize the window to see how the viewport fits the same drawing surface.",
             "window",
             640,
             480,
@@ -57,7 +57,7 @@ PROJECTS = {
         (
             "ownership",
             "Move an owned array",
-            "Adopt a stack of coins, detach it, then release the parent. The stack remains available until you free it.",
+            "Follow one coin stack as responsibility for releasing it moves from a binding to a collection and back out. It stays live after the old container is freed.",
         ),
         (
             "expansion",
@@ -72,7 +72,7 @@ PROJECTS = {
         (
             "events",
             "Signals and closures",
-            "Keep a running score in a closure. A coroutine pauses between two signals. The listener prints 10 and 15.",
+            "A listener closure keeps a running score across two emissions. The coroutine waits between them, and the same listener prints 10 and 15.",
         ),
         (
             "checked_binary",
@@ -140,31 +140,31 @@ PROJECTS = {
         (
             "audio_routing",
             "Audio routing",
-            "Route a crossfade through audio buses and effects. The offline command runs the mixer without a sound device.",
+            "Crossfade between two voices on the Music bus while a separate Chimes bus plays a cue. Offline mode lets the mixer run without a sound device.",
         ),
         (
             "preloading",
             "Preload a sound",
-            "Enqueue the included FLAC clip, wait for completion and print its duration.",
+            "A preload batch prepares the included FLAC while the script waits on scheduler turns. The program takes the sound out of the batch before reading its duration.",
         ),
         (
             "watch",
             "Reload a texture",
-            "Run from source. Replace hill.webp with a different 300 × 216 WebP file while the window is open to see the new image.",
+            "A loose asset watch lets you preview artwork while the source project runs. Replace hill.webp with another 300 × 216 WebP while the window is open to see the update.",
         ),
     ],
     "Worlds and interfaces": [
         (
             "actors",
             "Load a map and create actors",
-            "Import the Arena level, register a factory for Spawn entities and count the actors created from the map.",
+            "The Arena map supplies Spawn positions and data. A registered factory turns those records into gameplay actors that have their own state.",
         ),
         (
             "grid_queries",
             "Trace a grid",
             "List the cells along a line and report where the ray hits a tile.",
         ),
-        ("spatial_queries", "Spatial queries", "Find visible enemy IDs by querying a spatial index."),
+        ("spatial_queries", "Spatial queries", "Index enemy bounds by ID and query the current view. The result narrows down which actors to check without making the index their owner."),
         (
             "physics_sandbox",
             "Physics sandbox",
@@ -386,7 +386,8 @@ def samples(browser_games=None):
             {link("/examples/#" + slug(group), group)} · {level}<h2>{title}</h2><p>{desc}</p>
             {image}{button(path, "Download source")}<h3>Run the example</h3>
             <p>{link("/docs/", "Set up Blit")}, extract the archive and open a terminal in the extracted folder.
-            Keep these files together.</p><p><code>{", ".join(pack)}</code></p>
+            Keep the relative paths in the archive so imports and asset loaders resolve from the project folder.</p>
+            <p><code>{", ".join(pack)}</code></p>
             {setup}{code(run, "Terminal", "sh")}<h3>Source</h3>"""
             )
             for file, p in pack.items():
@@ -415,7 +416,7 @@ def samples(browser_games=None):
         "See Signal Ridge, Lantern Courier, Switchback Mine and more real games and demonstrations from the Blit project.",
         coastal_hero(
             "Showcase",
-            "Explore games and demonstrations built with Blit. Play available browser games, explore their source code and see what the engine can do.",
+            "See how Blit projects put maps, rendering and gameplay together. Each project links to its source and run instructions.",
             showcase_filters(playable),
         ) + "".join(showcase),
         picture="ridge",

@@ -12,7 +12,10 @@ print(image.size(tile))
 free(tile)
 ```
 
-Repeated loads of the same image, decoded sound, or font can share their underlying data. Release each returned handle after its last use. Blit manages how long it keeps unused data, and edits to one image handle stay local to that handle.
+A handle and its backing data have different lifetimes. Two handles may
+share the same decoded pixels, but the game owns each handle
+independently. The asset cache can keep unused backing data available
+for another load after both handles have been freed.
 
 ### Load one sprite independently in two places
 
@@ -38,14 +41,12 @@ free(first)
 free(second)
 ```
 
-The same resource cache can share decoded sounds and fonts internally.
-It manages unused data itself. Keep the handles needed by your game and
-release them when the owning state is finished.
-
-A single owning image binding can also serve every actor that borrows it.
-Keep that binding in a shared module and free it in the module's `exit()`.
-Entities can store a borrowed reference, and freeing an entity leaves the
-shared image available to the others.
+With one shared handle, an edit would be visible to every actor using it.
+That arrangement is useful for a shared sprite sheet that a module owns.
+A factory parameter borrows it, so putting that parameter in an entity
+dictionary gives the actor access without making the actor responsible
+for freeing the image. The module's `exit()` can release it after the
+actors have finished.
 
 ```blit
 import image

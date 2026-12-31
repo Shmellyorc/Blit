@@ -291,7 +291,10 @@ assigned controller ID for separate hints.
 
 ### Share an action
 
-Map a key and a gamepad button to one action. Inspect the stored bindings after releasing the original list.
+The game can ask for `jump` whether the player uses a keyboard or a
+gamepad. The binding call copies the list of control names so a
+settings screen can discard the list it used to edit the mapping.
+The list returned for inspection is a separate snapshot.
 
 ```blit
 import input
@@ -306,10 +309,12 @@ free(saved)
 
 ### Buffer a jump until landing
 
-Press Space just before touching down. The landing check runs first, so an
-airborne frame leaves the press available. Land within 80 milliseconds and the character
-jumps again. Holding Space gives one jump. Press R to reset and
-discard a queued jump.
+A press can arrive between simulation steps or just before a landing.
+If the game checks only on the exact landing frame, it can miss what
+the player meant. Here the landing check runs first and only a grounded
+step can claim the press. Press Space just before touching down. Land
+within 80 milliseconds and the character jumps. Holding Space still
+gives one jump. Press R to reset and discard a queued jump.
 
 ```blit
 import draw

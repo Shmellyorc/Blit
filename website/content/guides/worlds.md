@@ -2,7 +2,14 @@
 
 ### Drop a ball
 
-Step the world manually. Positive Y points down, so the ball finishes below the origin. Release bodies before their world.
+A dynamic body reacts to gravity, and its circle defines the area that
+could collide with another body. This example advances the world by a
+fixed number of steps with automatic stepping disabled. That makes a
+repeatable test possible without opening a window.
+
+Positive Y points down in this world, so the ball finishes below the
+origin. The body belongs to the world while it simulates. Free the body
+handle before releasing the world in this example.
 
 ```blit
 import physics
@@ -48,9 +55,13 @@ free(w)
 
 ### Cast back from a wall
 
-A ball can still touch a wall at the end of a cast. On the return trip,
-skip hits at fraction zero to find the opposite wall, even when both
-walls belong to the same body.
+A cast sweeps the circle over a proposed movement. The hit fraction is
+how far along that movement the first contact occurs. Moving by that
+fraction puts the circle at the wall, so another cast can begin while
+the circle is still touching it.
+
+For the return trip, `ignore_initial` skips the starting contact and can
+find the opposite wall, even when both shapes belong to the same body.
 
 ```blit
 import physics

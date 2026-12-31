@@ -26,7 +26,7 @@ PUBLISHED_VERSION = next((row["tag_name"].removeprefix("v")
 VERSION = SDK_VERSION if SDK_VERSION in (QUALIFIED_VERSION, PUBLISHED_VERSION) else "next"
 SITE_VERSION = PUBLISHED_VERSION if VERSION == "next" else VERSION
 RELEASE_PENDING = VERSION != "next" and VERSION != PUBLISHED_VERSION
-SDK_NAME = "Development SDK" if VERSION == "next" else f"Blit {VERSION} SDK"
+SDK_NAME = f"Blit {SDK_VERSION} development SDK" if VERSION == "next" else f"Blit {VERSION} SDK"
 DOC = f"/docs/{VERSION}/"
 LIB = f"/stdlib/{VERSION}/"
 DOMAIN = "https://blit-lang.com"
