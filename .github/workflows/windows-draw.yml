@@ -1,0 +1,51 @@
+name: Windows drawing pipeline comparison
+
+on:
+  push:
+    branches: [qualification/0.4.0-windows]
+
+permissions:
+  contents: read
+
+jobs:
+  draw:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-11-arm, arch: ARM64}
+          - {runner: windows-2025, arch: x64}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Build matching pipelines with stable and candidate shaders
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          base=d7c88fa460c51e04d3b476d019de1952bb23eacd
+          git fetch --no-tags --depth=1 origin "$base"
+          git show "$base:src/shaders/drawing_embedded.h" > control.h
+          cmake -S tests/draw_pipeline -B build -A "$ARCH" "-DCONTROL_HEADER=$PWD/control.h"
+          cmake --build build --config Release --parallel 2
+      - name: Exercise D3D12
+        env:
+          SDL_GPU_DRIVER: direct3d12
+        shell: pwsh
+        run: |
+          $start = Get-Date
+          $ok = $true
+          foreach ($name in 'control', 'candidate') {
+            Write-Host $name
+            & ".\build\Release\$name.exe"
+            Write-Host "Exit $LASTEXITCODE"
+            if ($LASTEXITCODE -ne 0) { $ok = $false }
+          }
+          if (!$ok) {
+            $filter = @{LogName='Application'; Id=1000; StartTime=$start}
+            Get-WinEvent -FilterHashtable $filter -ErrorAction SilentlyContinue |
+              Where-Object { $_.Properties[0].Value -in 'control.exe','candidate.exe' } |
+              ForEach-Object { Write-Host 'Fault module' $_.Properties[3].Value $_.Properties[4].Value }
+            throw 'Drawing pipeline failed'
+          }
