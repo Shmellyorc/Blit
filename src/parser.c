@@ -1000,14 +1000,26 @@ static Node *import_statement(Parser *parser, Token start)
                            parser->lexer.diag, &result->as.import.path)) {
             return NULL;
         }
-    } else if (expect(parser, TOK_NAME)) {
+    } else if (match(parser, TOK_NAME)) {
         result->as.import.path = spelling(parser, parser->previous);
     } else {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, start.span, "BL1003",
+                       "invalid import syntax: expected a module name or a quoted path");
         return NULL;
     }
-    result->as.import.path_span = parser->previous.span;
+    if (parser->current.kind == TOK_SLASH || parser->current.kind == TOK_DOT) {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, start.span, "BL1003",
+                       "invalid import syntax: enclose file paths in double quotes");
+        return NULL;
+    }
+    Token target = parser->previous;
+    result->as.import.path_span = target.span;
     if (match(parser, TOK_AS)) {
-        if (!expect(parser, TOK_NAME)) {
+        if (!match(parser, TOK_NAME)) {
+            Text path = spelling(parser, target);
+            diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->previous.span, "BL1003",
+                           "invalid import syntax for %.*s: expected an identifier after 'as'",
+                           (int)path.length, path.data);
             return NULL;
         }
         result->as.import.alias = spelling(parser, parser->previous);

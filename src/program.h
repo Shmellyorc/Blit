@@ -156,6 +156,7 @@ typedef struct {
     Symbols globals;
     Values constants;
     Diagnostics warnings;
+    Diagnostics import_errors;
     SemanticReferences references;
     ProgramOverlay overlay;
     const char *root;
@@ -171,6 +172,7 @@ typedef struct {
     bool analyze_assets;
     bool discover_members;
     bool recover_syntax;
+    bool collect_import_errors;
     bool debug_info;
     bool from_image;
     bool extended_scene_data;

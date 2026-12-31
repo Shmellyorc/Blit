@@ -329,6 +329,32 @@ free(pack)
     _, [event] = run(entry, "--root", root, "--check")
     assert event["code"] == "BL3001" and event["help"], event
 
+    for statement, code, reason in (
+        ('import "../escape.bl"', "BL3001", "path resolves outside project root"),
+        ('import "broken/"', "BL3001", "invalid import path"),
+        ('import ./bad.bl', "BL1003", "invalid import syntax"),
+        ('import folder/file.bl', "BL1003", "double quotes"),
+        ('import "lib.bl" as', "BL1003", "identifier after 'as'"),
+    ):
+        entry = fixture(root, "imports.bl", "\n  " + statement + "\n")
+        _, [event] = run(entry, "--check")
+        assert event["code"] == code and reason in event["message"], event
+        assert event["location"]["start"]["line"] == 2, event
+        assert event["location"]["start"]["column"] == (19 if statement.endswith(" as") else 3), event
+
+    if os.name == "posix" and os.geteuid() != 0:
+        locked = fixture(root, "locked.bl", "")
+        locked.chmod(0)
+        try:
+            entry = fixture(root, "imports.bl", 'import "./locked" as first\nimport "./locked" as second\n')
+            _, events = run(entry, "--check", env=dict(os.environ, LC_ALL="C"))
+            assert len(events) == 2
+            for line, event in enumerate(events, 1):
+                assert "cannot resolve import './locked': Permission denied" in event["message"], event
+                assert event["location"]["start"]["line"] == line
+        finally:
+            locked.chmod(0o600)
+
     signature = "fn select(a : int, b : int = a + 1) -> int return b end\n"
     for statement, options, code, message, line in (
         ("fn f(a = 1, b) end", ("--check",), "BL1001", "required parameter 'b'", 1),

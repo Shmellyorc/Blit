@@ -62,6 +62,13 @@ Runtime traces are ordered from the innermost frame out. When a coroutine or
 callback runs independently of its caller, the trace labels captured origin frames.
 Recoverable native call failures include the operation name when available.
 
+For an unresolved import, the location points to the script that contains
+the import. Both `blit main.bl` and `blit --check main.bl` report independent
+import failures together. A quoted path starts beside the importing file
+unless it begins with `/`, which selects the project root. For a bare name,
+check the built-in libraries, the importing directory and the project root.
+See [Import paths and aliases](language.md#import-paths-and-aliases) for the lookup rules.
+
 Leak warnings on normal shutdown leave the program's exit status unchanged.
 `blit test` treats leaked allocations in an otherwise successful test as a
 failure. A fatal error keeps its original location and stack trace as the

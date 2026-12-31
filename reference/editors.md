@@ -33,6 +33,12 @@ With a Blit script open, **Debug current Blit script** starts the adapter. The
 debug configuration supports `program`, `cwd`, `args`, `stopOnEntry`,
 `virtualTime`, and `crashReport`.
 
+If an import prevents a launch, open **Problems** and click its error to
+jump to the import, even when it is in another file. Hover over the
+underlined statement for the reason and a path hint. The **Debug Console**
+lists failed imports with source links. The **Blit** channel in **Output**
+also records load errors when you open or save a script.
+
 While stopped, expand a scene or resource handle in **Variables** to inspect
 its properties. Imported modules appear as scopes named for their aliases.
 Scene callback frames show the instance ID in **Call Stack**.

@@ -21,7 +21,7 @@ class Client(FramedProcess):
                              "arguments": arguments or {}}, ensure_ascii=False).encode("utf-8"))
         reply = self.receive(lambda event: event.get("request_seq") == seq)
         assert reply["success"] is success, reply
-        return reply.get("body", {})
+        return reply.get("body", {}) if success else reply
 
     def event(self, name):
         return self.receive(lambda event: event.get("event") == name).get("body", {})
@@ -34,6 +34,25 @@ class Client(FramedProcess):
 
     def frames(self, thread):
         return self.request("stackTrace", {"threadId": thread})["stackFrames"]
+
+
+with tempfile.TemporaryDirectory() as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    entry = root / "main.bl"
+    library = root / "library.bl"
+    entry.write_text('import "library.bl"\nimport "typo.bl" as demo\n', encoding="utf-8")
+    library.write_text('\n\n  import "./missing.bl"\n', encoding="utf-8")
+    client.request("initialize", {"adapterID": "blit", "linesStartAt1": False, "columnsStartAt1": False})
+    reply = client.request("launch", {"program": str(entry), "cwd": str(root)}, success=False)
+    assert not reply["success"] and "library.bl:3:3: error[BL3001]" in reply["message"], reply
+    for file, line, column, path in [(library, 3, 3, "./missing.bl"), (entry, 2, 1, "typo.bl")]:
+        output = client.event("output")
+        assert output["category"] == "stderr" and Path(output["source"]["path"]) == file, output
+        assert (output["line"], output["column"]) == (line - 1, column - 1)
+        assert output["output"].endswith(
+            f"{file.name}:{line}:{column}: error[BL3001]: cannot resolve import '{path}': file not found\n")
+    client.request("disconnect")
+    assert client.proc.wait(timeout=5) == 0
 
 
 source = """import time

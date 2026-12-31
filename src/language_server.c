@@ -202,10 +202,62 @@ static bool missing_local_asset(const Program *program, const SemanticReference 
     return missing;
 }
 
-static bool publish(LanguageServer *server, EditorDocument *doc, bool clear)
+static bool already_published(const PublishedImports *imports, const char *path)
+{
+    for (size_t i = 0; i < imports->count; ++i) {
+        if (!strcmp(imports->data[i], path)) return true;
+    }
+    return false;
+}
+
+static void log_load_error(const Diagnostic *diag)
+{
+    char *message = wire_diagnostic_message(diag, source_position(diag->source, diag->span.start), false);
+    if (!message) return;
+    WireOutput out = {0};
+    wire_raw(&out, "{\"jsonrpc\":\"2.0\",\"method\":\"window/logMessage\",\"params\":{\"type\":4,\"message\":");
+    wire_cstr(&out, message);
+    wire_raw(&out, "}}");
+    wire_send(stdout, &out);
+    free(message);
+}
+
+static void begin_publish(WireOutput *out)
+{
+    wire_raw(out, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
+}
+
+// Closed dependencies have no document version. Publish one complete set per URI,
+// even when several open documents import the same file.
+static bool publish_import(LanguageServer *server, const Source *source, const Diagnostics *errors,
+                           const Diagnostic *last)
+{
+    if (find_path(server, source->path) || already_published(&server->imports, source->path)) return true;
+    char *path = path_combine(source->path, (Text){0});
+    if (!path || !VECTOR_PUSH(&server->imports, path)) {
+        free(path);
+        return false;
+    }
+    WireOutput out = {0};
+    begin_publish(&out);
+    editor_write_uri(&out, path);
+    wire_raw(&out, ",\"diagnostics\":[");
+    bool comma = false;
+    for (size_t i = 0; i <= errors->count; ++i) {
+        const Diagnostic *error = i < errors->count ? &errors->data[i] : last;
+        if (error->source != source) continue;
+        if (comma) wire_raw(&out, ",");
+        diagnostic_code(&out, error, source);
+        comma = true;
+    }
+    wire_raw(&out, "]}}");
+    return wire_send(stdout, &out);
+}
+
+static bool publish(LanguageServer *server, EditorDocument *doc, bool clear, bool log_errors)
 {
     WireOutput out = {0};
-    wire_raw(&out, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
+    begin_publish(&out);
     wire_string(&out, value_string_text(doc->uri));
     if (!clear) {
         wire_raw(&out, ",\"version\":");
@@ -213,7 +265,7 @@ static bool publish(LanguageServer *server, EditorDocument *doc, bool clear)
     }
     wire_raw(&out, ",\"diagnostics\":[");
     if (!clear) {
-        Program program = {.analyze_assets = true};
+        Program program = {.analyze_assets = true, .collect_import_errors = true};
         Diagnostic diag = {0};
         Source source = lsp_source(doc);
         bool complete = lsp_compile(server, doc->path, true, &program, &diag);
@@ -243,11 +295,20 @@ static bool publish(LanguageServer *server, EditorDocument *doc, bool clear)
                 comma = true;
             }
         }
-        if (diag.code) {
-            if (comma) {
-                wire_raw(&out, ",");
+        const Diagnostics *errors = &program.import_errors;
+        for (size_t i = 0; i <= errors->count; ++i) {
+            const Diagnostic *error = i < errors->count ? &errors->data[i] : &diag;
+            if (!error->code) continue;
+            if (!program.entry && error->source) {
+                if (log_errors) log_load_error(error);
+                if (strcmp(error->source->path, doc->path)) {
+                    if (!publish_import(server, error->source, errors, &diag)) out.failed = true;
+                    continue;
+                }
             }
-            diagnostic_code(&out, &diag, &source);
+            if (comma) wire_raw(&out, ",");
+            diagnostic_code(&out, error, &source);
+            comma = true;
         }
         for (size_t i = 0; i < outputs.count; ++i) free(outputs.data[i].path);
         free(outputs.data);
@@ -257,14 +318,36 @@ static bool publish(LanguageServer *server, EditorDocument *doc, bool clear)
     return wire_send(stdout, &out);
 }
 
-static bool publish_open_documents(LanguageServer *server)
+static bool retire_imports(LanguageServer *server, PublishedImports previous)
 {
+    bool ok = true;
+    for (size_t i = 0; i < previous.count; ++i) {
+        char *path = previous.data[i];
+        if (server && !find_path(server, path) && !already_published(&server->imports, path)) {
+            WireOutput out = {0};
+            begin_publish(&out);
+            editor_write_uri(&out, path);
+            wire_raw(&out, ",\"diagnostics\":[]}}");
+            if (!wire_send(stdout, &out)) ok = false;
+        }
+        free(path);
+    }
+    free(previous.data);
+    return ok;
+}
+
+// Keep diagnostics live while typing. Only copy load failures to Output on open and save.
+static bool publish_open_documents(LanguageServer *server, const EditorDocument *report)
+{
+    PublishedImports previous = server->imports;
+    server->imports = (PublishedImports){0};
     for (size_t i = 0; i < server->count; ++i) {
-        if (!publish(server, &server->data[i], false)) {
+        if (!publish(server, &server->data[i], false, &server->data[i] == report)) {
+            retire_imports(NULL, previous);
             return false;
         }
     }
-    return true;
+    return retire_imports(server, previous);
 }
 
 static bool doc_open(LanguageServer *server, Heap *heap, Value doc)
@@ -290,7 +373,7 @@ static bool doc_open(LanguageServer *server, Heap *heap, Value doc)
     }
     value_retain(uri);
     value_retain(text);
-    return publish_open_documents(server);
+    return publish_open_documents(server, &server->data[server->count - 1]);
 }
 
 static bool doc_change(LanguageServer *server, Heap *heap, EditorDocument *doc, Value identifier, Value params)
@@ -311,7 +394,7 @@ static bool doc_change(LanguageServer *server, Heap *heap, EditorDocument *doc, 
     value_release(doc->text);
     doc->text = text;
     doc->version = version;
-    return publish_open_documents(server);
+    return publish_open_documents(server, NULL);
 }
 
 static bool notification(LanguageServer *server, Heap *heap, Text method, Value params)
@@ -325,7 +408,7 @@ static bool notification(LanguageServer *server, Heap *heap, Text method, Value 
         return true;
     }
     if (equals(method, "workspace/didChangeWatchedFiles")) {
-        return publish_open_documents(server);
+        return publish_open_documents(server, NULL);
     }
     Value identifier = wire_get(heap, params, "textDocument");
     if (equals(method, "textDocument/didOpen")) {
@@ -337,17 +420,17 @@ static bool notification(LanguageServer *server, Heap *heap, Text method, Value 
         return true;
     }
     if (equals(method, "textDocument/didClose")) {
-        if (!publish(server, doc, true)) {
+        if (!publish(server, doc, true, false)) {
             return false;
         }
         doc_destroy(doc);
         *doc = server->data[--server->count];
-        return publish_open_documents(server);
+        return publish_open_documents(server, NULL);
     }
     if (equals(method, "textDocument/didChange")) {
         return doc_change(server, heap, doc, identifier, params);
     }
-    return !equals(method, "textDocument/didSave") || publish_open_documents(server);
+    return !equals(method, "textDocument/didSave") || publish_open_documents(server, doc);
 }
 
 static void response(WireOutput *output, Value id)
@@ -539,6 +622,7 @@ int blit_cli(int argc, char **argv)
     for (size_t i = 0; i < server.count; ++i) {
         doc_destroy(&server.data[i]);
     }
+    retire_imports(NULL, server.imports);
     free(server.data);
     free(server.root);
     value_release(server.asset_path_completion_command);

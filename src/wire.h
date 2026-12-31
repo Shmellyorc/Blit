@@ -18,6 +18,7 @@ typedef struct {
 bool wire_binary_stdio(void);
 bool wire_waiting(FILE *input);
 WireStatus wire_read(FILE *input, char **buffer, size_t *capacity, Text *message);
+char *wire_diagnostic_message(const Diagnostic *diag, SourcePosition position, bool newline);
 bool wire_send(FILE *out, WireOutput *message);
 void wire_raw(WireOutput *out, const char *text);
 void wire_append(WireOutput *out, Text text);

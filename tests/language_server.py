@@ -99,6 +99,65 @@ def choose(uri, source, line, word, after=False):
     return {"textDocument": document(uri), "position": position(source, line, word, after)}
 
 
+with tempfile.TemporaryDirectory(prefix="blit imports ") as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    entry = root / "main.bl"
+    lib = root / "entities"
+    lib.mkdir()
+    pipe = lib / "pipe.bl"
+    pipe.write_text('import math\n    import "./gone.bl" as lost\nimport absent\n', encoding="utf-8")
+    source = ('\n' * 8 + 'import "entities/pipee.bl"\n  import "entites/pipe.bl" as second\n'
+              'import "entities/pipe.bl" as valid\nimport "/missing.bl" as root_file\n')
+    entry.write_text(source, encoding="utf-8")
+    client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
+    client.send("initialized")
+    client.send("textDocument/didOpen", {"textDocument": dict(document(entry.as_uri()), version=1, text=source)})
+    direct = client.diagnostics(entry.as_uri(), 1)
+    nested = client.diagnostics(pipe.as_uri())
+    assert len(direct) == 3 and len(nested) == 2, (direct, nested)
+    result = subprocess.run([BLIT, "--check", "--diagnostics=json", entry], capture_output=True,
+                            encoding="utf-8", timeout=8)
+    assert result.returncode == 1 and not result.stdout, result
+    events = [json.loads(line) for line in result.stderr.splitlines()]
+    expected = [(entry, 9, 1, "entities/pipee.bl", "file not found"),
+                (entry, 10, 3, "entites/pipe.bl", "directory not found in relative path"),
+                (pipe, 2, 5, "./gone.bl", "file not found"),
+                (pipe, 3, 1, "absent", "module not found"),
+                (entry, 12, 1, "/missing.bl", "file not found")]
+    assert len(events) == len(expected), events
+    for event, (file, line, column, name, reason) in zip(events, expected):
+        location = event["location"]
+        assert Path(location["file"]) == file and event["code"] == "BL3001", event
+        assert (location["start"]["line"], location["start"]["column"]) == (line, column)
+        assert f"cannot resolve import '{name}': {reason}" in event["message"], event
+        issues = nested if file == pipe else direct
+        issue = issues.pop(0)
+        assert issue["severity"] == 1 and issue["code"] == "BL3001"
+        assert issue["message"].splitlines()[0] == event["message"]
+        assert issue["range"]["start"] == {"line": line - 1, "character": column - 1}
+        assert issue["range"]["end"] == {"line": line - 1, "character": len(file.read_text().splitlines()[line - 1])}
+    log = client.receive(lambda e: e.get("method") == "window/logMessage" and "pipe.bl:2:5:" in e["params"]["message"])
+    assert "cannot resolve import './gone.bl'" in log["params"]["message"]
+    # Dropping the dependency clears its unopened file. Restore a valid aliased import and check completion.
+    client.send("textDocument/didChange", {"textDocument": dict(document(entry.as_uri()), version=2),
+                                           "contentChanges": [{"text": "import math\n"}]})
+    assert client.diagnostics(entry.as_uri(), 2) == []
+    assert client.diagnostics(pipe.as_uri()) == []
+    pipe.write_text("export const amount := 42\n", encoding="utf-8")
+    fixed = 'import "entities/pipe.bl" as api\nprint(api.amount)\n'
+    entry.write_text(fixed, encoding="utf-8")
+    valid = subprocess.run([BLIT, "--check", entry], capture_output=True, timeout=8)
+    assert valid.returncode == 0 and not valid.stderr, valid
+    client.send("textDocument/didChange", {"textDocument": dict(document(entry.as_uri()), version=3),
+                                           "contentChanges": [{"text": fixed}]})
+    assert client.diagnostics(entry.as_uri(), 3) == []
+    choices = client.query("textDocument/completion", choose(entry.as_uri(), fixed, 1, "api.", True))
+    assert any(item["label"] == "amount" for item in choices), choices
+    client.query("shutdown")
+    client.send("exit")
+    assert client.proc.wait(timeout=8) == 0
+
+
 with tempfile.TemporaryDirectory(prefix="blit language server ζ ") as temporary, Client() as client:
     root = Path(temporary).resolve()
     library = root / "lib"

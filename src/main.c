@@ -113,7 +113,7 @@ int blit_cli(int argc, char **argv)
         usage(stderr);
         return 2;
     }
-    Program program = {0};
+    Program program = {.collect_import_errors = true};
     Diagnostic diag = {0};
     char *manifest_path = NULL, *discovered_root = NULL;
     PublishManifest manifest = {0};
@@ -144,6 +144,9 @@ int blit_cli(int argc, char **argv)
         diagnostic_write(stderr, vm.diagnostics, &program.warnings.data[i], NULL, 0);
     }
     if (!ok) {
+        for (size_t i = 0; i < program.import_errors.count; ++i) {
+            diagnostic_write(stderr, vm.diagnostics, &program.import_errors.data[i], NULL, 0);
+        }
         diagnostic_write(stderr, vm.diagnostics, &diag, NULL, 0);
     } else if (!check) {
         const char *error = report ? crash_report_begin(report) : NULL;
