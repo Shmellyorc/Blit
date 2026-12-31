@@ -130,10 +130,12 @@ ownership warnings and related locations for errors in imported modules.
 Open editor buffers take priority over disk files, including imported files that
 have yet to be saved. Use an existing directory as the project root. Completion
 suggests native libraries, quoted project paths, module exports, enum members and
-typed fields and methods. A `textDocument/codeAction` request that includes
-a current Blit `BL2002` diagnostic on a missing standard library module
-can return a `quickfix` with one versioned import insertion. The server
-checks the proposed change in memory. See [Editor integration](editors.md).
+typed fields and methods. For a missing standard library import,
+`textDocument/codeAction` can return a `quickfix` with one versioned
+import insertion. Send the current Blit `BL2002` diagnostic for a call.
+For an unfinished expression such as `image` or `image.`, a cursor range
+at the name or just after the dot is enough. The server checks the
+proposed change in memory. See [Editor integration](editors.md).
 `textDocument/formatting` honors the client's indent
 width from 1 to 16 and its choice of spaces or tabs.
 

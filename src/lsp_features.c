@@ -2905,8 +2905,47 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     return true;
 }
 
-// A code action is optional and must match a current diagnostic in this overlay.
-static bool requested_import(Heap *heap, Value params, const Source *source, Span *span)
+// A bare library name or trailing dot may put the parser diagnostic on the
+// next line. Check an actual library member in a temporary expression instead.
+// type() accepts a function value in both a statement and an initializer, so
+// there is no need to guess a call signature. Only the import edit is returned.
+static char *unfinished_import(Source *source, size_t start, size_t end, Span *receiver)
+{
+    size_t at = end;
+    if (after_member_dot(source, at)) --at;
+    while (at < source->length && identifier_byte((unsigned char)source->data[at])) ++at;
+    Span name = word_at(source, at);
+    if (name.start == at || start < name.start || after_member_dot(source, name.start)) return NULL;
+    const NativeLibrary *library = native_library(slice(source, name));
+    if (!library) return NULL;
+    if (at < source->length && source->data[at] == '.') {
+        ++at;
+    } else {
+        // Whitespace and comments are legal before a member access.
+        Diagnostic diag = {0};
+        Lexer lexer = {.source = source, .diag = &diag, .cursor = at};
+        if (lexer_next(&lexer).kind == TOK_DOT) return NULL;
+    }
+    if (at < source->length && !strchr(" \t\r\n),]}", source->data[at])) return NULL;
+    NativeLibraryFunction member = native_library_function_at(library, 0);
+    if (member.id == NATIVE_COUNT) return NULL;
+
+    size_t length = sizeof("type(.)") - 1 + library->name.length + member.name.length;
+    if (source->length > SIZE_MAX - length) return NULL;
+    char *copy = malloc(source->length + length);
+    if (!copy) return NULL;
+    memcpy(copy, source->data, name.start);
+    snprintf(copy + name.start, length + 1, "type(%.*s.%.*s)", (int)library->name.length,
+             library->name.data, (int)member.name.length, member.name.data);
+    memcpy(copy + name.start + length, source->data + at, source->length - at);
+    source->data = copy;
+    source->length += length - (at - name.start);
+    receiver->start = name.start + sizeof("type(") - 1;
+    receiver->end = receiver->start + library->name.length;
+    return copy;
+}
+
+static bool requested_import(Heap *heap, Value params, Source *source, Span *span, char **repair)
 {
     Value context = wire_get(heap, params, "context");
     Value only = wire_get(heap, context, "only");
@@ -2918,6 +2957,9 @@ static bool requested_import(Heap *heap, Value params, const Source *source, Spa
     size_t start, end;
     if (!quick || !editor_offset(source, wire_get(heap, requested, "start"), heap, &start) ||
         !editor_offset(source, wire_get(heap, requested, "end"), heap, &end) || start > end) return false;
+
+    *repair = unfinished_import(source, start, end, span);
+    if (*repair) return true;
 
     Value diagnostics = wire_get(heap, context, "diagnostics");
     for (size_t i = 0; i < wire_count(heap, diagnostics); ++i) {
@@ -2957,43 +2999,75 @@ static size_t import_position(const Source *source, const Module *module, Text n
     return at;
 }
 
-static void import_action(LanguageServer *server, const EditorDocument *doc, const Source *source,
-                          const Program *program, Span receiver, WireOutput *out)
+static NativeId import_candidate(const Source *source, const Module *module, Span receiver,
+                                 bool unfinished, size_t *member_offset)
 {
     Text name = slice(source, receiver);
     const NativeLibrary *library = native_library(name);
-    const Module *module = find_module(program, source->path);
-    if (!library || !module || !module->statements || module_symbol(module, name) || module_import(module, name)) return;
+    if (!library || !module || !module->statements || module_symbol(module, name) || module_import(module, name)) {
+        return NATIVE_COUNT;
+    }
     for (const Import *it = module->imports; it; it = it->next) {
-        if (it->library == library) return;
+        if (it->library == library) return NATIVE_COUNT;
     }
     Diagnostic diag = {0};
     Lexer lexer = {.source = source, .diag = &diag, .cursor = receiver.end};
-    if (lexer_next(&lexer).kind != TOK_DOT) return;
+    if (lexer_next(&lexer).kind != TOK_DOT) return NATIVE_COUNT;
     Token member = lexer_next(&lexer);
-    if (member.kind != TOK_NAME || lexer_next(&lexer).kind != TOK_LPAREN) return;
-    NativeId id = native_library_function(library, token_text(source, member));
+    if (member.kind != TOK_NAME || (!unfinished && lexer_next(&lexer).kind != TOK_LPAREN)) return NATIVE_COUNT;
+    if (member_offset) *member_offset = member.span.start;
+    return native_library_function(library, token_text(source, member));
+}
+
+static void import_action(LanguageServer *server, const EditorDocument *doc, const Source *source,
+                          const Program *program, Span receiver, bool unfinished, WireOutput *out)
+{
+    const Module *module = find_module(program, source->path);
+    size_t member;
+    NativeId id = import_candidate(source, module, receiver, unfinished, &member);
     if (id == NATIVE_COUNT) return;
 
+    Text name = slice(source, receiver);
     size_t at = import_position(source, module, name);
     const char *lf = memchr(source->data, '\n', source->length);
     bool crlf = lf && lf > source->data && lf[-1] == '\r';
-    const char prefix[] = "import ";
-    size_t prefix_size = sizeof prefix - 1;
-    size_t added = prefix_size + name.length + (crlf ? 2 : 1);
-    if (at > receiver.start || source->length > SIZE_MAX - added) return;
-    char *copy = malloc(source->length + added);
-    if (!copy) return;
-    memcpy(copy, source->data, at);
-    memcpy(copy + at, prefix, prefix_size);
-    memcpy(copy + at + prefix_size, name.data, name.length);
-    if (crlf) copy[at + added - 2] = '\r';
-    copy[at + added - 1] = '\n';
-    memcpy(copy + at + added, source->data + at, source->length - at);
-    Source changed = {.path = source->path, .data = copy, .length = source->length + added};
+    if (at > receiver.start) return;
+
+    // The compiler stops at the first missing receiver. Validate further
+    // independent native calls in the same temporary buffer, one distinct
+    // library per pass. Only the requested import goes into the editor.
+    Source changed = *source;
+    char *copy = NULL;
+    Text next = name;
+    size_t added = 0;
     Program check = {0};
-    if (lsp_compile_override(server, &changed, &check, &diag)) {
-        const SemanticReference *ref = symbol_at(&check, &changed, member.span.start + added);
+    bool compiled = false;
+    for (;;) {
+        size_t length = sizeof("import ") - 1 + next.length + (crlf ? 2 : 1);
+        if (changed.length > SIZE_MAX - length) break;
+        char *buffer = malloc(changed.length + length);
+        if (!buffer) break;
+        size_t insert = at + added;
+        memcpy(buffer, changed.data, insert);
+        snprintf(buffer + insert, length + 1, "import %.*s%s", (int)next.length, next.data, crlf ? "\r\n" : "\n");
+        memcpy(buffer + insert + length, changed.data + insert, changed.length - insert);
+        free(copy);
+        copy = buffer;
+        changed.data = copy;
+        changed.length += length;
+        if (!added) added = length;
+        member += length;
+
+        Diagnostic diag = {0};
+        compiled = lsp_compile_override(server, &changed, &check, &diag);
+        if (compiled || !diag.code || strcmp(diag.code, "BL2002") || !same_file(diag.source, &changed)) break;
+        const Module *current = find_module(&check, source->path);
+        if (import_candidate(&changed, current, diag.span, false, NULL) == NATIVE_COUNT) break;
+        next = slice(&changed, diag.span);
+        program_destroy(&check);
+    }
+    if (compiled) {
+        const SemanticReference *ref = symbol_at(&check, &changed, member);
         bool valid = ref && ref->native && ref->kind == SEMANTIC_FUNCTION && ref->callable == id;
         // Imports take precedence over ordinary bindings, including parameters
         // in other functions. Never silently redirect an existing receiver.
@@ -3025,15 +3099,23 @@ void lsp_code_actions(LanguageServer *server, const EditorDocument *doc, Heap *h
     Source source = lsp_source(doc);
     wire_raw(out, "[");
     Span receiver;
-    if (requested_import(heap, params, &source, &receiver)) {
+    char *repair = NULL;
+    if (requested_import(heap, params, &source, &receiver, &repair)) {
         Program current = {0};
         Diagnostic issue = {0};
-        if (!lsp_compile(server, doc->path, true, &current, &issue) &&
-            issue.code && !strcmp(issue.code, "BL2002") && same_file(issue.source, &source) &&
-            same_span(issue.span, receiver)) {
-            import_action(server, doc, &source, &current, receiver, out);
+        bool compiled = repair ? lsp_compile_override(server, &source, &current, &issue) :
+                                 lsp_compile(server, doc->path, true, &current, &issue);
+        if (!compiled && issue.code && !strcmp(issue.code, "BL2002") && same_file(issue.source, &source)) {
+            // A previous missing call may be diagnosed before the cursor.
+            // Diagnostic-based fixes still require the exact current span.
+            if (same_span(issue.span, receiver) ||
+                (repair && import_candidate(&source, find_module(&current, source.path),
+                                            issue.span, false, NULL) != NATIVE_COUNT)) {
+                import_action(server, doc, &source, &current, receiver, repair != NULL, out);
+            }
         }
         program_destroy(&current);
+        free(repair);
     }
     wire_raw(out, "]");
 }

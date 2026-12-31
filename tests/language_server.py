@@ -1773,10 +1773,92 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                  'print(math.abs("oops"))', 'print(abs(-1))', 'text.draw("start", vec2.ZERO)',
                  'fn render(math : any) print(math.abs(-1)) end\nprint(math.abs(-2))',
                  'import "/lib/Rules.bl" as math\nprint(math.abs(-1))',
-                 'print(math.abs(-1))\nprint(missing)'):
+                 'print(math.abs(-1))\nprint(missing)', 'print(math.abs(-1))\nprint(text.upper())',
+                 'import text as t\nprint(math.abs(-1))\nprint(text.upper("x"))'):
         issues = replace(code, revision)
         assert issues and not fixes(issues), (code, issues)
         revision += 1
+
+    # The parser often reports a trailing dot at the next token. Quick Fix
+    # requests at the cursor may therefore carry no diagnostic at all.
+    def cursor_fixes(code, token, line, **context):
+        cursor = position(code, line, token, True)
+        return fixes([], {"start": cursor, "end": cursor}, **context)
+
+    assert replace("import ", revision)
+    revision += 1
+    modules = client.query("textDocument/completion", choose(source_uri, "import ", 0, "import ", True))
+    libraries = {item["label"] for item in modules if item.get("detail") == "native module"}
+    assert {"image", "animation", "math"} <= libraries
+    for name in sorted(libraries):
+        for token in (name, name + "."):
+            assert replace(token, revision)
+            [action] = cursor_fixes(token, token, 0, only=["quickfix"])
+            assert action["title"] == "Import " + name
+            [change] = action["edit"]["documentChanges"]
+            assert change["textDocument"] == {"uri": source_uri, "version": revision}
+            start = {"line": 0, "character": 0}
+            assert change["edits"] == [{"range": {"start": start, "end": start}, "newText": f"import {name}\n"}]
+            revision += 1
+
+    header = '// Player 🚀\r\nimport fs as files\r\n'
+    code = header + 'img_pipe := image.\r\nfn exit() free(img_pipe) end\r\n'
+    assert replace(code, revision)
+    revision += 1
+    assert not cursor_fixes(code, "image.", 2, only=["refactor"])
+    [action] = cursor_fixes(code, "image.", 2)
+    [edit] = action["edit"]["documentChanges"][0]["edits"]
+    assert edit["newText"] == "import image\r\n" and edit["range"]["start"] == {"line": 2, "character": 0}
+    fixed = header + edit["newText"] + code[len(header):]
+    assert replace(fixed, revision)
+    revision += 1
+    assert not cursor_fixes(fixed, "image.", 3)
+    items = client.query("textDocument/completion", choose(source_uri, fixed, 3, "image.", True))
+    assert "load" in {item["label"] for item in items}
+
+    for marked in ("// image.|", 'print("image.| ")', "other.image.|", "imaginary.|",
+                   "import image|", "import image as art\nimage.|", "import image\nimage.|",
+                   'import "/lib/Rules.bl" as image\nimage.|', "fn f(image : any)\n    image.|\nend",
+                   "fn f(image : any) end\nimage.|", "print(1))\nimage.|"):
+        before, after = marked.split("|")
+        replace(before + after, revision)
+        revision += 1
+        cursor = position(before, before.count("\n"), before.splitlines()[-1], True)
+        assert not fixes([], {"start": cursor, "end": cursor}), marked
+
+    # Keep the project import diagnostic until the file is repaired.
+    code = 'import "./missing.bl"\nimg := image'
+    [issue] = replace(code, revision)
+    revision += 1
+    assert issue["code"] == "BL3001" and issue["range"]["start"] == {"line": 0, "character": 0}
+    assert not cursor_fixes(code, "image", 1)
+    code = 'import "/lib/Rules.bl" as api\nimg := image'
+    [issue] = replace(code, revision)
+    revision += 1
+    assert issue["code"] == "BL2002"
+    assert cursor_fixes(code, "image", 1)[0]["title"] == "Import image"
+
+    for code in ('print(math.abs(-1))\nimage.', 'img := image.load("a.png")\nimage.'):
+        assert replace(code, revision)
+        revision += 1
+        [action] = cursor_fixes(code, "image.", 1)
+        assert action["title"] == "Import image"
+
+    # A second missing native call must not suppress the first fix. Return
+    # just one edit and re-check the next diagnostic against the new version.
+    code = 'print(math . abs(-1))\nprint(text.upper("x"))'
+    for name in ("math", "text"):
+        issues = replace(code, revision)
+        revision += 1
+        [action] = fixes(issues)
+        assert action["title"] == "Import " + name
+        [edit] = action["edit"]["documentChanges"][0]["edits"]
+        assert edit["newText"] == "import " + name + "\n"
+        lines = code.splitlines(keepends=True)
+        lines.insert(edit["range"]["start"]["line"], edit["newText"])
+        code = "".join(lines)
+    assert not replace(code, revision)
+    revision += 1
 
     escaped_dir = library / "Scenes {🐟}"
     escaped_dir.mkdir()

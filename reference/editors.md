@@ -71,18 +71,19 @@ or another indented block. Regions can nest and do not affect what the program d
 profiler's JSON report to the selected destination. Set `blit.profiler.path`
 when using a profiler outside `PATH`.
 
-If you type `draw.text("Start", vec2.ZERO)` before importing `draw`, put the
-cursor on the underlined `draw`, open **Quick Fix** and choose **Import draw**.
-The editor inserts `import draw` near the top of the file. Review or undo
-the change like any other edit.
+Type a standard library name such as `image` or `animation.` and press
+**Ctrl+.** (**Cmd+.** on macOS) with the cursor at the end. Choose
+**Import image** or **Import animation**. You can also open **Quick Fix**
+on the underlined `draw` in `draw.text("Start", vec2.ZERO)`. The editor
+inserts just the import near the top of the current file. Finish the
+expression after importing. A trailing dot still needs a member name.
 
-The action is available for recognized standard library calls in editors
-that support versioned code actions. It checks that the edited file
-compiles and the call resolves to the intended function. Other errors or
-a conflicting name can prevent a suggestion. If you already imported the
-module under an alias, use that alias. Bare function names and project
-files do not trigger an import. Quick Fix is available even when automatic
-suggestions are disabled.
+BlitLS checks the name and import in memory before offering a versioned
+edit. If several calls need imports, fix the underlined names one at a
+time. Unrelated errors or conflicting names can prevent a suggestion.
+Use the existing alias if the module is already imported under one.
+Bare function names and project files do not trigger an import. Quick Fix
+is available even when automatic suggestions are disabled.
 
 After a dot, the language server completes fields and methods from the
 receiver's type. It follows declared return types, imported types, fields
