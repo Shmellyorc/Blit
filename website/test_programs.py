@@ -44,16 +44,26 @@ def check(blit, display):
                         continue
                     with subprocess.Popen([blit, file], cwd=path, stderr=subprocess.PIPE) as proc:
                         try:
-                            time.sleep(1.2)
-                            assert subprocess.check_output(
-                                ["xdotool", "search", "--onlyvisible", "--pid", str(proc.pid)]
-                            ).splitlines()[0]
+                            deadline = time.monotonic() + 20
+                            while True:
+                                if proc.poll() is not None:
+                                    raise RuntimeError((key, proc.returncode, proc.stderr.read()))
+                                windows = subprocess.run(
+                                    ["xdotool", "search", "--onlyvisible", "--pid", str(proc.pid)],
+                                    capture_output=True, timeout=5,
+                                )
+                                if windows.returncode == 0 and windows.stdout.strip():
+                                    break
+                                if time.monotonic() >= deadline:
+                                    raise TimeoutError((key, "No visible window", windows.stderr))
+                                time.sleep(0.05)
                             proc.terminate()  # SDL converts SIGTERM to a close request.
                             _, errors = proc.communicate(timeout=6)
                             assert proc.returncode == 0 and not errors, errors
                         finally:
                             if proc.poll() is None:
-                                proc.terminate()
+                                proc.kill()
+                                proc.communicate()
                 elif key == "scene_callbacks/main":
                     assert run(file).splitlines() == [
                         "Round score after host award 10",

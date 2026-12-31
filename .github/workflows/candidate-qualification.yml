@@ -95,7 +95,7 @@ jobs:
           sudo apt-get install -y vim-nox xvfb xauth
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o code.deb \
-            https://packages.microsoft.com/repos/code/pool/c/code/code_1.150.0-1796795979_amd64_62f0f3444fd6da00.deb
+            https://packages.microsoft.com/repos/code/pool/main/c/code/code_1.150.0-1796795979_amd64.deb
           echo '62f0f3444fd6da00b5cbb5112e35c32d974913be7d19aa9c3b42eafc20dd706e  code.deb' | sha256sum -c -
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y ./code.deb
           release=https://api.github.com/repos/neovim/neovim/releases/tags/v0.11.5

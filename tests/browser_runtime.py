@@ -31,6 +31,8 @@ import window
 target := canvas.create(57, 37, canvas.resolution.FIXED)
 texture := image.create(3, 4, #b496d2)
 frames := 0
+drawn_size := vec2.ZERO
+scaling_checked := false
 density : any = nil
 first_badge : any = nil
 second_badge : any = nil
@@ -140,7 +142,7 @@ fn check_scaling()
     end
     assert(window.viewport() == rect(18, 78, 684, 444))
     assert(window.get_filter() == window.filter.NEAREST)
-    print("viewport scales verified")
+    scaling_checked = true
 end
 
 fn update(delta : float)
@@ -185,6 +187,15 @@ fn draw()
     draw.blit(target, vec2(0, 0))
     draw.target(nil)
     draw.blit(density, vec2(0, 0))
+    size := window.pixel_size()
+    if size != drawn_size then
+        drawn_size = size
+        print("drawing at", size)
+    end
+    if scaling_checked then
+        scaling_checked = false
+        print("viewport scales verified")
+    end
 end
 
 fn exit()
@@ -402,7 +413,17 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                         expect(page.get_by_role("button", name="Fullscreen")).to_have_count(0)
                         expect(page.get_by_role("heading")).to_have_count(0)
                         for width, height in ((1280, 720), (120, 400), (720, 600)):
-                            page.set_viewport_size({"width": width, "height": height})
+                            # The canvas attribute changes before the game processes the resize.
+                            size = {"width": width, "height": height}
+                            marker = f"drawing at vec2({width}, {height})"
+                            if page.viewport_size != size:
+                                with page.expect_console_message(
+                                    lambda message: message.text == marker or "error[BL" in message.text
+                                ) as resized:
+                                    page.set_viewport_size(size)
+                                assert resized.value.text == marker, messages
+                            else:
+                                assert marker in messages, messages
                             expect(page.locator("#blit-canvas")).to_have_attribute("width", str(width))
                             expect(page.locator("#blit-canvas")).to_have_attribute("height", str(height))
                             assert page.locator("#blit-canvas").bounding_box() == {
