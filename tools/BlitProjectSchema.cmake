@@ -1,5 +1,5 @@
 # Share the public manifest schema URL between the CLI and the editor package.
-option(BLIT_RELEASE_BUILD "Pin generated project manifests to the SDK's release tag" OFF)
+option(BLIT_RELEASE_BUILD "Validate the SDK release tag against the project version" OFF)
 set(blit_project_root "${CMAKE_CURRENT_LIST_DIR}/..")
 if(BLIT_RELEASE_BUILD)
     if(NOT DEFINED PROJECT_VERSION)
@@ -9,13 +9,9 @@ if(BLIT_RELEASE_BUILD)
     if(NOT PROJECT_VERSION OR (DEFINED BLIT_RELEASE_TAG AND NOT BLIT_RELEASE_TAG STREQUAL "v${PROJECT_VERSION}"))
         message(FATAL_ERROR "The Blit release tag must match the SDK version")
     endif()
-    set(blit_project_schema_ref "v${PROJECT_VERSION}")
-else()
-    # Update this pin when the checked-in project schema changes.
-    set(blit_project_schema_ref "1a5374ac4e5b056c0117b1f81f755b9c752ed7c4")
 endif()
 set(blit_project_schema_url
-    "https://raw.githubusercontent.com/Shmellyorc/Blit/${blit_project_schema_ref}/schemas/blit.project.schema.json")
+    "https://raw.githubusercontent.com/Shmellyorc/Blit/main/schemas/blit.project.schema.json")
 
 # The exact URL is registered for explicit references. The bundled association
 # still serves manifests that omit the $schema field.

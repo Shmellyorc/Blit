@@ -8,7 +8,8 @@ from publish_support import executable, temporary_output
 
 
 BLIT = Path(sys.argv[1]).resolve()
-SCHEMA = sys.argv[2]
+SCHEMA = "https://raw.githubusercontent.com/Shmellyorc/Blit/main/schemas/blit.project.schema.json"
+assert sys.argv[2] == SCHEMA, sys.argv[2]
 PACKAGE = {"embedded": False, "compression": True, "encryption": False}
 
 
@@ -68,6 +69,13 @@ with temporary_output("blit-init-") as name:
         assert result.returncode == 0 and result.stdout.splitlines() == [b"loaded"], result
         pack.unlink()
         assert subprocess.run([executable(game)], cwd=root, capture_output=True, timeout=15).returncode != 0
+
+    custom = root / "custom"
+    custom.mkdir()
+    original = b'{ "$schema": "./custom.schema.json", "name": "Existing" }\n'
+    (custom / "blit.project").write_bytes(original)
+    command("init", custom)
+    assert (custom / "blit.project").read_bytes() == original
 
     legacy = root / "legacy"
     legacy.mkdir()
