@@ -139,7 +139,7 @@ fn paint_land(scale : float)
     draw.line(vec2(264, 245) * scale, vec2(264, 495) * scale, #527273, 2 * scale)
     draw.line(vec2(600, 245) * scale, vec2(600, 495) * scale, #527273, 2 * scale)
     draw.line(landing * scale, sample_sites[0] * scale, #6d8372, 4 * scale)
-    for site in 1 .. count(sample_sites) - 1 then
+    for site in 1 .. count(sample_sites) then
         draw.line(sample_sites[site - 1] * scale, sample_sites[site] * scale, #6d8372, 4 * scale)
     end
     draw.line(sample_sites[2] * scale, relay_site * scale, #6d8372, 4 * scale)
@@ -193,12 +193,14 @@ fn verify_rendering()
     if map_dirty then paint_minimap() end
     target := canvas.create(width, height, canvas.resolution.FIXED)
     draw.target(target)
-    draw.clear(#102a34)
+    paint_land(1)
     paint_hud()
     pixels := canvas.to_image(target)
     at := map_position + position * 0.2
     assert(image.get_pixel(pixels, math.floor(at.x), math.floor(at.y)) == #a5f2e0)
     assert(image.get_pixel(pixels, 40, 131) == #7dc9a9)
+    assert(image.get_pixel(pixels, 545, 406) == #6d8372)
+    assert(image.get_pixel(pixels, 846, 105) == #6d8372)
     draw.target(nil)
     free(pixels)
     free(target)
