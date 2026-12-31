@@ -380,7 +380,12 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                         """)
                     errors = []
                     messages = []
-                    page.on("pageerror", lambda error: errors.append(str(error)))
+
+                    def page_error(error):
+                        errors.append(str(error))
+                        print("Browser error:", error, flush=True)
+
+                    page.on("pageerror", page_error)
 
                     def console(message):
                         messages.append(message.text)

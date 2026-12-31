@@ -13,7 +13,11 @@ args=(--blit "$sdk/bin/blit" --runtime-dir "$sdk/share/blit/targets" --target "$
 fallback=()
 case "$renderer" in
     webgpu)
-        # The compositor and WebGPU must share a Vulkan backing for the canvas.
+        # Keep the Vulkan loader, compositor and WebGPU on Chrome's SwiftShader.
+        # Host driver discovery can lose the device on the first canvas resize.
+        driver="$(dirname "$(realpath "$chrome")")/vk_swiftshader_icd.json"
+        test -r "$driver" || { echo "Missing Chrome Vulkan driver manifest: $driver" >&2; exit 1; }
+        export VK_DRIVER_FILES="$driver" VK_ICD_FILENAMES="$driver"
         args+=(--browser-flag=--enable-features=Vulkan --browser-flag=--use-angle=vulkan
                --browser-flag=--use-vulkan=swiftshader --browser-flag=--enable-unsafe-webgpu
                --browser-flag=--use-webgpu-adapter=swiftshader)
