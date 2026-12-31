@@ -2593,6 +2593,30 @@ fn test()
         completion = item(current, before + typed, name)
         check_edit(current, completion, prelude + "    " + before, after + suffix, inserted)
 
+    for line, typed, labels, active in (
+        ("count_steps(steps = 1, stride = 3)", "count_steps(st", {"steps ="}, 0),
+        ("count_steps(st, steps = 3)", "count_steps(st", {"stride ="}, 1),
+        ("count_steps(st, 3)", "count_steps(st", set(), 0),
+        ("count_steps(st, api.score(3))", "count_steps(st", set(), 0),
+        ("count_steps(st, stride = count_steps(steps = 3))", "count_steps(st", {"steps ="}, 0),
+        ("count_steps(st)\n    count_steps(steps = 1)", "count_steps(st", {"steps =", "stride ="}, 0),
+        ("count_steps(st\n    value := count_steps(steps = 1)", "count_steps(st", {"steps =", "stride ="}, 0),
+    ):
+        version += 1
+        current = prelude + "    " + line + suffix
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                               "contentChanges": [{"text": current}]})
+        request = choose(uri, current, prelude.count("\n"), typed, True)
+        items = client.query("textDocument/completion", request)
+        assert {entry["label"] for entry in items if entry["label"].endswith(" =")} == labels, (line, items)
+        for entry in items:
+            if entry["label"] in labels:
+                after = current[len(prelude + "    " + typed):].removeprefix("eps")
+                insertion = entry["label"][:-2] if after.startswith(" =") else entry["label"] + " "
+                check_edit(current, entry, prelude + "    count_steps(", after, insertion)
+        hint = client.query("textDocument/signatureHelp", request)
+        assert hint["activeParameter"] == active, (line, hint)
+
     version += 1
     current = prelude + "    api.score(3, bonus = 4, bo)" + suffix
     client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},

@@ -1585,22 +1585,28 @@ static size_t input_edit_end(const Source *source, size_t quote, size_t end, siz
     return delimiter;
 }
 
-static bool argument_already_named(const Source *source, CallContext call, Text name)
+// Ignore the argument being edited. An empty name checks for a positional
+// argument after the cursor, which would make any inserted label invalid.
+static bool other_argument(const Source *source, CallContext call, Text name)
 {
     Diagnostic diag = {0};
     Lexer lexer = {.source = source, .diag = &diag, .cursor = call.open.span.end};
     unsigned depth = 0;
     bool first = true;
+    size_t start = call.open.span.end;
     for (;;) {
         Token token = lexer_next(&lexer);
-        if (token.span.start >= call.argument_start || token.kind == TOK_EOF || token.kind == TOK_ERROR) {
-            return false;
-        }
-        if (!depth && first && token_argument_label(token.kind) && text_equal(token_text(source, token), name)) {
+        if (token.kind == TOK_EOF || token.kind == TOK_ERROR ||
+            (!depth && (token.kind == TOK_DECLARE || token.kind == TOK_END))) return false;
+        if (!depth && first && start != call.argument_start &&
+            token.kind != TOK_RPAREN && token.kind != TOK_COMMA) {
             Lexer next = lexer;
-            if (lexer_next(&next).kind == TOK_ASSIGN) return true;
+            bool named = token_argument_label(token.kind) && lexer_next(&next).kind == TOK_ASSIGN;
+            if (named && text_equal(token_text(source, token), name)) return true;
+            if (!named && !name.length && start > call.argument_start) return true;
         }
         first = !depth && token.kind == TOK_COMMA;
+        if (first) start = token.span.end;
         switch (token.kind) {
         case TOK_LPAREN: case TOK_LBRACKET: case TOK_LBRACE: case TOK_STRING_START:
             ++depth;
@@ -1629,9 +1635,10 @@ static void complete_named_arguments(Completion *list, const Program *program, C
         (next.span.start <= list->edit_end ||
          !memchr(source->data + list->edit_end, '\n', next.span.start - list->edit_end))) return;
 
+    if (other_argument(source, call, (Text){0})) return;
     for (size_t i = call.positional; i < sig.count; ++i) {
         const ParameterInfo *parameter = &sig.parameters[i];
-        if (!completion_prefix(list, parameter->name) || argument_already_named(source, call, parameter->name)) {
+        if (!completion_prefix(list, parameter->name) || other_argument(source, call, parameter->name)) {
             continue;
         }
         WireOutput label = {0}, insertion = {0};
@@ -1839,7 +1846,7 @@ static bool uses_coordinate_form(const Program *program, const Source *source, C
 static size_t signature_parameter(const Source *source, CallContext call, Signature sig, size_t offset)
 {
     size_t active = active_parameter(source, call, sig, offset);
-    if (!call.named_before || call.named || call.nested || call.argument_tokens > 1) return active;
+    if (call.named || call.nested || call.argument_tokens > 1) return active;
 
     Text prefix = {0};
     if (call.argument_tokens) {
@@ -1848,12 +1855,17 @@ static size_t signature_parameter(const Source *source, CallContext call, Signat
         Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
         Token first = lexer_next(&lexer);
         if (first.span.start != word.start || !token_argument_label(first.kind)) return active;
-        prefix = slice(source, word);
+        Token next = lexer_next(&lexer);
+        if (!call.named_before && next.kind != TOK_ASSIGN &&
+            (next.kind != TOK_COMMA || other_argument(source, call, (Text){0}))) return active;
+        prefix = next.kind == TOK_ASSIGN ? token_text(source, first) : slice(source, word);
+    } else if (!call.named_before) {
+        return active;
     }
     size_t available = sig.count;
     for (size_t i = call.positional; i < sig.count; ++i) {
         Text name = sig.parameters[i].name;
-        if (argument_already_named(source, call, name)) continue;
+        if (other_argument(source, call, name)) continue;
         if (available == sig.count) available = i;
         if (starts_with(name, prefix)) return i;
     }
