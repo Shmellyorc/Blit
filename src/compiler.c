@@ -1585,7 +1585,10 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         site.arguments[first_argument + i++] = (CallArgument){arg->name, arg->value->span, slot};
     }
-    if ((script || value_tween) && supplied_required < required) {
+    // Dynamic calls bind at runtime. Enum conversion consumes its type
+    // argument separately, and color and assert have specific diagnostics.
+    if (parameters && supplied_required < required && !enum_target &&
+        operation != NATIVE_COLOR && operation != NATIVE_ASSERT) {
         for (uint32_t j = positional; j < required; ++j) {
             const Argument *arg = node->as.call.arguments;
             while (arg && !text_equal(arg->name, parameters[j].name)) arg = arg->next;
