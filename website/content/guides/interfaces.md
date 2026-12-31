@@ -172,10 +172,16 @@ end
 
 ### Give a scene its own file
 
-Save this first block as `menu.bl` beside `main.bl`. The layer prints a message when it enters or leaves the stack.
+Save this first block as `menu.bl` beside `main.bl`. In `enter()`, the
+menu can get its own instance with `scene.current()`. The handle belongs
+to the scene manager, so the menu can use it without taking on cleanup.
 
 ```blit menu.bl
+import scene
+
 fn enter()
+    menu := scene.current()
+    assert(menu != nil and scene.alive(menu))
     print("Open menu")
 end
 
@@ -186,18 +192,25 @@ end
 
 ### Find and close a unique menu
 
-Run this file with `blit main.bl`. Use `scene.get` when a screen has a single instance and you want to find it from another part of the game. The handle belongs to the scene manager.
+Run this file with `blit main.bl`. The host can find an instance by path
+with `scene.get` when the path is unique. Use `scene.alive` to check a
+handle you already hold, such as a menu another part of the game may
+have closed. The host is outside the menu, so `scene.current()` is
+`nil` here.
 
 ```blit main.bl
 import scene
 
-scene.add("menu.bl", layer = 10)
+assert(scene.current() == nil)
+menu := scene.add("menu.bl", layer = 10)
 scene.flush()
-menu := scene.get("menu.bl")
-if menu != nil then
+assert(scene.get("menu.bl") == menu)
+
+if scene.alive(menu) then
     scene.remove(menu)
 end
 scene.flush()
+assert(not scene.alive(menu))
 ```
 
 ### Keep gameplay on screen while a menu takes input
@@ -209,7 +222,7 @@ world should also stop updating, or `visible = false` to hide its draw layer.
 Save the next block as `world.bl` beside the `menu.bl` shown above.
 
 ```blit world.bl
-fn update(delta : number) -> void
+fn update(delta : number)
     print("World tick")
 end
 ```

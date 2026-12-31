@@ -418,9 +418,9 @@ Save each block as a separate test file and run it with `blit test score.test.bl
 import test
 
 test.run("double coins", fn() -> void
-    coins := 3
-    assert(coins * 2 == 6)
-end)
+        coins := 3
+        assert(coins * 2 == 6)
+    end)
 ```
 
 ### Clean up after a test
@@ -431,11 +431,11 @@ The deferred release runs when the test function exits.
 import test
 
 test.run("add an item", fn() -> void
-    bag := []
-    defer free(bag)
-    add(bag, "key")
-    assert(count(bag) == 1)
-end)
+        bag := []
+        defer free(bag)
+        add(bag, "key")
+        assert(count(bag) == 1)
+    end)
 ```
 
 ### Run the folder

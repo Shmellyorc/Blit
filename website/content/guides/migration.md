@@ -30,7 +30,9 @@ end
 Create two separate players. Only the first one collects a coin, so this prints `1 0`.
 
 ```blit
-player := dict { coins : int }
+player := dict {
+    coins : int
+}
 first : player
 second : player
 first.coins += 1
@@ -64,7 +66,7 @@ site. Here the result takes ownership after the helper returns.
 
 ```blit
 fn describe(data : array) -> dict
-    return {size := count(data)}
+    return { size := count(data) }
 end
 
 data := [10, 20]
@@ -208,7 +210,7 @@ Check both English forms with one loop.
 ```blit
 import locale
 
-for n in 1..3 then
+for n in 1 .. 3 then
     if locale.plural(n, "en") == locale.plural_form.ONE then
         print(n, "coin")
     else
@@ -286,5 +288,5 @@ import noise
 
 print(noise.fractal(0.25, 0.75))
 print(noise.fractal(0.25, 0.75,
-    kind = noise.kind.SIMPLEX))
+        kind = noise.kind.SIMPLEX))
 ```

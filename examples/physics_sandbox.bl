@@ -40,19 +40,19 @@ fn enter()
     window.set_fps_cap(60)
 end
 
-fn fixed_update(dt : float)
+fn fixed_update(delta : number)
     seconds := time.elapsed()
     physics.set_velocity(moving, vec2(31 * math.cos(seconds * 66), 0))
     center := physics.position(actor)
     target := vec2(100 + 42 * math.sin(seconds * 107), 50 + 26 * math.cos(seconds * 183))
     if not smoke then target = window.mouse() end
-    move := vec2(math.clamp(target.x - center.x, -90 * dt, 90 * dt),
-                 math.clamp(target.y - center.y, -130 * dt, 130 * dt))
+    move := vec2(math.clamp(target.x - center.x, -90 * delta, 90 * delta),
+        math.clamp(target.y - center.y, -130 * delta, 130 * delta))
     state := physics.move_and_slide(actor, move)
     free(state)
 end
 
-fn update(dt : float)
+fn update(delta : number)
     frames += 1
     if smoke and frames >= 120 then
         assert(physics.position(objects[0]).y > 75)

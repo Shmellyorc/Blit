@@ -121,7 +121,7 @@ fn advance(target : vec2, delta : float)
             samples += 1
             map_dirty = true
             notify_pickup(sample_names[index])
-                end
+        end
     end
     if samples == 3 and not uploaded and near(relay_site, 31) then
         uploaded = true
@@ -236,7 +236,7 @@ export fn enter()
     reset()
 end
 
-export fn update(delta : float)
+export fn update(delta : number)
     if smoke then
         qualify_hud()
         return

@@ -63,6 +63,10 @@ website build uses the same Showcase without browser play links.
 
 ## Content updates
 
+Use `delta : number` for frame and fixed-update callbacks in published examples.
+Put enum members and named dictionary fields on separate lines, even for a
+single member or field. Run the matching SDK's formatter on changed examples.
+
 - For new or changed public symbols, regenerate with `website/.venv/bin/python website/catalog.py build-release --write`. Review the TSV and input fingerprint. Keep the public library behavior tables current and supply missing descriptions in `content/notes.txt` and enum group usage in `content/enum-notes.txt`. Check defaults, platform availability, required imports, ownership transfer, errors and overloads against the implementation. The inventory check catches missing slots and signature drift. It cannot verify all prose.
 - Add diagnostics to the public compiler table and the cause and repair inventory in `manual.py`. Extend the compiler checks for executable examples.
 - Write a short introduction and a practical tip for each current Guides chapter in `content/lessons.md`. Match the source heading exactly. Include cleanup advice when a chapter creates resources.

@@ -20,7 +20,7 @@ end
 
 Replace the first example with this one. Watch the dot move across the window. When it reaches the right edge, it jumps back to the left.
 
-Blit calls `update` before drawing. At 60 frames per second, `dt` is about 1/60 of a second. Multiplying it by 60 moves the dot about one pixel that frame. At half the frame rate it moves about two pixels per frame, so the speed stays the same.
+Blit calls `update` before drawing. At 60 frames per second, `delta` is about 1/60 of a second. Multiplying it by 60 moves the dot about one pixel that frame. At half the frame rate it moves about two pixels per frame, so the speed stays the same.
 
 ```blit
 import window
@@ -29,8 +29,8 @@ import draw
 window.create(320, 180, "Running")
 x := 0.0
 
-fn update(dt : float)
-    x += 60 * dt
+fn update(delta : number)
+    x += 60 * delta
     if x > 320 then x = 0 end
 end
 
@@ -76,7 +76,10 @@ end
 Use a typed state when a raw number would be hard to read.
 
 ```blit
-mode := enum { MENU PLAY }
+mode := enum {
+    MENU
+    PLAY
+}
 state := mode.MENU
 switch state
     case mode.MENU then print("Start")
@@ -125,8 +128,8 @@ Division keeps the fractional part. The remainder tells you how many items are l
 
 ```blit
 coins : int = 7
-print(coins / 2)  // 3.5
-print(coins % 2)  // 1
+print(coins / 2) // 3.5
+print(coins % 2) // 1
 ```
 
 ### Read a level setting
@@ -170,7 +173,7 @@ Changing a vector component on the copy leaves the spawn point intact.
 spawn := vec2(20, 12)
 player := spawn
 player.x += 4
-print(spawn.x, player.x)  // 20 and 24
+print(spawn.x, player.x) // 20 and 24
 ```
 
 ### Place a hitbox
@@ -234,8 +237,8 @@ Compare a bonus on each coin with a bonus on the whole score.
 
 ```blit
 coins := 3
-print(10 + coins * 2)    // 16
-print((10 + coins) * 2)  // 26
+print(10 + coins * 2) // 16
+print((10 + coins) * 2) // 26
 ```
 
 ### Guard a division
@@ -260,7 +263,7 @@ Bit 2 represents a collected key. Set the bit and test it independently of the o
 const key := 1 << 2
 flags := 1
 flags = flags | key
-print((flags & key) != 0)  // true
+print((flags & key) != 0) // true
 ```
 
 ## Types and numbers / Arrays and ownership
@@ -330,7 +333,7 @@ releasing the original scores does not affect the top three.
 ```blit
 scores := [20, 50, 10, 30]
 scores.sort()
-scores.reverse()
+scores.reverse ()
 leaders := scores.slice(0, 3)
 free(scores)
 assert(leaders[0] == 50)
@@ -354,7 +357,7 @@ to the array while it lives. Free the array through its current owner.
 
 ```blit
 fn inspect(items : array) -> dict
-    return {items := items}
+    return { items := items }
 end
 
 items := [1, 2, 3]
@@ -435,8 +438,12 @@ and two enum values. The enum types distinguish their keys even though both
 members have value 7.
 
 ```blit
-terrain := enum { Dirt = 7 }
-ore := enum { Copper = 7 }
+terrain := enum {
+    Dirt = 7
+}
+ore := enum {
+    Copper = 7
+}
 labels := {
     title := "Materials"
     "Iron Ore" := "Crafting"
@@ -530,7 +537,9 @@ free(textures)
 Each hero gets a separate bag. Adding a key to one bag leaves the other empty.
 
 ```blit
-hero := dict { bag : array[string] }
+hero := dict {
+    bag : array[string]
+}
 a := hero()
 b := hero()
 add(a.bag, "key")
@@ -555,7 +564,10 @@ the instances and their inventories. Moving an instance to a new
 owner keeps the same lifecycle.
 
 ```blit
-actor := dict { health : int, inventory : array[string] }
+actor := dict {
+    health : int
+    inventory : array[string]
+}
 
 (self : actor) fn enter()
     assert(self.health == 100)
@@ -583,7 +595,10 @@ free(actors)
 A paused game skips the update. Change `PAUSED` to `PLAYING` to see the other branch.
 
 ```blit
-mode := enum { PLAYING, PAUSED }
+mode := enum {
+    PLAYING
+    PAUSED
+}
 current := mode.PAUSED
 if current == mode.PLAYING then
     print("Update")
@@ -600,7 +615,11 @@ after freeing both lists. The methods below remember the selected label
 and route.
 
 ```blit
-route := enum { Coast Hills Summit }
+route := enum {
+    Coast
+    Hills
+    Summit
+}
 labels := route.names()
 choices := route.values()
 matches := labels[1].equals
@@ -620,8 +639,13 @@ Both the variable and the dictionary field start as `ore_type.Dirt`. Dirt
 was declared first, even though Stone has the lower value.
 
 ```blit
-ore_type := enum { Dirt = 43 Stone = 0 }
-ore := dict { type : ore_type }
+ore_type := enum {
+    Dirt = 43
+    Stone = 0
+}
+ore := dict {
+    type : ore_type
+}
 default_type : ore_type
 sample : ore
 assert(default_type == ore_type.Dirt and sample.type == ore_type.Dirt)

@@ -185,9 +185,12 @@ def check(blit, match):
                 compile(source, key, "exec")
             if lang != "blit":
                 continue
-            scene = {"layered-scenes": "transition.bl", "build-an-expansion": "level.bl"}.get(path.parent.name)
-            if scene and listing.xpath('.//button[@aria-label=$label]', label=f"Copy {scene}"):
-                continue  # The host example runs this file as a scene.
+            scene_files = {
+                "layered-scenes": ("menu.bl", "transition.bl"),
+                "build-an-expansion": ("level.bl",),
+            }.get(path.parent.name, ())
+            if any(listing.xpath('.//button[@aria-label=$label]', label=f"Copy {name}") for name in scene_files):
+                continue  # The host example runs these files as scenes.
             total += 1
             with tempfile.TemporaryDirectory() as tmp:
                 try:

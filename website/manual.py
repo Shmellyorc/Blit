@@ -20,6 +20,7 @@ from ui import (
     SECTION_TITLES,
     ROOT,
     SDK_NAME,
+    SDK_VERSION,
     PUBLISHED_VERSION,
     RELEASE_PENDING,
     SYMBOLS,
@@ -532,6 +533,14 @@ def getting_started():
         install_note = f"Published downloads currently come with Blit {PUBLISHED_VERSION}. "
     elif RELEASE_PENDING and PUBLISHED_VERSION:
         install_note = f"For the published SDK, follow the [Blit {PUBLISHED_VERSION} manual](/docs/{PUBLISHED_VERSION}/). "
+    development_topics = ""
+    if VERSION == "next":
+        development_topics = (
+            f"See the [{SDK_VERSION} migration guide]({DOC}migration/) "
+            f"for [regions]({DOC}language/functions-and-control-flow/#regions), "
+            f"[editor snippets and folding]({DOC}editors/#official-snippets-and-folding), "
+            f"and [scene startup data]({DOC}interfaces/layered-scenes/#give-a-scene-its-startup-data)."
+        )
     steps = md(f"""## Run the Game
 
 Run the game from the folder that contains `main.bl`.
@@ -542,7 +551,7 @@ blit main.bl
 
 Hold Left or Right. The orange square moves 120 pixels per second. Close the window to stop the game.
 
-Blit runs the code above the functions once. On each frame, `update` changes the player’s position and `draw` clears the old frame before drawing the new one. Multiplying by `dt`, the time since the previous frame in seconds, keeps the speed steady when the frame rate changes.
+Blit runs the code above the functions once. On each frame, `update` changes the player’s position and `draw` clears the old frame before drawing the new one. Multiplying by `delta`, the time since the previous frame in seconds, keeps the speed steady when the frame rate changes.
 
 Try changing 120 to 240. The square moves twice as fast. If you hold a key long enough it will leave the screen. Hold the opposite key to bring it back, or use [math.clamp]({LIB}math/#clamp) to keep x between 0 and 288.
 
@@ -603,6 +612,8 @@ blit build
 ```
 
 A new project's build puts its assets in a separate `.blpk`. Distribute the entire output folder so the launcher, its package and any runtime libraries stay together. [Publishing profiles]({DOC}publishing/build-a-game/#publishing-profiles) control the target and assets.
+
+{development_topics}
 
 ## Troubleshooting
 

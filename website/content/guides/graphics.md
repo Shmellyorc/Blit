@@ -91,7 +91,7 @@ import window
 
 window.create(320, 180, "Arrow")
 arrow := [vec2(62, 78), vec2(130, 78), vec2(130, 55), vec2(170, 90),
-          vec2(130, 125), vec2(130, 102), vec2(62, 102)]
+    vec2(130, 125), vec2(130, 102), vec2(62, 102)]
 
 fn draw()
     draw.clear(#101113)
@@ -527,8 +527,8 @@ import window
 window.create(320, 180, "Night crossing")
 seconds := 0.0
 
-fn update(dt : number)
-    seconds += dt
+fn update(delta : number)
+    seconds += delta
 end
 
 fn draw()
@@ -559,8 +559,8 @@ import window
 window.create(320, 180, "Watchtower")
 seconds := 0.0
 
-fn update(dt : number)
-    seconds += dt
+fn update(delta : number)
+    seconds += delta
 end
 
 fn draw()
@@ -805,8 +805,8 @@ tile := image.create(2, 1, #1488ff)
 image.set_pixel(tile, 0, 0, #ffe9c8)
 scroll := 0.0
 
-fn update(dt : number)
-    scroll += 1.5 * dt
+fn update(delta : number)
+    scroll += 1.5 * delta
 end
 
 fn draw()
@@ -853,8 +853,8 @@ for y in 10 then
 end
 distance := 0.0
 
-fn update(dt : number)
-    distance += 18 * dt
+fn update(delta : number)
+    distance += 18 * delta
 end
 
 fn draw()
@@ -891,7 +891,7 @@ import blit
 
 window.create(320, 180, "Wave")
 tile := image.create(16, 1, #ff6237)
-for i in 0..16 step 2 then
+for i in 0 .. 16 step 2 then
     image.set_pixel(tile, i, 0, #ffe9c8)
 end
 
@@ -932,8 +932,8 @@ for i in 20 then
 end
 draw.target(nil)
 
-fn update(dt : number)
-    radius += 96 * dt
+fn update(delta : number)
+    radius += 96 * delta
     if radius > 272 then radius = 0 end
 end
 
@@ -1003,8 +1003,8 @@ for i in 8 then
 end
 draw.target(nil)
 
-fn update(dt : number)
-    phase += dt / 10
+fn update(delta : number)
+    phase += delta / 10
     phase -= math.floor(phase)
 end
 
@@ -1024,7 +1024,7 @@ fn draw()
     draw.blit(bed, vec2.ZERO)
     blit.displace(bed, field, bounds, vec2(8, 4))
     blit.blend(blit.blend_mode.ERASE)
-    for x in 0..320 step 4 then
+    for x in 0 .. 320 step 4 then
         draw.rect(rect(x, 0, 4, surface(x)), #ffffff)
     end
     blit.blend(blit.blend_mode.ALPHA)
@@ -1037,7 +1037,7 @@ fn draw()
         draw.triangle(vec2(x - 60, 76), vec2(x, 42 + i * 19 % 24), vec2(x + 48, 76), #ae5173)
     end
     draw.blit(water, vec2.ZERO)
-    for x in 0..320 step 4 then
+    for x in 0 .. 320 step 4 then
         draw.rect(rect(x, surface(x), 4, 1), #caffee)
     end
     y := surface(104)
@@ -1196,8 +1196,8 @@ window.create(320, 180, "Oxygen warning")
 world := canvas.create(320, 180, canvas.resolution.FIXED)
 air := 1.0
 
-fn update(dt : number)
-    air = math.max(0, air - dt / 5)
+fn update(delta : number)
+    air = math.max(0, air - delta / 5)
 end
 
 fn draw()
@@ -1241,12 +1241,12 @@ harbor := canvas.create(320, 180, canvas.resolution.FIXED)
 clock := 0.0
 memory := 0.0
 
-fn update(dt : number)
-    clock += dt
+fn update(delta : number)
+    clock += delta
     if input.key_down("Space") then
-        memory = math.min(1, memory + 2 * dt)
+        memory = math.min(1, memory + 2 * delta)
     else
-        memory = math.max(0, memory - 2 * dt)
+        memory = math.max(0, memory - 2 * delta)
     end
 end
 
@@ -1344,8 +1344,8 @@ for i in 22 then
 end
 draw.target(nil)
 
-fn update(dt : number)
-    phase += dt / 12
+fn update(delta : number)
+    phase += delta / 12
     phase -= math.floor(phase)
 end
 
@@ -1515,8 +1515,8 @@ draw.rect(posts[0], #644639)
 draw.circle(vec2(224, 102), 4, #fff4ce)
 draw.target(nil)
 
-fn update(dt : number)
-    seconds += dt
+fn update(delta : number)
+    seconds += delta
 end
 
 fn draw()
@@ -1526,7 +1526,7 @@ fn draw()
     blit.light(vec2(224, 102), 68, #ff983f, intensity = 1.5)
     lamp := vec2(40, 90 + 24 * math.sin(seconds))
     blit.light(lamp, 272, #cbfaff, falloff = 1, spread = 60,
-               softness = 0.35, blockers = posts, shadow_radius = 6)
+        softness = 0.35, blockers = posts, shadow_radius = 6)
     draw.circle(lamp, 6, #ffffff)
     blit.blend(blit.blend_mode.ALPHA)
     draw.target(nil)
@@ -1625,8 +1625,8 @@ seconds := 0.0
 center := vec2(160, 90)
 pivot := vec2(36, 22)
 
-fn update(dt : number)
-    seconds += dt
+fn update(delta : number)
+    seconds += delta
 end
 
 fn draw()
@@ -1746,8 +1746,8 @@ draw.rect(rect(0, 0, 48, 10), #f29950)
 draw.rect(rect(0, 0, 48, 3), #ffe38c)
 draw.target(nil)
 
-fn update(dt : number)
-    seconds += dt
+fn update(delta : number)
+    seconds += delta
 end
 
 fn draw()
@@ -1893,8 +1893,8 @@ for y in 6 then
 end
 draw.target(nil)
 
-fn update(dt : number)
-    seconds += dt
+fn update(delta : number)
+    seconds += delta
 end
 
 fn draw()
@@ -1906,7 +1906,7 @@ fn draw()
     draw.clear(#00000000)
     blit.sun(direction, 34, #ffdc91, intensity = 1.7)
     blit.blend(blit.blend_mode.ERASE)
-    for x in -1..5 then
+    for x in -1 .. 5 then
         left := vec2(14 + x * 81 - spread, 68)
         corners[0] = left + shift
         corners[1] = left + width + shift
@@ -2032,8 +2032,8 @@ world := canvas.create(320, 180, canvas.resolution.FIXED)
 bounds := rect(0, 0, 320, 180)
 seconds := 0.0
 
-fn update(dt : number)
-    seconds += dt
+fn update(delta : number)
+    seconds += delta
 end
 
 fn draw()
@@ -2123,8 +2123,8 @@ draw.target(dusk)
 blit.grade(world, view, brightness = 0.45, saturation = 0.6)
 draw.target(nil)
 
-fn update(dt : number)
-    seconds += dt
+fn update(delta : number)
+    seconds += delta
     if input.key_pressed("Space") then use_dusk = not use_dusk end
 end
 
@@ -2413,9 +2413,9 @@ import tween
 
 hud := { alpha := 0, points := 120 }
 reward := tween.parallel([
-    tween.property(hud, "alpha", 255, 1),
-    tween.property(hud, "points", 125, 1)
-], automatic = false)
+        tween.property(hud, "alpha", 255, 1),
+        tween.property(hud, "points", 125, 1)
+    ], automatic = false)
 tween.play(reward)
 tween.update(reward, 0.3)
 assert(hud.alpha == 77 and hud.points == 122)
@@ -2462,9 +2462,9 @@ import tween
 
 item := { x := 0.0 }
 line := tween.sequence([
-    tween.wait(0.25),
-    tween.property(item, "x", 80.0, 1)
-], automatic = false)
+        tween.wait(0.25),
+        tween.property(item, "x", 80.0, 1)
+    ], automatic = false)
 tween.play(line)
 tween.update(line, 0.5)
 print(item.x)
@@ -2484,7 +2484,7 @@ import easing
 
 panel := { alpha := 0 }
 reason := await tween.play(tween.property(panel, "alpha", 255, 0.5,
-    ease = easing.curve.OUT_QUAD))
+        ease = easing.curve.OUT_QUAD))
 if reason == tween.state.FINISHED then
     print("Score", 1200, panel.alpha)
 end
@@ -2503,10 +2503,10 @@ Both forms stop at the target, even if the last step would go past it.
 ```blit
 import math
 
-dt := 0.1
+step_seconds := 0.1
 speed := 20.0
-height := math.move_toward(0, 5, speed * dt)
-position := vec2(0, 0).move_toward(vec2(3, 4), speed * dt)
+height := math.move_toward(0, 5, speed * step_seconds)
+position := vec2(0, 0).move_toward(vec2(3, 4), speed * step_seconds)
 print(height, position)
 ```
 

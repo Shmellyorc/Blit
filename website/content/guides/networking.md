@@ -43,7 +43,7 @@ fn ready(p : net_peer, data : int)
     net.send(p, "Ready")
 end
 fn receive(p : net_peer, channel : int,
-           value : any, reliable : bool)
+    value : any, reliable : bool)
     print(value)
 end
 net.connected(client).connect(ready)

@@ -41,7 +41,7 @@ physics.add_polygon(ramp, slope)
 physics.add_chain(ramp, [vec2(80, 0), vec2(160, 0)])
 assert(geometry.point_in_polygon(vec2(60, 20), slope))
 assert(geometry.polygons_intersect(slope,
-    [vec2(40, 16), vec2(48, 24), vec2(32, 24)]))
+        [vec2(40, 16), vec2(48, 24), vec2(32, 24)]))
 free(slope)
 
 hit := physics.raycast(vec2(60, -10), vec2(60, 50), w)
@@ -239,8 +239,8 @@ base := vec2(24, 54)
 board := tilemap.create(10, 4, 24, 16)
 track := tilemap.add_layer(board, "Platform", offset = vec2(12.5, 8))
 panel := image.create(24, 16, #294662)
-for y in 1..15 then
-    for x in 1..23 then
+for y in 1 .. 15 then
+    for x in 1 .. 23 then
         image.set_pixel(panel, x, y, #488daf)
     end
 end
@@ -519,8 +519,8 @@ window.create(320, 192, "Copper floor")
 floor := tilemap.create(20, 12, 16, 16)
 tile := image.create(16, 16, #00000000)
 skin := image.create(16, 16, #8080ff)
-for y in 1..15 then
-    for x in 1..15 then
+for y in 1 .. 15 then
+    for x in 1 .. 15 then
         image.set_pixel(tile, x, y, #ed9965)
         if x <= 3 then
             image.set_pixel(skin, x, y, #2680da)
@@ -551,8 +551,8 @@ tilemap.draw_normals(floor)
 draw.target(nil)
 
 seconds := 0.0
-fn update(dt : number)
-    seconds += dt
+fn update(delta : number)
+    seconds += delta
 end
 
 fn draw()
@@ -740,7 +740,11 @@ member names. This example supplies the same field shape as
 a value of `ore_type`.
 
 ```blit
-ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+ore_type := enum {
+    Dirt = 43
+    Copper = 2
+    Gold = - 8
+}
 entity := { fields := { Type := ["Copper", "Gold"] } }
 for name in entity.fields.Type then
     ore := convert(name, ore_type)
@@ -929,7 +933,7 @@ free(stops)
 nav.block_many(board, rect(4, 5, 1, 3), false)
 stops = nav.route(board, start, dock, radius)
 assert(count(stops) > 2 and stops[0] == start)
-for i in 1..count(stops) then
+for i in 1 .. count(stops) then
     assert(nav.line_clear(board, stops[i - 1], stops[i], radius))
     print("Move to", stops[i])
 end

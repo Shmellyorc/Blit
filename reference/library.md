@@ -109,26 +109,28 @@ source pixels relative to the region, or in logical units for a canvas.
 That pivot maps to the destination position and is also the center of
 clockwise `rotation`. Negative explicit scale mirrors around the pivot.
 
-Pass 3 to 128 vertices to `draw.polygon`, in either clockwise or
-counterclockwise order. The function reads the caller's array for the
-duration of the call. A repeated closing point and collinear points
-along a straight edge are accepted. Outlines are centered on the edges,
-with miter joins and bevels at sharp or crowded corners. The stroke can
-overlap where edges run close together. Coordinates must be finite and
-within ±1 billion logical pixels. Self-intersections, touching or
-overlapping nonadjacent edges, folded edges, repeated interior vertices,
-zero area, holes and multiple contours are unsupported. Invalid points
-or geometry raise a runtime error before anything is drawn.
+Give `draw.polygon` 3 through 128 vertices in clockwise or counterclockwise
+order. A repeated closing point or extra points along a straight edge are
+fine. The call reads the vertex array and leaves its ownership with the caller.
 
-Coordinates, widths, radii and thicknesses use logical pixels. Window drawing
-rasterizes at the drawable's pixel density. A 320×180 logical viewport in a
-1280×720 drawable can move one physical pixel with a 0.25 logical-pixel
-translation. Offscreen canvases use the window density by default. Width and
-outline thickness must be positive. Primitives draw in call order with
-source-over compositing. Colors accept straight RGBA and the GPU composes
-premultiplied RGBA. Low-alpha colors may round when read back as straight bytes.
-Sprites upload on first draw and after pixel edits. Earlier queued draws retain
-their pixel data. Linear filtering clamps within the selected source region.
+The outline follows the center of each edge. It uses miters and bevels at
+sharp or crowded corners, and can overlap where edges run close together.
+Points must be finite and within ±1 billion logical pixels. The contour
+must have area and cannot contain holes, multiple contours, folded edges or
+repeated interior vertices. Nonadjacent edges must neither touch nor cross.
+An invalid outline raises a runtime error before any drawing takes place.
+
+Coordinates, radii and stroke widths use logical pixels. On a 320×180
+logical surface backed by 1280×720 drawable pixels, a shift of 0.25 logical
+pixels moves one physical pixel. Canvases follow window density by default.
+Line width and outline thickness must be positive.
+
+Primitives composite in call order with source-over blending. Pass colors
+as straight RGBA. The GPU blends premultiplied color, so reading back a
+very transparent pixel as straight bytes can round its channels. A sprite
+uploads on its first draw and again after pixel edits. An earlier queued
+draw keeps the pixels it used, and linear filtering stays within the
+chosen source region.
 
 The five viewport scaling choices are `window.scale.FIT` (uniform scale with
 the full surface visible), `window.scale.STRETCH` (independent axis scales),
@@ -345,17 +347,19 @@ Drawing still uses the destination's own size. Coordinate conversions and
 off, each destination can constrain the original target independently.
 Pass the pane size to conversions made while a different target is active.
 
-Positive zoom ranges from 0.000001 to 1,000,000. Smoothing and shake strength or
-duration allow zero through 1,000,000. Shake frequency is positive and at most
-1,000. All drawing uses the selected camera's transform for the destination
-size, so the same camera can be applied to differently sized targets.
-When the camera has bounds, each update clamps the desired focus before
-applying the same frame-rate-independent exponential follow as an unbounded
-camera. A view-size, zoom or bounds change projects the stored focus into
-the new allowed area. Updates use the current logical drawing target when
-one is active. With no target, conversions can still take an explicit size.
-Offset, shake and pixel snapping affect the rendered view after the base
-focus is constrained.
+A bounded camera first clamps its desired focus to the area the view can
+show. It then applies the same frame-rate-independent smooth follow used
+for an unbounded camera. A change to the view size, zoom or map bounds
+projects the stored focus into the new allowed area. Offset, shake and
+pixel snapping affect the rendered view after this constraint.
+
+The transform depends on the current logical destination size. The same
+camera can draw into two differently sized targets. For a conversion with
+no active target, pass an explicit size.
+
+Zoom ranges from 0.000001 through 1,000,000. Smoothing, shake strength and
+shake duration range from 0 through 1,000,000. Shake frequency must be
+positive and can be at most 1,000.
 
 ## Fonts and text
 
@@ -875,15 +879,18 @@ For selective glow, pass just the lights on a transparent canvas. Radius zero
 selects the bright pixels without spreading them. A radius of 4 with the
 remaining defaults produces the same result as `blit.blur(source, bounds, 4)`.
 
-Before blur, `blit.glow` compares straight RGB luminance (0.2126 red, 0.7152
-green, 0.0722 blue) against `threshold`. At zero softness, pixels at or above
-the threshold contribute their original color and coverage. Positive softness
-ramps the contribution linearly from zero at the threshold to full strength at
-`threshold + softness`. If the sum exceeds 1, even white contributes less than
-full strength. Both settings accept 0 through 1. After the two Gaussian passes,
-`intensity` scales premultiplied color and alpha from 0 through 64 and each
-channel clamps to 1. The intermediate canvas uses 8-bit channels. Very faint
-light can round to zero. Invalid settings raise an error.
+`blit.glow` first selects which source pixels will spread their light.
+It calculates straight RGB luminance with weights of 0.2126 red, 0.7152
+green and 0.0722 blue. With zero softness, a pixel at or above the
+threshold contributes its original color and coverage. Positive softness
+ramps the contribution from zero at the threshold to full strength at
+`threshold + softness`. If that sum exceeds 1, even white contributes
+less than full strength. Both settings range from 0 through 1.
+
+After two Gaussian passes, intensity scales the premultiplied color and
+alpha by a factor from 0 through 64. Each channel clamps to 1. The
+intermediate canvas uses 8-bit channels, so faint light can round to zero.
+Invalid settings raise an error.
 
 See [the animated blit showcase](../examples/blit_showcase.bl) for palette
 cycling, moving feathered clips, projection and wave deformation.
@@ -1735,7 +1742,7 @@ import tilemap
 map := tilemap.create(1, 1, 8, 8, automatic = false)
 strip := image.create(16, 8, #304060)
 for y in 8 then
-    for x in 8..16 then image.set_pixel(strip, x, y, #ffc555) end
+    for x in 8 .. 16 then image.set_pixel(strip, x, y, #ffc555) end
 end
 off := tilemap.add_tileset(map, strip)
 free(strip)
@@ -1966,19 +1973,22 @@ affects coverage through alpha only. Opacity and overlapping placements
 follow the color pass. Unpaired tiles and image layers write flat normals
 using their own artwork's coverage. Empty cells leave the target alone.
 
-Use the Blit tile ID from `tilemap.add_tileset` or the matching sheet in
-`tilemap.info(map).tilesets`. Store the info snapshot and free it after
-reading the ID. Each image in a Tiled image collection is independent.
-For a placed image, get its Blit ID with `tilemap.get`. For an unplaced
-image, pass the tileset's `first_gid` plus the editor's zero-based local
-ID to `tilemap.from_gid`. Collections can have gaps. Check for `nil`
-before using the result. Only Tiled maps define positive global IDs.
-Lookups use the imported tilesets of this map and allocate no resources.
-An interior tile of a sheet, a tile without artwork, or a size mismatch
-raises a runtime error and leaves the previous pairing intact. The map
-keeps a snapshot.
-Editing or freeing the supplied image is safe. Replacing the pairing,
-clearing it or freeing the map releases the map's reference.
+Choose the tile ID before attaching a normal image. For a sheet, use the
+ID returned by `tilemap.add_tileset` or look it up in the map's tilesets.
+`tilemap.info(map)` returns an owned snapshot, so keep it in a variable
+and free it after reading the ID.
+
+Each image in a Tiled image collection is a separate tile. Use
+`tilemap.get` for an image already placed in the map. For an unplaced
+one, add its zero-based local ID to the tileset's `first_gid` and call
+`tilemap.from_gid`. Only Tiled defines positive global IDs. A gap returns
+`nil`. The lookup stays within the map's imported tilesets and allocates
+nothing.
+
+The map snapshots the normal image. The original can be edited or freed
+after you attach it. Replacing the pairing, clearing it or freeing the
+map releases its snapshot. An interior tile of a sheet, a tile with no
+artwork or a mismatched size raises an error and keeps the previous pairing.
 
 Draw color and normals at the same position, layer selection, camera and
 target size. Clear the normal canvas to opaque `#8080ff` to avoid masking
@@ -2783,15 +2793,17 @@ blit --root . examples/preloading.bl -- tests/fixtures/audio/bands.flac
 
 ### Asset watches
 
-Use `resource.watch(asset, path)` during development from source. Pass an
-image or decoded sound and an existing loose file in the project. Blit checks
-up to 64 watches on unscaled quarter-second intervals using file size and
-timestamps. A same-size edit must change a timestamp reported by the file
-system. When the file changes, Blit decodes it in the background and
-applies a successful update between frames. All names for the watched
-handle see the update. Existing image copies and slices keep their pixels.
-Other sound handles and voices already playing keep their original audio.
-Streaming still follows the usual rules for streamed sounds.
+During source development, `resource.watch(asset, path)` connects an
+existing loose file to an image or decoded sound handle. Blit checks
+up to 64 watches every quarter second of unscaled time. It compares size
+and reported timestamps, so an edit that keeps the same size needs to
+change a reported timestamp to be detected.
+
+Blit decodes a changed file in the background and applies a successful
+reload between frames. Every alias of the watched handle sees the
+update. Image copies and slices keep their pixels. Other sound handles
+and voices already playing keep their original audio. Streamed sounds
+still use their normal streaming rules.
 
 Blit can apply up to four small image edits together between frames. It
 loads large images and sounds individually. Each watched handle has its
@@ -2854,8 +2866,8 @@ owns the result.
 
 The runtime visits scenes in ascending layer order for each phase. If
 two scenes share a layer, the one added first runs first. Scene
-callbacks are `enter()` or `enter(data)`, `fixed_update(dt)`,
-`update(dt)`, `draw()`, `pause()`, `resume()` and `exit()`. They return
+callbacks are `enter()` or `enter(data)`, `fixed_update(delta)`,
+`update(delta)`, `draw()`, `pause()`, `resume()` and `exit()`. They return
 `void` and run synchronously. They can start ordinary coroutines.
 
 An inactive scene stops its updates, scene coroutines and subscriptions.
@@ -2967,16 +2979,18 @@ temporary container and preserves the host's live `inventory` and its
 aliases, including when the call fails. A literal assigned to a
 variable uses the ordinary collection ownership rules.
 
-A temporary parent can also be the source of an index or field. For
+If a deferred scene call selects its data from a temporary container,
+the selection and the snapshot happen at different times. In
 `defer scene.add("shop.bl", data = [{ stock := inventory }][0])`,
-the index is evaluated at registration. The parent stays alive until
-the deferred call makes the snapshot, so a change to `inventory`
-before the call runs can appear in the copy. In an awaited call, the
-temporary also survives a pause while a later argument is being
-evaluated. Failure and cancellation release it. Keep your original
-owner alive until the call finishes. If two pending calls need the
-same child, give each its own copy. A borrow across pending containers
-still fails the snapshot check.
+Blit evaluates the index when registering the defer and keeps the
+parent alive until the call runs. The snapshot can therefore include
+a change to `inventory` made before that later call.
+
+An awaited call keeps the temporary alive while a later argument is
+suspended for the same reason. Failure or cancellation releases the
+temporary. Keep the original owner alive until the operation finishes.
+When two pending calls need the same child, give each its own copy.
+A borrow from one pending container into another fails validation.
 
 This last pattern needs a rebuilt program and its matching player.
 The compiler marks the temporary-lifetime protection in the bytecode,
@@ -4137,8 +4151,8 @@ Discovery runs module setup without invoking test callbacks. Each selected test 
 import test
 
 test.run("integer arithmetic", fn() -> void
-    assert(17 % 5 == 2)
-end)
+        assert(17 % 5 == 2)
+    end)
 ```
 
 ## Time

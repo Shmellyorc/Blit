@@ -53,7 +53,7 @@ import image
 
 atlas := image.create(8, 8, #1488ff)
 fn make_food(sprite : image) -> dict
-    return {sprite := sprite}
+    return { sprite := sprite }
 end
 
 foods := [make_food(atlas), make_food(atlas)]
@@ -113,7 +113,7 @@ is alive, then free the dictionary.
 ```blit
 import image
 
-sprites := {marker := image.create(8, 8, #e8d067)}
+sprites := { marker := image.create(8, 8, #e8d067) }
 print(image.size(sprites.marker))
 free(sprites)
 ```
@@ -412,7 +412,7 @@ Write a save in a scratch project, release the original state and read the score
 ```blit
 import binary
 
-run := {level := 3, score := 150}
+run := { level := 3, score := 150 }
 binary.save("run.bls", run)
 free(run)
 saved := binary.load("run.bls")
@@ -439,8 +439,15 @@ existing new slot. On the first run it prints `150 3`.
 import binary
 import fs
 
-old_run := dict { version := 1, points := 0 }
-run := dict { version := 2, score := 0, lives := 3 }
+old_run := dict {
+    version := 1
+    points := 0
+}
+run := dict {
+    version := 2
+    score := 0
+    lives := 3
+}
 
 fn upgrade()
     if fs.exists("run-v2.bls") or not fs.exists("run-v1.bls") then return end

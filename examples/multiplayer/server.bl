@@ -20,9 +20,9 @@ end
 fn announce()
     scores := []
     for player in players then
-        add(scores, {id := player.id, x := player.x, y := player.y, score := player.score, carrying := player.carrying})
+        add(scores, { id := player.id, x := player.x, y := player.y, score := player.score, carrying := player.carrying })
     end
-    state := {kind := "state", roster := scores, winner := winner}
+    state := { kind := "state", roster := scores, winner := winner }
     for player in players then
         if net.alive(player.peer) then
             try
@@ -44,9 +44,9 @@ fn joined(peer : net_peer, hello : int)
     end
     serial += 1
     start := rules.spawn(serial)
-    player := {peer := peer, id := serial, x := start.x, y := start.y, score := 0, carrying := false}
+    player := { peer := peer, id := serial, x := start.x, y := start.y, score := 0, carrying := false }
     add(players, player)
-    welcome := {kind := "welcome", id := serial}
+    welcome := { kind := "welcome", id := serial }
     net.send(peer, welcome)
     free(welcome)
     announce()

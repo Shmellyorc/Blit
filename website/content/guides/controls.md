@@ -179,11 +179,11 @@ import input
 window.create(320, 180, "Keys")
 x := 16.0
 
-fn update(dt : float)
+fn update(delta : number)
     if input.key_pressed("Space") then
         print("Jump")
     end
-    if input.key_down("Right") then x += 80 * dt end
+    if input.key_down("Right") then x += 80 * delta end
 end
 
 fn draw()
@@ -329,15 +329,15 @@ fn enter()
     input.bind("jump", ["key:Space", "pad:south"])
 end
 
-fn fixed_update(dt : float)
+fn fixed_update(delta : number)
     if input.key_pressed("R") then
         input.clear_press("jump")
         height = 90.0
         speed = 0.0
         return
     end
-    speed -= 720 * dt
-    height += speed * dt
+    speed -= 720 * delta
+    height += speed * delta
     if height <= 0 then
         height = 0.0
         speed = 0.0

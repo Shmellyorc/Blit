@@ -21,13 +21,18 @@ A game with an open window and any of the three entry frame callbacks gets an
 automatic loop. Blit polls events, services timers and resumes ready coroutines
 before calling the functions you supplied.
 
-1. `fixed_update(dt)` advances the simulation in 1/60-second steps on the
+1. `fixed_update(delta)` advances the simulation in 1/60-second steps on the
    scaled game clock. Depending on how much time has passed, a frame can
    have no fixed steps or up to eight catch-up steps.
-2. `update(dt)` runs once for that frame. Its argument is elapsed scaled
+2. `update(delta)` runs once for that frame. Its argument is elapsed scaled
    seconds. Use `time.unscaled_delta()` for work such as a pause menu animation
    that should keep moving while game time is paused.
 3. `draw()` sees the updated state. Blit presents the frame after it returns.
+
+Write the timing parameter as `delta : number` in both update callbacks.
+In a frame update, multiplying a speed by `delta` gives the distance to
+move this frame. In a fixed update, the same calculation uses the fixed
+simulation step.
 
 Entry callbacks return `void`. The entry's `enter()` can wait with `await`.
 Frame callbacks can start separate coroutines. During the automatic loop,
@@ -35,7 +40,7 @@ Frame callbacks can start separate coroutines. During the automatic loop,
 
 The entry and each scene have their own frame callbacks. An imported
 helper can also export a function called `update`. Call that one
-yourself, as in `player.update(actor, dt)`. The helper can choose its
+yourself, as in `player.update(actor, delta)`. The helper can choose its
 parameters and return type. An imported `enter` or `exit` also works
 as an ordinary function if its signature differs from the module
 callback. See [Layered scenes](library.md#layered-scenes) for scene
@@ -142,7 +147,9 @@ name. Parameter checking, named arguments, return values, and ownership follow
 the ordinary function rules. The function receives only the declared arguments.
 
 ```blit
-player_data := dict { position : vec2 }
+player_data := dict {
+    position : vec2
+}
 
 fn player_data.at(x : number, y : number) -> player_data
     return player_data { position = vec2(x, y) }
@@ -167,7 +174,9 @@ To update older source, move each receiver group before `fn` when you
 next rebuild the game. Existing compiled games still run.
 
 ```blit
-export player := dict { health : int = 100 }
+export player := dict {
+    health : int = 100
+}
 
 (unit : player) fn apply_damage(amount : int)
     unit.health -= amount
@@ -202,17 +211,22 @@ as `contains` still look at stored fields, so name the method separately
 from the fields. A `using` declaration includes fields from another type.
 Methods for the new type are declared separately.
 
-Zero-argument receiver methods named `enter()` and `exit()` returning `void`
-are instance lifecycle callbacks. Direct construction enters when the named
-dictionary's fields are initialized. In a function returning a collection,
-Blit waits for construction to finish, including assignments and deferred
-work before return. This covers ordinary functions, named factories, nested
-factory calls and an owned instance returned as part of a collection.
-Publishing the owning value into a longer-lived binding or collection also
-completes construction. Finish initializing an instance before publishing it.
+A receiver's `enter() -> void` and `exit() -> void` run once for the
+instance. With direct construction, `enter()` runs after the fields are
+initialized. When a factory returns a collection, Blit waits until the
+factory's assignments and defers are finished. The same rule applies to
+ordinary functions, nested factory calls and an instance owned by the
+returned collection.
+
+Handing the owning value to a longer-lived binding or collection completes
+construction too. Set everything that `enter()` depends on before handing
+the instance over. For a pickup, that might be its sprite and the location
+where the room placed it.
 
 ```blit
-food := dict { ready : bool = false }
+food := dict {
+    ready : bool = false
+}
 
 (self : food) fn enter()
     assert(self.ready)
@@ -454,17 +468,24 @@ function wrapper. A named dictionary method still borrows its receiver.
 
 ### Arrays and ownership
 
+A level can use one array for item names, another for tile rows, and a packed
+byte array for pixels. The map owns the rows created inside its array literal.
+Freeing the map releases the rows. The inventory and pixel buffer have their
+own owners.
+
 ```blit
-numbers := [1, 2, 3]
-names : array[string] = []
-grid : array[array[number]] = [[1, 2], [3, 4]]
-pixels := array[byte](32)
-pixels[0] = 255
-add(names, "Blit")
-free(numbers)
-free(names)
-free(grid)
-free(pixels)
+inventory : array[string] = []
+add(inventory, "Key")
+
+tiles : array[array[number]] = [[1, 1], [1, 0]]
+tiles[1][1] = 2
+
+sprite_pixels := array[byte](32)
+sprite_pixels[3] = 255
+
+free(sprite_pixels)
+free(tiles)
+free(inventory)
 ```
 
 An array starts at index zero. The element type determines what you can
@@ -509,15 +530,17 @@ a managed reference to another binding. When you remove an owned entry,
 responsibility moves to the result. You can free it or give it to a new
 owner. Removing a borrowed entry leaves its original owner responsible.
 
-**What happens at a call?** Ordinary function parameters borrow their
-managed arguments. Returning that parameter, or putting it in a returned
-dictionary, preserves the borrow. A function can hand you ownership of
-something it creates or detaches. Keep a named owner at the call site for
-a newly allocated argument. An anonymous owning argument to an ordinary
-borrow can leave you with no way to free it. Blit reports `BL5002` for the
-lost allocation and borrowed argument. If a factory should own a child,
-it can allocate the child itself, or the caller can attach it to the
-result while it has the owning reference.
+Think of a helper that looks through a room's inventory. Its parameter
+borrows the array. Returning that same parameter, even in a new
+dictionary, leaves the room responsible for freeing it. A helper can
+return an owner when it creates a collection or removes an owned entry.
+
+When you pass a fresh allocation to an ordinary borrowing parameter,
+give it a name at the call site so you can still free it after the call.
+An anonymous owning argument can leave no owner you can reach.
+`BL5002` points to the lost allocation and the borrowed argument.
+A factory that needs an owned child can create it itself, or the
+caller can attach it through the owning reference after the call.
 
 Reassigning an owning binding releases its previous array. Blit rejects
 a replacement that depends on an object that cleanup would free. Freeing
@@ -525,15 +548,18 @@ a borrow or using a resource after it was released also raises an error.
 On an uncaught error, Blit cleans up abandoned local allocations. At
 shutdown, allocation warnings point to remaining top-level owners.
 
-**A temporary read can have a shorter lifetime.** Some built-ins, such as
-`count([1, 2, 3])` and `animation.add(hero, "walk", [0, 1])`, release an
-anonymous owning array after reading it. Supported parameters are listed
-in the library reference. Passing a named owner or a borrow leaves its
-lifetime alone. Direct array `contains` and dictionary `contains` and
-`keys` can also release a temporary receiver. Keep a parent alive when an
-operation can hand back a borrowed child, as with `get`, array `slice`
-and dictionary `values`. A loop can keep a temporary parent alive when
-the lookup is part of the loop source.
+Some built-ins finish reading an anonymous array before returning.
+For example, `count([1, 2, 3])` returns a number, and
+`animation.add(hero, "walk", [0, 1])` reads the frames into the clip.
+Blit releases those anonymous input arrays after use. Direct array
+`contains` and dictionary `contains` and `keys` can also release a
+temporary receiver. The library lists the supported inputs. Named
+owners and borrows keep their usual lifetimes.
+
+An operation that can return a borrowed child needs a live parent.
+This includes `get`, array `slice` and dictionary `values`. Keep the
+owner while reading the result. A loop can hold a temporary parent
+for you when the lookup is part of its source expression.
 
 A direct lookup can also borrow from a fresh temporary. Here the
 triangle belongs to the dictionary returned by `hitbox()`. Blit releases
@@ -614,7 +640,11 @@ free(values)
 ```
 
 ```blit
-ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+ore_type := enum {
+    Dirt = 43
+    Copper = 2
+    Gold = - 8
+}
 ore_textures : dict[ore_type, rect] = {
     ore_type.Dirt := rect(0, 0, 12, 12)
     ore_type.Copper := rect(12, 0, 12, 12)
@@ -709,7 +739,7 @@ assert(convert(enemy_state.DEAD, "int") == 11)
 
 Declare enums at module scope. Member values start at zero and increment after each member. An explicit signed 64-bit integer sets that member’s value and restarts the sequence. Members from the same enum with the same integer value are equal. An enum value belongs to its declaring enum and requires explicit conversion for numeric arithmetic. The value is stored directly and needs no allocation or cleanup.
 
-Export a type with `export enemy_state := enum { ... }`. When it is imported, use its qualified type name in annotations and its qualified member name in expressions.
+Put `export` before the enum declaration to make its type visible to importers. Use the qualified type name in annotations and the qualified member name in expressions.
 
 When a typed binding or dictionary field omits its initializer, Blit uses
 the first member in declaration order, regardless of its numeric value.
@@ -737,7 +767,11 @@ provide the same methods.
 Each list belongs to the caller. Keep it while you need it and free it afterward.
 
 ```blit
-route := enum { Coast Hills Summit }
+route := enum {
+    Coast
+    Hills
+    Summit
+}
 labels := route.names()
 choices := route.values()
 matches := labels[1].equals
@@ -777,7 +811,12 @@ compiler can evaluate produce a compile-time error. Invalid runtime
 inputs raise a runtime error.
 
 ```blit
-ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 Stone = 0 }
+ore_type := enum {
+    Dirt = 43
+    Copper = 2
+    Gold = - 8
+    Stone = 0
+}
 by_name := convert("Copper", ore_type)
 by_value := convert(-8, ore_type)
 assert(by_name == ore_type.Copper and by_value == ore_type.Gold)
@@ -878,10 +917,12 @@ body, even when the body can use MIR or generated C. Falling back to
 bytecode leaves those argument values in place.
 
 ```blit
-export player_data := dict { health : number }
+export player_data := dict {
+    health : number
+}
 
 export (self : player_data) fn heal(amount : number = 10,
-                                    limit : number = self.health + amount) -> void
+    limit : number = self.health + amount) -> void
     if self.health + amount <= limit then self.health += amount
     else self.health = limit end
 end
@@ -907,7 +948,7 @@ as long as the closure needs it.
 ```blit
 fn build_reader(values : array[int] = [4, 7]) -> dict
     read := fn(index : int = 0) -> int return values[index] end
-    return {values := values, read := read}
+    return { values := values, read := read }
 end
 
 reader := build_reader()
@@ -918,8 +959,8 @@ free(reader)
 ### Loops
 
 ```blit
-for i in 5 then print(i) end               // 0, 1, 2, 3, 4
-for i in 2..10 step 2 then print(i) end     // 2, 4, 6, 8
+for i in 5 then print(i) end // 0, 1, 2, 3, 4
+for i in 2 .. 10 step 2 then print(i) end // 2, 4, 6, 8
 for i in reverse 10 step 2 then print(i) end // 9, 7, 5, 3, 1
 for health > 0 then health -= 1 end
 for then break end
@@ -1173,7 +1214,11 @@ Save the exported type in `ores.bl`. Use the module alias to refer to it
 from another file.
 
 ```blit ores.bl
-export ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+export ore_type := enum {
+    Dirt = 43
+    Copper = 2
+    Gold = - 8
+}
 ```
 
 Save `survey.bl` beside it. Use the type in annotations and

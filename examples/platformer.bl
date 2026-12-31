@@ -30,7 +30,7 @@ jumps := 0
 facing := 1
 
 fn strip(first : int, stop : int)
-    for x in first..stop then
+    for x in first .. stop then
         tilemap.set(terrain, x, 10, 1)
         tilemap.set(terrain, x, 11, 2)
         tilemap.set(terrain, x, 12, 2)
@@ -41,7 +41,7 @@ fn strip(first : int, stop : int)
 end
 
 fn ledge(first : int, stop : int, row : int)
-    for x in first..stop then
+    for x in first .. stop then
         tilemap.set(terrain, x, row, 3)
     end
     bridge := physics.create(physics.body.STATIC, vec2((first + stop) * 8, row * 16 + 3), world)
@@ -89,8 +89,8 @@ end
 fn build_runner()
     sheet := image.create(24, 16)
     for frame in 2 then
-        for y in 1..13 then
-            for x in 2..10 then
+        for y in 1 .. 13 then
+            for x in 2 .. 10 then
                 color := #eceee2
                 if y < 6 then color = #d9edcc end
                 if x == 8 and y == 5 then color = #203954 end
@@ -153,7 +153,7 @@ fn restart()
     particles.clear(sparks)
 end
 
-fn play_step(dt : float, horizontal : float, jump : bool)
+fn play_step(delta : float, horizontal : float, jump : bool)
     if jump and grounded then
         y_velocity = -245
         grounded = false
@@ -163,8 +163,8 @@ fn play_step(dt : float, horizontal : float, jump : bool)
     end
     if horizontal < 0 then facing = -1 end
     if horizontal > 0 then facing = 1 end
-    y_velocity = math.clamp(y_velocity + 620 * dt, -245, 340)
-    state := physics.move_and_slide(runner, vec2(horizontal * 126 * dt, y_velocity * dt))
+    y_velocity = math.clamp(y_velocity + 620 * delta, -245, 340)
+    state := physics.move_and_slide(runner, vec2(horizontal * 126 * delta, y_velocity * delta))
     grounded = state.on_floor == true
     if (grounded and y_velocity > 0) or (state.on_ceiling and y_velocity < 0) then
         y_velocity = 0
@@ -198,7 +198,7 @@ fn play_step(dt : float, horizontal : float, jump : bool)
     end
 end
 
-fn fixed_update(dt : float)
+fn fixed_update(delta : number)
     ticks += 1
     if input.key_pressed("Escape") then window.close() end
     if input.key_pressed("R") then restart() end
@@ -206,13 +206,13 @@ fn fixed_update(dt : float)
     if smoke then
         x := physics.position(runner).x
         crossing := (x >= 124 and x < 143) or (x >= 346 and x < 367) or (x >= 554 and x < 575)
-        play_step(dt, 1, crossing)
+        play_step(delta, 1, crossing)
     else
-        play_step(dt, input.action_value("right") - input.action_value("left"), input.action_pressed("jump"))
+        play_step(delta, input.action_value("right") - input.action_value("left"), input.action_pressed("jump"))
     end
 end
 
-fn update(dt : float)
+fn update(delta : number)
     if smoke and (won or ticks > 550) then
         assert(won and score == 3 and jumps >= 3, "ridge at {physics.position(runner)} with {score} beacons and {jumps} jumps")
         window.close()
@@ -252,7 +252,7 @@ fn draw()
         draw.text("R to cross again", vec2(112, 96), #fff3d7, size = 10)
     else
         draw.text("Arrows or stick to move  •  Space or A to jump  •  R to reset",
-                  vec2(12, 177), #fff3d7, size = 8)
+            vec2(12, 177), #fff3d7, size = 8)
     end
 end
 

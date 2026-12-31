@@ -69,13 +69,13 @@ fn enter()
     tilemap.register_entity(factories, "Miner", actor.miner.create)
     load_room(0)
     window.create(768, 480, "Switchback Mine", logical_width = 256, logical_height = 160,
-                  scale = window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
+        scale = window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
     arguments := system.arguments()
     smoke = count(arguments) > 0 and arguments[0] == "--smoke"
     free(arguments)
 end
 
-fn update(seconds : float)
+fn update(delta : number)
     if input.key_pressed("Escape") then window.close() end
     dig := input.key_down("Space")
     if input.key_pressed("Left") then move_tile(vec2(-1, 0), dig) end

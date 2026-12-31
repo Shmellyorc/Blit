@@ -1,6 +1,9 @@
 import draw
 
-export miner := dict { position : vec2, steps : int }
+export miner := dict {
+    position : vec2
+    steps : int
+}
 
 export fn miner.create(entity : dict) -> miner
     return miner(position = entity.position)
