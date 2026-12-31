@@ -380,10 +380,11 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                         """)
                     errors = []
                     messages = []
-                    page.on("pageerror", lambda error: errors.append(str(error)))
+                    page.on("pageerror", lambda error: (errors.append(str(error)), print("Page error:", str(error)[:240])))
 
                     def console(message):
                         messages.append(message.text)
+                        print("Game:", message.text[:240], flush=True)
                         if "WebGPU uncaptured error" in message.text or "error[BL" in message.text:
                             errors.append(message.text)
 
@@ -416,6 +417,7 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                             # The canvas attribute changes before the game processes the resize.
                             size = {"width": width, "height": height}
                             marker = f"drawing at vec2({width}, {height})"
+                            print("Checking", save, size, flush=True)
                             if page.viewport_size != size:
                                 with page.expect_console_message(
                                     lambda message: message.text == marker or "error[BL" in message.text
