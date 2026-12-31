@@ -108,6 +108,12 @@ int main(int argc, char **argv)
     parse_invalid("print(\"\xc0\x80\")", "BL1001", 1, 8);
     parse_invalid("print('x')", "BL1002", 1, 7);
     parse_invalid("a := 2e+", "BL1002", 1, 6);
+    parse_invalid("endregion", "BL1003", 1, 1);
+    parse_invalid("region name then\nendregion", "BL1003", 1, 8);
+    parse_invalid("region \"{name}\" then\nendregion", "BL1003", 1, 8);
+    parse_invalid("region \"name\"\nendregion", "BL1003", 2, 1);
+    parse_invalid("region \"name\" then\nprint(42)\n", "BL1003", 1, 1);
+    parse_invalid("fn show()\nregion \"inner\" then\nend", "BL1003", 2, 1);
     if (argc > 1) {
         switch_lowering(argv[1]);
     }

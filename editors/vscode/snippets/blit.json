@@ -1,0 +1,157 @@
+{
+  "For Each": {
+    "prefix": "for",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:value} in ${2:collection} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "description": "Visit each value in a collection."
+  },
+  "For Each in Reverse": {
+    "prefix": "forrev",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:value} in reverse ${2:collection} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "description": "Visit collection values in reverse order."
+  },
+  "For Dictionary Entries": {
+    "prefix": "fordict",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:key}, ${2:value} in ${3:dictionary} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "description": "Visit dictionary keys and values."
+  },
+  "For Dictionary Entries in Reverse": {
+    "prefix": "fordictrev",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:key}, ${2:value} in reverse ${3:dictionary} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "description": "Visit dictionary entries in reverse insertion order."
+  },
+  "For Range": {
+    "prefix": "forrange",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:i} in ${2:0}..${3:10} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "description": "Count up to an exclusive upper bound."
+  },
+  "Conditional For": {
+    "prefix": "forcond",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:condition} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "description": "Repeat a block while its for condition is true."
+  },
+  "Empty Array": {
+    "prefix": "array",
+    "body": "${1:items} := []$0",
+    "description": "Declare an empty array."
+  },
+  "Array with a Value": {
+    "prefix": "arrayval",
+    "body": "${1:items} := [${2:value}]$0",
+    "description": "Declare an array with its first value."
+  },
+  "Empty Typed Array": {
+    "prefix": "arraytype",
+    "body": "${1:items} : array[${2:number}] = []$0",
+    "description": "Declare an empty array with an element type."
+  },
+  "Typed Array with a Value": {
+    "prefix": "arraytypeval",
+    "body": "${1:items} : array[${2:number}] = [${3:value}]$0",
+    "description": "Declare a typed array with its first value."
+  },
+  "Empty Dictionary": {
+    "prefix": "dict",
+    "body": "${1:items} := {}$0",
+    "description": "Declare an empty dictionary."
+  },
+  "Dictionary with an Entry": {
+    "prefix": "dictval",
+    "body": "${1:items} := { ${2:key} := ${3:value} }$0",
+    "description": "Declare a dictionary with its first key and value."
+  },
+  "Empty Typed Dictionary": {
+    "prefix": "dicttype",
+    "body": "${1:items} : dict[${2:string}, ${3:number}] = {}$0",
+    "description": "Declare an empty dictionary with key and value types."
+  },
+  "Typed Dictionary with an Entry": {
+    "prefix": "dicttypeval",
+    "body": "${1:items} : dict[${2:string}, ${3:number}] = { ${4:key} := ${5:value} }$0",
+    "description": "Declare a typed dictionary with its first entry."
+  },
+  "Named Dictionary": {
+    "prefix": "dictdef",
+    "body": ["${1:Player} := dict {", "\t${2:health} := ${3:100}$0", "}"],
+    "description": "Define a named dictionary with its first field."
+  },
+  "Function": {
+    "prefix": "fn",
+    "body": ["fn ${1:name}($2)", "\t$0", "end"],
+    "description": "Declare a local function."
+  },
+  "Exported Function": {
+    "prefix": "fnexport",
+    "body": ["export fn ${1:name}($2)", "\t$0", "end"],
+    "description": "Declare a function available to importing modules."
+  },
+  "Receiver Method": {
+    "prefix": "fnmethod",
+    "body": ["(${1:self} : ${2:Player}) fn ${3:update}($4)", "\t$0", "end"],
+    "description": "Declare a method on a named dictionary."
+  },
+  "Exported Receiver Method": {
+    "prefix": "fnmethodexport",
+    "body": ["export (${1:self} : ${2:Player}) fn ${3:update}($4)", "\t$0", "end"],
+    "description": "Declare a public method on an exported named dictionary."
+  },
+  "If": {
+    "prefix": "if",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}if ${1:condition} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "description": "Run a block when a condition is true."
+  },
+  "If and Else": {
+    "prefix": "ifelse",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}if ${1:condition} then", "\t${TM_SELECTED_TEXT}$2", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}else", "\t$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "description": "Choose between two blocks."
+  },
+  "Switch": {
+    "prefix": "switch",
+    "body": ["switch ${1:value}", "\tcase ${2:0} then", "\t\t$3", "\telse", "\t\t$0", "end"],
+    "description": "Match a value against a case and provide a fallback."
+  },
+  "Try and Catch": {
+    "prefix": "try",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}try", "\t${TM_SELECTED_TEXT}$1", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}catch ${2:error}", "\t$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "description": "Handle an error raised by a block."
+  },
+  "Deferred Call": {
+    "prefix": "defer",
+    "body": "defer ${1:function}($2)$0",
+    "description": "Call a function when the surrounding block exits."
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": ["${1:VALUE} := enum {", "\t${2:CONDITION}$0", "}"],
+    "description": "Define an enum with its first member."
+  },
+  "Region": {
+    "prefix": "region",
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}region \"${1:Name}\" then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}endregion"],
+    "description": "Group related declarations or statements."
+  },
+  "Print": {
+    "prefix": "print",
+    "body": "print(${1:value})$0",
+    "description": "Write values to the console."
+  },
+  "Scene Enter": {
+    "prefix": "enter",
+    "body": ["fn enter()", "\t$0", "end"],
+    "description": "Set up a scene when it enters."
+  },
+  "Scene Exit": {
+    "prefix": "exit",
+    "body": ["fn exit()", "\t$0", "end"],
+    "description": "Clean up a scene when it exits."
+  },
+  "Scene Update": {
+    "prefix": "update",
+    "body": ["fn update(${1:delta} : number)", "\t$0", "end"],
+    "description": "Update a scene using the elapsed time in seconds."
+  },
+  "Scene Draw": {
+    "prefix": "draw",
+    "body": ["fn draw()", "\t$0", "end"],
+    "description": "Draw the scene."
+  }
+}

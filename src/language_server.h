@@ -19,6 +19,8 @@ typedef struct {
     char *root;
     Value asset_path_completion_command;
     bool builtin_documents;
+    bool snippet_support;
+    bool function_argument_placeholders;
     bool initialized;
     bool shutdown;
 } LanguageServer;

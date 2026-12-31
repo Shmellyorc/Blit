@@ -316,6 +316,14 @@ static bool doc_change(LanguageServer *server, Heap *heap, EditorDocument *doc, 
 
 static bool notification(LanguageServer *server, Heap *heap, Text method, Value params)
 {
+    if (equals(method, "workspace/didChangeConfiguration")) {
+        Value settings = wire_get(heap, params, "settings");
+        Value blit = wire_get(heap, settings, "blit");
+        Value completion = wire_get(heap, blit, "completion");
+        Value enabled = wire_get(heap, completion, "functionArguments");
+        if (enabled.kind == VALUE_BOOL) server->function_argument_placeholders = enabled.as.boolean;
+        return true;
+    }
     if (equals(method, "workspace/didChangeWatchedFiles")) {
         return publish_open_documents(server);
     }
@@ -385,6 +393,14 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
     Value options = wire_get(heap, params, "initializationOptions");
     Value builtins = wire_get(heap, options, "builtinDocuments");
     server->builtin_documents = builtins.kind == VALUE_BOOL && builtins.as.boolean;
+    Value enabled = wire_get(heap, options, "functionArgumentPlaceholders");
+    server->function_argument_placeholders = enabled.kind == VALUE_BOOL && enabled.as.boolean;
+    Value capabilities = wire_get(heap, params, "capabilities");
+    Value documents = wire_get(heap, capabilities, "textDocument");
+    Value completion = wire_get(heap, documents, "completion");
+    Value item = wire_get(heap, completion, "completionItem");
+    Value snippets = wire_get(heap, item, "snippetSupport");
+    server->snippet_support = snippets.kind == VALUE_BOOL && snippets.as.boolean;
     Value path_command = wire_get(heap, options, "assetPathCompletionCommand");
     if (wire_text(path_command).length) {
         value_retain(path_command);

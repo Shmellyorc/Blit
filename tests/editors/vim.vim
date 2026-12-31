@@ -25,6 +25,14 @@ for i in range(0, 100)
 endfor
 call assert_equal('library.bl', expand('%:t'))
 call assert_equal(1, line('.'))
+enew
+call setline(1, ['region "Group" then', '    region := 1', 'endregion', 'endregion := 2'])
+setfiletype blit
+syntax on
+call assert_equal('blitControl', synIDattr(synID(1, 1, 1), 'name'))
+call assert_equal('', synIDattr(synID(2, 5, 1), 'name'))
+call assert_equal('blitControl', synIDattr(synID(3, 1, 1), 'name'))
+call assert_equal('', synIDattr(synID(4, 1, 1), 'name'))
 if !empty(v:errors)
   call writefile(v:errors, '/dev/stderr', 'a')
   cquit 1

@@ -75,9 +75,11 @@ async function activate(context) {
             documentSelector: [{ scheme: "file", language: "blit" }],
             workspaceFolder: folder,
             outputChannel: output,
+            synchronize: { configurationSection: "blit" },
             initializationOptions: {
                 builtinDocuments: true,
                 assetPathCompletionCommand: "editor.action.triggerSuggest",
+                functionArgumentPlaceholders: settings(folder?.uri).get("completion.functionArguments", false),
             },
         },
     );

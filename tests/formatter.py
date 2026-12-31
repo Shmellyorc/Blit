@@ -133,6 +133,22 @@ with tempfile.TemporaryDirectory() as folder:
                            b"callback := fn(value : number) -> number return value end\n")
     assert format_run("-", data=receivers).stdout == formatted_receivers
     assert format_run("-", data=formatted_receivers).stdout == formatted_receivers
+    regions = (b'region "Player" then // header\n'
+               b'    // inside the outer region\n'
+               b'    fn move()\n'
+               b'        region "Setup" then\n'
+               b'            items := [1, 2]\n'
+               b'        endregion\n\n'
+               b'        region "Cleanup" then\n'
+               b'            free(items)\n'
+               b'        endregion\n'
+               b'    end\n'
+               b'    region "Empty" then endregion\n'
+               b'endregion\n')
+    unindented = b"\r\n".join(line.lstrip() for line in regions.split(b"\n"))
+    assert format_run("-", data=unindented).stdout == regions
+    assert format_run("-", data=regions).stdout == regions
+    assert b"missing 'endregion'" in format_run("-", data=b'region "Incomplete" then\n', status=1).stderr
     assert b"needs formatting" in format_run("--check", original, status=1).stderr
 
     formatted.write_bytes(EXPECTED)

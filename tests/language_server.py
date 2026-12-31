@@ -2491,6 +2491,70 @@ camera.follow(camera.create(), deadzone = vec2(40, 30), position = vec2.ZERO)
             assert installed.proc.wait(timeout=8) == 0
 
 
+with tempfile.TemporaryDirectory(prefix="blit region completion ") as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    (root / "library.bl").write_text(
+        "export fn score(points : int, bonus : int = 2) -> int return points + bonus end\n",
+        encoding="utf-8")
+    uri = (root / "main.bl").as_uri()
+    prelude = '''import "library" as api
+region "Gameplay" then
+Player := dict { health := 100 }
+(self : Player) fn heal(amount : int, limit : int = 100) -> void
+    self.health += amount
+end
+fn count_steps(steps : int, stride : int = 1) -> int
+    return steps * stride
+end
+fn test()
+    player := Player()
+'''
+    suffix = "\n    free(player)\nend\nendregion\n"
+    capabilities = {"textDocument": {"completion": {"completionItem": {"snippetSupport": True}}}}
+    client.query("initialize", {"rootUri": root.as_uri(), "capabilities": capabilities})
+    client.send("initialized")
+    current = prelude + "    api.sc" + suffix
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": uri, "languageId": "blit", "version": 1, "text": current}})
+
+    def item(source, prefix, name):
+        request = choose(uri, source, prelude.count("\n"), prefix, True)
+        items = client.query("textDocument/completion", request)
+        return next(completion for completion in items if completion["label"] == name)
+
+    bare = item(current, "api.sc", "score")
+    assert bare["textEdit"]["newText"] == "score" and "insertTextFormat" not in bare, bare
+    client.send("workspace/didChangeConfiguration", {
+        "settings": {"blit": {"completion": {"functionArguments": True}}}})
+    for version, (line, typed, name, inserted, snippet) in enumerate((
+        ("api.sc", "api.sc", "score", "score(${1:points})$0", True),
+        ("player.he", "player.he", "heal", "heal(${1:amount})$0", True),
+        ("count_st", "count_st", "count_steps", "count_steps(${1:steps})$0", True),
+        ("asser", "asser", "assert", "assert(${1:condition})$0", True),
+        ("api.sc(3, bonus = 4)", "api.sc", "score", "score", False),
+    ), 2):
+        current = prelude + "    " + line + suffix
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                               "contentChanges": [{"text": current}]})
+        completion = item(current, typed, name)
+        assert completion["textEdit"]["newText"] == inserted, completion
+        assert (completion.get("insertTextFormat") == 2) == snippet, completion
+
+    version += 1
+    current = prelude + "    api.score(3)" + suffix.removesuffix("endregion\n")
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                           "contentChanges": [{"text": current}]})
+    diagnostics = client.diagnostics(uri, version)
+    assert len(diagnostics) == 1 and "missing 'endregion'" in diagnostics[0]["message"], diagnostics
+    completion = item(current, "api.sc", "score")
+    assert completion["textEdit"]["newText"] == "score", completion
+    hint = client.query("textDocument/signatureHelp", choose(uri, current, prelude.count("\n"), "score(", True))
+    assert hint["activeParameter"] == 0 and "bonus : int = 2" in hint["signatures"][0]["label"], hint
+    client.query("shutdown")
+    client.send("exit")
+    assert client.proc.wait(timeout=8) == 0
+
+
 rejected = subprocess.run([BINARY, "--stdio"], input=b"Content-Length: 9000000\r\n\r\n",
                           capture_output=True, timeout=8)
 assert rejected.returncode == 1 and not rejected.stdout and b"protocol message" in rejected.stderr

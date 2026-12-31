@@ -4,6 +4,8 @@ endif
 
 syntax keyword blitControl if then else end switch case for in reverse step break continue return
 syntax keyword blitControl try catch throw defer await import export as using
+syntax match blitControl /\%(\k\|\.\)\@<!region\>\ze[ \t]*"/
+syntax match blitControl /^\s*\zsendregion\ze\s*\%(\/\/.*\)\?$/
 syntax keyword blitDeclaration const fn signal enum dict
 syntax keyword blitConstant true false nil
 syntax keyword blitType any void bool number byte short int float string array vec2 rect color

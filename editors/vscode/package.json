@@ -49,6 +49,12 @@
         "path": "./syntaxes/blit.tmLanguage.json"
       }
     ],
+    "snippets": [
+      {
+        "language": "blit",
+        "path": "./snippets/blit.json"
+      }
+    ],
     "breakpoints": [{"language": "blit"}],
     "commands": [
       {"command": "blit.profileScript", "title": "Blit: Profile Current Script", "enablement": "editorLangId == blit"}
@@ -123,6 +129,12 @@
           "default": "blitls",
           "description": "Executable path for the Blit language server.",
           "scope": "machine"
+        },
+        "blit.completion.functionArguments": {
+          "type": "boolean",
+          "default": false,
+          "description": "Insert a call with editable required arguments when accepting a function completion.",
+          "scope": "window"
         },
         "blit.debugger.path": {
           "type": "string",

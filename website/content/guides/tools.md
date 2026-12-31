@@ -83,6 +83,41 @@ In VS Code user settings, point the extension at the SDK executable. This exampl
 }
 ```
 
+### Insert and navigate snippets
+
+In VS Code or VSCodium, type a snippet prefix and accept it from the suggestions.
+Use Tab and Shift+Tab to move between fields. To wrap selected code, select it
+and run **Insert Snippet**. You can keep using personal and workspace snippets.
+
+| Prefixes | Snippets |
+| --- | --- |
+| `for`, `forrev`, `fordict`, `fordictrev`, `forrange`, `forcond` | Collection loops, dictionary loops, numeric ranges, and conditional loops |
+| `array`, `arrayval`, `arraytype`, `arraytypeval` | Empty and initialized arrays, with or without an element type |
+| `dict`, `dictval`, `dicttype`, `dicttypeval`, `dictdef` | Empty, initialized, typed, and named dictionaries |
+| `fn`, `fnexport`, `fnmethod`, `fnmethodexport` | Functions and named dictionary receiver methods |
+| `if`, `ifelse`, `switch`, `try`, `defer`, `enum`, `region`, `print` | Control flow, source organization, and console output |
+| `enter`, `exit`, `update`, `draw` | Scene callbacks |
+
+`forrev` and `fordictrev` place `reverse` after `in`. The `forrange` snippet
+uses `0..10`, which stops before 10. `forcond` expands to a loop beginning
+with `for condition then`. Use the gutter at a region's opening line to fold
+it.
+
+### Complete a function call
+
+Enable `blit.completion.functionArguments` to insert a call and editable fields
+for the required arguments when accepting a function suggestion. Tab moves through
+the fields. Signature help shows optional parameters, and named argument
+completion can insert their names. Completion preserves a call's existing
+arguments. The setting starts off so normal suggestions insert the function name
+alone.
+
+### Fix a missing import
+
+When BlitLS underlines a recognized module in a call such as
+`draw.text("Start", vec2.ZERO)`, use the lightbulb or **Quick Fix** to choose
+**Import draw**. Quick Fix works when automatic suggestions are turned off.
+
 ### Try field completion
 
 In a Blit buffer, retype the dot after `position`. Choose `x` or `y` from the suggestions.

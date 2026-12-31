@@ -633,6 +633,28 @@ spawn(vec2(10, 20))
 spawn(vec2(10, 20), speed = 80)
 ```
 
+## Functions and control flow / Regions
+
+### Group related code
+
+Place regions around complete declarations or statements, at file level or
+inside a function or another statement block. Fold a region from its opening line
+in VS Code or VSCodium. Regions can nest, and variables still belong to the
+enclosing scope. This example prints `8`.
+
+```blit
+region "Player" then
+    fn move_player(steps : int) -> int
+        region "Movement" then
+            distance := steps * 2
+        endregion
+        return distance
+    end
+endregion
+
+print(move_player(4))
+```
+
 ## Errors / Deferred cleanup
 
 ### Release on an early return

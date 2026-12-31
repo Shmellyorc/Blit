@@ -6,6 +6,13 @@ Use **Go to Definition** on a built-in type such as `vec2` to read its local
 API reference. Completion and signature help show the arguments to supply
 for instance methods and supported static calls.
 
+Use the official snippets from the suggestion list or **Insert Snippet**.
+Type `forcond` for a conditional `for` loop. Use Tab and Shift+Tab to move
+between fields. Select code before inserting the Region snippet to wrap it,
+then use the gutter to fold it. User and workspace snippets remain available.
+Enable `blit.completion.functionArguments` to insert a call with editable
+required arguments when completing a function.
+
 Install the Blit SDK and place its `bin` directory on `PATH`. For an SDK in a
 different location, set `blit.languageServer.path` and `blit.debugger.path`
 to the corresponding executables.

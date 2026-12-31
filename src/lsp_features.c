@@ -442,6 +442,7 @@ typedef struct {
     bool any;
     bool fold_prefix;
     bool conversion_target;
+    bool function_argument_placeholders;
 } Completion;
 
 static bool starts_with_folded(Text name, Text prefix)
@@ -464,7 +465,7 @@ static bool completion_prefix(const Completion *list, Text name)
 }
 
 static void complete_item(Completion *list, Text name, Text label, Text insertion, int kind, Text detail,
-                          const NativeConstant *constant, Text command)
+                          const NativeConstant *constant, Text command, bool snippet)
 {
     if (!name.length || (!completion_prefix(list, name) && !completion_prefix(list, label))) {
         return;
@@ -503,6 +504,7 @@ static void complete_item(Completion *list, Text name, Text label, Text insertio
         wire_string(list->out, command);
         wire_raw(list->out, "}");
     }
+    if (snippet) wire_raw(list->out, ",\"insertTextFormat\":2");
     wire_raw(list->out, ",\"textEdit\":{\"range\":");
     Span edit = list->prefix;
     if (list->edit_start) {
@@ -528,7 +530,22 @@ static void complete_item(Completion *list, Text name, Text label, Text insertio
 
 static void complete(Completion *list, Text name, int kind, const char *detail)
 {
-    complete_item(list, name, name, name, kind, detail ? text_from_cstr(detail) : (Text){0}, NULL, (Text){0});
+    complete_item(list, name, name, name, kind, detail ? text_from_cstr(detail) : (Text){0}, NULL, (Text){0}, false);
+}
+
+static void call_snippet(WireOutput *out, Text name, Signature sig)
+{
+    wire_append(out, name);
+    wire_raw(out, "(");
+    for (uint32_t i = 0; i < sig.required; ++i) {
+        if (i) wire_raw(out, ", ");
+        wire_raw(out, "${");
+        wire_int(out, i + 1);
+        wire_raw(out, ":");
+        wire_append(out, sig.parameters[i].name);
+        wire_raw(out, "}");
+    }
+    wire_raw(out, ")$0");
 }
 
 static void complete_callable(Completion *list, const Program *program, Text name, int kind, Signature sig)
@@ -541,8 +558,13 @@ static void complete_callable(Completion *list, const Program *program, Text nam
         wire_raw(&label, "\n");
         signature_label(&label, program, name, coordinate);
     }
-    if (label.failed) list->out->failed = true;
-    else complete_item(list, name, name, name, kind, string_text(label.builder.string), NULL, (Text){0});
+    bool snippet = list->function_argument_placeholders && sig.count != NO_INDEX && sig.required <= sig.count;
+    WireOutput insertion = {0};
+    if (snippet) call_snippet(&insertion, name, sig);
+    if (label.failed || insertion.failed) list->out->failed = true;
+    else complete_item(list, name, name, snippet ? string_text(insertion.builder.string) : name, kind,
+                       string_text(label.builder.string), NULL, (Text){0}, snippet);
+    string_builder_destroy(&insertion.builder);
     string_builder_destroy(&label.builder);
 }
 
@@ -767,7 +789,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
             const NativeConstant *constant = native_static_constant_at(static_type, i);
             if (!constant) break;
             complete_item(list, constant->name, constant->name, constant->name, 21,
-                          text_from_cstr(type_name(static_type)), constant, (Text){0});
+                          text_from_cstr(type_name(static_type)), constant, (Text){0}, false);
         }
         for (size_t i = 0;; ++i) {
             NativeId id = native_static_method_at(static_type, i);
@@ -827,7 +849,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
                     const NativeConstant *member = constants->members + field;
                     complete_item(list, member->name, member->name, member->name, 21,
                                   text_from_cstr(types_name(&program->types, value_type(member->value))),
-                                  member, (Text){0});
+                                  member, (Text){0}, false);
                 }
                 return;
             }
@@ -903,7 +925,7 @@ static void complete_path_entry(Completion *list, Text name, bool directory, Tex
     else {
         complete_item(list, name, name, string_text(insertion.builder.string), directory ? 19 : 17,
                       text_from_cstr(directory ? "folder" : imported ? "Blit source" : "file"), NULL,
-                      separator.length ? list->asset_path_command : (Text){0});
+                      separator.length ? list->asset_path_command : (Text){0}, false);
     }
     string_builder_destroy(&insertion.builder);
 }
@@ -1149,6 +1171,20 @@ static bool visible_local(const SemanticReference *ref, const Source *source, si
            ref->visible_until >= offset && same_file(ref->source, source);
 }
 
+static bool complete_call_structure(LanguageServer *server, const Source *source, size_t offset)
+{
+    if (!server->snippet_support || !server->function_argument_placeholders) return false;
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = offset};
+    switch (lexer_next(&lexer).kind) {
+    case TOK_LPAREN: case TOK_LBRACE: case TOK_LBRACKET: case TOK_DOT:
+    case TOK_COLON: case TOK_DECLARE: case TOK_ASSIGN:
+        return false;
+    default:
+        return true;
+    }
+}
+
 // Both temporary overlays keep the original offsets before the cursor.
 typedef struct {
     Source original;
@@ -1165,6 +1201,7 @@ static void completion(LanguageServer *server, const Program *program, const Sou
     // Filter by the typed prefix but replace the entire identifier.
     list.edit_end = offset;
     while (list.edit_end < source->length && identifier_byte((unsigned char)source->data[list.edit_end])) ++list.edit_end;
+    list.function_argument_placeholders = complete_call_structure(server, source, list.edit_end);
     const Module *module = find_module(program, source->path);
     if (!complete_import(&list, server, offset) &&
         !complete_call_argument(&list, server, program, module, offset)) {
@@ -1209,7 +1246,7 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                     // An initializer can refer to an outer value with the same name.
                     if (selected && selected->target == ref->source && selected->kind == SEMANTIC_VALUE &&
                         selected->target_span.start < ref->span.start && text_equal(ref->name, selected->name)) continue;
-                    if (ref->bound_method) {
+                    if (ref->bound_method || (ref->type == TYPE_FN && ref->callable != NO_INDEX)) {
                         complete_callable(&list, program, ref->name, 3, resolved_signature(program, ref));
                     } else {
                         complete(&list, ref->name, completion_kind(ref->kind), types_name(&program->types, ref->type));
@@ -1230,7 +1267,7 @@ static void completion(LanguageServer *server, const Program *program, const Sou
             }
             for (size_t i = 0; native_builtin_at(i) != NATIVE_COUNT; ++i) {
                 NativeId id = native_builtin_at(i);
-                complete(&list, natives[id].name, 3, types_name(&program->types, natives[id].result));
+                complete_callable(&list, program, natives[id].name, 3, signature(program, id, true));
             }
             for (TokenKind kind = TOK_CONST; kind <= TOK_USING; ++kind) {
                 complete(&list, text_from_cstr(token_name(kind)), 14, NULL);
@@ -1440,7 +1477,7 @@ static void complete_argument_constants(Completion *list, const NativeConstantGr
         else {
             Text qualified = string_text(label.builder.string);
             Text detail = member->description ? text_from_cstr(member->description) : (Text){0};
-            complete_item(list, member->name, qualified, qualified, 21, detail, member, (Text){0});
+            complete_item(list, member->name, qualified, qualified, 21, detail, member, (Text){0}, false);
         }
         string_builder_destroy(&label.builder);
     }
@@ -2761,12 +2798,16 @@ static bool requested_import(Heap *heap, Value params, const Source *source, Spa
 }
 
 // Keep header comments, aliases, and project imports intact. Insert into the
-// leading native group without moving existing lines or their trailing comments.
+// leading native group without moving comments or crossing a region boundary.
 static size_t import_position(const Source *source, const Module *module, Text name)
 {
     const Node *node = module->statements;
-    size_t at = node->span.start;
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag};
+    size_t first = lexer_next(&lexer).span.start;
+    size_t at = first;
     while (at && (source->data[at - 1] == ' ' || source->data[at - 1] == '\t')) --at;
+    if (first < node->span.start) return at;
     for (; node && node->kind == AST_IMPORT && !node->as.import.quoted; node = node->next) {
         Text other = node->as.import.path;
         if (!native_library(other)) break;
@@ -2775,6 +2816,8 @@ static size_t import_position(const Source *source, const Module *module, Text n
         const char *line = memchr(source->data + node->span.end, '\n', source->length - node->span.end);
         if (!line || (node->next && node->next->span.start < (size_t)(line - source->data))) break;
         at = (size_t)(line - source->data) + 1;
+        lexer.cursor = node->span.end;
+        if (node->next && lexer_next(&lexer).span.start < node->next->span.start) break;
     }
     return at;
 }

@@ -13,6 +13,7 @@ typedef struct {
     Token next;
     unsigned depth;
     unsigned block_depth;
+    unsigned region_depth;
     bool probing_field;
     bool recover_calls;
 } Parser;
@@ -1061,12 +1062,55 @@ static bool assignment_operator(TokenKind kind)
     return kind == TOK_ASSIGN || (kind >= TOK_PLUS_SET && kind <= TOK_SHR_SET);
 }
 
+static bool named_token(Parser *parser, const char *name)
+{
+    return parser->current.kind == TOK_NAME &&
+           text_equal(spelling(parser, parser->current), text_from_cstr(name));
+}
+
+static bool starts_region(Parser *parser)
+{
+    if (!named_token(parser, "region") ||
+        line_break_between(parser->lexer.source, parser->current.span.end, parser->next.span.start)) {
+        return false;
+    }
+    if (parser->next.kind == TOK_NAME) {
+        Lexer lexer = parser->lexer;
+        Diagnostic diagnostic = {0};
+        lexer.diag = &diagnostic;
+        return lexer_next(&lexer).kind == TOK_THEN;
+    }
+    return parser->next.kind == TOK_STRING || parser->next.kind == TOK_STRING_START ||
+           parser->next.kind == TOK_THEN;
+}
+
+static bool ends_region(Parser *parser)
+{
+    switch (parser->next.kind) {
+    case TOK_LPAREN: {
+        if (!named_token(parser, "endregion")) return false;
+        Parser probe = *parser;
+        Diagnostic diagnostic = {0};
+        probe.lexer.diag = &diagnostic;
+        advance(&probe);
+        return starts_receiver_modifier(&probe);
+    }
+    case TOK_LBRACKET: case TOK_DOT: case TOK_COLON: case TOK_DECLARE:
+        return false;
+    default:
+        return named_token(parser, "endregion") && !assignment_operator(parser->next.kind);
+    }
+}
+
 static bool starts_return_value(Parser *parser)
 {
     switch (parser->current.kind) {
     case TOK_NAME:
         return parser->next.kind != TOK_DECLARE && parser->next.kind != TOK_COLON &&
-            !assignment_operator(parser->next.kind);
+            !assignment_operator(parser->next.kind) && !starts_region(parser) &&
+            !(parser->region_depth &&
+              line_break_between(parser->lexer.source, parser->previous.span.end, parser->current.span.start) &&
+              ends_region(parser));
     case TOK_FN:
         return parser->next.kind == TOK_LPAREN;
     case TOK_LPAREN:
@@ -1191,6 +1235,73 @@ static Node *statement(Parser *parser)
     return result;
 }
 
+static void record_block(Parser *parser, Span body)
+{
+    if (parser->layout && !parser->lexer.diag->code && !VECTOR_PUSH(&parser->layout->blocks, body)) {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, body, "BL0001",
+                       "cannot record block location");
+    }
+}
+
+static Node **statements(Parser *parser, Node **tail, Span region);
+
+static Node **region_statements(Parser *parser, Node **tail)
+{
+    Token opening = advance(parser);
+    if (parser->region_depth == MAX_SYNTAX_DEPTH) {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, opening.span, "BL1003",
+                       "region nesting exceeds %d", MAX_SYNTAX_DEPTH);
+        return tail;
+    }
+    if (!match(parser, TOK_STRING)) {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL1003",
+                       "expected a quoted region name after 'region'");
+        return tail;
+    }
+    Text name;
+    if (!string_decode(parser->lexer.source, parser->previous, parser->arena, parser->lexer.diag, &name) ||
+        !expect(parser, TOK_THEN)) {
+        return tail;
+    }
+    size_t start = parser->previous.span.end;
+    ++parser->region_depth;
+    tail = statements(parser, tail, opening.span);
+    --parser->region_depth;
+    record_block(parser, (Span){start, parser->current.span.start});
+    if (ends_region(parser)) advance(parser);
+    return tail;
+}
+
+static Node **statements(Parser *parser, Node **tail, Span region)
+{
+    while (!parser->lexer.diag->code && parser->current.kind != TOK_EOF &&
+           parser->current.kind != TOK_END && parser->current.kind != TOK_ELSE &&
+           parser->current.kind != TOK_CATCH && parser->current.kind != TOK_CASE) {
+        if (starts_region(parser)) {
+            tail = region_statements(parser, tail);
+        } else if (ends_region(parser)) {
+            if (region.end) return tail;
+            if (parser->region_depth) break;
+            if (!parser->recover_calls) {
+                diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL1003",
+                               "'endregion' has no matching 'region'");
+                break;
+            }
+            advance(parser);
+        } else {
+            Node *result = statement(parser);
+            if (!result) break;
+            *tail = result;
+            tail = &result->next;
+        }
+    }
+    if (region.end && !parser->recover_calls) {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, region, "BL1003",
+                       "region is missing 'endregion' before '%s'", token_name(parser->current.kind));
+    }
+    return tail;
+}
+
 static Node *block(Parser *parser)
 {
     if (parser->block_depth == MAX_SYNTAX_DEPTH) {
@@ -1201,23 +1312,9 @@ static Node *block(Parser *parser)
     size_t start = parser->previous.span.end;
     ++parser->block_depth;
     Node *first = NULL;
-    Node **tail = &first;
-    while (!parser->lexer.diag->code && parser->current.kind != TOK_EOF &&
-           parser->current.kind != TOK_END && parser->current.kind != TOK_ELSE &&
-           parser->current.kind != TOK_CATCH && parser->current.kind != TOK_CASE) {
-        Node *result = statement(parser);
-        if (!result) {
-            break;
-        }
-        *tail = result;
-        tail = &result->next;
-    }
+    statements(parser, &first, (Span){0});
     --parser->block_depth;
-    if (parser->layout && parser->block_depth && !parser->lexer.diag->code &&
-        !VECTOR_PUSH(&parser->layout->blocks, ((Span){start, parser->current.span.start}))) {
-        diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL0001",
-                       "cannot record block location");
-    }
+    if (parser->block_depth) record_block(parser, (Span){start, parser->current.span.start});
     return first;
 }
 

@@ -987,6 +987,31 @@ owners during error cleanup. A borrowed argument alone does not extend
 the lifetime. Await work that still needs the source, or pass an
 independent copy with a clear owner.
 
+### Regions
+
+Use `region "name" then` and `endregion` to group related code. Regions can nest.
+Put them around complete imports, declarations, functions or statements at file
+level or in a statement block, including a switch case body. An empty region is
+valid. Write the region name as an ordinary quoted string on the opening line.
+
+```blit
+region "Player" then
+    fn move_player(steps : int) -> int
+        region "Movement" then
+            distance := steps * 2
+        endregion
+        return distance
+    end
+endregion
+
+print(move_player(4))
+```
+
+The enclosing block still controls visibility and cleanup. In the example,
+`distance` remains available after `endregion`. Regions preserve declaration
+and execution order and have no runtime cost. Put each marker on its own line
+to let the editor fold the region.
+
 ## Errors
 
 ```blit

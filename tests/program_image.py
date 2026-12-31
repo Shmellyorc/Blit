@@ -108,6 +108,61 @@ free(item)
         played = command(PLAYER, "--bytecode", alternate)
         assert played.stdout.splitlines() == [b"42"] and not played.stderr, played
 
+    source = """region "Game" then
+region "Imports" then
+import "rules" as rules
+endregion
+state := dict { total : int }
+region "Empty" then endregion
+(self : state) fn next(region : int) -> int
+    region "Setup" then
+        items := [region]
+        defer free(items)
+        defer then self.total += 10 end
+    endregion
+    for item in items then
+        region "Update" then
+            self.total += rules.points(item)
+            continue
+        endregion
+    end
+    return self.total
+end
+endregion
+region "Runtime" then
+example := state()
+endregion
+fn endregion(region : int = 1) -> int
+    return example.next(region)
+end
+switch endregion()
+case 2 then
+    region "Output" then
+        print(example.total, endregion(region = 2))
+    endregion
+end
+free(example)
+"""
+    (temporary / "rules.bl").write_text(
+        'region "Rules" then\nexport fn points(value : int) -> int return value * 2 end\nendregion\n',
+        encoding="utf-8")
+    method.write_text(source, encoding="utf-8")
+    command(EMITTER, method, alternate)
+    with_regions = alternate.read_bytes()
+    assert command(BLIT, "--no-jit", method).stdout == b"12 16\n"
+    assert command(BLIT, "--jit", method).stdout == b"12 16\n"
+    assert command(PLAYER, "--bytecode", alternate).stdout == b"12 16\n"
+    # Keep source offsets and line mappings identical while removing the syntax.
+    ungrouped = "".join(" " * (len(line) - 1) + "\n"
+                        if line.lstrip().startswith(('region "', "endregion")) else line
+                        for line in source.splitlines(keepends=True))
+    method.write_text(ungrouped, encoding="utf-8")
+    (temporary / "rules.bl").write_text(" " * len('region "Rules" then') + "\n"
+                                        "export fn points(value : int) -> int return value * 2 end\n"
+                                        + " " * len("endregion") + "\n", encoding="utf-8")
+    command(EMITTER, method, alternate)
+    assert alternate.read_bytes() == with_regions
+
     # A saved receiver in deferred or awaited startup needs the new table.
     # Plain indexed calls and calls without a temporary receiver stay portable.
     startup = temporary / "startup.bl"
