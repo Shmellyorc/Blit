@@ -94,6 +94,13 @@ function(blit_browser_link target maximum_bytes)
         -sALLOW_MEMORY_GROWTH "-sMAXIMUM_MEMORY=${maximum_bytes}" -sEXIT_RUNTIME -sFORCE_FILESYSTEM
         "-sMODULARIZE" "-sEXPORT_ES6" "-sENVIRONMENT=web"
         "-sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain")
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(unload_fix "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_web_unload.cmake")
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${unload_fix}")
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" "-DPLAYER=$<TARGET_FILE:${target}>" -P "${unload_fix}"
+            VERBATIM)
+    endif()
 endfunction()
 
 function(blit_browser_players)

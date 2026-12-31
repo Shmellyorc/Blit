@@ -463,9 +463,16 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                         assert "default parameters verified" in messages, messages
                     assert page.evaluate("window.deletedSaves") == []
                     assert not errors, errors
+                    # Reload while SDL still has its beforeunload handler installed.
+                    # After a clean exit the handler is gone, hiding pointer conversion errors.
+                    page.reload()
+                    with page.expect_console_message(lambda message: message.text == "browser drawing"):
+                        page.get_by_role("button", name="Play").click(timeout=20000)
+                    page.reload()
+                    expect(page.get_by_role("button", name="Play")).to_be_enabled(timeout=20000)
+                    assert not errors, errors
                     if simulate_no_adapter and not headed:
                         # A local write can succeed even if the browser refuses the commit.
-                        page.reload()
                         with page.expect_console_message(lambda message: message.text == "browser drawing"):
                             page.get_by_role("button", name="Play").click(timeout=20000)
                         page.evaluate("""() => {
