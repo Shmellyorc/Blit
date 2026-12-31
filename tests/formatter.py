@@ -148,6 +148,16 @@ with tempfile.TemporaryDirectory() as folder:
     unindented = b"\r\n".join(line.lstrip() for line in regions.split(b"\n"))
     assert format_run("-", data=unindented).stdout == regions
     assert format_run("-", data=regions).stdout == regions
+    cr = b'fn demo()\rregion "done" then\rreturn\rendregion\rend\rdemo()\r'
+    normalized = b'fn demo()\n    region "done" then\n        return\n    endregion\nend\ndemo()\n'
+    assert format_run("-", data=cr).stdout == normalized
+    assert format_run("-", data=normalized).stdout == normalized
+    formatted.write_bytes(normalized)
+    subprocess.run([BLIT, "--check", formatted], check=True, timeout=8)
+    assert format_run("-", data=b"if true then else\rif false then end").stdout == (
+        b"if true then else if false then end\n")
+    comment = b"// comment\rstill a comment\n"
+    assert format_run("-", data=comment).stdout == comment
     assert b"missing 'endregion'" in format_run("-", data=b'region "Incomplete" then\n', status=1).stderr
 
     settings_path = root / "window_settings.bl"

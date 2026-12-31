@@ -90,8 +90,10 @@ static bool begin_content(Formatter *fmt, size_t offset, bool gap)
     return ok;
 }
 
-static bool write_trivia(Formatter *fmt, size_t offset, size_t end)
+static bool write_trivia(Formatter *fmt, Token previous, Token next)
 {
+    size_t offset = previous.span.end;
+    size_t end = next.span.start;
     const char *data = fmt->source->data;
     while (offset < end) {
         if (data[offset] == '/') {
@@ -109,7 +111,11 @@ static bool write_trivia(Formatter *fmt, size_t offset, size_t end)
             }
             offset = stop;
         } else {
-            if (data[offset] == '\n' && fmt->pending_lines < 2) {
+            // A lone CR separates dictionary entries and region markers.
+            // Only LF splits an else-if into separate conditional blocks.
+            bool cr = data[offset] == '\r' && (offset + 1 == end || data[offset + 1] != '\n') &&
+                      !(previous.kind == TOK_ELSE && next.kind == TOK_IF);
+            if ((data[offset] == '\n' || cr) && fmt->pending_lines < 2) {
                 ++fmt->pending_lines;
             }
             ++offset;
@@ -166,7 +172,7 @@ static bool write_tokens(Formatter *fmt, const SourceLayout *layout, Diagnostic 
     size_t receiver_index = 0;
     for (;;) {
         Token token = lexer_next(&lexer);
-        if (token.kind == TOK_ERROR || !write_trivia(fmt, previous.span.end, token.span.start)) {
+        if (token.kind == TOK_ERROR || !write_trivia(fmt, previous, token)) {
             return false;
         }
         if (token.kind == TOK_EOF) {
