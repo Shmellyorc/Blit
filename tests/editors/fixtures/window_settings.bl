@@ -1,0 +1,26 @@
+export const base_height := 720
+
+region "Window Settings" then
+    import math as measure
+    export const window_title := "Snake in a Box"
+    export const window_w := 1280
+    export const window_h := base_height
+    region "Viewport" then
+        export const viewport_w := 320
+        export const viewport_h := 180
+        export const viewport := vec2(viewport_w, viewport_h)
+    endregion
+    export const clear_color := #6495ED
+    export const max_hearts_per_row := 5
+    const internal_width := window_w
+    export Window := dict {
+        width : int = internal_width
+    }
+    export fn height() -> int
+        return window_h
+    end
+endregion
+
+export fn window_difference() -> number
+    return measure.abs(window_w - height())
+end

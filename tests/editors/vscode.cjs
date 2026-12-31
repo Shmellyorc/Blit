@@ -193,6 +193,47 @@ async function checkLanguageTools(folder, configuration) {
     assert.match(document.getText(), /region "Gameplay" then\n    fn award[^\n]*\n        return points \+ bonus\n/);
 }
 
+async function checkModuleRegions(folder) {
+    const fixture = vscode.Uri.joinPath(folder.uri, "window_settings.bl");
+    const expected = fs.readFileSync(fixture.fsPath, "utf8").replaceAll("\r\n", "\n");
+    const unindented = expected.split("\n").map(line => line.trimStart()).join("\n");
+    const declaration = "export const viewport_w := 320\n";
+    const duplicated = unindented.replace(declaration, declaration.repeat(2));
+    fs.writeFileSync(fixture.fsPath, duplicated);
+    const document = await vscode.workspace.openTextDocument(fixture);
+    const editor = await vscode.window.showTextDocument(document);
+    const fullRange = new vscode.Range(new vscode.Position(0, 0), document.positionAt(duplicated.length));
+    const duplicate = await until(() => vscode.languages.getDiagnostics(document.uri)
+        .find(item => item.code === "BL2002"), "the duplicate viewport constant diagnostic");
+    assert.match(duplicate.message, /duplicate declaration of 'viewport_w'/);
+    assert.ok(await editor.edit(edit => edit.replace(fullRange, unindented)));
+    await until(() => !vscode.languages.getDiagnostics(document.uri).length, "valid module region diagnostics");
+    const changes = await vscode.commands.executeCommand(
+        "vscode.executeFormatDocumentProvider", document.uri, { insertSpaces: true, tabSize: 4 });
+    assert.ok(changes.length);
+    assert.ok(await editor.edit(edit => {
+        for (const change of changes) edit.replace(change.range, change.newText);
+    }));
+    assert.equal(document.getText(), expected);
+    assert.ok(await document.save());
+
+    const lines = expected.split("\n");
+    const inner = lines.findIndex(line => line.trimStart() === 'region "Viewport" then');
+    const outer = lines.indexOf('region "Window Settings" then');
+    for (const line of [inner, outer]) {
+        const closer = lines.indexOf(line === inner ? "    endregion" : "endregion", line + 1);
+        await until(async () => {
+            await vscode.commands.executeCommand("editor.unfoldAll");
+            editor.selection = new vscode.Selection(line, 0, line, 0);
+            await vscode.commands.executeCommand("editor.fold", { selectionLines: [line] });
+            await vscode.commands.executeCommand("cursorDown");
+            return editor.selection.active.line === closer + 1;
+        }, `module region folding at line ${line + 1}`);
+    }
+    assert.deepEqual(vscode.languages.getDiagnostics(document.uri), []);
+    console.log("Blit module region diagnostics, formatting and folding verified");
+}
+
 async function checkFolding(folder) {
     const fixture = vscode.Uri.joinPath(folder.uri, "folding.bl");
     fs.writeFileSync(fixture.fsPath, [
@@ -257,6 +298,7 @@ async function run() {
     assert.ok(hoverText.some(text => text.includes("fn score")), JSON.stringify(hoverText));
     await checkSnippets(extension, folder, sdk, suffix);
     await checkLanguageTools(folder, configuration);
+    await checkModuleRegions(folder);
     await checkFolding(folder);
     await vscode.window.showTextDocument(document);
 

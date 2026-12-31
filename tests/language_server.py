@@ -2491,6 +2491,45 @@ camera.follow(camera.create(), deadzone = vec2(40, 30), position = vec2.ZERO)
             assert installed.proc.wait(timeout=8) == 0
 
 
+with tempfile.TemporaryDirectory(prefix="blit module region ") as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    settings = (Path(__file__).parent / "editors/fixtures/window_settings.bl").read_text(encoding="utf-8")
+    uri = (root / "window_settings.bl").as_uri()
+    consumer = 'import "window_settings" as settings\nprint(settings.viewport_w)\n'
+    consumer_uri = (root / "consumer.bl").as_uri()
+    unindented = "\n".join(line.lstrip() for line in settings.split("\n"))
+
+    client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
+    client.send("initialized")
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": uri, "languageId": "blit", "version": 1, "text": unindented}})
+    assert client.diagnostics(uri, 1) == []
+    formatted = client.query("textDocument/formatting", {
+        "textDocument": document(uri), "options": {"tabSize": 4, "insertSpaces": True}})
+    assert formatted[0]["newText"] == settings, formatted
+
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": consumer_uri, "languageId": "blit", "version": 1, "text": consumer}})
+    assert client.diagnostics(consumer_uri, 1) == []
+    definition = client.query("textDocument/definition", choose(consumer_uri, consumer, 1, "viewport_w"))
+    declaration = "export const viewport_w := 320\n"
+    line = unindented[:unindented.index(declaration)].count("\n")
+    target = position(unindented, line, "viewport_w")
+    assert definition["uri"] == uri and definition["range"]["start"] == target, definition
+
+    duplicated = unindented.replace(declaration, declaration * 2, 1)
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 2},
+                                         "contentChanges": [{"text": duplicated}]})
+    [diagnostic] = client.diagnostics(uri, 2)
+    assert diagnostic["code"] == "BL2002", diagnostic
+    assert "duplicate declaration of 'viewport_w'" in diagnostic["message"], diagnostic
+    assert diagnostic["range"]["start"] == position(duplicated, line + 1, "viewport_w"), diagnostic
+
+    client.query("shutdown")
+    client.send("exit")
+    assert client.proc.wait(timeout=8) == 0
+
+
 with tempfile.TemporaryDirectory(prefix="blit region completion ") as temporary, Client() as client:
     root = Path(temporary).resolve()
     (root / "library.bl").write_text(

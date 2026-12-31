@@ -149,6 +149,27 @@ with tempfile.TemporaryDirectory() as folder:
     assert format_run("-", data=unindented).stdout == regions
     assert format_run("-", data=regions).stdout == regions
     assert b"missing 'endregion'" in format_run("-", data=b'region "Incomplete" then\n', status=1).stderr
+
+    settings_path = root / "window_settings.bl"
+    settings = (ROOT / "tests/editors/fixtures/window_settings.bl").read_bytes().replace(b"\r\n", b"\n")
+    unindented = b"\r\n".join(line.lstrip() for line in settings.split(b"\n"))
+    assert format_run("-", data=unindented).stdout == settings
+    assert format_run("-", data=settings).stdout == settings
+    consumer = root / "use_window_settings.bl"
+    consumer.write_text('''import "window_settings" as settings
+window := settings.Window()
+print(settings.window_title, settings.base_height, window.width, settings.height(),
+    settings.viewport.x, settings.viewport.y, settings.window_difference())
+free(window)
+''', encoding="utf-8")
+    for declarations in (unindented, settings):
+        settings_path.write_bytes(declarations)
+        executed = subprocess.run([BLIT, consumer], capture_output=True, check=True, timeout=8)
+        assert executed.stdout.splitlines() == [b"Snake in a Box 720 1280 720 320.0 180.0 560"], executed
+    consumer.write_text('import "window_settings" as settings\nprint(settings.internal_width)\n', encoding="utf-8")
+    rejected = subprocess.run([BLIT, "--check", consumer], capture_output=True, timeout=8)
+    assert rejected.returncode == 1 and b"module has no export 'internal_width'" in rejected.stderr, rejected
+
     assert b"needs formatting" in format_run("--check", original, status=1).stderr
 
     formatted.write_bytes(EXPECTED)

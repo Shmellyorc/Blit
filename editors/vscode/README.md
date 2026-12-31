@@ -13,9 +13,11 @@ then use the gutter to fold it. User and workspace snippets remain available.
 Enable `blit.completion.functionArguments` to insert a call with editable
 required arguments when completing a function.
 
-Install the Blit SDK and place its `bin` directory on `PATH`. For an SDK in a
-different location, set `blit.languageServer.path` and `blit.debugger.path`
-to the corresponding executables.
+Install the Blit SDK from the same release as the extension and place its
+`bin` directory on `PATH`. For an SDK in a different location, set
+`blit.languageServer.path` and `blit.debugger.path` to the corresponding
+executables. Update those settings after upgrading the SDK if its location
+changed, then reload the editor window.
 
 Open the entry script and run **Debug current Blit script**. A launch
 configuration can supply a project root, arguments, virtual time, or a path
