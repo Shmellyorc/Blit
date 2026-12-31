@@ -363,8 +363,13 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             export SDL_GPU_DRIVER=direct3d12
           fi
+          # Software D3D12 can take more than 55 seconds to replay a full course.
+          limit=55
+          if [[ "$RUNNER_OS" == Windows ]] && grep -Fq 'Microsoft Basic Render Driver' graphics-device.log; then
+            limit=120
+          fi
           ctest --test-dir build -C Release -L gpu --verbose \
-            --timeout 55 --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
+            --timeout "$limit" --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         if: env.BLIT_QUICK_CHECK != 'true'
         with:
@@ -423,6 +428,8 @@ jobs:
             export SDL_GPU_DRIVER=direct3d12
             if [[ "$BLIT_GRAPHICS_AVAILABLE" != true ]]; then
               options+=(--headless)
+            elif grep -Fq 'Microsoft Basic Render Driver' graphics-device.log; then
+              options+=(--graphics-timeout 120)
             fi
           else
             export SDL_GPU_DRIVER=vulkan
