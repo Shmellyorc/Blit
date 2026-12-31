@@ -2,13 +2,14 @@
 
 ## Entry lifecycle
 
-When you start a game, Blit gets its dependencies ready before running the
-entry file. If `main.bl` imports a sprite module, that module first runs the
-statements outside its functions. Then Blit calls its optional
-`enter() -> void`. Once the imports are ready, Blit runs the entry file's
-top-level statements and calls the entry's `enter()`. An ordinary module first
-needed by a scene starts when the scene needs it. Its shared state stays
-available between scene instances.
+Before `main.bl` can use a sprite module, Blit runs the module's
+top-level code and calls its optional `enter()`. Then it does the
+same for `main.bl`. A module's `enter()` takes no arguments and
+returns `void`.
+
+A scene can be the first to import a module. Blit initializes the module
+then, and keeps its state when the scene closes. A second scene can
+use that same module without initializing it again.
 
 This ordering gives you a place to load common assets. A sprite sheet owned
 by the sprite module can be ready by the time the entry creates its actors.
@@ -32,13 +33,16 @@ Entry callbacks return `void`. The entry's `enter()` can wait with `await`.
 Frame callbacks can start separate coroutines. During the automatic loop,
 `await time.frame()` resumes before the next frame update.
 
-The role comes from where the function is defined and its signature. An
-ordinary import can export its own `update` with arguments meaningful to
-that module, as in `player.update(actor, dt)`. It can also have ordinary
-`enter` and `exit` functions whose signatures differ from the module
-callbacks. Scenes have their own [callbacks and state](library.md#layered-scenes).
-A main file can import `draw` and define `fn draw()` in the same file.
-A call to `draw.clear()` uses the import.
+The entry and each scene have their own frame callbacks. An imported
+helper can also export a function called `update`. Call that one
+yourself, as in `player.update(actor, dt)`. The helper can choose its
+parameters and return type. An imported `enter` or `exit` also works
+as an ordinary function if its signature differs from the module
+callback. See [Layered scenes](library.md#layered-scenes) for scene
+callbacks and state.
+
+The entry file can import `draw` and define `fn draw()` in the same
+file. Inside the callback, a call to `draw.clear()` uses the import.
 
 Closing the window or calling `system.exit` ends the frame loop. Blit
 unwinds deferred work in pending coroutines before calling the entry's
