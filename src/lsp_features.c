@@ -1164,7 +1164,7 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
 }
 
 static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
-                                   const Module *module, size_t offset);
+                                   const Module *module, const Program *before_repair, size_t offset);
 
 static bool visible_local(const SemanticReference *ref, const Source *source, size_t offset)
 {
@@ -1194,7 +1194,7 @@ typedef struct {
 
 static void completion(LanguageServer *server, const Program *program, const Source *source,
                        size_t offset, bool incomplete, const SemanticReference *selected,
-                       const OmittedLocals *omitted, WireOutput *out)
+                       const OmittedLocals *omitted, const Program *before_repair, WireOutput *out)
 {
     wire_raw(out, "[");
     Completion list = {.out = out, .source = source, .prefix = word_at(source, offset),
@@ -1205,7 +1205,7 @@ static void completion(LanguageServer *server, const Program *program, const Sou
     list.function_argument_placeholders = complete_call_structure(server, source, list.edit_end);
     const Module *module = find_module(program, source->path);
     if (!complete_import(&list, server, offset) &&
-        !complete_call_argument(&list, server, program, module, offset)) {
+        !complete_call_argument(&list, server, program, module, before_repair, offset)) {
         const Node *body = incomplete ? function_body(module, offset) : NULL;
         bool member = after_member_dot(source, list.prefix.start);
         bool unresolved = false;
@@ -1647,13 +1647,22 @@ static void complete_named_arguments(Completion *list, const Program *program, C
 }
 
 static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
-                                   const Module *module, size_t offset)
+                                   const Module *module, const Program *before_repair, size_t offset)
 {
     const Source *source = list->source;
     CallContext call = enclosing_call(source, offset);
     if (call.open.kind != TOK_LPAREN) return false;
     Span callee = call_word(source, call);
     Signature sig = call_signature(program, source, module, callee);
+    // Omitting the broken line can recover local names and erase a resolved receiver call.
+    if (before_repair) {
+        Signature original = resolved_signature(before_repair, symbol_at(before_repair, source, callee.end));
+        if (original.result != TYPE_INFER) {
+            sig = original;
+            program = before_repair;
+            module = find_module(program, source->path);
+        }
+    }
     complete_named_arguments(list, program, call, sig);
     if (!sig.native || !sig.count || sig.count == NO_INDEX) return false;
     size_t parameter = active_parameter(source, call, sig, offset);
@@ -2586,7 +2595,8 @@ static char *repair_argument(Source *source, size_t offset, size_t *comma, bool 
     return insert_closing(source, name.span.end, ")");
 }
 
-static void repair_completion(LanguageServer *server, const Source *source, size_t offset, Program *program)
+static void repair_completion(LanguageServer *server, const Source *source, size_t offset,
+                              Program *program, Program *before_repair)
 {
     size_t start = offset, end = offset;
     while (start && source->data[start - 1] != '\n') {
@@ -2615,7 +2625,7 @@ static void repair_completion(LanguageServer *server, const Source *source, size
     Diagnostic diag = {0};
     if (lsp_compile_override(server, &repaired, &alternative, &diag) &&
         alternative.references.count >= program->references.count) {
-        program_destroy(program);
+        *before_repair = *program;
         *program = alternative;
     } else {
         program_destroy(&alternative);
@@ -2773,7 +2783,7 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         Program member = {.discover_members = true};
         OmittedLocals hidden = {.original = source};
         if (repair_member(server, &source, offset, &member, &hidden)) {
-            completion(server, &member, &source, offset, true, NULL, &hidden, out);
+            completion(server, &member, &source, offset, true, NULL, &hidden, NULL, out);
             program_destroy(&member);
             return true;
         }
@@ -2803,15 +2813,18 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     }
     if (comma != SIZE_MAX) (repaired ? repaired : closed)[comma] = ',';
     if (is_completion) {
+        Program before_repair = {0};
         bool unresolved = !repaired && (omitted.names[0].end || omitted.names[1].end) &&
                           after_member_dot(&source, word_at(&source, offset).start);
         // Retry the same bare member only if statement recovery changed its context.
         bool member = !closed && !unresolved && (!bare_member || repaired) &&
                       repair_member(server, &source, offset, &program, &omitted);
         if (!closed && !unresolved && !member && !ref) {
-            repair_completion(server, &source, offset, &program);
+            repair_completion(server, &source, offset, &program, &before_repair);
         }
-        completion(server, &program, &source, offset, !compiled || syntax_error != SIZE_MAX, member ? NULL : ref, &omitted, out);
+        completion(server, &program, &source, offset, !compiled || syntax_error != SIZE_MAX,
+                   member ? NULL : ref, &omitted, before_repair.entry ? &before_repair : NULL, out);
+        program_destroy(&before_repair);
     } else if (is_signature) {
         signature_help(&program, &source, offset, out);
     } else if (is_hover) {

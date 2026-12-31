@@ -2500,8 +2500,9 @@ with tempfile.TemporaryDirectory(prefix="blit region completion ") as temporary,
     prelude = '''import "library" as api
 region "Gameplay" then
 Player := dict { health := 100 }
-(self : Player) fn heal(amount : int, limit : int = 100) -> void
+(self : Player) fn heal(amount : int, limit : int = 100) -> int
     self.health += amount
+    return self.health
 end
 fn count_steps(steps : int, stride : int = 1) -> int
     return steps * stride
@@ -2565,6 +2566,18 @@ fn test()
     client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
                                            "contentChanges": [{"text": current}]})
     assert item(current, "print(player.", "health")["textEdit"]["newText"] == "health"
+
+    for ending in ("", ")", " = 80)"):
+        version += 1
+        before = "player := Player()\nresult := player.heal(2, "
+        current = prelude + suffix + before + "li" + ending
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                               "contentChanges": [{"text": current}]})
+        request = choose(uri, current, (prelude + suffix + before).count("\n"), "2, li", True)
+        items = client.query("textDocument/completion", request)
+        named = next(completion for completion in items if completion["label"] == "limit =")
+        check_edit(current, named, prelude + suffix + before, ending,
+                   "limit" if ending.startswith(" =") else "limit = ")
 
     version += 1
     current = prelude + "    api.score(3)" + suffix.removesuffix("endregion\n")
