@@ -120,15 +120,19 @@ compiler diagnostics, completions, type hover, signature help, definitions,
 references, rename and whole-document formatting. Diagnostics include compiler
 ownership warnings and related locations for errors in imported modules.
 
-Open editor buffers take priority over disk files, including imported files that
-have yet to be saved. Use an existing directory as the project root. Completion
-suggests native libraries, quoted project paths, module exports, enum members and
-typed fields and methods. A `textDocument/codeAction` request that includes
-a current Blit `BL2002` diagnostic on a missing standard library module
-can return a `quickfix` with one versioned import insertion. The server
-checks the proposed change in memory. See [Editor integration](editors.md).
-`textDocument/formatting` honors the client's indent
-width from 1 to 16 and its choice of spaces or tabs.
+BlitLS sees the code you are editing before you save it. That includes
+an imported file with changes still open in another buffer. Set the
+project root to an existing directory so the server can find modules
+and assets around those buffers. It uses inferred and declared types
+to suggest fields, methods and enum members, in addition to imports,
+paths and public module members.
+
+An editor can ask for code actions when Blit reports `BL2002` at a
+missing standard-library module. The response can include one versioned
+import edit. BlitLS tries it in memory to see whether it resolves the
+call. See [Editor integration](editors.md) for how the fix appears in
+the editor. A formatting request uses the client's choice of spaces or
+tabs and indent width from 1 to 16.
 
 Clients with a read-only Markdown provider can set `builtinDocuments: true`
 in `initializationOptions`. Go to Definition on a built-in type returns a
@@ -154,18 +158,18 @@ entirely in the VM. The optional `--jit` flag explicitly requests MIR when
 available. See the [publishing reference](publishing.md#build-a-game) for
 automatic selection when building a standalone game.
 
-MIR compiles suitable functions on their first call. Generated C compiles
-eligible functions at publish time and runs their operations directly. Both
-native backends use the same analysis and cover exact integers, binary64 and
-vector arithmetic, branches, ranges, packed integer array reads, and scalar
-and vector fields on borrowed packed records. Some small eligible leaf calls
-are inlined into their callers. Packed-record writes run natively when the
-function has no further checks that can fail after the first write.
+MIR has a compilation cost the first time it sees a suitable function.
+Generated C pays that cost at publish time. Both use the same analysis
+to decide whether the native version can preserve the program's
+behavior. It covers exact integers, binary64, vectors, branches, ranges,
+packed integer reads and scalar or vector fields on borrowed packed
+records. Some small calls can be inlined. A packed-record write can run
+natively if later operations cannot fail after the write takes effect.
 
-All modes share argument binding, returns, and ownership validation.
-Unsupported functions and a failed native guard enter the existing VM path,
-which preserves source diagnostics. Debug and crash-report sessions use the
-interpreter.
+Argument binding, returns and ownership checks follow the same rules
+on all paths. When a function or its current inputs cannot use a
+native path, the VM handles the work and preserves source diagnostics.
+Debug and crash-report sessions run in the interpreter.
 
 Run `blitprof --output profile.json game.bl` to see whether native
 execution was enabled, how many functions compiled, how many candidates
