@@ -149,9 +149,9 @@ free(example)
     method.write_text(source, encoding="utf-8")
     command(EMITTER, method, alternate)
     with_regions = alternate.read_bytes()
-    assert command(BLIT, "--no-jit", method).stdout == b"12 16\n"
-    assert command(BLIT, "--jit", method).stdout == b"12 16\n"
-    assert command(PLAYER, "--bytecode", alternate).stdout == b"12 16\n"
+    assert command(BLIT, "--no-jit", method).stdout.splitlines() == [b"12 16"]
+    assert command(BLIT, "--jit", method).stdout.splitlines() == [b"12 16"]
+    assert command(PLAYER, "--bytecode", alternate).stdout.splitlines() == [b"12 16"]
     # Keep source offsets and line mappings identical while removing the syntax.
     ungrouped = "".join(" " * (len(line) - 1) + "\n"
                         if line.lstrip().startswith(('region "', "endregion")) else line
