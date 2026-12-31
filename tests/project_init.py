@@ -3,9 +3,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 
-from publish_support import executable
+from publish_support import executable, temporary_output
 
 
 BLIT = Path(sys.argv[1]).resolve()
@@ -19,7 +18,7 @@ def command(*arguments, expected=0, cwd=None):
     return result
 
 
-with tempfile.TemporaryDirectory() as name:
+with temporary_output("blit-init-") as name:
     root = Path(name)
     destination = root / "Maze ζ Runner"
     command("new", destination)
