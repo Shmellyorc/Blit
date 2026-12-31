@@ -2540,6 +2540,32 @@ fn test()
         assert completion["textEdit"]["newText"] == inserted, completion
         assert (completion.get("insertTextFormat") == 2) == snippet, completion
 
+    for version, (line, typed, name, before, after, inserted) in enumerate((
+        ("api.score(3, bo)", "bo", "bonus =", "api.score(3, ", ")", "bonus = "),
+        ("api.score(3, bonus = 4)", "bo", "bonus =", "api.score(3, ", " = 4)", "bonus"),
+        ("player.heal(2, li", "li", "limit =", "player.heal(2, ", "", "limit = "),
+        ("count_steps(stride = 2, st)", "st", "steps =", "count_steps(stride = 2, ", ")", "steps = "),
+        ("assert(true, me)", "me", "message =", "assert(true, ", ")", "message = "),
+    ), version + 1):
+        current = prelude + "    " + line + suffix
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                               "contentChanges": [{"text": current}]})
+        completion = item(current, before + typed, name)
+        check_edit(current, completion, prelude + "    " + before, after + suffix, inserted)
+
+    version += 1
+    current = prelude + "    api.score(3, bonus = 4, bo)" + suffix
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                           "contentChanges": [{"text": current}]})
+    items = client.query("textDocument/completion", choose(uri, current, prelude.count("\n"), "4, bo", True))
+    assert not any(completion["label"] == "bonus =" for completion in items), items
+
+    version += 1
+    current = prelude + "    print(player.\n    next_health := 1" + suffix
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                           "contentChanges": [{"text": current}]})
+    assert item(current, "print(player.", "health")["textEdit"]["newText"] == "health"
+
     version += 1
     current = prelude + "    api.score(3)" + suffix.removesuffix("endregion\n")
     client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},

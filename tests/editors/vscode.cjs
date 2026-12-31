@@ -104,11 +104,13 @@ async function checkSnippets(extension, folder, sdk, suffix) {
         assert.deepEqual(execFileSync(formatter, ["-"], { input: formatted }), formatted, prefix);
     }
     const nested = "fn test()\n    if true then\n        print(1)\n    end\nend\n";
-    await editor.edit(edit => edit.replace(new vscode.Range(0, 0, document.lineCount, 0), nested));
-    editor.selection = new vscode.Selection(1, 0, 3, 7);
-    await vscode.commands.executeCommand("editor.action.insertSnippet", { langId: "blit", name: nameFor.get("region") });
     const enclosed = 'fn test()\n    region "Name" then\n        if true then\n            print(1)\n        end\n    endregion\nend\n';
-    assert.equal(document.getText(), enclosed);
+    for (const [line, character] of [[3, 7], [4, 0]]) {
+        await editor.edit(edit => edit.replace(new vscode.Range(0, 0, document.lineCount, 0), nested));
+        editor.selection = new vscode.Selection(1, 0, line, character);
+        await vscode.commands.executeCommand("editor.action.insertSnippet", { langId: "blit", name: nameFor.get("region") });
+        assert.equal(document.getText(), enclosed);
+    }
     assert.ok(await document.save());
     execFileSync(path.join(sdk, `blit${suffix}`), ["--check", fixture.fsPath]);
     if (process.env.BLIT_EDITOR_UPGRADE_FIXTURES === "1") {
@@ -169,6 +171,10 @@ async function checkLanguageTools(folder, configuration) {
         "vscode.executeSignatureHelpProvider", document.uri, new vscode.Position(6, 28));
     assert.equal(hint.activeParameter, 1);
     assert.match(hint.signatures[0].label, /bonus : int = 2/);
+    const namedItems = await vscode.commands.executeCommand(
+        "vscode.executeCompletionItemProvider", document.uri, new vscode.Position(6, 25));
+    const named = namedItems.items.find(item => (item.label.label ?? item.label) === "bonus =");
+    assert.equal(named?.insertText, "bonus", "completion must preserve the existing argument value and equals sign");
     const missing = await until(() => vscode.languages.getDiagnostics(document.uri)
         .find(diagnostic => diagnostic.range.start.line === 8), "missing import diagnostic");
     const actions = await vscode.commands.executeCommand(

@@ -1,32 +1,32 @@
 {
   "For Each": {
     "prefix": "for",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:value} in ${2:collection} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:value} in ${2:collection} then", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Visit each value in a collection."
   },
   "For Each in Reverse": {
     "prefix": "forrev",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:value} in reverse ${2:collection} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:value} in reverse ${2:collection} then", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Visit collection values in reverse order."
   },
   "For Dictionary Entries": {
     "prefix": "fordict",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:key}, ${2:value} in ${3:dictionary} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:key}, ${2:value} in ${3:dictionary} then", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Visit dictionary keys and values."
   },
   "For Dictionary Entries in Reverse": {
     "prefix": "fordictrev",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:key}, ${2:value} in reverse ${3:dictionary} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:key}, ${2:value} in reverse ${3:dictionary} then", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Visit dictionary entries in reverse insertion order."
   },
   "For Range": {
     "prefix": "forrange",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:i} in ${2:0}..${3:10} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:i} in ${2:0}..${3:10} then", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Count up to an exclusive upper bound."
   },
   "Conditional For": {
     "prefix": "forcond",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:condition} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}for ${1:condition} then", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Repeat a block while its for condition is true."
   },
   "Empty Array": {
@@ -96,12 +96,12 @@
   },
   "If": {
     "prefix": "if",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}if ${1:condition} then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}if ${1:condition} then", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Run a block when a condition is true."
   },
   "If and Else": {
     "prefix": "ifelse",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}if ${1:condition} then", "\t${TM_SELECTED_TEXT}$2", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}else", "\t$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}if ${1:condition} then", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$2", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}else", "\t$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Choose between two blocks."
   },
   "Switch": {
@@ -111,7 +111,7 @@
   },
   "Try and Catch": {
     "prefix": "try",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}try", "\t${TM_SELECTED_TEXT}$1", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}catch ${2:error}", "\t$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}try", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$1", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}catch ${2:error}", "\t$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}end${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Handle an error raised by a block."
   },
   "Deferred Call": {
@@ -126,7 +126,7 @@
   },
   "Region": {
     "prefix": "region",
-    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}region \"${1:Name}\" then", "\t${TM_SELECTED_TEXT}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}endregion"],
+    "body": ["${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}region \"${1:Name}\" then", "\t${TM_SELECTED_TEXT/\\r?\\n[ \\t]*$//}$0", "${TM_SELECTED_TEXT/^([ \\t]*).*/$1/s}endregion${TM_SELECTED_TEXT/^[\\s\\S]*?(\\r?\\n)[ \\t]*$|^[\\s\\S]+$/$1/}"],
     "description": "Group related declarations or statements."
   },
   "Print": {

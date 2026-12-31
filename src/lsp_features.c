@@ -467,17 +467,18 @@ static bool completion_prefix(const Completion *list, Text name)
 static void complete_item(Completion *list, Text name, Text label, Text insertion, int kind, Text detail,
                           const NativeConstant *constant, Text command, bool snippet)
 {
-    if (!name.length || (!completion_prefix(list, name) && !completion_prefix(list, label))) {
+    if (!label.length || (!completion_prefix(list, name) && !completion_prefix(list, label))) {
         return;
     }
-    for (size_t i = 0; i < list->names.count; ++i) {
-        if (text_equal(name, list->names.data[i])) {
+    // An empty name leaves the ordinary identifier available alongside a named argument.
+    if (name.length) {
+        for (size_t i = 0; i < list->names.count; ++i) {
+            if (text_equal(name, list->names.data[i])) return;
+        }
+        if (!VECTOR_PUSH(&list->names, name)) {
+            list->out->failed = true;
             return;
         }
-    }
-    if (!VECTOR_PUSH(&list->names, name)) {
-        list->out->failed = true;
-        return;
     }
     if (list->any) {
         wire_raw(list->out, ",");
@@ -1288,6 +1289,7 @@ typedef struct {
     size_t argument_tokens;
     bool call;
     bool named;
+    bool nested;
 } CallContext;
 
 static CallContext enclosing_call(const Source *source, size_t offset)
@@ -1331,7 +1333,8 @@ static CallContext enclosing_call(const Source *source, size_t offset)
     while (depth) {
         CallContext context = stack[--depth];
         if (context.call) {
-            if (depth + 1 < innermost && stack[depth + 1].open.kind == TOK_LBRACKET) {
+            context.nested = depth + 1 < innermost;
+            if (context.nested && stack[depth + 1].open.kind == TOK_LBRACKET) {
                 context.array = stack[depth + 1].open;
                 context.item_start = stack[depth + 1].argument_start;
             }
@@ -1580,6 +1583,69 @@ static size_t input_edit_end(const Source *source, size_t quote, size_t end, siz
     return delimiter;
 }
 
+static bool argument_already_named(const Source *source, CallContext call, Text name)
+{
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.open.span.end};
+    unsigned depth = 0;
+    bool first = true;
+    for (;;) {
+        Token token = lexer_next(&lexer);
+        if (token.span.start >= call.argument_start || token.kind == TOK_EOF || token.kind == TOK_ERROR) {
+            return false;
+        }
+        if (!depth && first && token_argument_label(token.kind) && text_equal(token_text(source, token), name)) {
+            Lexer next = lexer;
+            if (lexer_next(&next).kind == TOK_ASSIGN) return true;
+        }
+        first = !depth && token.kind == TOK_COMMA;
+        switch (token.kind) {
+        case TOK_LPAREN: case TOK_LBRACKET: case TOK_LBRACE: case TOK_STRING_START:
+            ++depth;
+            break;
+        case TOK_RPAREN: case TOK_RBRACKET: case TOK_RBRACE: case TOK_STRING_END:
+            if (!depth) return false;
+            --depth;
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+static void complete_named_arguments(Completion *list, const Program *program, CallContext call, Signature sig)
+{
+    const Source *source = list->source;
+    if (call.nested || !sig.parameters || sig.count == NO_INDEX || list->prefix.start == list->prefix.end) return;
+
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
+    Token first = lexer_next(&lexer);
+    if (first.span.start != list->prefix.start || !token_argument_label(first.kind)) return;
+    Token next = lexer_next(&lexer);
+    if (next.kind != TOK_ASSIGN && next.kind != TOK_RPAREN && next.kind != TOK_COMMA && next.kind != TOK_EOF &&
+        (next.span.start <= list->edit_end ||
+         !memchr(source->data + list->edit_end, '\n', next.span.start - list->edit_end))) return;
+
+    for (size_t i = call.positional; i < sig.count; ++i) {
+        const ParameterInfo *parameter = &sig.parameters[i];
+        if (!completion_prefix(list, parameter->name) || argument_already_named(source, call, parameter->name)) {
+            continue;
+        }
+        WireOutput label = {0}, insertion = {0};
+        wire_append(&label, parameter->name);
+        wire_raw(&label, " =");
+        wire_append(&insertion, parameter->name);
+        if (next.kind != TOK_ASSIGN) wire_raw(&insertion, " = ");
+        if (label.failed || insertion.failed) list->out->failed = true;
+        else complete_item(list, (Text){0}, string_text(label.builder.string),
+                           string_text(insertion.builder.string), 10,
+                           text_from_cstr(types_name(&program->types, parameter->type)), NULL, (Text){0}, false);
+        string_builder_destroy(&label.builder);
+        string_builder_destroy(&insertion.builder);
+    }
+}
+
 static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
                                    const Module *module, size_t offset)
 {
@@ -1588,6 +1654,7 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
     if (call.open.kind != TOK_LPAREN) return false;
     Span callee = call_word(source, call);
     Signature sig = call_signature(program, source, module, callee);
+    complete_named_arguments(list, program, call, sig);
     if (!sig.native || !sig.count || sig.count == NO_INDEX) return false;
     size_t parameter = active_parameter(source, call, sig, offset);
     NativeId callable = (NativeId)(sig.native - natives);
@@ -2556,6 +2623,26 @@ static void repair_completion(LanguageServer *server, const Source *source, size
     free(copy);
 }
 
+static bool close_member_call(const Source *source, size_t offset)
+{
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = offset};
+    Token next = lexer_next(&lexer);
+    if (next.kind != TOK_EOF && !memchr(source->data + offset, '\n', next.span.start - offset)) {
+        return false;
+    }
+    // Only close the call before a token that cannot continue its member argument.
+    if (next.kind == TOK_NAME) {
+        Token after = lexer_next(&lexer);
+        if (after.kind != TOK_DECLARE && after.kind != TOK_COLON) return false;
+    } else if (next.kind != TOK_EOF && next.kind != TOK_END && next.kind != TOK_ELSE &&
+               next.kind != TOK_CATCH && next.kind != TOK_CASE) {
+        return false;
+    }
+    CallContext call = enclosing_call(source, offset);
+    return call.call && !call.nested;
+}
+
 static bool repair_member(LanguageServer *server, const Source *source, size_t offset, Program *program,
                           OmittedLocals *omitted)
 {
@@ -2577,7 +2664,10 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
         return false;
     }
     // A standalone member can be repaired as a call. A dictionary key only needs its name.
-    Text suffix = text_from_cstr(dictionary_key ? "_" : missing_name ? "_()" : "()");
+    const char *ending = missing_name ? "_()" : "()";
+    if (dictionary_key) ending = "_";
+    else if (missing_name && close_member_call(source, offset)) ending = "_)";
+    Text suffix = text_from_cstr(ending);
     if (source->length > SIZE_MAX - suffix.length) {
         return false;
     }

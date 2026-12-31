@@ -120,8 +120,9 @@ target vector and a step distance. The static constructor
 Enable `blit.completion.functionArguments` to have function suggestions insert
 a call. Tab and Shift+Tab move between the required arguments. For example,
 completing `position.move_toward` inserts fields for `target` and `delta`.
-Blit applies defaults for omitted arguments. To supply one, use signature help
-and named argument suggestions inside the parentheses. An existing argument list
+Blit applies defaults for omitted arguments. To supply one, type the start of
+its name inside the parentheses and choose the suggestion ending in `=`.
+Signature help shows which arguments have defaults. An existing argument list
 stays in place when you complete its function name. The setting is off by default
 so completion can insert bare function names for callbacks. Other editors with
 snippet support can opt in with `initializationOptions.functionArgumentPlaceholders`.
