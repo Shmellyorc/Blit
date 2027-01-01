@@ -864,10 +864,7 @@ static Node *declaration(Parser *parser, Token start, bool constant, bool export
     Node *value;
     if (match(parser, TOK_COLON)) {
         result->as.declaration.type = parse_type(parser, false);
-        if (result->as.declaration.type == TYPE_INFER) {
-            return NULL;
-        }
-        value = typed_default(parser, false);
+        value = result->as.declaration.type == TYPE_INFER ? NULL : typed_default(parser, false);
     } else {
         if (!expect(parser, TOK_DECLARE)) {
             return NULL;
@@ -1321,7 +1318,7 @@ static Node **statements(Parser *parser, Node **tail, Span region)
 {
     Diagnostic *diag = parser->lexer.diag;
     while (parser->current.kind != TOK_EOF) {
-        if (diag->code && (!parser->recover_syntax || strncmp(diag->code, "BL1", 3))) break;
+        if (diag->code && (!parser->recover_syntax || !strcmp(diag->code, "BL0001"))) break;
         if (block_boundary(parser->current.kind)) {
             if (!parser->recover_syntax || parser->block_depth > 1 || region.end) break;
             advance(parser);
@@ -1348,7 +1345,7 @@ static Node **statements(Parser *parser, Node **tail, Span region)
             } else if (!diag->code) break;
         }
         if (!diag->code) continue;
-        if (!parser->recover_syntax || strncmp(diag->code, "BL1", 3)) break;
+        if (!parser->recover_syntax || !strcmp(diag->code, "BL0001")) break;
         // Synchronize once through the token stream. Keep the original offsets,
         // nested block boundaries and any later declarations on the same line.
         while (parser->current.kind != TOK_EOF && !block_boundary(parser->current.kind)) {

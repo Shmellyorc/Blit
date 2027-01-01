@@ -131,9 +131,61 @@ end
 scene.add(where)
 """)
         caught, [event] = run(entry)
-        assert event["code"] == "BL5001" and event["message"] == caught.strip(), event
+        assert event["code"] == "BL1003" and event["message"] == "expected expression, found ')'", event
+        assert Path(event["location"]["file"]) == root / child
+        assert event["location"]["start"]["column"] == 6
         assert caught.startswith("scene.add: ...") and "\ufffd" not in caught, event
         assert caught.strip().endswith("/坏.bl:1:6 [BL1003] expected expression, found ')'"), event
+
+    # A failed staged program owns the source behind the original error.
+    # Keep the call in the trace, even after unwinding and discarding the stage.
+    (root / "scenes").mkdir()
+    fixture(root, "empty.bl", "fn enter() end\n")
+    room = fixture(root, "scenes/game.bl", "\n" * 32 + """fn enter()
+    collision := [1]
+    for index in collision then
+        coll_loc := grid
+    end
+end
+""")
+    for operation, call in (("add", 'scene.add("scenes/game.bl")'),
+                            ("replace", 'scene.replace(current, "scenes/game.bl")')):
+        main = fixture(root, "main.bl", 'import scene\ncurrent := scene.add("empty.bl")\n' +
+                       "\n" * 25 + "fn enter()\n    " + call + "\nend\n")
+        _, [event] = run(main, "--debug-memory")
+        assert event["code"] == "BL2002" and event["message"] == "use of undeclared variable 'grid'", event
+        assert event["nativeOperation"] == operation and Path(event["location"]["file"]) == room
+        start = event["location"]["start"]
+        assert (start["line"], start["column"], event["location"]["end"]["column"]) == (36, 21, 25)
+        caller = event["trace"][0]["location"]
+        assert Path(caller["file"]) == main and caller["start"]["line"] == 29 and caller["start"]["column"] == 5
+        plain = run(main, "--color=never", json_format=False)
+        assert plain.startswith(f"{room}:36:21: error[BL2002]: use of undeclared variable 'grid'"), plain
+        assert f"at enter ({main}:29:5)" in plain and "coll_loc := grid" in plain
+
+    main = fixture(root, "main.bl", 'import scene\nscene.add("scenes/game.bl")\n')
+    for body, code in (('v : int = "bad"', "BL2001"), ("print(unknown)", "BL2002"),
+                       ("import math\nmath.abs()", "BL2002"),
+                       ("fn outer() fn inner() print(lost) end inner() end", "BL2002"),
+                       ("fn work(v : int = false) end", "BL2001"),
+                       ('import "absent.bl"', "BL3001"), ("n := )", "BL1003")):
+        origin = fixture(root, "scenes/child.bl", "\n" + body + "\n")
+        fixture(root, "scenes/middle.bl", 'import "child.bl"\n')
+        room.write_text('import "middle.bl"\n', encoding="utf-8")
+        _, [direct] = run(origin, "--check")
+        _, [indirect] = run(main)
+        assert indirect["code"] == code, indirect
+        for key in ("code", "message", "location", "related", "help"):
+            assert indirect[key] == direct[key], (key, direct, indirect)
+        assert indirect["nativeOperation"] == "add"
+    room.write_text("fn enter(a, b) end\n", encoding="utf-8")
+    _, [event] = run(main)
+    assert Path(event["location"]["file"]) == room and event["code"] == "BL2002", event
+    room.write_text('fn enter()\n    assert(false, "scene initialization")\nend\n', encoding="utf-8")
+    main.write_text('import scene\nscene.add("scenes/game.bl")\nscene.flush()\n', encoding="utf-8")
+    _, [event] = run(main)
+    assert Path(event["location"]["file"]) == room and event["code"] == "BL5001", event
+    assert event["location"]["start"]["line"] == 2 and event["message"] == "scene initialization"
 
     def tile_error(call, suffix, setup=""):
         source = "import tilemap\nimport fs\nimport archive\n" + setup

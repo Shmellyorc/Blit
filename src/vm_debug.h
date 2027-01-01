@@ -12,6 +12,7 @@ typedef struct {
     bool (*checkpoint)(void *context, Vm *vm, bool idle);
     bool (*output)(void *context, Text text);
     void (*failure)(void *context, Vm *vm, const Diagnostic *diag);
+    void (*report)(void *context, FILE *stream, const Diagnostic *diag);
 } VmDebugger;
 
 typedef struct {

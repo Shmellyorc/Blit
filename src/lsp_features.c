@@ -2486,8 +2486,9 @@ static void format_document(const Source *source, Heap *heap, Value params, Wire
     Diagnostic diag = {0};
     FormatOptions format = {.indent_width = (unsigned)width, .tabs = !spaces.as.boolean};
     if (!format_source(source, format, &diag, &formatted)) {
-        if (diag.code && !strncmp(diag.code, "BL1", 3)) format_intact(source, format, out);
-        else *error = "could not format this document";
+        if (diag.code && (!strncmp(diag.code, "BL1", 3) || !strcmp(diag.code, "BL2001"))) {
+            format_intact(source, format, out);
+        } else *error = "could not format this document";
         return;
     }
     Text output = value_string_text(formatted);
@@ -2793,7 +2794,7 @@ static void import_action(LanguageServer *server, const EditorDocument *doc, con
             }
         }
     }
-    if ((!cursor && !call) || (ambiguous && !call_end)) return;
+    if ((!cursor && !call && id != NATIVE_COUNT) || (ambiguous && !call_end)) return;
 
     Arena arena = {0};
     Types types = {0};

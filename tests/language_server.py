@@ -1956,6 +1956,48 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                 insertion = item["label"].replace("{", r"\{").replace("}", r"\}")
                 check_edit(code, item, before, after, insertion)
 
+    code = "fn broken()\n    coll_loc := grid\nend"
+    issues = replace(code, revision)
+    revision += 1
+    assert fixes(issues)[0]["title"] == "Import grid"
+
+    code = "x : )\nfn valid()\n print( 1 )\nend\n"
+    assert replace(code, revision)[0]["code"] == "BL2001"
+    revision += 1
+    [edit] = client.query("textDocument/formatting", {
+        "textDocument": document(source_uri), "options": {"tabSize": 2, "insertSpaces": True}})
+    assert edit["range"]["start"]["line"] == 1
+    assert edit["newText"] == "fn valid()\n  print(1)\nend"
+
+    # Closed scenes and nested compiler errors own their diagnostics.
+    # Keep the caller usable and retire stale locations on the next edit.
+    room = root / "room.bl"
+    room.write_text("\n" * 32 + "fn enter()\n    collision := [1]\n    for index in collision then\n"
+                    "        coll_loc := grid\n    end\nend\n", encoding="utf-8")
+    nested = library / "Inner.bl"
+    nested.write_text('value : number = "wrong"\n', encoding="utf-8")
+    other_room = root / "other_room.bl"
+    other_room.write_text('import "lib/Inner.bl"\n', encoding="utf-8")
+    code = ('import scene\nimport math\ncurrent := scene.add("room.bl")\n'
+            'scene.replace(current, "other_room.bl")\nprint(math.floor(2.1))\n')
+    assert replace(code, revision) == []
+    revision += 1
+    [issue] = client.diagnostics(room.as_uri())
+    assert issue["code"] == "BL2002" and issue["range"]["start"] == {"line": 35, "character": 20}
+    assert issue["range"]["end"] == {"line": 35, "character": 24}
+    [issue] = client.diagnostics(nested.as_uri())
+    assert issue["code"] == "BL2001" and issue["range"]["start"] == {"line": 0, "character": 17}
+    assert client.query("textDocument/hover", choose(source_uri, code, 4, "floor"))
+    assert not replace('import "lib/Inner.bl"\n', revision)
+    revision += 1
+    assert client.diagnostics(room.as_uri()) == []
+    assert client.diagnostics(nested.as_uri())[0]["code"] == "BL2001"
+    assert not replace('print(1)\n', revision)
+    revision += 1
+    assert client.diagnostics(nested.as_uri()) == []
+    for path in (room, other_room, nested):
+        path.unlink()
+
     # A separate broken statement must not hide valid declarations in the current overlay.
     gameplay = ('import "/lib/Rules.bl" as api\n'
                 'fn play() -> number\n'
@@ -1970,6 +2012,7 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                              (('bad := missing\nprint(1))\n' * 125), "BL1003"),
                              ('print("unfinished\n' * 12, "BL1002"),
                              ("x := 1\nx := 2\n", "BL2002"),
+                             ("unfinished : )\n", "BL2001"),
                              ('import "./gone.bl"\n', "BL3001"),
                              ("fn damaged(x : Removed) -> Removed\nreturn x\nend\n", "BL2001")):
         code = gameplay.replace("fn play", damage + "fn play")

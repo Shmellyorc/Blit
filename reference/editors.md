@@ -39,6 +39,11 @@ underlined statement for the reason and a path hint. The **Debug Console**
 lists failed imports with source links. The **Blit** channel in **Output**
 also records load errors when you open or save a script.
 
+BlitLS checks literal paths passed to `scene.add` and `scene.replace`
+in compiled source. **Problems** links to the failing scene or its
+imported file, even if that file is closed. For a path computed while
+the game runs, use the source link in the **Debug Console**.
+
 While stopped, expand a scene or resource handle in **Variables** to inspect
 its properties. Imported modules appear as scopes named for their aliases.
 Scene callback frames show the instance ID in **Call Stack**.

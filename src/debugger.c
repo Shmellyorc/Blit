@@ -76,6 +76,9 @@ typedef struct {
     StopLocation previous;
     StopLocation paused;
     const Diagnostic *exception;
+    char *error_path;
+    SourcePosition error_position;
+    long error_offset;
     bool initialized;
     bool launched;
     bool configured;
@@ -473,8 +476,11 @@ static bool stack_trace(Debugger *debugger, const Request *request)
             break;
         }
         const Source *source = &frame.function->module->source;
-        size_t offset = debugger->exception && frame.id == debugger->paused.frame &&
-                        debugger->exception->source == source ? debugger->exception->span.start : frame.span.start;
+        size_t offset = frame.span.start;
+        if (debugger->exception && frame.id == debugger->paused.frame && debugger->exception->source) {
+            source = debugger->exception->source;
+            offset = debugger->exception->span.start;
+        }
         SourcePosition location = source_position(source, offset);
         wire_raw(&out, shown ? ",{\"id\":" : "{\"id\":");
         wire_int(&out, (int64_t)frame.id);
@@ -1168,6 +1174,16 @@ static void script_failure(void *context, Vm *vm, const Diagnostic *diag)
     debugger->exception = NULL;
 }
 
+// The VM releases scene sources before the adapter drains stderr. Mark
+// the primary line while the original UTF-16 position is still available.
+static void script_report(void *context, FILE *stream, const Diagnostic *diag)
+{
+    Debugger *debugger = context;
+    debugger->error_offset = ftell(stream);
+    debugger->error_path = owned_text(text_from_cstr(diag->source->path));
+    debugger->error_position = source_position(diag->source, diag->span.start);
+}
+
 static bool debug_run(Debugger *debugger)
 {
     FILE *errors = tmpfile();
@@ -1175,7 +1191,8 @@ static bool debug_run(Debugger *debugger)
         message_output(debugger, "stderr", text_from_cstr("cannot create a debug diagnostic stream\n"));
         return false;
     }
-    VmDebugger hooks = {.context = debugger, .checkpoint = checkpoint, .output = script_output, .failure = script_failure};
+    VmDebugger hooks = {.context = debugger, .checkpoint = checkpoint, .output = script_output,
+                        .failure = script_failure, .report = script_report};
     debugger->options.debugger = &hooks;
     const char *failure = debugger->crash_path ? crash_report_begin(debugger->crash_path) : NULL;
     debugger->options.crash_report = debugger->crash_path && !failure;
@@ -1194,10 +1211,26 @@ static bool debug_run(Debugger *debugger)
     bool ok = debugger->connection_open;
     if (ok && !fseek(errors, 0, SEEK_SET)) {
         char line[2048];
-        while (ok && fgets(line, sizeof line, errors)) {
-            ok = message_output(debugger, "stderr", text_from_cstr(line));
+        while (ok) {
+            bool located = debugger->error_path && debugger->error_offset >= 0 &&
+                           ftell(errors) == debugger->error_offset;
+            if (!fgets(line, sizeof line, errors)) break;
+            if (located) {
+                Source source = {.path = debugger->error_path};
+                WireOutput event = {0};
+                begin_event(debugger, &event, "output");
+                wire_raw(&event, ",\"body\":{\"category\":\"stderr\",\"output\":");
+                wire_cstr(&event, line);
+                write_location(debugger, &event, &source, debugger->error_position);
+                wire_raw(&event, "}}");
+                ok = wire_send(stdout, &event);
+            } else {
+                ok = message_output(debugger, "stderr", text_from_cstr(line));
+            }
         }
     }
+    free(debugger->error_path);
+    debugger->error_path = NULL;
     fclose(errors);
     if (!ok) {
         return false;

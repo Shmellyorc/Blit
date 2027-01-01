@@ -298,6 +298,34 @@ await start()
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 
+    # A compiler error during a native call can point outside the active frame.
+    damaged = root / "damaged.bl"
+    damaged.write_text('fn enter()\n    print("🌟", missing)\nend\n', encoding="utf-8")
+    caller = root / "caller.bl"
+    caller.write_text('import scene\nscene.add("damaged.bl")\n', encoding="utf-8")
+    for pause in (True, False):
+        with Client() as client:
+            client.launch(caller)
+            client.request("setExceptionBreakpoints", {"filters": ["unhandled"] if pause else []})
+            client.request("configurationDone")
+            if pause:
+                event = client.event("stopped")
+                assert event["reason"] == "exception", event
+                thread = event["threadId"]
+                top = client.frames(thread)[0]
+                assert Path(top["source"]["path"]) == damaged and (top["line"], top["column"]) == (2, 17), top
+                report = client.request("exceptionInfo", {"threadId": thread})
+                assert report["exceptionId"] == "BL2002" and report["details"]["typeName"] == "add", report
+                assert report["description"] == "use of undeclared variable 'missing'", report
+                client.request("continue", {"threadId": thread})
+            assert client.event("exited")["exitCode"] == 1
+            [linked] = [item["body"] for item in client.inbox
+                        if item.get("event") == "output" and "source" in item["body"]]
+            assert Path(linked["source"]["path"]) == damaged and (linked["line"], linked["column"]) == (2, 17), linked
+            assert "damaged.bl:2:16: error[BL2002]" in linked["output"], linked
+            client.request("disconnect")
+            assert client.proc.wait(timeout=5) == 0
+
     failing = root / "failure.bl"
     failing.write_text('''fn outer()
     label := "debug failure"

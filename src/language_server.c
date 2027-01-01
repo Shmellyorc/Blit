@@ -254,7 +254,42 @@ static bool publish_import(LanguageServer *server, const Source *source, const D
     return wire_send(stdout, &out);
 }
 
-static bool publish(LanguageServer *server, EditorDocument *doc, bool clear, bool log_errors)
+// Check literal scene loads without executing the caller. Use the same
+// project root and open overlays as normal imports. Only walk explicit loads
+// from the current compilation, so cycles cannot recurse through scenes.
+static bool check_scene(LanguageServer *server, const Program *caller, const SemanticReference *ref,
+                        PublishedImports *checked)
+{
+    if (ref->asset_path != native_asset_path(NATIVE_SCENE_ADD, 0) &&
+        ref->asset_path != native_asset_path(NATIVE_SCENE_REPLACE, 1)) return true;
+    char *path = lsp_asset_location(caller, ref);
+    if (!path) return true;
+    if (find_path(server, path) || already_published(checked, path)) {
+        free(path);
+        return true;
+    }
+    if (!VECTOR_PUSH(checked, path)) {
+        free(path);
+        return false;
+    }
+    Program scene = {.collect_import_errors = true};
+    Diagnostic diag = {0};
+    const Symbol *callbacks[SCENE_CALLBACK_COUNT] = {0};
+    if (lsp_compile(server, path, false, &scene, &diag)) {
+        program_scene_callbacks(&scene, scene.entry, callbacks, &diag);
+    }
+    bool ok = true;
+    const Diagnostics *errors = &scene.import_errors;
+    for (size_t i = 0; i <= errors->count; ++i) {
+        const Diagnostic *error = i < errors->count ? &errors->data[i] : &diag;
+        if (error->source && !publish_import(server, error->source, errors, &diag)) ok = false;
+    }
+    program_destroy(&scene);
+    return ok;
+}
+
+static bool publish(LanguageServer *server, EditorDocument *doc, bool clear, bool log_errors,
+                    PublishedImports *checked)
 {
     WireOutput out = {0};
     begin_publish(&out);
@@ -286,6 +321,8 @@ static bool publish(LanguageServer *server, EditorDocument *doc, bool clear, boo
         }
         for (size_t i = 0; complete && i < program.references.count; ++i) {
             const SemanticReference *ref = program.references.data + i;
+            if (ref->asset_path && ref->asset_path->base == ASSET_PATH_SCENE &&
+                !check_scene(server, &program, ref, checked)) out.failed = true;
             if (ref->asset_path && !strcmp(ref->source->path, doc->path) && missing_local_asset(&program, ref, &outputs)) {
                 Diagnostic missing = {0};
                 diagnostic_set(&missing, ref->source, ref->span, "BL3101", "local asset path does not exist");
@@ -299,8 +336,8 @@ static bool publish(LanguageServer *server, EditorDocument *doc, bool clear, boo
         for (size_t i = 0; i <= errors->count; ++i) {
             const Diagnostic *error = i < errors->count ? &errors->data[i] : &diag;
             if (!error->code) continue;
-            if (!program.entry && error->source) {
-                if (log_errors) log_load_error(error);
+            if (error->source) {
+                if (!program.entry && log_errors) log_load_error(error);
                 if (strcmp(error->source->path, doc->path)) {
                     if (!publish_import(server, error->source, errors, &diag)) out.failed = true;
                     continue;
@@ -341,13 +378,13 @@ static bool publish_open_documents(LanguageServer *server, const EditorDocument 
 {
     PublishedImports previous = server->imports;
     server->imports = (PublishedImports){0};
-    for (size_t i = 0; i < server->count; ++i) {
-        if (!publish(server, &server->data[i], false, &server->data[i] == report)) {
-            retire_imports(NULL, previous);
-            return false;
-        }
+    PublishedImports checked = {0};
+    bool ok = true;
+    for (size_t i = 0; ok && i < server->count; ++i) {
+        ok = publish(server, &server->data[i], false, &server->data[i] == report, &checked);
     }
-    return retire_imports(server, previous);
+    retire_imports(NULL, checked);
+    return retire_imports(ok ? server : NULL, previous) && ok;
 }
 
 static bool doc_open(LanguageServer *server, Heap *heap, Value doc)
@@ -420,7 +457,7 @@ static bool notification(LanguageServer *server, Heap *heap, Text method, Value 
         return true;
     }
     if (equals(method, "textDocument/didClose")) {
-        if (!publish(server, doc, true, false)) {
+        if (!publish(server, doc, true, false, NULL)) {
             return false;
         }
         doc_destroy(doc);

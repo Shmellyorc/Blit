@@ -95,6 +95,12 @@ one-based `line`, `column` (Unicode code points), and `utf16Column` values.
 Related entries have `message` and `location`. Trace entries have `function`,
 `location`, and the boolean `asyncOrigin`.
 
+If `scene.add` or `scene.replace` compiles a source file and compilation
+fails, the diagnostic keeps the compiler code, message and original
+source span, including locations in nested imports. The trace identifies
+the call that requested the scene. A caught error still provides the
+scene context in its string.
+
 Use `--debug-memory` to retain allocation and release sites across handle reuse.
 Stale-reference diagnostics can then identify both sites. Shutdown leak warnings
 can report the location of a still-live allocation in either output format.
