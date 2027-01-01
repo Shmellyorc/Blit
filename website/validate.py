@@ -214,6 +214,10 @@ def validate():
     )
     assert diagnostic_codes == DIAGS.keys()
     assert all(x.lower() in ids[DOC + "tools/diagnostics/"] for x in DIAGS)
+    backends = DOC + "tools/execution-backends/"
+    assert "dictionary-implementation-invariant" in ids[backends]
+    assert DOC + "language/types-and-numbers/#dictionaries" in links[backends]
+    assert DOC + "libraries/core/#dictionary-key-lifetimes" in links[backends]
     check_crawling(searchable)
     for version_file in OUT.glob("search-*.json"):
         links["index"].update(item[1] for item in json.loads(version_file.read_text()))
