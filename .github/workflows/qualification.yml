@@ -38,6 +38,11 @@ on:
         type: choice
         options: [all, linux, windows, macos]
         default: all
+      replay_target:
+        description: Isolate one native SDK replay with logs only
+        type: choice
+        options: [none, linux-arm64, windows-arm64, macos-x64, macos-arm64]
+        default: none
       apple_silicon_runner:
         description: Standard Apple Silicon runner image
         type: choice
@@ -51,6 +56,7 @@ permissions:
 env:
   BLIT_QUICK_CHECK: ${{ github.event_name == 'pull_request' }}
   VCPKG_REVISION: d07e37a8b507a250a09696253b41e1a82df0240e
+  BLIT_REPLAY: ${{ inputs.replay_target != '' && inputs.replay_target != 'none' }}
   CTEST_OUTPUT_ON_FAILURE: '1'
 
 jobs:
@@ -67,9 +73,14 @@ jobs:
         env:
           PLATFORMS: ${{ github.event_name == 'pull_request' && 'linux' || inputs.platforms || 'all' }}
           APPLE_RUNNER: ${{ inputs.apple_silicon_runner || 'macos-26' }}
+          REPLAY_TARGET: ${{ inputs.replay_target }}
           MACOS_SOURCE_RUN: ${{ inputs.reuse_macos_run }}
           MACOS_BUNDLE_RUN: ${{ inputs.reuse_macos_bundle }}
         run: |
+          if [[ "$BLIT_REPLAY" == true ]]; then
+            [[ -z "$MACOS_SOURCE_RUN$MACOS_BUNDLE_RUN" ]]
+            PLATFORMS=all
+          fi
           case "$PLATFORMS" in all|linux|windows|macos) ;; *) exit 2 ;; esac
           case "$APPLE_RUNNER" in macos-15|macos-26|xcode-27) ;; *) exit 2 ;; esac
           if [[ -n "$MACOS_SOURCE_RUN" ]]; then
@@ -106,6 +117,13 @@ jobs:
             fi
             replay+=("$(printf '{"target":"macos-arm64","runner":"%s","architecture":"arm64"}' "$APPLE_RUNNER")")
           fi
+          if [[ "$BLIT_REPLAY" == true ]]; then
+            single=$(printf '%s\n' "${native[@]}" | jq -esc --arg target "$REPLAY_TARGET" \
+              'map(select(.target == $target)) | select(length == 1)')
+            echo "native=$single" >> "$GITHUB_OUTPUT"
+            echo 'replay=[]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           {
             IFS=,
             printf 'native=[%s]\napple_runner=%s\nreplay=[%s]\n' "${native[*]}" "$apple_runner" "${replay[*]}"
@@ -113,7 +131,9 @@ jobs:
 
   browser:
     name: Build the browser publishing runtime
-    if: github.event_name != 'pull_request' && inputs.reuse_macos_bundle == ''
+    if: >-
+      github.event_name != 'pull_request' && inputs.reuse_macos_bundle == ''
+      && (inputs.replay_target == '' || inputs.replay_target == 'none')
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -148,9 +168,10 @@ jobs:
     needs: [targets, browser]
     if: >-
       always() && needs.targets.result == 'success' && inputs.reuse_macos_run == ''
-      && (github.event_name == 'pull_request' || needs.browser.result == 'success')
+      && (github.event_name == 'pull_request' || needs.browser.result == 'success'
+          || (inputs.replay_target != '' && inputs.replay_target != 'none'))
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 80
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
@@ -160,9 +181,15 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: ${{ env.BLIT_REPLAY == 'true' && 20 || 1 }}
+          persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
+      - name: Identify the native host and candidate
+        if: env.BLIT_REPLAY == 'true'
+        run: python -B tools/ci/native_receipt.py host "${{ matrix.target }}"
       - name: Install image test dependency
         if: env.BLIT_QUICK_CHECK != 'true'
         run: >-
@@ -286,7 +313,7 @@ jobs:
             [[ "$BLIT_RELEASE_TAG" == "v$(cat build/generated/sdk-version.txt)" ]]
           fi
       - name: Save release dependency cache
-        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        if: steps.dependency-cache.outputs.cache-hit != 'true' && env.BLIT_REPLAY != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ runner.temp }}/blit-vcpkg
@@ -343,7 +370,9 @@ jobs:
             2>&1 | tee graphics-device.log
           SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan ctest --test-dir build -C Release -L gpu \
             --timeout 55 --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
-          ctest --test-dir build -C Release -L desktop --timeout 55 --no-tests=error \
+          desktop=()
+          if [[ "$BLIT_REPLAY" == true ]]; then desktop=(-E '^desktop.dialogs$'); fi
+          ctest --test-dir build -C Release -L desktop "${desktop[@]}" --timeout 55 --no-tests=error \
             --output-junit "$PWD/desktop-test-results.xml"
       - name: Check Windows and macOS graphics availability
         id: graphics
@@ -371,7 +400,7 @@ jobs:
           ctest --test-dir build -C Release -L gpu --verbose \
             --timeout "$limit" --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        if: env.BLIT_QUICK_CHECK != 'true'
+        if: env.BLIT_QUICK_CHECK != 'true' && env.BLIT_REPLAY != 'true'
         with:
           name: blit-browser-runtime
           path: browser-sdk
@@ -392,9 +421,13 @@ jobs:
           BLIT_TARGET: ${{ matrix.target }}
         run: |
           cmake --install build --config Release --prefix "$PWD/sdk"
-          for target in web-wasm32 web-wasm64; do
-            python tools/stage_runtime.py --sdk browser-sdk --target "$target" --output sdk/share/blit/targets
-          done
+          if [[ "$BLIT_REPLAY" == true ]]; then
+            python -B tools/ci/native_receipt.py sdk "${{ matrix.target }}" sdk
+          else
+            for target in web-wasm32 web-wasm64; do
+              python tools/stage_runtime.py --sdk browser-sdk --target "$target" --output sdk/share/blit/targets
+            done
+          fi
           python tools/ci/check_sdk.py "$PWD/sdk"
           python tools/ci/dependency_notices.py "build/vcpkg_installed/$BLIT_TRIPLET" sdk/DEPENDENCIES.txt
           if [[ "$RUNNER_OS" != macOS ]]; then
@@ -445,8 +478,15 @@ jobs:
             | tee example-replay.log
           cmake -E sha256sum \
             "$archive-sdk.tar.gz" "$archive-runtime.tar.gz" "$archive-examples.tar.gz" | diff - SHA256SUMS
+      - name: Assemble and replay the installed native SDK
+        if: env.BLIT_REPLAY == 'true'
+        env:
+          BLIT_TARGET: ${{ matrix.target }}
+          BLIT_GRAPHICS_AVAILABLE: ${{ steps.graphics.outputs.available }}
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/blit-vcpkg
+        run: bash tools/ci/native_receipt.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: env.BLIT_QUICK_CHECK != 'true'
+        if: env.BLIT_QUICK_CHECK != 'true' && env.BLIT_REPLAY != 'true'
         with:
           name: blit-${{ matrix.target }}-sdk
           path: |
@@ -458,7 +498,7 @@ jobs:
             desktop-test-results.xml
           if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: runner.os != 'macOS' && env.BLIT_QUICK_CHECK != 'true'
+        if: runner.os != 'macOS' && env.BLIT_QUICK_CHECK != 'true' && env.BLIT_REPLAY != 'true'
         with:
           name: blit-${{ matrix.target }}-release
           path: |
