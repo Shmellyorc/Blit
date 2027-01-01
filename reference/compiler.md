@@ -1,5 +1,35 @@
 # Compiler and diagnostic reference
 
+## Dictionary implementation invariant
+
+Every valid Blit runtime value must work as both a key and a value.
+This is a permanent [language guarantee](language.md#dictionaries).
+Do not introduce key or value type whitelists in parsing, type resolution,
+literal lowering, bytecode validation, execution or optimized paths.
+Enforce the declared types and normal lifetime rules. A
+`dict[vec2, bool]` must accept a `vec2` from `grid.to_2d` directly.
+
+Keep `value_equal` and `value_key_hash` consistent. Equal numeric
+representations and both signs of zero must agree. Hash mutable keys
+by identity, independent of their contents, allocation address or
+ownership claim. Resolve every hash collision with equality. Recompute
+cached hashes when a copy or load remaps a handle. Preserve insertion
+order and [key lifetimes](library.md#dictionary-key-lifetimes).
+
+Before changing hashing, equality, dictionary storage or representation,
+run the complete dictionary suite on the current build. Repeat it after
+the change in Release and sanitizer builds, including the source and
+compiled program tests. From each configured build directory run
+
+```sh
+ctest --output-on-failure -R 'dict|enum|^heap$|^frontend$|^bytecode$|cli[.](copy|save_|temporary_collections)|lifecycle[.]ownership|program_image|backend[.]'
+```
+
+Keep the Pipeworks scene regression (`cli.dictionary_collision_map`) and
+the mixed identity and collision cases (`cli.dictionary_identity_keys`).
+Add coverage for new runtime value categories and rerun operation benchmarks.
+A change that drops a previously valid type is a language regression.
+
 ## Internal graphics shaders
 
 Game projects draw through the native Blit libraries. The runtime embeds its

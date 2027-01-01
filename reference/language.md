@@ -542,8 +542,9 @@ Some built-in functions accept temporary arrays or dictionaries, such as
 these caller-owned temporaries after the call reads their contents. The
 library reference identifies the supported parameters. For these calls,
 a collection held by an owning binding or borrowed from another owner
-keeps its original lifetime. Array `contains` and dictionary `contains`
-and `keys` also release a temporary they are called directly on. Keep an
+keeps its original lifetime. Array and dictionary `contains` also release
+a temporary receiver. Dictionary `keys` can do this when none of the
+returned keys depend on that receiver. Keep an
 owner alive when using operations that can return borrowed children,
 such as `get`, array `slice` and dictionary `values`. A loop can keep these
 owners alive for you when the lookup is part of its source expression.
@@ -600,8 +601,37 @@ free(scores)
 free(player)
 ```
 
-Dictionary literals and bracket notation accept strings, numbers, booleans,
-enum values and `nil` as keys. The expression before `:=` supplies the key.
+**Any valid Blit runtime value can be a dictionary key or value.** An
+untyped dictionary can mix types in both positions. In `dict[K, V]`, every
+key must satisfy `K` and every stored value must satisfy `V`. Either
+position accepts any Blit value type, including a named dictionary type.
+Use `any` for an unrestricted position, a specific enum name for members
+of that enum, or `enum` for members of any enum. A `void` call produces
+no value.
+
+```blit
+collision : dict[vec2, bool] = {}
+collision[vec2(4, 2)] = true
+assert(collision[vec2(4, 2)])
+assert(collision[vec2(2, 4)] == nil)
+free(collision)
+
+positions := dict[vec2, string] {}
+states := dict[enum, array] {}
+free(states)
+free(positions)
+```
+
+Keys compare as they do with `==`. Equal keys have equal hashes. A hash
+collision still requires an equality check. A fresh vector with the same
+coordinates addresses the same entry. Rectangles, colors and other value
+types also compare by value. Arrays, dictionaries, named instances and
+resource handles compare by identity. Mutating an object keeps its key
+stable. Two arrays with identical contents are distinct keys. Functions
+use their callable identity, including the receiver for a bound method.
+Each closure has its own identity.
+
+The expression before `:=` supplies the key.
 A bare identifier such as `health` keeps its meaning as the literal string
 `"health"`. A quoted string can contain spaces or other characters. A
 parenthesized variable such as `(health)` uses the variable's value. Other
@@ -647,13 +677,15 @@ comes from another module.
 Literal keys must be unique. For example, `1` and `1.0` are the same key,
 as are `health` and `"health"`. Two members of the same enum with the same
 numeric value count as one key. Members of different enums are distinct keys,
-even if their names and numbers coincide. When a key is computed at runtime,
-an unsupported key or a duplicate raises a runtime error.
+even if their names and numbers coincide. A duplicate computed at runtime
+raises an error in a literal. Bracket assignment updates an existing entry.
 
 Ordinary literal fields retain their declared or inferred value types. A field added later to an ordinary dictionary accepts values of any type. A field explicitly declared as `any` can change type. Dictionary entries use the same allocation ownership rules as array elements. Dictionary loops use insertion order. Two bindings receive the key and value.
 
 Use `data.keys()` or `data.values()` to obtain an owned array in dictionary
-order. The values array borrows any managed entries. Use `data.contains(key)`
+order. Both arrays borrow managed entries. Keep the owners alive as
+described in [dictionary key lifetimes](library.md#dictionary-key-lifetimes).
+Use `data.contains(key)`
 to check whether the key is present, including when its value is `nil`.
 An existing field with a method's name takes precedence in a direct dot call.
 Plain dot reads and bracket access continue to look up fields.
