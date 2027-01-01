@@ -7,10 +7,11 @@ function! s:ConfigureLanguageServer() abort
   if !exists('*g:LspAddServer') || exists('g:blit_lsp_registered')
     return
   endif
-  let l:server = get(g:, 'blit_lsp_path', 'blitls')
-  if executable(l:server)
+  let l:server = blit#Server(get(g:, 'blit_lsp_path', ''))
+  if !empty(l:server)
     call g:LspAddServer([{'name': 'blitls', 'filetype': ['blit'],
-          \ 'path': l:server, 'args': ['--stdio']}])
+          \ 'path': l:server, 'args': ['--stdio'],
+          \ 'rootSearch': ['blit.project', 'publish.json', '.git/']}])
     let g:blit_lsp_registered = 1
   endif
 endfunction

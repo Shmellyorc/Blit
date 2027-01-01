@@ -10,9 +10,21 @@ function M.setup(options)
   options = options or {}
   vim.filetype.add({ extension = { bl = "blit" } })
 
-  local server = options.language_server or "blitls"
+  local server, debugger
+  if #vim.api.nvim_get_runtime_file("autoload/blit.vim", false) > 0 then
+    server = vim.fn["blit#Server"](options.language_server or "")
+    debugger = options.debugger or vim.fn["blit#Companion"](server, "blitdbg")
+  else
+    -- Preserve standalone Lua configurations without the Vim runtime files.
+    server = vim.fn.resolve(vim.fn.exepath(options.language_server or "blitls"))
+    debugger = options.debugger or (server ~= "" and vim.fn.exepath(vim.fs.dirname(server) .. "/blitdbg") or "")
+  end
   local function attach(buffer)
-    if vim.fn.executable(server) == 1 then
+    vim.b[buffer].blit_language_server = server
+    if server == "" then
+      vim.notify_once("Blit: cannot find blitls. Check your SDK or set language_server in setup().",
+        vim.log.levels.WARN)
+    else
       vim.lsp.start({
         name = "blitls",
         cmd = { server, "--stdio" },
@@ -36,10 +48,10 @@ function M.setup(options)
   end
 
   local has_dap, dap = pcall(require, "dap")
-  if has_dap then
+  if has_dap and debugger ~= "" then
     dap.adapters.blit = {
       type = "executable",
-      command = options.debugger or "blitdbg",
+      command = debugger,
       args = { "--stdio" },
       options = { detached = false },
     }
