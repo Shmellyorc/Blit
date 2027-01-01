@@ -15,7 +15,7 @@ typedef struct {
     unsigned block_depth;
     unsigned region_depth;
     bool probing_field;
-    bool recover_calls;
+    bool recover_syntax;
 } Parser;
 
 enum { MAX_SYNTAX_DEPTH = 128 };
@@ -79,6 +79,10 @@ static bool match(Parser *parser, TokenKind kind)
 static bool expect(Parser *parser, TokenKind kind)
 {
     if (match(parser, kind)) {
+        return true;
+    }
+    if (parser->recover_syntax && kind == TOK_END && parser->current.kind == TOK_EOF) {
+        parser->previous = parser->current;
         return true;
     }
     diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL1003",
@@ -537,8 +541,26 @@ static Node *enum_definition(Parser *parser, Token start)
     return result;
 }
 
+static bool block_boundary(TokenKind kind)
+{
+    return kind == TOK_END || kind == TOK_ELSE || kind == TOK_CATCH || kind == TOK_CASE;
+}
+
+static bool line_break_between(const Source *source, size_t start, size_t stop);
+
 static Node *prefix(Parser *parser, bool dictionary_value)
 {
+    // Leave the next declaration and enclosing block delimiters for their owner.
+    TokenKind kind = parser->current.kind;
+    if (parser->recover_syntax && (block_boundary(kind) ||
+        (((kind == TOK_NAME && (parser->next.kind == TOK_DECLARE || parser->next.kind == TOK_COLON)) ||
+          (kind == TOK_FN && parser->next.kind == TOK_NAME) || kind == TOK_RETURN || kind == TOK_IF ||
+          kind == TOK_FOR || kind == TOK_DEFER || kind == TOK_IMPORT || kind == TOK_EXPORT) &&
+         line_break_between(parser->lexer.source, parser->previous.span.end, parser->current.span.start)))) {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL1003",
+                       "expected an expression");
+        return NULL;
+    }
     Token token = advance(parser);
     Node *result;
     switch (token.kind) {
@@ -645,7 +667,7 @@ static Node *call(Parser *parser, Node *callee)
                 named = true;
             } else if (named) {
                 // A partially typed label can still leave a usable call for editor analysis.
-                if (parser->recover_calls && token_argument_label(parser->current.kind) &&
+                if (parser->recover_syntax && token_argument_label(parser->current.kind) &&
                     (parser->next.kind == TOK_RPAREN || parser->next.kind == TOK_COMMA || parser->next.kind == TOK_EOF)) {
                     advance(parser);
                     continue;
@@ -656,7 +678,7 @@ static Node *call(Parser *parser, Node *callee)
             }
             arg->value = expression(parser, 1);
             if (!arg->value) {
-                if (parser->recover_calls && parser->lexer.diag->code &&
+                if (parser->recover_syntax && parser->lexer.diag->code &&
                     strcmp(parser->lexer.diag->code, "BL1003") == 0) break;
                 return NULL;
             }
@@ -667,7 +689,7 @@ static Node *call(Parser *parser, Node *callee)
             tail = &arg->next;
         } while (match(parser, TOK_COMMA));
     }
-    if (!expect(parser, TOK_RPAREN) && !parser->recover_calls) {
+    if (!expect(parser, TOK_RPAREN) && !parser->recover_syntax) {
         return NULL;
     }
     result->span.end = parser->previous.span.end;
@@ -736,7 +758,7 @@ static bool starts_dictionary_entry(Parser *parser, size_t previous_end)
     probe.types = &types;
     probe.layout = NULL;
     probe.builtin_types = NULL;
-    probe.recover_calls = false;
+    probe.recover_syntax = false;
     probe.lexer.diag = &diagnostic;
     probe.probing_field = true;
     bool entry = expression(&probe, 1) && !diagnostic.code && probe.current.kind == TOK_DECLARE &&
@@ -852,9 +874,14 @@ static Node *declaration(Parser *parser, Token start, bool constant, bool export
         }
         value = expression(parser, 1);
     }
-    if (!value) {
-        return NULL;
+    if (parser->recover_syntax && (!value || parser->lexer.diag->code ||
+        (parser->current.kind == TOK_RPAREN &&
+         !line_break_between(parser->lexer.source, value->span.end, parser->current.span.start)))) {
+        // Keep the binding, but never infer a value from a damaged initializer.
+        result->as.declaration.incomplete = true;
+        if (!value) value = node(parser, AST_NIL, parser->previous.span);
     }
+    if (!value) return NULL;
     result->as.declaration.initializer = value;
     result->span.end = value->span.end;
     return result;
@@ -1292,28 +1319,52 @@ static Node **region_statements(Parser *parser, Node **tail)
 
 static Node **statements(Parser *parser, Node **tail, Span region)
 {
-    while (!parser->lexer.diag->code && parser->current.kind != TOK_EOF &&
-           parser->current.kind != TOK_END && parser->current.kind != TOK_ELSE &&
-           parser->current.kind != TOK_CATCH && parser->current.kind != TOK_CASE) {
+    Diagnostic *diag = parser->lexer.diag;
+    while (parser->current.kind != TOK_EOF) {
+        if (diag->code && (!parser->recover_syntax || strncmp(diag->code, "BL1", 3))) break;
+        if (block_boundary(parser->current.kind)) {
+            if (!parser->recover_syntax || parser->block_depth > 1 || region.end) break;
+            advance(parser);
+            continue;
+        }
+        size_t start = parser->current.span.start;
+        Node *result = NULL;
         if (starts_region(parser)) {
             tail = region_statements(parser, tail);
         } else if (ends_region(parser)) {
             if (region.end) return tail;
             if (parser->region_depth) break;
-            if (!parser->recover_calls) {
+            if (!parser->recover_syntax) {
                 diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL1003",
                                "'endregion' has no matching 'region'");
                 break;
             }
             advance(parser);
         } else {
-            Node *result = statement(parser, region.end != 0);
-            if (!result) break;
-            *tail = result;
-            tail = &result->next;
+            result = statement(parser, region.end != 0);
+            if (result) {
+                *tail = result;
+                tail = &result->next;
+            } else if (!diag->code) break;
         }
+        if (!diag->code) continue;
+        if (!parser->recover_syntax || strncmp(diag->code, "BL1", 3)) break;
+        // Synchronize once through the token stream. Keep the original offsets,
+        // nested block boundaries and any later declarations on the same line.
+        while (parser->current.kind != TOK_EOF && !block_boundary(parser->current.kind)) {
+            Token token = parser->current;
+            if (token.span.start > start &&
+                (line_break_between(parser->lexer.source, parser->previous.span.end, token.span.start) ||
+                 (token.kind == TOK_NAME && (parser->next.kind == TOK_DECLARE || parser->next.kind == TOK_COLON)))) break;
+            if (token.kind == TOK_ERROR && token.span.start == token.span.end) return tail;
+            advance(parser);
+        }
+        if (result && result->kind == AST_DECLARATION && result->as.declaration.incomplete) {
+            result->span.end = parser->previous.span.end;
+        }
+        *diag = (Diagnostic){0};
     }
-    if (region.end && !parser->recover_calls) {
+    if (region.end && !parser->recover_syntax) {
         diagnostic_set(parser->lexer.diag, parser->lexer.source, region, "BL1003",
                        "region is missing 'endregion' before '%s'", token_name(parser->current.kind));
     }
@@ -1344,7 +1395,7 @@ bool parse_source_options(const Source *source, Arena *arena, Types *types, Diag
     }
     Parser parser = {.lexer = {.source = source, .diag = diag}, .arena = arena, .types = types,
                      .layout = options.layout, .builtin_types = options.builtin_types,
-                     .recover_calls = options.recover_calls};
+                     .recover_syntax = options.recover_syntax};
     parser.current = lexer_next(&parser.lexer);
     parser.next = lexer_next(&parser.lexer);
     *statements = block(&parser);

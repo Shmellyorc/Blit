@@ -81,8 +81,10 @@ static bool valid_import_path(Text path)
     return true;
 }
 
-static Text default_alias(Text path)
+Text import_alias(const Node *statement)
 {
+    if (statement->as.import.alias.length) return statement->as.import.alias;
+    Text path = statement->as.import.path;
     if (has_extension(path)) {
         path.length -= 3;
     }
@@ -286,8 +288,7 @@ static bool link_imports(Program *program, Module *module, Diagnostic *diag, uns
                            (int)(path.end - path.start), module->source.data + path.start);
             goto import_failed;
         }
-        Text alias = stmt->as.import.alias.length ? stmt->as.import.alias :
-            default_alias(stmt->as.import.path);
+        Text alias = import_alias(stmt);
         Span span = stmt->as.import.alias.length ? stmt->as.import.alias_span : stmt->span;
         if (!valid_alias(alias)) {
             diagnostic_set(diag, &module->source, span, "BL3001",
@@ -334,11 +335,11 @@ static bool link_imports(Program *program, Module *module, Diagnostic *diag, uns
 
 import_failed:
         // Only skip the failed edge. A parse or allocation failure still aborts loading.
-        if (!program->collect_import_errors || diag->source != &module->source ||
+        if ((!program->collect_import_errors && !program->recover_analysis) || diag->source != &module->source ||
             !diag->code || strcmp(diag->code, "BL3001") != 0) {
             return false;
         }
-        if (!VECTOR_PUSH(&program->import_errors, *diag)) return false;
+        if (!program->recover_analysis && !VECTOR_PUSH(&program->import_errors, *diag)) return false;
         *diag = (Diagnostic){0};
     }
     return true;
@@ -391,10 +392,10 @@ static Module *load_module(Program *program, char *path, const Source *importer,
     program->modules = module;
     module->loading = true;
     Diagnostic recovery = {0};
-    Diagnostic *syntax = program->recover_syntax ? &recovery : diag;
+    Diagnostic *syntax = program->recover_analysis ? &recovery : diag;
     BuiltinTypeUses builtin_types = {0};
     SourceParseOptions options = {.builtin_types = program->analyze ? &builtin_types : NULL,
-                                  .recover_calls = program->recover_syntax};
+                                  .recover_syntax = program->recover_analysis};
     bool parsed = parse_source_options(&module->source, &program->arena, &program->types, syntax,
                                        &module->statements, options);
     for (size_t i = 0; i < builtin_types.count; ++i) {
@@ -407,7 +408,7 @@ static Module *load_module(Program *program, char *path, const Source *importer,
         }
     }
     free(builtin_types.data);
-    if (!parsed && (!program->recover_syntax || (recovery.code && strcmp(recovery.code, "BL0001") == 0))) {
+    if (!parsed && (!program->recover_analysis || (recovery.code && strcmp(recovery.code, "BL0001") == 0))) {
         if (syntax != diag) {
             *diag = recovery;
         }

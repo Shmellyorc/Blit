@@ -83,9 +83,9 @@ cursor inside `math.floor()` and choose **Import math**. This works while
 you are still writing the function's return value. The editor keeps the
 argument diagnostic until you supply a number, as in `math.floor(pos.x)`.
 
-BlitLS checks the name and import in memory before offering a versioned
-edit. If several calls need imports, fix the underlined names one at a
-time. Unrelated errors or conflicting names can prevent a suggestion.
+BlitLS checks the current file for existing imports and conflicting
+names. You can request a fix at the cursor even when the first diagnostic
+is elsewhere. Each fix inserts one import and leaves other errors visible.
 Use the existing alias if the module is already imported under one.
 Bare function names and project files do not trigger an import. Quick Fix
 is available even when automatic suggestions are disabled.
@@ -100,10 +100,14 @@ In a quoted path, completion replaces the current path component and
 keeps the rest of the path. For `convert`, the `to` argument offers
 built-in scalar types alongside visible variables and enums.
 
-While you edit, completion, hover, signature help and Go to Definition
-can work around up to two unrelated broken statements on separate lines.
-BlitLS analyzes a temporary copy and keeps diagnostics tied to your open
-file. Inside `score := convert(score, number)`, the argument refers to the
+While you edit, BlitLS resumes analysis at statement and block boundaries.
+Completion, hover, signature help, references and Go to Definition can
+use the declarations it resolves even when many other statements fail.
+Diagnostics still check your original file. Formatting can update intact
+top-level statements on their own lines while leaving broken ones alone.
+Reference results can be partial while the file has errors.
+
+Inside `score := convert(score, number)`, the argument refers to the
 outer `score`. After that line, the new local takes over. If BlitLS cannot
 resolve its type, it may withhold suggestions until you fix the declaration.
 For example, after `ship := missing`, typing `sh` inside that block no

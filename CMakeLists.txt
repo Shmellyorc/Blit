@@ -894,7 +894,7 @@ if(BUILD_TESTING)
         add_test(NAME language_server COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/language_server.py" $<TARGET_FILE:blitls> $<TARGET_FILE:blit>
             $<$<NOT:$<BOOL:${BLIT_ENABLE_LOCALE}>>:--without-locale>)
-        set_tests_properties(language_server PROPERTIES TIMEOUT 25)
+        set_tests_properties(language_server PROPERTIES TIMEOUT 60)
         add_test(NAME debugger COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/debugger.py" $<TARGET_FILE:blitdbg>)
         add_test(NAME crash_report COMMAND ${Python3_EXECUTABLE} -B

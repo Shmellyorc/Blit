@@ -1772,11 +1772,15 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     for code in ('import math as calc\nprint(math.abs(-1))', 'print(math.unknown(-1))',
                  'print(math.abs("oops"))', 'print(abs(-1))', 'text.draw("start", vec2.ZERO)',
                  'fn render(math : any) print(math.abs(-1)) end\nprint(math.abs(-2))',
-                 'import "/lib/Rules.bl" as math\nprint(math.abs(-1))',
-                 'print(math.abs(-1))\nprint(missing)', 'print(math.abs(-1))\nprint(text.upper())',
-                 'import text as t\nprint(math.abs(-1))\nprint(text.upper("x"))'):
+                 'import "/lib/Rules.bl" as math\nprint(math.abs(-1))'):
         issues = replace(code, revision)
         assert issues and not fixes(issues), (code, issues)
+        revision += 1
+
+    for code in ('print(math.abs(-1))\nprint(missing)', 'print(math.abs(-1))\nprint(text.upper())',
+                 'import text as t\nprint(math.abs(-1))\nprint(text.upper("x"))'):
+        issues = replace(code, revision)
+        assert fixes(issues)[0]["title"] == "Import math", (code, issues)
         revision += 1
 
     # The parser often reports a trailing dot at the next token. Quick Fix
@@ -1812,6 +1816,36 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
             assert replace(fixed, revision)
             revision += 1
             assert not cursor_fixes(fixed, token, 2)
+
+    assert len(libraries) == (48 if "--without-locale" in sys.argv[2:] else 49)
+    for name in sorted(libraries):
+        code = f"import {name}\n{name}."
+        replace(code, revision)
+        revision += 1
+        items = client.query("textDocument/completion", choose(source_uri, code, 1, name + ".", True))
+        member = next(item["label"] for item in items if item["kind"] == 3)
+        for token in (name, name + ".", f"{name}.{member}(", f"{name}.{member}()"):
+            for before, after in (
+                    ("fn other()\n    print(1))\nend\nfn work()\n    ", "\nend"),
+                    ('fn work()\n    x : int = "bad"\n    print(missing)\n    ', "\nend"),
+                    ("fn work()\n    if true then\n        ", ""),
+                    ("fn work()\n    for index in collision then\n        coll_loc := missing\n        ",
+                     "\n        data.collision[index]\n    end\nend"),
+                    ('import "/lib/Rules.bl" as api\nfn work()\n    print(1))\n    bad :=\n    ',
+                     "\n    print(unknown)\nend")):
+                code = before + token + after
+                assert replace(code, revision)
+                revision += 1
+                [action] = cursor_fixes(code, token, before.count("\n"))
+                [change] = action["edit"]["documentChanges"]
+                assert change["textDocument"] == {"uri": source_uri, "version": revision - 1}
+                start = {"line": 0, "character": 0}
+                assert change["edits"] == [{"range": {"start": start, "end": start}, "newText": f"import {name}\n"}]
+        for alias in ("", " as tools"):
+            code = f"import {name}{alias}\nprint(1))\n{name}."
+            assert replace(code, revision)
+            revision += 1
+            assert not cursor_fixes(code, name + ".", 2)
 
     code = "fn get_location(pos : vec2) -> vec2\n    math.floor()\nend"
     [issue] = replace(code, revision)
@@ -1857,7 +1891,7 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     for marked in ("// image.|", 'print("image.| ")', "other.image.|", "imaginary.|",
                    "import image|", "import image as art\nimage.|", "import image\nimage.|",
                    'import "/lib/Rules.bl" as image\nimage.|', "fn f(image : any)\n    image.|\nend",
-                   "fn f(image : any) end\nimage.|", "print(1))\nimage.|",
+                   "fn f(image : any) end\nimage.|",
                    "fn f() -> int\n    math.|\nend\nfn g(math : any) end",
                    "fn f() -> int\n    math.florr()|\nend", "import math as m\nmath.floor()|",
                    "print(missing)\n// math.floor()|", 'print(missing)\nprint("math.| ")'):
@@ -1872,7 +1906,7 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     [issue] = replace(code, revision)
     revision += 1
     assert issue["code"] == "BL3001" and issue["range"]["start"] == {"line": 0, "character": 0}
-    assert not cursor_fixes(code, "image", 1)
+    assert cursor_fixes(code, "image", 1)[0]["title"] == "Import image"
     code = 'import "/lib/Rules.bl" as api\nimg := image'
     [issue] = replace(code, revision)
     revision += 1
@@ -1929,6 +1963,65 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                 '    defer free(player)\n'
                 '    return api.score(player.amount, 1)\n'
                 'end\nprint(play())\n')
+    # A refactor can break hundreds of statements before the cursor, including
+    # declarations in the same scope and code in another module.
+    for damage, expected in (("print(unknown)\n" * 250, "BL2002"),
+                             ("print(1))\n" * 250, "BL1003"),
+                             (('bad := missing\nprint(1))\n' * 125), "BL1003"),
+                             ('print("unfinished\n' * 12, "BL1002"),
+                             ("x := 1\nx := 2\n", "BL2002"),
+                             ('import "./gone.bl"\n', "BL3001"),
+                             ("fn damaged(x : Removed) -> Removed\nreturn x\nend\n", "BL2001")):
+        code = gameplay.replace("fn play", damage + "fn play")
+        issues = replace(code, revision)
+        revision += 1
+        assert issues[0]["code"] == expected, (damage[:40], issues)
+        row = code.splitlines().index("    return api.score(player.amount, 1)")
+        use = choose(source_uri, code, row, "player")
+        assert client.query("textDocument/hover", use)["contents"]["value"] == "player : totals"
+        assert client.query("textDocument/definition", use)["range"]["start"]["line"] == row - 2
+        assert client.query("textDocument/definition", choose(source_uri, code, row, "score"))["uri"] == rules_uri
+        assert client.query("textDocument/signatureHelp", choose(source_uri, code, row, "amount, ", True))["activeParameter"] == 1
+        for prefix, label in (("play", "player"), ("player.", "amount"), ("api.", "score")):
+            items = client.query("textDocument/completion", choose(source_uri, code, row, prefix, True))
+            assert label in {item["label"] for item in items}, (damage[:40], prefix)
+        client.query("textDocument/rename", dict(use, newName="actor"), error=-32602)
+
+    for header in ("if missing then", "for index in missing then", "if true then"):
+        code = ("fn active(pos : vec2)\n    " + header + "\n" +
+                "    print(unknown)\n    print(1))\n" * 125 +
+                "    point := pos\n    print(point.x)\n")
+        assert replace(code, revision)
+        revision += 1
+        row = code.count("\n") - 1
+        use = choose(source_uri, code, row, "point")
+        assert client.query("textDocument/definition", use)["range"]["start"]["line"] == row - 1
+        assert "vec2" in client.query("textDocument/hover", use)["contents"]["value"]
+        items = client.query("textDocument/completion", choose(source_uri, code, row, "point.", True))
+        assert "x" in {item["label"] for item in items}
+        refs = client.query("textDocument/references", dict(use, context={"includeDeclaration": True}))
+        assert {loc["range"]["start"]["line"] for loc in refs} == {row - 1, row}
+
+    code = 'fn broken()\n print(1))\nend\nfn intact()\n print( 2 )\nend\n'
+    assert replace(code, revision)
+    revision += 1
+    [edit] = client.query("textDocument/formatting", {
+        "textDocument": document(source_uri), "options": {"tabSize": 4, "insertSpaces": True}})
+    assert edit["range"] == {"start": {"line": 3, "character": 0}, "end": {"line": 5, "character": 3}}
+    assert edit["newText"] == "fn intact()\n    print(2)\nend"
+
+    dependency = library / "Partial.bl"
+    dependency.write_text("import math\nfn broken()\nprint(1))\nend\nexport fn value() -> number return 3 end\n",
+                          encoding="utf-8")
+    code = 'import "/lib/Partial.bl" as partial\nprint(partial.value())\nmath.floor(unknown)'
+    assert not replace(code, revision)
+    assert client.diagnostics(dependency.as_uri())[0]["code"] == "BL1003"
+    revision += 1
+    target = client.query("textDocument/definition", choose(source_uri, code, 1, "value"))
+    assert target["uri"] == dependency.as_uri() and target["range"]["start"]["line"] == 4
+    assert cursor_fixes(code, "math.floor(unknown)", 2)[0]["title"] == "Import math"
+    dependency.unlink()
+
     for broken, expected_code in (('print(unknown)', 'BL2002'), ('score : number = "bad"', 'BL2001'),
                                   ('print(1))', 'BL1003'), ('print("unfinished', 'BL1002'),
                                   ('unused :=', 'BL1003'), ('print(api.missing)', 'BL3001'),
@@ -1977,8 +2070,13 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         assert replace(code, revision)
         revision += 1
         use = choose(source_uri, code, 3, "fuel")
-        assert client.query("textDocument/definition", use) is None, statement
-        assert client.query("textDocument/hover", use) is None, statement
+        target = client.query("textDocument/definition", use)
+        hover = client.query("textDocument/hover", use)
+        if statement.endswith("fuel := 42"):
+            assert target["range"]["start"] == position(code, 2, "fuel"), statement
+            assert hover["contents"]["value"] == "fuel : number", statement
+        else:
+            assert target is None and hover is None, statement
 
     # A broken multiline initializer must never capture the following call.
     # Even a successful retry can resolve its argument to the wrong variable.
@@ -2208,12 +2306,12 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         good = "ship.speed" in line
         assert bool(replace(code, revision)) != good
         revision += 1
-        for row, prefix, field, detail in ((6, '🚤", ', "weight", "cargo" if good else None),
+        for row, prefix, field, detail in ((6, '🚤", ', "weight", "cargo" if good else "number" if line.endswith(":= 1") else None),
                                            (8, "print(", "speed", "hull")):
             before, after = code.split(prefix + "ship." + field)
             for word, left, right, names, want in (
                     ("ship", before + prefix, "." + field + after, {"ship"}, {"ship"} if detail else set()),
-                    (field, before + prefix + "ship.", after, {"weight", "speed"}, {field} if detail else set())):
+                    (field, before + prefix + "ship.", after, {"weight", "speed"}, {field} if detail in ("cargo", "hull") else set())):
                 for n in range(len(word) + 1):
                     use = choose(source_uri, code, row, left.splitlines()[-1] + word[:n], True)
                     items = client.query("textDocument/completion", use)
@@ -2236,7 +2334,8 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         assert issue["code"] == "BL2002", issue
         for prefix, hidden in (('⚓", sh', "ship"), ('⚓", ship.', "speed")):
             at = choose(source_uri, code, 4, prefix, True)
-            assert hidden not in {item["label"] for item in client.query("textDocument/completion", at)}
+            items = client.query("textDocument/completion", at)
+            assert all(i["label"] != hidden or (hidden == "ship" and i["detail"] != "hull") for i in items), (block, items)
         for row, prefix in [(5, "print(")] + ([(4, "0..")] if ".." in block else []):
             value = choose(source_uri, code, row, prefix + "sh", True)
             names = client.query("textDocument/completion", value)

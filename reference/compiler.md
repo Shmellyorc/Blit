@@ -132,13 +132,16 @@ have yet to be saved. Use an existing directory as the project root. Completion
 suggests native libraries, quoted project paths, module exports, enum members and
 typed fields and methods. For a missing standard library import,
 `textDocument/codeAction` can return a `quickfix` with one versioned
-import insertion. Send the current Blit `BL2002` diagnostic for a call.
+import insertion. Supply the current Blit `BL2002` diagnostic or place
+the cursor on the library name in a call.
 For an unfinished expression such as `image`, `image.` or `math.floor()`,
 a cursor range at the name, after the dot or inside the empty call is
-enough. The server checks the import in memory. A missing return value
-can remain after the edit. See [Editor integration](editors.md).
+enough. The server checks unfinished expressions against the native
+catalogue and current buffer. Unrelated diagnostics can remain after the edit. See [Editor integration](editors.md).
 `textDocument/formatting` honors the client's indent
-width from 1 to 16 and its choice of spaces or tabs.
+width from 1 to 16 and its choice of spaces or tabs. When syntax errors
+prevent whole-document formatting, it returns edits only for intact,
+independently parsed top-level statements on separate lines.
 
 Clients with a read-only Markdown provider can set `builtinDocuments: true`
 in `initializationOptions`. Go to Definition on a built-in type returns a
