@@ -92,7 +92,7 @@ def receipt(sdk, target):
         subprocess.run([sys.executable, "-B", f"tests/{suite}.py", blit], check=True)
     subprocess.run([sys.executable, "-B", "tests/profiler.py", profiler, "cpu", Path.cwd()], check=True)
     with tempfile.TemporaryDirectory(prefix="Native receipt ") as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve(strict=True)
         project = root / "Maze"
         shutil.copytree("tests/fixtures/dictionary_collision_map", project)
         metadata = dict(name="Maze", id="org.blit.maze", version="1.0.0", entry="main.bl",
@@ -101,7 +101,9 @@ def receipt(sdk, target):
         subprocess.run([blit, "--check", "main.bl"], cwd=project, check=True)
         command = [blit, "build", "--backend", "vm", "--target", target]
         artifact = Path(subprocess.check_output(command, cwd=project, encoding="utf-8").strip())
-        assert artifact.is_relative_to(project)
+        print("Published", artifact, "from", project, flush=True)
+        artifact = artifact.resolve(strict=True)
+        assert artifact.is_relative_to(project) and artifact.parent != project, artifact
         moved = root / "Moved Ω"
         artifact.parent.rename(moved)
         shutil.rmtree(project)
