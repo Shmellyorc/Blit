@@ -201,25 +201,6 @@ static Type resolve_type_symbol(Program *program, const Module *module, Diagnost
     if (resolved == TYPE_INFER || (base == TYPE_DICT && resolved_key == TYPE_INFER)) {
         return TYPE_INFER;
     }
-    Type key_kind = type_base(resolved_key);
-    if (base == TYPE_DICT && (key_kind == TYPE_SIGNAL || key_kind == TYPE_FN || key_kind == TYPE_RANDOM_GENERATOR ||
-                             key_kind == TYPE_FILE || key_kind == TYPE_ARCHIVE || key_kind == TYPE_TIMER ||
-                             key_kind == TYPE_CHECKED_BINARY || key_kind == TYPE_SPATIAL_INDEX || key_kind == TYPE_PRELOAD_BATCH ||
-                             key_kind == TYPE_IMAGE || key_kind == TYPE_CANVAS || key_kind == TYPE_CAMERA ||
-                             key_kind == TYPE_FONT || key_kind == TYPE_PHYSICS_WORLD || key_kind == TYPE_PHYSICS_BODY ||
-                             key_kind == TYPE_PHYSICS_JOINT || key_kind == TYPE_SOUND || key_kind == TYPE_VOICE ||
-                             key_kind == TYPE_ANIMATION || key_kind == TYPE_ANIMATOR || key_kind == TYPE_TWEEN ||
-                             key_kind == TYPE_TILEMAP || key_kind == TYPE_TILE_COLLISION || key_kind == TYPE_TILE_WORLD ||
-                             key_kind == TYPE_ROOM_STREAM || key_kind == TYPE_TILE_ROOM ||
-                             key_kind == TYPE_PATH_GRID || key_kind == TYPE_PARTICLE_EMITTER ||
-                             key_kind == TYPE_SCENE ||
-                             key_kind == TYPE_NET_HOST || key_kind == TYPE_NET_PEER || key_kind == TYPE_SOCKET ||
-                             key_kind == TYPE_HTTP_REQUEST || key_kind == TYPE_WEBSOCKET ||
-                             key_kind == TYPE_ARRAY || key_kind == TYPE_DICT)) {
-        diagnostic_set(diag, &module->source, (Span){0}, "BL2001",
-                       "dictionary keys require immutable scalar types");
-        return TYPE_INFER;
-    }
     if (element == resolved && key == resolved_key) {
         return type;
     }
@@ -410,6 +391,7 @@ static bool static_compatible(Type expected, Type actual)
          (expected == TYPE_ARRAY || actual == TYPE_ARRAY)) ||
         (type_base(expected) == TYPE_DICT && type_base(actual) == TYPE_DICT &&
          (expected == TYPE_DICT || actual == TYPE_DICT)) ||
+        (expected == TYPE_ENUM && (type_base(actual) == TYPE_ENUM || native_enum(actual))) ||
         (type_is_number(expected) && type_is_number(actual));
 }
 
@@ -1129,7 +1111,7 @@ static Text asset_root_literal(const Node *node, Expr value)
 
     // A new dictionary literal has no aliases. A dynamic key can replace any field.
     const Node *member = NULL;
-    for (const Field *field = node->as.member.object->as.fields; field; field = field->next) {
+    for (const Field *field = node->as.member.object->as.dictionary.fields; field; field = field->next) {
         if (field->key && field->key->kind != AST_STRING) return (Text){0};
         Text name = field->key ? field->key->as.text : field->name;
         if (text_equal(name, node->as.member.name)) member = field->value;
@@ -1982,8 +1964,12 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
         }
     }
     uint32_t index = reg(c, index_span);
+    const char *unknown = native_member_error(base);
+    Type key = unknown ? TYPE_STRING :
+               base == TYPE_DICT ? types_key(&c->program->types, object.type) :
+                                   base == TYPE_ANY ? TYPE_ANY : TYPE_NUMBER;
     Expr position = member ? emit_constant(c, index_span, index, value_string(node->as.member.name)) :
-                             compile_expression(c, node->as.index.index, index);
+                             compile_expected(c, node->as.index.index, index, key);
     c->next_reg = mark;
     if (method != NATIVE_COUNT || (member && called && base == TYPE_ANY)) {
         if (base != TYPE_ANY && c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
@@ -2001,7 +1987,6 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
         }
         return expression_type(TYPE_ANY);
     }
-    const char *unknown = native_member_error(base);
     if (member && c->program->discover_members && !unknown && !member_reference(c, node, object, TYPE_INFER)) {
         return expression_type(TYPE_INFER);
     }
@@ -2011,9 +1996,6 @@ static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bo
                                                 "indexing requires a collection or string");
         return expression_type(TYPE_INFER);
     }
-    Type key = unknown ? TYPE_STRING :
-               base == TYPE_DICT ? types_key(&c->program->types, object.type) :
-                                   base == TYPE_ANY ? TYPE_ANY : TYPE_NUMBER;
     if (!require_type(c, index_span, key, position)) {
         return expression_type(TYPE_INFER);
     }
@@ -2268,6 +2250,10 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
     if (node->kind != AST_DICT) {
         return compile_expression(c, node, result);
     }
+    if (node->as.dictionary.type != TYPE_INFER) {
+        expected = resolve_type(c->program, c->fn->module, c->diag, node->as.dictionary.type);
+        if (expected == TYPE_INFER) return expression_type(TYPE_INFER);
+    }
     if (types_shape(&c->program->types, expected)) {
         error(c, node->span, "BL2001", "use the named dictionary type to construct this value");
         return expression_type(TYPE_INFER);
@@ -2277,7 +2263,7 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
     Type key = types_key(&c->program->types, type);
     uint32_t start = c->next_reg;
     bool keyed = false;
-    for (const Field *field = node->as.fields; field; field = field->next) {
+    for (const Field *field = node->as.dictionary.fields; field; field = field->next) {
         if (reg(c, field->span) == NO_INDEX) {
             return expression_type(TYPE_INFER);
         }
@@ -2306,29 +2292,23 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
             return expression_type(TYPE_INFER);
         }
         // Keep all key operands after the existing contiguous value operands.
-        for (const Field *field = node->as.fields; field; field = field->next) {
+        for (const Field *field = node->as.dictionary.fields; field; field = field->next) {
             if (reg(c, field->span) == NO_INDEX) {
                 return expression_type(TYPE_INFER);
             }
         }
     }
     uint32_t slot = 0;
-    for (const Field *field = node->as.fields; field; field = field->next, ++slot) {
+    for (const Field *field = node->as.dictionary.fields; field; field = field->next, ++slot) {
         if (!field->key && !static_compatible(key, TYPE_STRING)) {
             error(c, field->span, "BL2001", "dictionary literal fields require string keys");
             return expression_type(TYPE_INFER);
         }
         if (keys) {
             uint32_t key_register = start + count + slot;
-            Expr entry = field->key ? compile_expression(c, field->key, key_register) :
+            Expr entry = field->key ? compile_source_child(c, node, field->key, key_register, key, false) :
                 emit_constant(c, field->span, key_register, value_string(field->name));
             if (c->diag->code) {
-                return expression_type(TYPE_INFER);
-            }
-            if (entry.type != TYPE_ANY && !type_is_primitive_dictionary_key(entry.type) &&
-                type_base(entry.type) != TYPE_ENUM && !native_enum(entry.type)) {
-                error(c, field->span, "BL2001", "dictionary keys must be strings, numbers, booleans, enums or nil, got %s",
-                      types_name(&c->program->types, entry.type));
                 return expression_type(TYPE_INFER);
             }
             if (!require_type(c, field->span, key, entry)) {
@@ -2629,7 +2609,7 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
                 receiver_type == TYPE_ARRAY ? TYPE_NUMBER : TYPE_ANY;
             key = reg(c, key_span);
             Expr index = member ? emit_constant(c, key_span, key, value_string(link->as.member.name)) :
-                                  compile_expression(c, link->as.index.index, key);
+                                  compile_expected(c, link->as.index.index, key, key_type);
             if (!require_type(c, key_span, key_type, index)) {
                 return false;
             }
@@ -3525,7 +3505,7 @@ static bool register_records(Program *program, Module *module, Diagnostic *diag)
                            "invalid or duplicate named dictionary declaration");
             return false;
         }
-        Field *fields = node->as.declaration.initializer->as.fields;
+        Field *fields = node->as.declaration.initializer->as.dictionary.fields;
         Symbol *symbol = arena_alloc(&program->arena, sizeof *symbol);
         RecordDefinition *record = arena_alloc(&program->arena, sizeof *record);
         if (!symbol || !record) {

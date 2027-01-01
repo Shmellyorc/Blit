@@ -1,0 +1,267 @@
+import binary
+import date
+import image
+import patch
+import resource
+import window
+
+signal ready
+signal changed
+
+fn identity(n : number) -> number return n end
+fn counter(start : number) -> fn
+    current := start
+    return fn() -> number
+        current += 1
+        return current
+    end
+end
+
+// Ordinary equality, replacement, and distinct coordinates after growth.
+positions := dict[vec2, string] { vec2(1, 2) := "first" }
+positions[vec2(1, 2)] = "updated"
+positions[vec2(2, 1)] = "another"
+assert(count(positions) == 2 and positions[vec2(1.0, 2)] == "updated")
+assert(remove(positions, vec2(2, 1)) == "another")
+for i in 128 then positions[vec2(i, -i)] = "{i}" end
+for i in 128 then assert(positions[vec2(i, -i)] == "{i}") end
+free(positions)
+
+entry_type := enum { FIRST = 2 }
+mixed := {
+    rect(1, 2, 3, 4) := vec2(4, 5)
+    #112233 := rect(1, 2, 3, 4)
+    true := "flag"
+    nil := false
+    entry_type.FIRST := "enum"
+    (identity) := "function"
+    date.from_timestamp(0) := #112233
+}
+for i in 64 then mixed[i] = i end
+// These two integers have the same 32-bit folded hash and must coexist.
+mixed[4294967297] = "wide"
+assert(mixed[-0.0] == 0 and mixed[4294967297] == "wide")
+assert(remove(mixed, 0) == 0 and mixed[4294967297] == "wide")
+mixed[4294967297] = [4, 2]
+assert(mixed[4294967297][1] == 2)
+assert(mixed[rect(1, 2, 3, 4)] == vec2(4, 5) and mixed[#112233] == rect(1, 2, 3, 4))
+assert(mixed[entry_type.FIRST] == "enum" and mixed[true] == "flag" and mixed[nil] == false)
+assert(mixed[identity] == "function" and mixed[date.from_timestamp(0, "+01:00")] == #112233)
+panel := ninepatch(rect(0, 0, 8, 8), rect(1, 2, 1, 2))
+mixed[panel] = panel
+other_panel := panel
+other_panel.edges = patch.fill.TILE
+assert(mixed[ninepatch(rect(0, 0, 8, 8), rect(1, 2, 1, 2))] == panel)
+assert(not mixed.contains(other_panel))
+mixed[ready] = changed
+mixed[ready.emit] = changed.emit
+assert(mixed[ready] == changed and not mixed.contains(changed))
+assert(mixed[ready.emit] == changed.emit and not mixed.contains(ready.connect))
+first := counter(0)
+second := counter(0)
+mixed[first] = second
+mixed[date.from_timestamp] = 4
+assert(mixed[date.from_timestamp] == 4)
+mixed[vec2(1, 2).length] = 5
+assert(mixed[vec2(1, 2).length] == 5 and not mixed.contains(vec2(2, 1).length))
+assert(first() == 1 and mixed[first]() == 1 and not mixed.contains(second))
+callbacks := dict[fn, fn] { (identity) := first }
+callbacks[date.from_timestamp] = second
+assert(callbacks[identity]() == 2 and callbacks[date.from_timestamp]() == 2)
+free(callbacks)
+free(mixed)
+
+items := [1, 2]
+same_items := [1, 2]
+bag := { number := 1 }
+same_bag := { number := 1 }
+references := { (items) := "array", (bag) := "dictionary" }
+for i in 32 then references[i] = i end
+assert(references[items] == "array" and references[bag] == "dictionary")
+items[0] = 9
+bag.number = 9
+assert(references[items] == "array" and references[bag] == "dictionary")
+assert(not references.contains(same_items) and not references.contains(same_bag))
+listed := references.keys()
+assert(listed[0] == items and listed[1] == bag)
+free(listed)
+shallow := copy(references)
+deep := copy(references, deep = true)
+free(references)
+assert(shallow[items] == "array" and deep[bag] == "dictionary")
+free(shallow)
+free(deep)
+assert(items[0] == 9 and bag.number == 9)
+free(items)
+free(same_items)
+free(bag)
+free(same_bag)
+
+keymap := dict[string, number] { x := 0 }
+nested := dict[dict[string, number], dict[vec2, bool]] {}
+nested[keymap] = dict[vec2, bool] { vec2.ZERO := true }
+keymap.x = 2
+assert(nested[keymap][vec2.ZERO])
+try
+    free(binary.encode(nested))
+    assert(false, "expected external borrowed key rejection")
+catch reason
+    assert(reason == "cannot save a borrowed collection outside the saved ownership tree")
+end
+free(nested)
+assert(keymap.x == 2)
+free(keymap)
+
+// A directly constructed key lives as long as its owning entry. keys() borrows it.
+temporary_keys := { [1] := 12 }
+temporary_keys[{ a := 1 }] = 13
+assert(not temporary_keys.contains([1]) and temporary_keys[[1]] == nil)
+assert(get(temporary_keys, { a := 1 }, "missing") == "missing")
+assert(remove(temporary_keys, [1]) == nil and count(temporary_keys) == 2)
+source_keys := temporary_keys.keys()
+temporary_keys["alias"] = source_keys[0]
+copied_keys := copy(temporary_keys, deep = true)
+temporary_bytes := binary.encode(temporary_keys)
+saved_keys := binary.decode(temporary_bytes)
+free(temporary_bytes)
+assert(remove(temporary_keys, source_keys[0]) == 12)
+clear(temporary_keys)
+free(source_keys)
+free(temporary_keys)
+fn check_owned_keys(values : dict)
+    keys := values.keys()
+    assert(keys[0][0] == 1 and keys[1].a == 1)
+    assert(values[keys[0]] == 12 and values[keys[1]] == 13 and values.alias == keys[0])
+    free(keys)
+end
+check_owned_keys(copied_keys)
+check_owned_keys(saved_keys)
+free(copied_keys)
+free(saved_keys)
+detached_keys := ({ [8] := true }).keys()
+assert(detached_keys[0][0] == 8)
+free(detached_keys)
+
+// Direct keys() must retain aliases into the temporary receiver's tree.
+fn nested_source() -> dict
+    source := { bag := [[8]] }
+    source[source.bag[0]] = true
+    source[source] = false
+    return source
+end
+snapshot := nested_source().keys()
+assert(snapshot[1][0] == 8 and snapshot[2][snapshot[1]])
+snapshot_copy := copy(snapshot, deep = true)
+assert(snapshot_copy[1] != snapshot[1] and snapshot_copy[2] != snapshot[2])
+free(snapshot)
+assert(snapshot_copy[1][0] == 8 and snapshot_copy[2][snapshot_copy[1]])
+free(snapshot_copy)
+
+// A freed allocation's old handle cannot identify its replacement.
+sheet := image.create(2, 2, #ffffff)
+texture_keys := dict[image, dict] {}
+texture_keys[sheet] = { ready := true }
+assert(texture_keys[sheet].ready)
+free(sheet)
+try
+    texture_keys.contains(sheet)
+    assert(false, "expected stale key rejection")
+catch reason
+    assert(reason == "collection reference refers to a freed allocation")
+end
+replacement := image.create(2, 2, #ffffff)
+assert(not texture_keys.contains(replacement))
+texture_keys[replacement] = { ready := false }
+assert(count(texture_keys) == 2 and not texture_keys[replacement].ready)
+free(texture_keys)
+assert(resource.valid(replacement))
+free(replacement)
+
+entity := dict { hp := 1 }
+actors := dict[entity, dict] {}
+actor := entity()
+actors[actor] = { mark := 7 }
+actor.hp = 8
+assert(actors[actor].mark == 7)
+free(actors)
+assert(actor.hp == 8)
+free(actor)
+
+fn dynamic_write(store : any, key : any, value : any)
+    store[key] = value
+end
+typed := dict[vec2, bool] {}
+try
+    dynamic_write(typed, rect(0, 0, 1, 1), true)
+    assert(false, "expected key type rejection")
+catch reason
+    assert(reason == "key does not satisfy the dictionary key type")
+end
+try
+    dynamic_write(typed, vec2.ZERO, "true")
+    assert(false, "expected value type rejection")
+catch reason
+    assert(reason == "value does not satisfy the collection element or field type")
+end
+assert(count(typed) == 0)
+free(typed)
+fn bad_value() -> any return "wrong" end
+try
+    rejected := dict[array, bool] { [1] := true, [2] := bad_value() }
+    free(rejected)
+    assert(false, "expected literal value type rejection")
+catch reason
+    assert(reason == "incompatible value type")
+end
+
+rejected_store := dict[array, bool] {}
+try
+    rejected_store[[9]] = bad_value()
+    assert(false, "expected assignment value type rejection")
+catch reason
+    assert(reason == "value does not satisfy the collection element or field type")
+end
+assert(count(rejected_store) == 0)
+free(rejected_store)
+
+fn same_number() -> number return 1 end
+try
+    duplicate := { [7] := [8], 1 := [9], same_number() := [10] }
+    free(duplicate)
+    assert(false, "expected duplicate key rejection")
+catch reason
+    assert(reason == "duplicate dictionary key")
+end
+
+first_state := enum { READY = 1 }
+second_state := enum { READY = 1 }
+states := dict[enum, array] {}
+states[first_state.READY] = [1]
+states[second_state.READY] = [2]
+states[window.scale.FIT] = [3]
+assert(count(states) == 3 and states[first_state.READY][0] == 1)
+assert(states[second_state.READY][0] == 2 and states[window.scale.FIT][0] == 3)
+try
+    dynamic_write(states, 1, states[first_state.READY])
+    assert(false, "expected enum key type rejection")
+catch reason
+    assert(reason == "key does not satisfy the dictionary key type")
+end
+
+owned_key := [42]
+owner := { item := owned_key, marks := {}, states := states }
+owner.marks[owned_key] = vec2(1, 4)
+owner.marks[vec2(1, 4)] = owned_key
+cloned := copy(owner, deep = true)
+assert(cloned.item != owned_key and cloned.marks[cloned.item] == vec2(1, 4))
+assert(not cloned.marks.contains(owned_key) and cloned.marks[vec2(1, 4)] == cloned.item)
+free(cloned)
+encoded := binary.encode(owner)
+restored := binary.decode(encoded)
+assert(restored.item != owned_key and restored.marks[restored.item] == vec2(1, 4))
+assert(restored.marks[vec2(1, 4)] == restored.item)
+assert(restored.states[first_state.READY][0] == 1 and restored.states[window.scale.FIT][0] == 3)
+free(encoded)
+free(restored)
+free(owner)
+print("dictionary key identities verified")

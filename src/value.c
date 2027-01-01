@@ -293,7 +293,7 @@ const char *value_coerce(Value value, Type type, Value *result)
     if (type == TYPE_ANY && value.kind != VALUE_VOID) {
         return NULL;
     }
-    if (type == value_type(value)) {
+    if (type == value_type(value) || (type == TYPE_ENUM && value.kind == VALUE_ENUM)) {
         return NULL;
     }
     if (type == TYPE_FLOAT) {
@@ -325,17 +325,6 @@ const char *value_coerce(Value value, Type type, Value *result)
         return NULL;
     }
     return value.kind == VALUE_VOID ? "void has no value" : "incompatible value type";
-}
-
-bool type_is_primitive_dictionary_key(Type type)
-{
-    return type == TYPE_NIL || type == TYPE_BOOL || type == TYPE_STRING || type_is_number(type);
-}
-
-bool value_dictionary_key(Value value, Type type, Value *result)
-{
-    return (value.kind == VALUE_ENUM || type_is_primitive_dictionary_key(value_type(value))) &&
-        !value_coerce(value, type, result);
 }
 
 static const char *parse_number_text(Text text, Value *result)
@@ -573,6 +562,91 @@ bool value_equal(Value left, Value right)
                left.as.vector_method.vector.x == right.as.vector_method.vector.x &&
                left.as.vector_method.vector.y == right.as.vector_method.vector.y;
     default: return false;
+    }
+}
+
+static uint32_t hash_word(uint64_t word)
+{
+    return (uint32_t)(word ^ (word >> 32));
+}
+
+static uint32_t hash_component(double number)
+{
+    if (number == 0) return 0;
+    uint64_t bits;
+    memcpy(&bits, &number, sizeof bits);
+    return hash_word(bits);
+}
+
+static uint32_t hash_pair(uint32_t first, uint32_t second)
+{
+    return first * UINT32_C(16777619) ^ second;
+}
+
+static uint32_t hash_handle(ObjectHandle handle)
+{
+    return hash_pair(handle.index, handle.generation);
+}
+
+static uint32_t hash_text(Text text)
+{
+    uint32_t hash = UINT32_C(2166136261);
+    for (size_t i = 0; i < text.length; ++i) {
+        hash = hash_pair(hash, (unsigned char)text.data[i]);
+    }
+    return hash;
+}
+
+// Equal keys must hash alike. Ignore storage, ownership claims, mutable
+// contents and display metadata. value_equal decides every hash collision.
+uint32_t value_key_hash(Value value)
+{
+    if (value_is_managed(value)) return hash_handle(value.as.object.handle);
+    switch (value.kind) {
+    case VALUE_NIL: return 0;
+    case VALUE_BOOL: return value.as.boolean;
+    case VALUE_BYTE: case VALUE_SHORT: case VALUE_INT: case VALUE_FLOAT: {
+        int64_t integer;
+        return value_as_integer(value, &integer) ? hash_word((uint64_t)integer) : hash_component(value.as.decimal);
+    }
+    case VALUE_STRING: case VALUE_DYNAMIC_STRING: return hash_text(value_string_text(value));
+    case VALUE_ENUM: return hash_pair(value.as.enumeration.type, hash_word((uint64_t)value.as.enumeration.integer));
+    case VALUE_COLOR: return value.as.color;
+    case VALUE_DATE: return hash_word((uint64_t)value.as.date.timestamp);
+    case VALUE_VEC2: return hash_pair(hash_component(value.as.vec2.x), hash_component(value.as.vec2.y));
+    case VALUE_RECT: case VALUE_RECT_CENTER_METHOD: case VALUE_RECT_CONTAINS_METHOD:
+    case VALUE_RECT_INTERSECTS_METHOD: case VALUE_RECT_INTERSECTION_METHOD:
+    case VALUE_RECT_MERGE_METHOD: case VALUE_RECT_GROW_METHOD: {
+        Rect r = value.as.rect;
+        return hash_pair(hash_pair(hash_component(r.x), hash_component(r.y)),
+                         hash_pair(hash_component(r.width), hash_component(r.height)));
+    }
+    case VALUE_NINEPATCH: {
+        const NinepatchValue *patch = &value.as.ninepatch;
+        uint32_t hash = hash_pair(patch->mode, hash_pair(patch->edges, patch->center));
+        for (size_t i = 0; i < 4; ++i) {
+            hash = hash_pair(hash, hash_pair(patch->source[i], patch->borders[i]));
+        }
+        return hash;
+    }
+    case VALUE_SCENE: return hash_word(value.as.scene);
+    case VALUE_VOICE: return hash_handle(value.as.object.handle);
+    case VALUE_NET_PEER: return hash_pair(hash_handle(value.as.peer.host), hash_handle(value.as.peer.peer));
+    case VALUE_FN: return hash_pair(value.as.script.index, hash_word(value.as.script.scene));
+    case VALUE_NATIVE: return value.as.function;
+    case VALUE_CLOSURE: return hash_word((uintptr_t)value.as.closure);
+    case VALUE_SIGNAL_METHOD: return hash_pair(hash_handle(value.as.signal_method.handle), value.as.signal_method.method);
+    case VALUE_OBJECT_METHOD: return hash_pair(hash_handle(value.as.object_method.handle), value.as.object_method.native);
+    case VALUE_RECORD_METHOD: return hash_pair(hash_handle(value.as.record_method.handle), value.as.record_method.function);
+    case VALUE_STRING_METHOD: return hash_pair(hash_text(value.as.string_method.text), value.as.string_method.native);
+    case VALUE_ENUM_METHOD: return hash_pair(hash_word((uint64_t)value.as.enum_method.enumeration.integer),
+                                             value.as.enum_method.native);
+    case VALUE_COLOR_METHOD: return hash_pair(value.as.color_method.color, value.as.color_method.native);
+    case VALUE_VECTOR_METHOD: {
+        Vec2 v = value.as.vector_method.vector;
+        return hash_pair(hash_pair(hash_component(v.x), hash_component(v.y)), value.as.vector_method.method);
+    }
+    default: return (uint32_t)value.kind;
     }
 }
 

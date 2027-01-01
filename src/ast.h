@@ -68,7 +68,7 @@ struct Node {
         struct { TokenKind op; Span op_span; Node *left; Node *right; } binary;
         struct { Node *object; Text name; Span name_span; } member;
         struct { Node *object; Node *index; } index;
-        Field *fields;
+        struct { Field *fields; Type type; } dictionary;
         EnumSyntax *members;
         struct { Text name; Parameter *parameters; } signal;
         struct { Node *callee; Argument *arguments; bool record; } call;

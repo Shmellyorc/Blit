@@ -84,7 +84,7 @@ fn reject(key : any, expected : string)
 end
 reject(1.0, "duplicate dictionary key")
 reject("wrong type", "key does not satisfy the dictionary key type")
-unsupported := []
-reject(unsupported, "key does not satisfy the dictionary key type")
-free(unsupported)
+array_key := []
+reject(array_key, "key does not satisfy the dictionary key type")
+free(array_key)
 print("dictionary literal keys verified")

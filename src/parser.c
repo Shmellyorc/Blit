@@ -101,7 +101,7 @@ static Text spelling(Parser *parser, Token token)
     return token_text(parser->lexer.source, token);
 }
 
-static Type parse_type_inner(Parser *parser, bool function_result, unsigned depth)
+static Type parse_type_inner(Parser *parser, bool function_result, bool dict_argument, unsigned depth)
 {
     Token token = parser->current;
     if (depth >= MAX_SYNTAX_DEPTH) {
@@ -111,7 +111,8 @@ static Type parse_type_inner(Parser *parser, bool function_result, unsigned dept
     }
     Text name = spelling(parser, token);
     for (Type type = TYPE_ANY; parser->next.kind != TOK_DOT && type < TYPE_BUILTIN_COUNT; ++type) {
-        if (type != TYPE_ENUM && types_known(NULL, type) && text_equal(name, text_from_cstr(type_name(type))) &&
+        if ((dict_argument || type != TYPE_ENUM) && types_known(NULL, type) &&
+            text_equal(name, text_from_cstr(type_name(type))) &&
             (function_result || type != TYPE_VOID)) {
             advance(parser);
             if (parser->builtin_types && !VECTOR_PUSH(parser->builtin_types, ((BuiltinTypeUse){token.span, type}))) {
@@ -122,20 +123,12 @@ static Type parse_type_inner(Parser *parser, bool function_result, unsigned dept
             if ((type == TYPE_ARRAY || type == TYPE_DICT) && match(parser, TOK_LBRACKET)) {
                 Type key = TYPE_INFER;
                 if (type == TYPE_DICT) {
-                    key = parse_type_inner(parser, false, depth + 1);
+                    key = parse_type_inner(parser, false, true, depth + 1);
                     if (key == TYPE_INFER || !expect(parser, TOK_COMMA)) {
                         return TYPE_INFER;
                     }
-                    if (key == TYPE_FN || key == TYPE_SIGNAL || key == TYPE_RANDOM_GENERATOR || key == TYPE_FILE ||
-                        key == TYPE_ARCHIVE || key == TYPE_TIMER || key == TYPE_IMAGE || key == TYPE_CANVAS ||
-                        key == TYPE_CAMERA || key == TYPE_FONT ||
-                        type_base(key) == TYPE_ARRAY || type_base(key) == TYPE_DICT) {
-                        diagnostic_set(parser->lexer.diag, parser->lexer.source, token.span, "BL2001",
-                                       "dictionary keys require immutable scalar types");
-                        return TYPE_INFER;
-                    }
                 }
-                Type element = parse_type_inner(parser, false, depth + 1);
+                Type element = parse_type_inner(parser, false, type == TYPE_DICT, depth + 1);
                 if (element == TYPE_INFER || !expect(parser, TOK_RBRACKET)) {
                     return TYPE_INFER;
                 }
@@ -174,7 +167,7 @@ static Type parse_type_inner(Parser *parser, bool function_result, unsigned dept
 
 static Type parse_type(Parser *parser, bool function_result)
 {
-    return parse_type_inner(parser, function_result, 0);
+    return parse_type_inner(parser, function_result, false, 0);
 }
 
 static Node *signal_value(Parser *parser, Token start, Token name)
@@ -440,7 +433,7 @@ static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
     if (!result) {
         return NULL;
     }
-    Field **tail = &result->as.fields;
+    Field **tail = &result->as.dictionary.fields;
     while (parser->current.kind != TOK_RBRACE) {
         bool signal = match(parser, TOK_SIGNAL);
         Token field_start = parser->previous;
@@ -548,6 +541,31 @@ static bool block_boundary(TokenKind kind)
 
 static bool line_break_between(const Source *source, size_t start, size_t stop);
 
+// A variable named dict can still be indexed. A top-level comma inside
+// the brackets distinguishes a key/value type pair from a single index.
+static bool starts_typed_dictionary(const Parser *parser)
+{
+    if (parser->current.kind != TOK_NAME || parser->next.kind != TOK_LBRACKET ||
+        !text_equal(token_text(parser->lexer.source, parser->current), text_from_cstr("dict"))) {
+        return false;
+    }
+    Lexer lexer = parser->lexer;
+    Diagnostic diag = {0};
+    lexer.diag = &diag;
+    unsigned depth = 1;
+    while (depth && depth <= MAX_SYNTAX_DEPTH) {
+        Token token = lexer_next(&lexer);
+        switch (token.kind) {
+        case TOK_NAME: case TOK_FN: case TOK_SIGNAL: case TOK_NIL: case TOK_DOT: break;
+        case TOK_LBRACKET: ++depth; break;
+        case TOK_RBRACKET: --depth; break;
+        case TOK_COMMA: if (depth == 1) return true; break;
+        default: return false;
+        }
+    }
+    return false;
+}
+
 static Node *prefix(Parser *parser, bool dictionary_value)
 {
     // Leave the next declaration and enclosing block delimiters for their owner.
@@ -560,6 +578,14 @@ static Node *prefix(Parser *parser, bool dictionary_value)
         diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL1003",
                        "expected an expression");
         return NULL;
+    }
+    if (starts_typed_dictionary(parser)) {
+        Token start = parser->current;
+        Type type = parse_type(parser, false);
+        if (type == TYPE_INFER || !expect(parser, TOK_LBRACE)) return NULL;
+        Node *literal = dictionary_literal(parser, start, AST_DICT);
+        if (literal) literal->as.dictionary.type = type;
+        return literal;
     }
     Token token = advance(parser);
     Node *result;

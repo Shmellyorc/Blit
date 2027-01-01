@@ -58,6 +58,12 @@ instance := record { label = "text" }
 assert(instance.count == 7)
 print(instance.label, type(state.READY))
 print(library.readiness.READY)
+locations := dict[vec2, bool] { vec2(1, 7) := true }
+states := dict[enum, array] { state.READY := [7], library.readiness.READY := [9] }
+assert(locations[vec2(1, 7)] and states[state.READY][0] == 7)
+assert(count(states) == 2 and states[library.readiness.READY][0] == 9)
+free(states)
+free(locations)
 free(instance)
 blank : library.model
 assert(blank.position == vec2(0, 0) and count(blank.values) == 0)

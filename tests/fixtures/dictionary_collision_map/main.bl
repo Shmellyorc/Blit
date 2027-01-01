@@ -1,0 +1,17 @@
+import scene
+import "global.bl"
+
+data := { level := "Room" }
+scene.add("scenes/game.bl", data = data)
+free(data)
+scene.flush()
+assert(count(global.collision) == 6)
+for y in 2 then
+    for x in 3 then
+        assert(global.collision[vec2(x, y)] == ((x + y) % 2 == 0))
+    end
+end
+scene.clear()
+scene.flush()
+free(global.collision)
+print("collision map verified")

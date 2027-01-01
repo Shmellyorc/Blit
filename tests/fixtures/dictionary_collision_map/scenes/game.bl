@@ -1,0 +1,14 @@
+import grid
+import tilemap
+import "../global.bl"
+
+fn enter(data : dict)
+    map := tilemap.load("assets/maps/map.ldtk", level = data.level)
+    defer free(map)
+    map_size := tilemap.size(map)
+    for index in (map_size.x * map_size.y) then
+        coll_loc := grid.to_2d(index, map_size.x)
+        value := tilemap.get(map, coll_loc, "IntGrid")
+        global.collision[coll_loc] = value > 0
+    end
+end
