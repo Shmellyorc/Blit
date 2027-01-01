@@ -1339,7 +1339,7 @@ input is suspended during playback. Window management remains active.
 The packaged player accepts `--blit-record-input FILE` and
 `--blit-replay-input FILE` before the game's arguments. Packaged replay
 uses virtual time. A trace supports up to 16 MiB and 4,096 events per frame.
-Gamepads, touch, IME composition, network traffic and external state are
+Gamepads, touch, file drops, network traffic and external state are
 outside the captured input. Reproduce the game version and its fixtures
 when comparing results.
 
