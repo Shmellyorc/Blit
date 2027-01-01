@@ -160,8 +160,8 @@ end
         caller = event["trace"][0]["location"]
         assert Path(caller["file"]) == main and caller["start"]["line"] == 29 and caller["start"]["column"] == 5
         plain = run(main, "--color=never", json_format=False)
-        assert plain.startswith(f"{room}:36:21: error[BL2002]: use of undeclared variable 'grid'"), plain
-        assert f"at enter ({main}:29:5)" in plain and "coll_loc := grid" in plain
+        assert plain.startswith(f"{room.as_posix()}:36:21: error[BL2002]: use of undeclared variable 'grid'"), plain
+        assert f"at enter ({main.as_posix()}:29:5)" in plain and "coll_loc := grid" in plain
 
     main = fixture(root, "main.bl", 'import scene\nscene.add("scenes/game.bl")\n')
     for body, code in (('v : int = "bad"', "BL2001"), ("print(unknown)", "BL2002"),
