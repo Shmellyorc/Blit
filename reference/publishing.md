@@ -187,6 +187,13 @@ sets the root for both locations. Build from a directory containing ordinary
 files and directories. Symlinks and special files in the scan cause a build
 error.
 
+If publishing stops abruptly, the next build may report an existing staging
+path such as `build/release/.linux-x64-staging`. First check whether another
+build is still running and let it finish. If the path remains after all builds
+have stopped, move that staging directory outside the project and build
+again. Keep the last successful package and its `.previous` history intact.
+Blit leaves the staging files in place because another process may own them.
+
 The asset scan uses sorted project paths and skips hidden paths, build output,
 common development directories and build artifacts. Examples of skipped
 directories include `build`, `build-*`, `dist`, `out`, `tests`, `node_modules`

@@ -232,6 +232,18 @@ with temporary_output(prefix="blit publish ") as temporary:
     embedded = game_path(run(BLIT, "build", cwd=project))
     assert embedded.parent == project / "build" / "release" / host_target, embedded
     original_player = executable(embedded).read_bytes()
+
+    # An interrupted publish leaves the same reservation as an active build.
+    staging = embedded.parent.with_name(f".{host_target}-staging")
+    staging.mkdir()
+    partial = staging / "partial"
+    partial.write_bytes(b"work in progress")
+    blocked = run(BLIT, "build", cwd=project, status=1)
+    assert staging.name.encode() in blocked.stderr and b"interrupted build" in blocked.stderr, blocked
+    assert partial.read_bytes() == b"work in progress"
+    assert executable(embedded).read_bytes() == original_player
+    staging.rename(area / "saved-staging")
+
     repeated = game_path(run(BLIT, "build", cwd=project))
     assert embedded == repeated and executable(repeated).read_bytes() == original_player
     previous = project / "build" / ".previous" / "release" / host_target / "1" / embedded.name

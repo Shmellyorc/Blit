@@ -332,7 +332,9 @@ static char *reserve_output(Build *build, const char *target, char **destination
     }
     if (error) {
         fail(build, stage ? stage : build->output,
-             error == EEXIST ? "another build is using this staging directory" : strerror(error));
+             error == EEXIST ? "staging path already exists. Wait for any active build to finish. "
+                               "If an interrupted build left this path behind, move it aside and retry" :
+                               strerror(error));
         free(stage);
         free(final);
         return NULL;
