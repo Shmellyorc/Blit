@@ -2651,7 +2651,13 @@ static bool requested_import(Heap *heap, Value params, const Source *source, Spa
     if (!quick || !editor_offset(source, wire_get(heap, requested, "start"), heap, &start) ||
         !editor_offset(source, wire_get(heap, requested, "end"), heap, &end) || start > end) return false;
 
-    *cursor = start == end;
+    // Some clients send an invoked cursor action as a range through the
+    // end of the line. Keep selections across statements diagnostic-based.
+    int64_t trigger;
+    *cursor = start == end ||
+              (value_as_integer(wire_get(heap, context, "triggerKind"), &trigger) && trigger == 1 &&
+               (end == source->length || source->data[end] == '\n' || source->data[end] == '\r') &&
+               !memchr(source->data + start, '\n', end - start));
     if (*cursor && cursor_import(source, start, end, span)) return true;
 
     Value diagnostics = wire_get(heap, context, "diagnostics");

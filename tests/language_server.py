@@ -1789,6 +1789,20 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         cursor = position(code, line, token, True)
         return fixes([], {"start": cursor, "end": cursor}, **context)
 
+    # Vim's LSP client invokes actions from the cursor through EOL.
+    for token in ("math", "math.", "math.floor()", "math.floor("):
+        code = "print(unknown)\n    " + token + "\n"
+        assert replace(code, revision)
+        revision += 1
+        end = position(code, 1, token, True)
+        start = dict(end, character=end["character"] - 1)
+        selection = {"start": start, "end": end}
+        [action] = fixes([], selection, triggerKind=1)
+        assert action["title"] == "Import math"
+        assert not fixes([], selection, triggerKind=2)
+        assert not fixes([], dict(selection, start={"line": 0, "character": 0}), triggerKind=1)
+        assert not fixes([], selection, triggerKind=1, only=["refactor"])
+
     assert replace("import ", revision)
     revision += 1
     modules = client.query("textDocument/completion", choose(source_uri, "import ", 0, "import ", True))
