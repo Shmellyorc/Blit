@@ -60,6 +60,6 @@ mv "$RUNNER_TEMP/games" "$RUNNER_TEMP/Moved games"
 for app in "$RUNNER_TEMP/Moved games"/*/*.app; do
   cmp "$player" "$app/Contents/MacOS/game-$(basename "$app" .app)"
 done
-options=()
+options=(--verify-only "$RUNNER_TEMP/Moved games")
 if [[ "$BLIT_GRAPHICS_AVAILABLE" != true ]]; then options+=(--headless); fi
-python -B tests/release_examples.py --verify-only "$RUNNER_TEMP/Moved games" "${options[@]}"
+python -B tests/release_examples.py "${options[@]}"
