@@ -36,7 +36,7 @@ def verify(path, manifest_path):
         snippets = [str(PurePosixPath(snippet["path"])) for snippet in contributions.get("snippets", [])]
         icons = [str(PurePosixPath(icon)) for language in contributions["languages"]
                  for icon in language.get("icon", {}).values()]
-        for name in ("extension.js", "language-configuration.json", "syntaxes/blit.tmLanguage.json",
+        for name in ("extension.js", "sdk.js", "language-configuration.json", "syntaxes/blit.tmLanguage.json",
                      manifest["icon"], *icons, *snippets):
             if archive.read(f"extension/{name}") != (extension / name).read_bytes():
                 raise ValueError(f"VSIX file differs from the source: {name}")
