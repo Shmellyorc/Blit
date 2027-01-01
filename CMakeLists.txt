@@ -647,6 +647,8 @@ endif()
 install(FILES LICENSE THIRD_PARTY.md DESTINATION share/blit)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/sdk-version.txt" "${PROJECT_VERSION}\n")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/sdk-version.txt" DESTINATION share/blit)
+install(CODE "set(CMAKE_EXECUTABLE_SUFFIX \"${CMAKE_EXECUTABLE_SUFFIX}\")")
+install(SCRIPT tools/EditorTools.cmake)
 install(DIRECTORY licenses/ DESTINATION share/blit/licenses)
 install(DIRECTORY reference/ DESTINATION share/blit/reference)
 install(DIRECTORY editors/ DESTINATION share/blit/editors

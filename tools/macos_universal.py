@@ -1,6 +1,7 @@
 """Build a universal runtime or SDK from two thin macOS SDKs."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -51,6 +52,12 @@ def build_sdk(intel, silicon, sdk, version):
     shutil.copy2(runtime / "bin/blit-player", sdk / "bin/blit-player")
     for name in sorted(intel_tools - {"blit-player"}):
         combine_binary(intel / "bin" / name, silicon / "bin" / name, sdk / "bin" / name)
+    # lipo changes the executable bytes after the thin SDKs were installed.
+    manifest = sdk / "share/blit/sdk-tools.sha256"
+    if manifest.exists():
+        manifest.write_text("".join(
+            f"{hashlib.sha256((sdk / 'bin' / name).read_bytes()).hexdigest()}  bin/{name}\n"
+            for name in ("blit", "blitls", "blitdbg", "blitprof", "blitfmt")), encoding="utf-8")
     intel_libs = {path.relative_to(intel) for path in (intel / "lib").rglob("*.a")}
     silicon_libs = {path.relative_to(silicon) for path in (silicon / "lib").rglob("*.a")}
     if intel_libs != silicon_libs:

@@ -130,6 +130,19 @@ assert(score(8) == 8 and score() == 7 and score() == 7)
         _, defaults = execute(root, entry, "--virtual-time")
         calls = {fn["name"]: fn["calls"] for fn in defaults["functions"]}
         assert calls["initial"] == 2 and calls["score"] == 3, calls
+
+        # A failure in a dynamically compiled scene keeps its own source location.
+        damaged = root / "damaged.bl"
+        damaged.write_text("fn enter()\n    print(missing)\nend\n", encoding="utf-8")
+        entry.write_text('import scene\nscene.add("damaged.bl")\n', encoding="utf-8")
+        report_path = root / "failure.json"
+        result = subprocess.run([PROFILER, "--root", root, "--output", report_path, "--", entry],
+                                capture_output=True, encoding="utf-8", timeout=20)
+        assert result.returncode == 1, result
+        assert "damaged.bl:2:11: error[BL2002]" in result.stderr.splitlines()[0], result.stderr
+        assert "workload.bl:2:1" in result.stderr, result.stderr
+        failure = json.loads(report_path.read_text(encoding="utf-8"))
+        assert failure["complete"] and failure["exitCode"] == 1, failure
     else:
         assert MODE == "gpu"
         entry.write_text("""import window
