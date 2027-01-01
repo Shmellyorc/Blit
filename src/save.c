@@ -19,7 +19,7 @@ typedef enum {
     FIELD_INT, FIELD_FLOAT, FIELD_VEC2, FIELD_RECT, FIELD_COLOR, FIELD_ARRAY, FIELD_DICT,
     FIELD_TYPED_ARRAY, FIELD_TYPED_DICT, FIELD_RECORD, FIELD_ENUM, FIELD_FILE_MODE,
     FIELD_PLATFORM_ID, FIELD_ARCHITECTURE_ID, FIELD_PHYSICS_BODY_KIND, FIELD_PHYSICS_JOINT_KIND, FIELD_NATIVE_ENUM,
-    FIELD_NINEPATCH,
+    FIELD_NINEPATCH, FIELD_ANY_ENUM,
 } FieldTag;
 
 typedef enum {
@@ -48,7 +48,7 @@ static const Type plain_types[] = {
     [FIELD_PLATFORM_ID] = TYPE_PLATFORM_ID, [FIELD_ARCHITECTURE_ID] = TYPE_ARCHITECTURE_ID,
     [FIELD_PHYSICS_BODY_KIND] = TYPE_PHYSICS_BODY_KIND,
     [FIELD_PHYSICS_JOINT_KIND] = TYPE_PHYSICS_JOINT_KIND,
-    [FIELD_NINEPATCH] = TYPE_NINEPATCH,
+    [FIELD_NINEPATCH] = TYPE_NINEPATCH, [FIELD_ANY_ENUM] = TYPE_ENUM,
 };
 
 typedef struct {
@@ -304,7 +304,8 @@ static bool index_save_graph(SaveWriter *writer, Value root)
             if (status != HEAP_OK) {
                 return save_error(writer, heap_status_message(status));
             }
-            if (entry.owned && !save_add_node(writer, entry.value, &remaining)) {
+            if ((entry.key_owned && !save_add_node(writer, entry.key, &remaining)) ||
+                (entry.owned && !save_add_node(writer, entry.value, &remaining))) {
                 return false;
             }
         }
@@ -469,7 +470,7 @@ static bool write_node(SaveWriter *writer, SavedNode node)
             return save_error(writer, heap_status_message(status));
         }
         if (node.value.kind == VALUE_DICT &&
-            (!write_value(writer, entry.key, false) || !write_type(writer, entry.field_type, 0))) {
+            (!write_value(writer, entry.key, entry.key_owned) || !write_type(writer, entry.field_type, 0))) {
             return false;
         }
         if (!write_value(writer, entry.value, entry.owned)) {
@@ -666,12 +667,6 @@ static Type load_nominal(SaveReader *reader, FieldTag kind)
     return TYPE_INFER;
 }
 
-static bool key_type(Type type)
-{
-    return type == TYPE_ANY || type == TYPE_NIL || type == TYPE_BOOL || type == TYPE_STRING ||
-           type_is_number(type) || type_base(type) == TYPE_ENUM || native_enum(type) != NULL;
-}
-
 static Type load_type(SaveReader *reader, unsigned depth)
 {
     if (depth == SAVE_TYPE_DEPTH) {
@@ -682,7 +677,7 @@ static Type load_type(SaveReader *reader, unsigned depth)
     if (!load_word(reader, 1, &tag)) {
         return TYPE_INFER;
     }
-    if (tag == FIELD_NINEPATCH && reader->version == SAVE_LEGACY_VERSION) {
+    if (tag >= FIELD_NINEPATCH && reader->version == SAVE_LEGACY_VERSION) {
         load_error(reader, "unknown type tag in native save");
         return TYPE_INFER;
     }
@@ -710,10 +705,6 @@ static Type load_type(SaveReader *reader, unsigned depth)
     }
     Type key = tag == FIELD_TYPED_DICT ? load_type(reader, depth + 1) : TYPE_ANY;
     if (key == TYPE_INFER) {
-        return TYPE_INFER;
-    }
-    if (!key_type(key)) {
-        load_error(reader, "invalid dictionary key type in native save");
         return TYPE_INFER;
     }
     Type element = load_type(reader, depth + 1);
@@ -948,9 +939,9 @@ static bool restore_entry(SaveReader *reader, uint32_t id, size_t index, const R
     LoadedNode *node = &reader->nodes[id];
     Value key = {0};
     Type field = TYPE_ANY;
+    uint32_t key_adoption = NO_INDEX;
     if (node->value.kind == VALUE_DICT) {
-        uint32_t reference;
-        if (!load_value(reader, NO_INDEX, &reference, &key)) {
+        if (!load_value(reader, id, &key_adoption, &key)) {
             return false;
         }
         field = load_type(reader, 0);
@@ -975,6 +966,9 @@ static bool restore_entry(SaveReader *reader, uint32_t id, size_t index, const R
         value_release(key);
         return false;
     }
+    if (adopt != NO_INDEX && adopt == key_adoption) {
+        return load_error(reader, "collection has multiple owners in native save entry");
+    }
     HeapStatus status;
     if (node->value.kind == VALUE_ARRAY) {
         status = heap_array_add(reader->heap, node->value, value, adopt != NO_INDEX);
@@ -987,6 +981,9 @@ static bool restore_entry(SaveReader *reader, uint32_t id, size_t index, const R
     value_release(key);
     if (status != HEAP_OK) {
         return load_error(reader, heap_status_message(status));
+    }
+    if (key_adoption != NO_INDEX) {
+        reader->nodes[key_adoption].owned = true;
     }
     if (adopt != NO_INDEX) {
         reader->nodes[adopt].owned = true;

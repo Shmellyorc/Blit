@@ -2,7 +2,7 @@
   "name": "blit",
   "displayName": "Blit",
   "description": "Language, formatting, and debugging support for Blit.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "Shmellyorc",
   "icon": "icons/blit-extension.png",
   "license": "MIT",
@@ -57,6 +57,8 @@
     ],
     "breakpoints": [{"language": "blit"}],
     "commands": [
+      {"command": "blit.doctor", "title": "Blit: Doctor"},
+      {"command": "blit.restartServer", "title": "Blit: Restart Language Server"},
       {"command": "blit.profileScript", "title": "Blit: Profile Current Script", "enablement": "editorLangId == blit"}
     ],
     "debuggers": [
@@ -121,34 +123,64 @@
         ]
       }
     ],
-    "configuration": {
-      "title": "Blit",
-      "properties": {
-        "blit.languageServer.path": {
-          "type": "string",
-          "default": "blitls",
-          "description": "Executable path for the Blit language server.",
-          "scope": "machine"
-        },
-        "blit.completion.functionArguments": {
-          "type": "boolean",
-          "default": false,
-          "description": "Insert a call with editable required arguments when accepting a function completion.",
-          "scope": "window"
-        },
-        "blit.debugger.path": {
-          "type": "string",
-          "default": "blitdbg",
-          "description": "Executable path for the Blit debugger.",
-          "scope": "machine"
-        },
-        "blit.profiler.path": {
-          "type": "string",
-          "default": "blitprof",
-          "description": "Executable path for the Blit profiler.",
-          "scope": "machine"
+    "configuration": [
+      {
+        "title": "Language",
+        "properties": {
+          "blit.completion.functionArguments": {
+            "type": "boolean",
+            "default": false,
+            "description": "Insert a call with editable required arguments when accepting a function completion.",
+            "scope": "window"
+          }
+        }
+      },
+      {
+        "title": "Profiler",
+        "properties": {
+          "blit.profiler.gpu": {
+            "type": "boolean",
+            "default": false,
+            "description": "Measure GPU submission completion with SDL fences. Waiting for the GPU can change frame timings."
+          },
+          "blit.profiler.samples": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "default": 4096,
+            "description": "Maximum number of frame samples retained in a report."
+          }
+        }
+      },
+      {
+        "title": "Advanced",
+        "properties": {
+          "blit.compiler.path": {
+            "type": "string",
+            "default": "",
+            "description": "Override the compiler executable. Leave empty to discover it with the other SDK tools.",
+            "scope": "machine"
+          },
+          "blit.languageServer.path": {
+            "type": "string",
+            "default": "",
+            "description": "Override the language server executable. Leave empty to discover it with the other SDK tools.",
+            "scope": "machine"
+          },
+          "blit.debugger.path": {
+            "type": "string",
+            "default": "",
+            "description": "Override the debugger executable. Leave empty to discover it with the other SDK tools.",
+            "scope": "machine"
+          },
+          "blit.profiler.path": {
+            "type": "string",
+            "default": "",
+            "description": "Override the profiler executable. Leave empty to discover it with the other SDK tools.",
+            "scope": "machine"
+          }
         }
       }
-    }
+    ]
   }
 }

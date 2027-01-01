@@ -64,7 +64,7 @@ static const SemanticReference *symbol_at(const Program *program, const Source *
     const SemanticReference *best = NULL;
     for (size_t i = 0; i < program->references.count; ++i) {
         const SemanticReference *ref = &program->references.data[i];
-        if (offset < ref->span.start || offset > ref->span.end || !same_file(ref->source, source)) {
+        if (ref->unresolved || offset < ref->span.start || offset > ref->span.end || !same_file(ref->source, source)) {
             continue;
         }
         if (!best || (offset < ref->span.end && offset == best->span.end) ||
@@ -618,7 +618,7 @@ static const SemanticReference *receiver_reference(const Program *program, const
         Text name = slice(source, receiver);
         for (size_t i = program->references.count; i; --i) {
             const SemanticReference *local = &program->references.data[i - 1];
-            if (local->declaration && local->visible_until >= receiver.end && local->span.end <= receiver.start &&
+            if (local->declaration && local->visible_until >= receiver.end && local->visible_after < receiver.start && local->span.end <= receiver.start &&
                 same_file(local->source, source) && text_equal(local->name, name)) {
                 return local;
             }
@@ -1169,7 +1169,7 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
 static bool visible_local(const SemanticReference *ref, const Source *source, size_t offset)
 {
     return ref->declaration && ref->visible_until && ref->span.end <= offset &&
-           ref->visible_until >= offset && same_file(ref->source, source);
+           ref->visible_until >= offset && ref->visible_after < offset && same_file(ref->source, source);
 }
 
 static bool complete_call_structure(LanguageServer *server, const Source *source, size_t offset)
@@ -1186,15 +1186,9 @@ static bool complete_call_structure(LanguageServer *server, const Source *source
     }
 }
 
-// Both temporary overlays keep the original offsets before the cursor.
-typedef struct {
-    Source original;
-    Span names[2];
-} OmittedLocals;
-
 static void completion(LanguageServer *server, const Program *program, const Source *source,
                        size_t offset, bool incomplete, const SemanticReference *selected,
-                       const OmittedLocals *omitted, const Program *before_repair, WireOutput *out)
+                       const Program *before_repair, WireOutput *out)
 {
     wire_raw(out, "[");
     Completion list = {.out = out, .source = source, .prefix = word_at(source, offset),
@@ -1208,27 +1202,8 @@ static void completion(LanguageServer *server, const Program *program, const Sou
         !complete_call_argument(&list, server, program, module, before_repair, offset)) {
         const Node *body = incomplete ? function_body(module, offset) : NULL;
         bool member = after_member_dot(source, list.prefix.start);
-        bool unresolved = false;
-        for (size_t i = 0; i < 2; ++i) {
-            Span span = omitted->names[i];
-            if (!span.end) continue;
-            Text name = slice(&omitted->original, span);
-            // A later, resolved declaration can shadow the omitted one.
-            bool hidden = false;
-            for (size_t j = program->references.count; j; --j) {
-                const SemanticReference *ref = &program->references.data[j - 1];
-                if (ref->span.start >= span.start && visible_local(ref, source, offset) &&
-                    text_equal(ref->name, name)) {
-                    hidden = true;
-                    break;
-                }
-            }
-            if (hidden) continue;
-            if (member) unresolved = true;
-            else if (!VECTOR_PUSH(&list.names, name)) out->failed = true;
-        }
         if (member) {
-            if (!unresolved) complete_members(&list, program, module, body);
+            complete_members(&list, program, module, body);
         } else {
             if (body) {
                 // Closures can be analyzed before the enclosing assignment.
@@ -1247,7 +1222,9 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                     // An initializer can refer to an outer value with the same name.
                     if (selected && selected->target == ref->source && selected->kind == SEMANTIC_VALUE &&
                         selected->target_span.start < ref->span.start && text_equal(ref->name, selected->name)) continue;
-                    if (ref->bound_method || (ref->type == TYPE_FN && ref->callable != NO_INDEX)) {
+                    if (ref->unresolved) {
+                        if (!VECTOR_PUSH(&list.names, ref->name)) out->failed = true;
+                    } else if (ref->bound_method || (ref->type == TYPE_FN && ref->callable != NO_INDEX)) {
                         complete_callable(&list, program, ref->name, 3, resolved_signature(program, ref));
                     } else {
                         complete(&list, ref->name, completion_kind(ref->kind), types_name(&program->types, ref->type));
@@ -1302,6 +1279,12 @@ static CallContext enclosing_call(const Source *source, size_t offset)
     TokenKind previous = TOK_EOF;
     for (;;) {
         Token token = lexer_next(&lexer);
+        if (token.kind == TOK_ERROR && token.span.end < offset && token.span.end > token.span.start) {
+            depth = 0;
+            previous = TOK_EOF;
+            diag = (Diagnostic){0};
+            continue;
+        }
         if (token.kind == TOK_EOF || token.kind == TOK_ERROR || token.span.start >= offset) {
             break;
         }
@@ -1551,7 +1534,7 @@ static void complete_unterminated_asset_root(Completion *list, LanguageServer *s
     Source repaired = *source;
     char *text = insert_closing(&repaired, offset, "\")");
     if (!text) return;
-    Program alternative = {.recover_syntax = true};
+    Program alternative = {.recover_analysis = true};
     Diagnostic diag = {0};
     lsp_compile_override(server, &repaired, &alternative, &diag);
     const SemanticReference *reference = symbol_at(&alternative, source, start + 1);
@@ -2206,7 +2189,7 @@ static void references(LanguageServer *server, const Program *program, const Sem
             if (find_module(program, files.data[i])) {
                 continue;
             }
-            Program extra = {0};
+            Program extra = {.recover_analysis = !rename.length};
             Diagnostic diag = {0};
             bool compiled = lsp_compile(server, files.data[i], true, &extra, &diag);
             if (rename.length && !compiled && find_module(&extra, ref->target->path)) {
@@ -2235,294 +2218,6 @@ static void references(LanguageServer *server, const Program *program, const Sem
     free(edits.data);
     path_set_destroy(&files);
     path_set_destroy(&directories);
-}
-
-typedef struct {
-    Span line;
-    size_t reuse;
-    Span retained;
-} StatementRepair;
-
-static void omit_statement(char *copy, StatementRepair repair)
-{
-    // Keep the declaration in scope when testing a possible shadow.
-    // No reference through the cursor may read the placeholder.
-    if (repair.retained.end) {
-        for (size_t i = repair.retained.end; i < repair.line.end; ++i) {
-            if (copy[i] != '\n' && copy[i] != '\r') copy[i] = ' ';
-        }
-        memcpy(copy + repair.retained.end, ":=0", 3);
-    } else {
-        memset(copy + repair.line.start, ' ', repair.line.end - repair.line.start);
-    }
-}
-
-// Accept a later declaration only after normal analysis has distinguished
-// its scope from the original and resolved it independently.
-static bool separate_binding(const Program *program, const Source *source, size_t offset, StatementRepair repair)
-{
-    if (repair.reuse == SIZE_MAX) return true;
-    const Module *module = find_module(program, source->path);
-    const Node *fn = module ? statement_at(module->statements, repair.line.start) : NULL;
-    // The cursor itself may be a partial use missing from the token scan.
-    if (fn && fn->kind == AST_FN && fn->span.end > repair.line.end && fn->span.end <= repair.reuse &&
-        (offset < repair.line.start || offset >= fn->span.end)) return true;
-    if (!repair.retained.end) return false;
-
-    bool original = false, later = false;
-    for (size_t i = 0; i < program->references.count; ++i) {
-        const SemanticReference *ref = &program->references.data[i];
-        if (same_span(ref->target_span, repair.retained) && same_file(ref->target, source)) {
-            if (!ref->declaration && ref->span.start <= offset) return false;
-            if (ref->declaration) original = ref->visible_until != 0;
-        }
-        if (ref->span.start == repair.reuse && visible_local(ref, source, offset)) later = true;
-    }
-    if (!original || !later) return false;
-    const Node *body = function_body(find_module(program, source->path), offset);
-    for (const Node *local = next_local(body, offset); local; local = next_local(local->next, offset)) {
-        if (local->as.declaration.name_span.start == repair.reuse) return true;
-    }
-    return false;
-}
-
-// A partially typed name is not a full identifier in the token scan
-// below. Remember only declarations visible at this particular cursor.
-static bool covers_cursor(const Program *program, const Source *source, Span name, size_t end, size_t offset)
-{
-    if (offset <= end) return false;
-    const Node *body = function_body(find_module(program, source->path), offset);
-    if (body) {
-        for (const Node *local = next_local(body, offset); local; local = next_local(local->next, offset)) {
-            if (same_span(local->as.declaration.name_span, name)) return true;
-        }
-        return false;
-    }
-    // Without a parsed function, cross only recognizable child blocks.
-    // Stop at a sibling branch or an end that might close our scope.
-    Diagnostic diag = {0};
-    Lexer lexer = {.source = source, .diag = &diag, .cursor = end};
-    size_t depth = 0;
-    TokenKind previous = TOK_EOF;
-    for (;;) {
-        Token token = lexer_next(&lexer);
-        if (token.span.start >= offset || token.kind == TOK_EOF) return true;
-        TokenKind kind = token.kind;
-        if (kind == TOK_ERROR) return false;
-        if (kind == TOK_END) {
-            if (!depth) return false;
-            --depth;
-        } else if (kind == TOK_ELSE || kind == TOK_CASE || kind == TOK_CATCH) {
-            if (!depth) return false;
-        } else if ((kind == TOK_IF && previous != TOK_ELSE) || kind == TOK_FOR ||
-                   kind == TOK_SWITCH || kind == TOK_TRY || (kind == TOK_THEN && previous == TOK_DEFER) ||
-                   (kind == TOK_FN && (previous == TOK_DECLARE || previous == TOK_ASSIGN))) {
-            ++depth;
-        }
-        previous = kind;
-    }
-}
-
-// The first unqualified reuse must be a new declaration or be outside
-// the function. Reads directly before a block boundary can be set aside
-// with the failed declaration, but never erase another binding or block.
-static bool declaration_repair(const Source *source, size_t offset, Token name, bool completion,
-                               StatementRepair *repair)
-{
-    Diagnostic diag = {0};
-    Lexer lexer = {.source = source, .diag = &diag, .cursor = repair->line.end};
-    Text identifier = token_text(source, name);
-    bool retain = completion && repair->line.end - name.span.end >= 3;
-    bool saw_end = false, reads = false, skippable = retain;
-    TokenKind prior = TOK_EOF;
-    for (;;) {
-        Token token = lexer_next(&lexer);
-        TokenKind kind = token.kind;
-        if (kind == TOK_EOF) return !reads;
-        if (reads && token.span.start >= offset) return false;
-        if (kind == TOK_IF || kind == TOK_FOR || kind == TOK_SWITCH || kind == TOK_TRY ||
-            kind == TOK_ELSE || kind == TOK_END || kind == TOK_CASE || kind == TOK_CATCH) {
-            if (reads && skippable) repair->line.end = token.span.start;
-            skippable = false;
-        }
-        if (kind == TOK_FN || kind == TOK_DECLARE || kind == TOK_COLON || kind == TOK_THEN) {
-            if (reads && skippable) return false;
-            skippable = false;
-        }
-        if (kind == TOK_END) saw_end = true;
-        if (saw_end && kind == TOK_FN) retain = false;
-        bool reuse = kind == TOK_NAME && prior != TOK_DOT && text_equal(token_text(source, token), identifier);
-        prior = kind;
-        if (!reuse && kind != TOK_ERROR) continue;
-        if (reuse && retain && token.span.end < offset) {
-            Lexer peek = lexer;
-            Token op = lexer_next(&peek);
-            if (op.kind == TOK_DECLARE || op.kind == TOK_COLON) {
-                if (reads && skippable) return false;
-                repair->retained = name.span;
-            } else if (skippable) {
-                reads = true;
-                continue;
-            }
-        }
-        if (!repair->retained.end && (!saw_end || reads)) return false;
-        repair->reuse = token.span.start;
-        return true;
-    }
-}
-
-// Isolate a broken statement only when the rest of the overlay can
-// keep the same bindings, byte offsets and line endings.
-static bool statement_span(const Source *source, size_t offset, size_t at, bool syntax, StatementRepair *repair,
-                           const Program *program, Span *omitted)
-{
-    if (at > source->length) return false;
-    size_t start = at, end = at;
-    while (start && source->data[start - 1] != '\n') --start;
-    // A dangling declaration or call can be diagnosed on the next line.
-    // Never remove just its initializer, even across blank or comment lines.
-    size_t previous = start;
-    while (previous) {
-        while (previous && isspace((unsigned char)source->data[previous - 1])) --previous;
-        if (!previous) break;
-        size_t prior = previous;
-        while (prior && source->data[prior - 1] != '\n') --prior;
-        Source prefix = {.data = source->data, .length = previous, .path = source->path};
-        Diagnostic check = {0};
-        Lexer scan = {.source = &prefix, .diag = &check, .cursor = prior};
-        TokenKind last = TOK_EOF;
-        for (;;) {
-            Token token = lexer_next(&scan);
-            if (token.kind == TOK_EOF) break;
-            if (token.kind == TOK_ERROR) return false;
-            last = token.kind;
-        }
-        if (last == TOK_DECLARE || last == TOK_DOT || last == TOK_LPAREN || last == TOK_COMMA) {
-            if (!syntax) return false;
-            start = prior;
-            end = previous;
-            syntax = false;
-        } else if (last != TOK_EOF) {
-            if ((last >= TOK_ASSIGN && last <= TOK_SHR_SET) || last == TOK_LBRACKET || last == TOK_LBRACE ||
-                last == TOK_COLON || last == TOK_RANGE || last == TOK_AND || last == TOK_OR ||
-                last == TOK_NOT || last == TOK_AWAIT) return false;
-            break;
-        }
-        previous = prior;
-    }
-    while (end < source->length && source->data[end] != '\r' && source->data[end] != '\n') ++end;
-    if (start == end || (offset >= start && offset <= end)) return false;
-
-    Diagnostic diag = {0};
-    Lexer lexer = {.source = source, .diag = &diag, .cursor = start};
-    Token name = lexer_next(&lexer);
-    if (name.kind == TOK_CONST || name.kind == TOK_DEFER) name = lexer_next(&lexer);
-    if (name.kind != TOK_NAME || name.span.start >= end) return false;
-    Token next = lexer_next(&lexer);
-    bool declaration = next.kind == TOK_DECLARE || next.kind == TOK_COLON;
-    // Several statements can share a line. Keep other declarations and scope boundaries intact.
-    for (Token token = next; token.span.start < end && token.kind != TOK_EOF; token = lexer_next(&lexer)) {
-        if (token.kind == TOK_ERROR) {
-            if (token.span.end < end) return false;
-            break;
-        }
-        if ((token.span.start != next.span.start && (token.kind == TOK_DECLARE || token.kind == TOK_COLON)) ||
-            (token.kind >= TOK_CONST && token.kind <= TOK_USING &&
-             token.kind != TOK_TRUE && token.kind != TOK_FALSE && token.kind != TOK_NIL &&
-             token.kind != TOK_AND && token.kind != TOK_OR && token.kind != TOK_NOT)) return false;
-    }
-    *repair = (StatementRepair){.line = {start, end}, .reuse = SIZE_MAX};
-    if (declaration) {
-        // Never expose an outer binding by hiding a broken local declaration.
-        Text identifier = token_text(source, name);
-        // When recovery backed up a line, the cursor can still be
-        // inside the initializer, where the outer name is in scope.
-        if (omitted && offset > at) {
-            Span prefix = word_at(source, offset);
-            bool match;
-            if (after_member_dot(source, prefix.start)) {
-                Span receiver = word_at(source, prefix.start - 1);
-                match = !after_member_dot(source, receiver.start) && text_equal(identifier, slice(source, receiver));
-            } else {
-                match = starts_with(identifier, slice(source, prefix));
-            }
-            if (match && covers_cursor(program, source, name.span, end, offset)) {
-                *omitted = name.span;
-            }
-        }
-        return declaration_repair(source, offset, name, omitted != NULL, repair);
-    }
-    return true;
-}
-
-static size_t semantic_error(const Diagnostic *failure, const Source *source)
-{
-    if (failure->code && same_file(failure->source, source) &&
-        (!strncmp(failure->code, "BL2", 3) || !strcmp(failure->code, "BL3001"))) return failure->span.start;
-    return SIZE_MAX;
-}
-
-static char *repair_statement(LanguageServer *server, Source *source, size_t offset, Program *program,
-                              const Diagnostic *failure, size_t syntax_error, OmittedLocals *omitted)
-{
-    StatementRepair first;
-    Span *names = omitted ? omitted->names : NULL;
-    // Call recovery can report a syntax error on the next valid line.
-    // Prefer an earlier semantic failure in that case.
-    size_t semantic = semantic_error(failure, source);
-    bool syntax = syntax_error < offset || semantic == SIZE_MAX;
-    if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &first, program, names)) {
-        syntax = !syntax;
-        if (!statement_span(source, offset, syntax ? syntax_error : semantic, syntax, &first, program, names)) return NULL;
-    }
-
-    char *copy = malloc(source->length);
-    if (!copy) return NULL;
-    memcpy(copy, source->data, source->length);
-    omit_statement(copy, first);
-    Source view = {.path = source->path, .data = copy, .length = source->length};
-    // A strict parse after a syntax error can identify a second bad line.
-    // A partial call at the cursor still needs normal call recovery.
-    Program alternative = {.recover_syntax = !syntax, .discover_members = true};
-    Diagnostic retry = {0};
-    bool ok = lsp_compile_override(server, &view, &alternative, &retry);
-    // Bound recovery to one more independent statement. Keep the first
-    // result if a failed retry does not reveal any more references.
-    if (!ok && retry.code && !symbol_at(&alternative, &view, offset)) {
-        bool parse = syntax && same_file(retry.source, &view) && !strncmp(retry.code, "BL1", 3);
-        size_t at = parse ? retry.span.start : semantic_error(&retry, &view);
-        StatementRepair second;
-        bool omit = statement_span(&view, offset, at, parse, &second, &alternative,
-                                   names ? &names[1] : NULL);
-        if (parse || omit) {
-            if (omit) omit_statement(copy, second);
-            Program next = {.recover_syntax = true, .discover_members = true};
-            Diagnostic last = {0};
-            ok = lsp_compile_override(server, &view, &next, &last);
-            if ((!omit || separate_binding(&next, &view, offset, second)) &&
-                (ok || parse || next.references.count > alternative.references.count)) {
-                program_destroy(&alternative);
-                alternative = next;
-            } else {
-                program_destroy(&next);
-                ok = false;
-                if (omit) {
-                    Span restore = second.line;
-                    memcpy(copy + restore.start, source->data + restore.start, restore.end - restore.start);
-                }
-            }
-        }
-    }
-    if ((!ok && alternative.references.count <= program->references.count) ||
-        !separate_binding(&alternative, &view, offset, first)) {
-        program_destroy(&alternative);
-        free(copy);
-        return NULL;
-    }
-    program_destroy(program);
-    *program = alternative;
-    *source = view;
-    return copy;
 }
 
 // A missing quote can hide the conversion target inside the value string.
@@ -2643,6 +2338,8 @@ static void repair_completion(LanguageServer *server, const Source *source, size
     // Omitting the line must not also erase a declaration before the cursor.
     const Module *module = find_module(program, source->path);
     const Node *body = function_body(module, offset);
+    const Node *current = statement_at(body, offset);
+    if (current && current->kind == AST_DECLARATION) return;
     for (const Node *local = next_local(body, offset); local; local = next_local(local->next, offset)) {
         if (local->span.start >= start) return;
     }
@@ -2653,7 +2350,7 @@ static void repair_completion(LanguageServer *server, const Source *source, size
     memcpy(copy, source->data, source->length);
     memset(copy + start, ' ', end - start);
     Source repaired = {.path = source->path, .data = copy, .length = source->length};
-    Program alternative = {.discover_members = program->discover_members};
+    Program alternative = {.recover_analysis = true, .discover_members = program->discover_members};
     Diagnostic diag = {0};
     if (lsp_compile_override(server, &repaired, &alternative, &diag) &&
         alternative.references.count >= program->references.count) {
@@ -2685,8 +2382,7 @@ static bool close_member_call(const Source *source, size_t offset)
     return call.call && !call.nested;
 }
 
-static bool repair_member(LanguageServer *server, const Source *source, size_t offset, Program *program,
-                          OmittedLocals *omitted)
+static bool repair_member(LanguageServer *server, const Source *source, size_t offset, Program *program)
 {
     Span prefix = word_at(source, offset);
     if (!prefix.start || source->data[prefix.start - 1] != '.') {
@@ -2721,18 +2417,9 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     memcpy(copy + offset, suffix.data, suffix.length);
     memcpy(copy + offset + suffix.length, source->data + offset, source->length - offset);
     Source repaired = {.path = source->path, .data = copy, .length = source->length + suffix.length};
-    // After filling a bare dot, report any remaining syntax error to
-    // statement recovery instead of silently losing the function body.
-    Program alternative = {.recover_syntax = !missing_name, .discover_members = program->discover_members};
+    Program alternative = {.recover_analysis = true, .discover_members = program->discover_members};
     Diagnostic diag = {0};
     lsp_compile_override(server, &repaired, &alternative, &diag);
-    // Completing a member can uncover a different error later in the file.
-    char *statement = NULL;
-    if (diag.code && !member_receiver(&alternative, source, prefix.start)) {
-        size_t syntax = same_file(diag.source, &repaired) && !strncmp(diag.code, "BL1", 3)
-                            ? diag.span.start : SIZE_MAX;
-        statement = repair_statement(server, &repaired, offset, &alternative, &diag, syntax, omitted);
-    }
     receiver = symbol_at(&alternative, source, prefix.start - 1);
     bool found = member_receiver(&alternative, source, prefix.start) != NULL ||
                  (receiver && receiver->kind == SEMANTIC_TYPE);
@@ -2742,9 +2429,46 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     } else {
         program_destroy(&alternative);
     }
-    free(statement);
     free(copy);
     return found;
+}
+
+// Reuse the strict formatter on complete top-level statements. Only replace
+// whole, unindented units that parse independently and preserve their tokens.
+// Leave damaged units, adjacent comments and shared lines byte-for-byte intact.
+static void format_intact(const Source *source, FormatOptions format, WireOutput *out)
+{
+    Arena arena = {0};
+    Types types = {0};
+    Diagnostic diag = {0};
+    Node *nodes = NULL;
+    parse_source_options(source, &arena, &types, &diag, &nodes, (SourceParseOptions){.recover_syntax = true});
+    wire_raw(out, "[");
+    bool comma = false;
+    for (const Node *node = nodes; node; node = node->next) {
+        Span span = node->span;
+        if ((span.start && source->data[span.start - 1] != '\n') ||
+            (span.end < source->length && !strchr("\r\n", source->data[span.end]))) continue;
+        Source unit = {.path = source->path, .data = source->data + span.start, .length = span.end - span.start};
+        Value formatted;
+        Diagnostic issue = {0};
+        if (!format_source(&unit, format, &issue, &formatted)) continue;
+        Text text = value_string_text(formatted);
+        if (text.length && text.data[text.length - 1] == '\n') --text.length;
+        if (!text_equal(text, (Text){unit.data, unit.length})) {
+            if (comma) wire_raw(out, ",");
+            wire_raw(out, "{\"range\":");
+            editor_range(out, source, span);
+            wire_raw(out, ",\"newText\":");
+            wire_string(out, text);
+            wire_raw(out, "}");
+            comma = true;
+        }
+        value_release(formatted);
+    }
+    wire_raw(out, "]");
+    types_destroy(&types);
+    arena_destroy(&arena);
 }
 
 static void format_document(const Source *source, Heap *heap, Value params, WireOutput *out,
@@ -2762,7 +2486,9 @@ static void format_document(const Source *source, Heap *heap, Value params, Wire
     Diagnostic diag = {0};
     FormatOptions format = {.indent_width = (unsigned)width, .tabs = !spaces.as.boolean};
     if (!format_source(source, format, &diag, &formatted)) {
-        *error = "resolve syntax errors before formatting this document";
+        if (diag.code && (!strncmp(diag.code, "BL1", 3) || !strcmp(diag.code, "BL2001"))) {
+            format_intact(source, format, out);
+        } else *error = "could not format this document";
         return;
     }
     Text output = value_string_text(formatted);
@@ -2813,9 +2539,8 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
                        source.data[offset] == ')' && after_member_dot(&source, offset);
     if (bare_member) {
         Program member = {.discover_members = true};
-        OmittedLocals hidden = {.original = source};
-        if (repair_member(server, &source, offset, &member, &hidden)) {
-            completion(server, &member, &source, offset, true, NULL, &hidden, NULL, out);
+        if (repair_member(server, &source, offset, &member)) {
+            completion(server, &member, &source, offset, true, NULL, NULL, out);
             program_destroy(&member);
             return true;
         }
@@ -2831,31 +2556,21 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
             if (closed && syntax_error >= offset) syntax_error = SIZE_MAX;
         }
     }
-    Program program = {.recover_syntax = is_completion || is_signature,
+    Program program = {.recover_analysis = !is_rename && !is_prepare,
                        .discover_members = is_completion || is_signature || is_hover || is_definition};
     Diagnostic diag = {0};
     bool compiled = closed ? lsp_compile_override(server, &source, &program, &diag) :
                              lsp_compile(server, doc->path, true, &program, &diag);
     const SemanticReference *ref = symbol_at(&program, &source, offset);
-    char *repaired = NULL;
-    OmittedLocals omitted = {.original = source};
-    if (program.discover_members && !ref && (!compiled || syntax_error != SIZE_MAX)) {
-        repaired = repair_statement(server, &source, offset, &program, &diag, syntax_error, is_completion ? &omitted : NULL);
-        if (repaired) ref = symbol_at(&program, &source, offset);
-    }
-    if (comma != SIZE_MAX) (repaired ? repaired : closed)[comma] = ',';
+    if (comma != SIZE_MAX) closed[comma] = ',';
     if (is_completion) {
         Program before_repair = {0};
-        bool unresolved = !repaired && (omitted.names[0].end || omitted.names[1].end) &&
-                          after_member_dot(&source, word_at(&source, offset).start);
-        // Retry the same bare member only if statement recovery changed its context.
-        bool member = !closed && !unresolved && (!bare_member || repaired) &&
-                      repair_member(server, &source, offset, &program, &omitted);
-        if (!closed && !unresolved && !member && !ref) {
+        bool member = !closed && !bare_member && repair_member(server, &source, offset, &program);
+        if (!closed && !member && !ref) {
             repair_completion(server, &source, offset, &program, &before_repair);
         }
         completion(server, &program, &source, offset, !compiled || syntax_error != SIZE_MAX,
-                   member ? NULL : ref, &omitted, before_repair.entry ? &before_repair : NULL, out);
+                   member ? NULL : ref, before_repair.entry ? &before_repair : NULL, out);
         program_destroy(&before_repair);
     } else if (is_signature) {
         signature_help(&program, &source, offset, out);
@@ -2899,14 +2614,31 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         Value include = wire_get(heap, context, "includeDeclaration");
         references(server, &program, ref, include.kind == VALUE_BOOL && include.as.boolean, (Text){0}, out, error);
     }
-    free(repaired);
     free(closed);
     program_destroy(&program);
     return true;
 }
 
-// A code action is optional and must match a current diagnostic in this overlay.
-static bool requested_import(Heap *heap, Value params, const Source *source, Span *span)
+// The parser can diagnose a trailing dot at the next token. Use the
+// cursor and the native catalogue even when no diagnostic overlaps it.
+static bool cursor_import(const Source *source, size_t start, size_t end, Span *receiver)
+{
+    size_t at = end;
+    if (at && source->data[at - 1] == ')') {
+        CallContext call = enclosing_call(source, at - 1);
+        if (!call.call || call.nested) return false;
+        at = call.open.span.start;
+    } else if (at && source->data[at - 1] == '(') --at;
+    while (at < source->length && identifier_byte((unsigned char)source->data[at])) ++at;
+    Span name = word_at(source, at);
+    if (after_member_dot(source, name.start)) name = word_at(source, name.start - 1);
+    if (name.start == name.end || start < name.start || after_member_dot(source, name.start) ||
+        !native_library(slice(source, name))) return false;
+    *receiver = name;
+    return true;
+}
+
+static bool requested_import(Heap *heap, Value params, const Source *source, Span *span, bool *cursor)
 {
     Value context = wire_get(heap, params, "context");
     Value only = wire_get(heap, context, "only");
@@ -2918,6 +2650,15 @@ static bool requested_import(Heap *heap, Value params, const Source *source, Spa
     size_t start, end;
     if (!quick || !editor_offset(source, wire_get(heap, requested, "start"), heap, &start) ||
         !editor_offset(source, wire_get(heap, requested, "end"), heap, &end) || start > end) return false;
+
+    // Some clients send an invoked cursor action as a range through the
+    // end of the line. Keep selections across statements diagnostic-based.
+    int64_t trigger;
+    *cursor = start == end ||
+              (value_as_integer(wire_get(heap, context, "triggerKind"), &trigger) && trigger == 1 &&
+               (end == source->length || source->data[end] == '\n' || source->data[end] == '\r') &&
+               !memchr(source->data + start, '\n', end - start));
+    if (*cursor && cursor_import(source, start, end, span)) return true;
 
     Value diagnostics = wire_get(heap, context, "diagnostics");
     for (size_t i = 0; i < wire_count(heap, diagnostics); ++i) {
@@ -2934,15 +2675,14 @@ static bool requested_import(Heap *heap, Value params, const Source *source, Spa
 
 // Keep header comments, aliases, and project imports intact. Insert into the
 // leading native group without moving comments or crossing a region boundary.
-static size_t import_position(const Source *source, const Module *module, Text name)
+static size_t import_position(const Source *source, const Node *node, Text name)
 {
-    const Node *node = module->statements;
     Diagnostic diag = {0};
     Lexer lexer = {.source = source, .diag = &diag};
     size_t first = lexer_next(&lexer).span.start;
     size_t at = first;
     while (at && (source->data[at - 1] == ' ' || source->data[at - 1] == '\t')) --at;
-    if (first < node->span.start) return at;
+    if (!node || first < node->span.start) return at;
     for (; node && node->kind == AST_IMPORT && !node->as.import.quoted; node = node->next) {
         Text other = node->as.import.path;
         if (!native_library(other)) break;
@@ -2957,67 +2697,147 @@ static size_t import_position(const Source *source, const Module *module, Text n
     return at;
 }
 
-static void import_action(LanguageServer *server, const EditorDocument *doc, const Source *source,
-                          const Program *program, Span receiver, WireOutput *out)
+// A simple import needs only the current buffer. Do not load the project
+// to check an unfinished expression. A real token rules out comments,
+// strings and qualified fields. Reserve bindings even in malformed code.
+static bool import_context(const Source *source, Span receiver, bool *ambiguous)
 {
     Text name = slice(source, receiver);
-    const NativeLibrary *library = native_library(name);
-    const Module *module = find_module(program, source->path);
-    if (!library || !module || !module->statements || module_symbol(module, name) || module_import(module, name)) return;
-    for (const Import *it = module->imports; it; it = it->next) {
-        if (it->library == library) return;
-    }
+    bool found = false;
+    TokenKind previous = TOK_EOF;
     Diagnostic diag = {0};
-    Lexer lexer = {.source = source, .diag = &diag, .cursor = receiver.end};
-    if (lexer_next(&lexer).kind != TOK_DOT) return;
-    Token member = lexer_next(&lexer);
-    if (member.kind != TOK_NAME || lexer_next(&lexer).kind != TOK_LPAREN) return;
-    NativeId id = native_library_function(library, token_text(source, member));
-    if (id == NATIVE_COUNT) return;
+    Lexer lexer = {.source = source, .diag = &diag};
+    for (;;) {
+        Token token = lexer_next(&lexer);
+        if (token.kind == TOK_EOF) return found;
+        if (token.kind == TOK_ERROR && token.span.end == token.span.start) return false;
+        bool qualified = previous == TOK_DOT || previous == TOK_COLON || previous == TOK_ARROW;
+        if (!qualified && token.kind == TOK_NAME && text_equal(name, token_text(source, token))) {
+            Lexer look = lexer;
+            Token next = lexer_next(&look);
+            if (previous == TOK_IMPORT || previous == TOK_AS || previous == TOK_CONST ||
+                previous == TOK_CATCH || previous == TOK_FOR || previous == TOK_SIGNAL ||
+                next.kind == TOK_IN) return false;
+            if (same_span(token.span, receiver)) {
+                if (previous == TOK_FN || next.kind == TOK_COLON || next.kind == TOK_DECLARE ||
+                    next.kind == TOK_ASSIGN || next.kind == TOK_LPAREN) return false;
+                found = true;
+            } else if (next.kind == TOK_DECLARE || next.kind == TOK_COLON || previous == TOK_FN ||
+                       next.kind == TOK_COMMA || next.kind == TOK_RPAREN || next.kind == TOK_ASSIGN) {
+                *ambiguous = true;
+            }
+        }
+        previous = token.kind;
+    }
+}
 
-    size_t at = import_position(source, module, name);
-    const char *lf = memchr(source->data, '\n', source->length);
-    bool crlf = lf && lf > source->data && lf[-1] == '\r';
-    const char prefix[] = "import ";
-    size_t prefix_size = sizeof prefix - 1;
-    size_t added = prefix_size + name.length + (crlf ? 2 : 1);
-    if (at > receiver.start || source->length > SIZE_MAX - added) return;
-    char *copy = malloc(source->length + added);
-    if (!copy) return;
+// For supplied arguments retain the normal call check. An independent
+// error before or after the call must not veto the insertion.
+static bool check_import_call(LanguageServer *server, const Source *source, size_t at, Text edit,
+                              Span receiver, Token member, NativeId id, size_t end, bool ambiguous)
+{
+    if (source->length > SIZE_MAX - edit.length) return false;
+    char *copy = malloc(source->length + edit.length);
+    if (!copy) return false;
     memcpy(copy, source->data, at);
-    memcpy(copy + at, prefix, prefix_size);
-    memcpy(copy + at + prefix_size, name.data, name.length);
-    if (crlf) copy[at + added - 2] = '\r';
-    copy[at + added - 1] = '\n';
-    memcpy(copy + at + added, source->data + at, source->length - at);
-    Source changed = {.path = source->path, .data = copy, .length = source->length + added};
+    memcpy(copy + at, edit.data, edit.length);
+    memcpy(copy + at + edit.length, source->data + at, source->length - at);
+    Source changed = {.path = source->path, .data = copy, .length = source->length + edit.length};
     Program check = {0};
-    if (lsp_compile_override(server, &changed, &check, &diag)) {
-        const SemanticReference *ref = symbol_at(&check, &changed, member.span.start + added);
-        bool valid = ref && ref->native && ref->kind == SEMANTIC_FUNCTION && ref->callable == id;
-        // Imports take precedence over ordinary bindings, including parameters
-        // in other functions. Never silently redirect an existing receiver.
-        for (size_t i = 0; valid && i < check.references.count; ++i) {
-            const SemanticReference *binding = &check.references.data[i];
-            if (binding->declaration && binding->visible_until &&
-                same_file(binding->source, source) && text_equal(binding->name, name)) valid = false;
-        }
-        if (valid) {
-            wire_raw(out, "{\"title\":\"Import ");
-            wire_append(out, name);
-            wire_raw(out, "\",\"kind\":\"quickfix\",\"edit\":{\"documentChanges\":[{\"textDocument\":{\"uri\":");
-            wire_string(out, wire_text(doc->uri));
-            wire_raw(out, ",\"version\":");
-            wire_int(out, doc->version);
-            wire_raw(out, "},\"edits\":[{\"range\":");
-            editor_range(out, source, (Span){at, at});
-            wire_raw(out, ",\"newText\":");
-            wire_string(out, (Text){copy + at, added});
-            wire_raw(out, "}]}]}}");
-        }
+    Diagnostic diag = {0};
+    bool compiled = lsp_compile_override(server, &changed, &check, &diag);
+    const SemanticReference *ref = symbol_at(&check, &changed, member.span.start + edit.length);
+    bool valid = ref && ref->native && ref->kind == SEMANTIC_FUNCTION && ref->callable == id;
+    if (!compiled) {
+        bool related = same_file(diag.source, &changed) && diag.span.start >= receiver.start + edit.length &&
+                       diag.span.start < end + edit.length;
+        valid = !ambiguous && diag.code && strcmp(diag.code, "BL0001") &&
+                (!related || (!strcmp(diag.code, "BL2002") && diag.span.start > member.span.end + edit.length));
+    }
+    Text name = slice(source, receiver);
+    for (size_t i = 0; valid && i < check.references.count; ++i) {
+        const SemanticReference *binding = &check.references.data[i];
+        if (binding->declaration && binding->visible_until && same_file(binding->source, source) &&
+            text_equal(binding->name, name)) valid = false;
     }
     program_destroy(&check);
     free(copy);
+    return valid;
+}
+
+static void import_action(LanguageServer *server, const EditorDocument *doc, const Source *source,
+                          Span receiver, bool cursor, WireOutput *out)
+{
+    Text name = slice(source, receiver);
+    const NativeLibrary *library = native_library(name);
+    bool ambiguous = false;
+    if (!library || !import_context(source, receiver, &ambiguous)) return;
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = receiver.end};
+    Token member = {0};
+    NativeId id = NATIVE_COUNT;
+    bool call = false;
+    size_t call_end = 0;
+    if (lexer_next(&lexer).kind == TOK_DOT) {
+        member = lexer_next(&lexer);
+        if (member.kind == TOK_NAME &&
+            !memchr(source->data + receiver.end, '\n', member.span.start - receiver.end)) {
+            id = native_library_function(library, token_text(source, member));
+            if (id == NATIVE_COUNT) return;
+            if (lexer_next(&lexer).kind == TOK_LPAREN) {
+                call = true;
+                unsigned depth = 1;
+                Token arg = lexer_next(&lexer);
+                bool supplied = arg.kind != TOK_RPAREN;
+                while (arg.kind != TOK_EOF && arg.kind != TOK_ERROR) {
+                    if (arg.kind == TOK_LPAREN) ++depth;
+                    if (arg.kind == TOK_RPAREN && !--depth) {
+                        if (supplied) call_end = arg.span.end;
+                        break;
+                    }
+                    arg = lexer_next(&lexer);
+                }
+            }
+        }
+    }
+    if ((!cursor && !call && id != NATIVE_COUNT) || (ambiguous && !call_end)) return;
+
+    Arena arena = {0};
+    Types types = {0};
+    Node *nodes = NULL;
+    diag = (Diagnostic){0};
+    parse_source_options(source, &arena, &types, &diag, &nodes, (SourceParseOptions){.recover_syntax = true});
+    bool conflict = diag.code && !strcmp(diag.code, "BL0001");
+    for (const Node *node = nodes; node; node = node->next) {
+        if (node->kind == AST_IMPORT && (text_equal(import_alias(node), name) ||
+            (!node->as.import.quoted && text_equal(node->as.import.path, name)))) conflict = true;
+        if (node->kind == AST_FN && !node->as.function.receiver && !node->as.function.owner.length &&
+            text_equal(node->as.function.name, name)) conflict = true;
+    }
+    size_t at = import_position(source, nodes, name);
+    types_destroy(&types);
+    arena_destroy(&arena);
+    if (conflict || at > receiver.start) return;
+
+    const char *lf = memchr(source->data, '\n', source->length);
+    bool crlf = lf && lf > source->data && lf[-1] == '\r';
+    char insertion[128];
+    int length = snprintf(insertion, sizeof insertion, "import %.*s%s", (int)name.length,
+                          name.data, crlf ? "\r\n" : "\n");
+    if (length < 0 || (size_t)length >= sizeof insertion) return;
+    Text edit = {insertion, (size_t)length};
+    if (call_end && !check_import_call(server, source, at, edit, receiver, member, id, call_end, ambiguous)) return;
+    wire_raw(out, "{\"title\":\"Import ");
+    wire_append(out, name);
+    wire_raw(out, "\",\"kind\":\"quickfix\",\"edit\":{\"documentChanges\":[{\"textDocument\":{\"uri\":");
+    wire_string(out, wire_text(doc->uri));
+    wire_raw(out, ",\"version\":");
+    wire_int(out, doc->version);
+    wire_raw(out, "},\"edits\":[{\"range\":");
+    editor_range(out, source, (Span){at, at});
+    wire_raw(out, ",\"newText\":");
+    wire_string(out, edit);
+    wire_raw(out, "}]}]}}");
 }
 
 void lsp_code_actions(LanguageServer *server, const EditorDocument *doc, Heap *heap, Value params, WireOutput *out)
@@ -3025,15 +2845,9 @@ void lsp_code_actions(LanguageServer *server, const EditorDocument *doc, Heap *h
     Source source = lsp_source(doc);
     wire_raw(out, "[");
     Span receiver;
-    if (requested_import(heap, params, &source, &receiver)) {
-        Program current = {0};
-        Diagnostic issue = {0};
-        if (!lsp_compile(server, doc->path, true, &current, &issue) &&
-            issue.code && !strcmp(issue.code, "BL2002") && same_file(issue.source, &source) &&
-            same_span(issue.span, receiver)) {
-            import_action(server, doc, &source, &current, receiver, out);
-        }
-        program_destroy(&current);
+    bool cursor;
+    if (requested_import(heap, params, &source, &receiver, &cursor)) {
+        import_action(server, doc, &source, receiver, cursor, out);
     }
     wire_raw(out, "]");
 }

@@ -81,8 +81,10 @@ static bool valid_import_path(Text path)
     return true;
 }
 
-static Text default_alias(Text path)
+Text import_alias(const Node *statement)
 {
+    if (statement->as.import.alias.length) return statement->as.import.alias;
+    Text path = statement->as.import.path;
     if (has_extension(path)) {
         path.length -= 3;
     }
@@ -102,8 +104,50 @@ static bool valid_alias(Text alias)
     return token.kind == TOK_NAME && token.span.start == 0 && token.span.end == alias.length;
 }
 
-static bool read_source(Program *program, Module *module, const Source *importer, Span span, Diagnostic *diag)
+static void import_error(Diagnostic *diag, const Source *source, Span span, Text path, const char *reason)
 {
+    Text suffix = path_diagnostic_suffix(path, 320);
+    diagnostic_set(diag, source, span, "BL3001", "cannot resolve import '%s%.*s': %s",
+                   suffix.length == path.length ? "" : "...", (int)suffix.length, suffix.data, reason);
+}
+
+// Inspect the parent only after resolution failed. Never use this probe to select a module.
+static const char *missing_import(const char *root, const char *base, Text path, bool relative)
+{
+    size_t length = path.length;
+    while (length && path.data[length - 1] != '/') --length;
+    if (!length) return "file not found";
+    char *parent = path_combine(base, (Text){path.data, length - 1});
+    if (!parent) return "out of memory checking import directory";
+    char *directory = path_real(parent, true);
+    int failure = errno;
+    free(parent);
+    if (!directory) {
+        if (failure == ENOENT) {
+            return relative ? "directory not found in relative path" : "directory not found under project root";
+        }
+        return failure == ENOTDIR || failure == EINVAL ? "path component is not a directory" : strerror(failure);
+    }
+    bool inside = path_contains(root, directory);
+    free(directory);
+    return inside ? "file not found" : "path resolves outside project root";
+}
+
+static void source_error(Diagnostic *diag, const Source *importer, const Node *statement,
+                         const char *path, const char *operation, int failure)
+{
+    const char *reason = failure ? strerror(failure) : "filesystem error";
+    if (statement) {
+        import_error(diag, importer, statement->span, statement->as.import.path, reason);
+    } else {
+        diagnostic_set(diag, NULL, (Span){0}, "BL3001", "cannot %s '%s': %s", operation, path, reason);
+    }
+}
+
+static bool read_source(Program *program, Module *module, const Source *importer,
+                        const Node *statement, Diagnostic *diag)
+{
+    Span span = statement ? statement->span : (Span){0};
     Text buffer;
     if (program->overlay.lookup && program->overlay.lookup(program->overlay.context, module->source.path, &buffer)) {
         char *data = buffer.length < SIZE_MAX ? malloc(buffer.length + 1) : NULL;
@@ -120,8 +164,7 @@ static bool read_source(Program *program, Module *module, const Source *importer
     }
     FILE *file = path_open_read(module->source.path);
     if (!file) {
-        diagnostic_set(diag, importer, span, "BL3001", "cannot open '%s': %s",
-                       module->source.path, strerror(errno));
+        source_error(diag, importer, statement, module->source.path, "open", errno);
         return false;
     }
     char *data = NULL;
@@ -138,11 +181,11 @@ static bool read_source(Program *program, Module *module, const Source *importer
         length += count;
     }
     if (ok && ferror(file)) {
-        diagnostic_set(diag, importer, span, "BL3001", "cannot read '%s'", module->source.path);
+        source_error(diag, importer, statement, module->source.path, "read", errno);
         ok = false;
     }
     if (fclose(file) != 0 && ok) {
-        diagnostic_set(diag, importer, span, "BL3001", "cannot close '%s'", module->source.path);
+        source_error(diag, importer, statement, module->source.path, "close", errno);
         ok = false;
     }
     if (!ok) {
@@ -161,7 +204,7 @@ static bool read_source(Program *program, Module *module, const Source *importer
     return true;
 }
 
-static Module *load_module(Program *program, char *path, const Source *importer, Span span,
+static Module *load_module(Program *program, char *path, const Source *importer, const Node *statement,
                            Diagnostic *diag, unsigned depth);
 
 static Module *load_project_import(Program *program, Module *from, const Node *statement,
@@ -169,11 +212,6 @@ static Module *load_project_import(Program *program, Module *from, const Node *s
 {
     Text path = statement->as.import.path;
     bool bare = !statement->as.import.quoted;
-    if (!valid_import_path(path)) {
-        diagnostic_set(diag, &from->source, statement->span, "BL3001",
-                       "import paths use nonempty forward-slash-separated project paths");
-        return NULL;
-    }
     const char *base = program->root;
     char *directory = NULL;
     if (path.data[0] == '/') {
@@ -202,23 +240,38 @@ static Module *load_project_import(Program *program, Module *from, const Node *s
             other = NULL;
         } else if (!other && other_failure != ENOENT && other_failure != ENOTDIR) {
             diagnostic_set(diag, &from->source, statement->span, "BL3001",
-                           "cannot check project-root module: %s", strerror(other_failure));
+                           "cannot check project-root module '%.*s': %s",
+                           (int)path.length, path.data, strerror(other_failure));
         }
         free(other);
+    }
+    Text written = statement->as.import.path;
+    if (!resolved && !diag->code) {
+        const char *reason;
+        if (failure == ENOENT && bare) {
+            reason = "module not found among built-ins, beside the importing file or at the project root";
+        } else if (failure == ENOENT) {
+            reason = missing_import(program->root, base, path, directory != NULL);
+        } else if (failure == ENOTDIR) {
+            reason = "path component is not a directory";
+        } else if (failure == EINVAL) {
+            reason = "invalid path or target is not a regular file";
+        } else {
+            reason = strerror(failure);
+        }
+        import_error(diag, &from->source, statement->span, written, reason);
+        if (failure == ENOENT || failure == ENOTDIR) {
+            diag->help = bare ? "Check the module name or quote a path to its .bl file." :
+                directory ? "Check the path relative to the importing file. A leading / starts at the project root." :
+                            "Check the path from the project root and the configured root directory.";
+        }
     }
     free(directory);
     if (diag->code) {
         free(resolved);
         return NULL;
     }
-    if (!resolved) {
-        diagnostic_set(diag, &from->source, statement->span, "BL3001",
-                       "cannot resolve import '%.*s': %s",
-                       (int)path.length, path.data, strerror(failure));
-        diag->help = "Check the module file name, extension and path relative to the importing file or project root.";
-        return NULL;
-    }
-    return load_module(program, resolved, &from->source, statement->span, diag, depth + 1);
+    return load_module(program, resolved, &from->source, statement, diag, depth + 1);
 }
 
 static bool link_imports(Program *program, Module *module, Diagnostic *diag, unsigned depth)
@@ -228,18 +281,25 @@ static bool link_imports(Program *program, Module *module, Diagnostic *diag, uns
         if (stmt->kind != AST_IMPORT) {
             continue;
         }
-        Text alias = stmt->as.import.alias.length ? stmt->as.import.alias :
-            default_alias(stmt->as.import.path);
+        if (!valid_import_path(stmt->as.import.path)) {
+            Span path = stmt->as.import.path_span;
+            diagnostic_set(diag, &module->source, stmt->span, "BL3001",
+                           "invalid import path %.*s: use a nonempty file path with forward slashes",
+                           (int)(path.end - path.start), module->source.data + path.start);
+            goto import_failed;
+        }
+        Text alias = import_alias(stmt);
         Span span = stmt->as.import.alias.length ? stmt->as.import.alias_span : stmt->span;
         if (!valid_alias(alias)) {
             diagnostic_set(diag, &module->source, span, "BL3001",
-                           "import requires an explicit identifier alias");
-            return false;
+                           "import '%.*s' requires an explicit identifier alias",
+                           (int)stmt->as.import.path.length, stmt->as.import.path.data);
+            goto import_failed;
         }
         if (module_import(module, alias)) {
             diagnostic_set(diag, &module->source, span, "BL3001", "duplicate import alias '%.*s'",
                            (int)alias.length, alias.data);
-            return false;
+            goto import_failed;
         }
         Import *import = arena_alloc(&program->arena, sizeof *import);
         if (!import) {
@@ -251,7 +311,7 @@ static bool link_imports(Program *program, Module *module, Diagnostic *diag, uns
         if (!import->library) {
             import->module = load_project_import(program, module, stmt, diag, depth);
             if (!import->module) {
-                return false;
+                goto import_failed;
             }
         }
         *tail = import;
@@ -271,32 +331,48 @@ static bool link_imports(Program *program, Module *module, Diagnostic *diag, uns
                 .callable = NO_INDEX, .declaration = true})) {
             return false;
         }
+        continue;
+
+import_failed:
+        // Only skip the failed edge. A parse or allocation failure still aborts loading.
+        if ((!program->collect_import_errors && !program->recover_analysis) || diag->source != &module->source ||
+            !diag->code || strcmp(diag->code, "BL3001") != 0) {
+            return false;
+        }
+        if (!program->recover_analysis && !VECTOR_PUSH(&program->import_errors, *diag)) return false;
+        *diag = (Diagnostic){0};
     }
     return true;
 }
 
-static Module *load_module(Program *program, char *path, const Source *importer, Span span,
+static Module *load_module(Program *program, char *path, const Source *importer, const Node *statement,
                            Diagnostic *diag, unsigned depth)
 {
+    Span span = statement ? statement->span : (Span){0};
+    Text name = statement ? statement->as.import.path : text_from_cstr(path);
     if (!path_contains(program->root, path)) {
-        diagnostic_set(diag, importer, span, "BL3001", "path resolves outside project root: '%s'", path);
+        if (statement) {
+            import_error(diag, importer, span, name, "path resolves outside project root");
+        } else {
+            diagnostic_set(diag, importer, span, "BL3001", "path resolves outside project root: '%s'", path);
+        }
         free(path);
         return NULL;
     }
     for (Module *module = program->modules; module; module = module->next) {
         if (strcmp(module->source.path, path) == 0) {
-            free(path);
             if (module->loading) {
-                diagnostic_set(diag, importer, span, "BL3001", "circular import of '%s'",
-                               module->source.path);
+                import_error(diag, importer, span, name, "circular import");
+                free(path);
                 return NULL;
             }
+            free(path);
             return module;
         }
     }
     if (depth >= MAX_IMPORT_DEPTH) {
-        diagnostic_set(diag, importer, span, "BL3001",
-                       "import nesting exceeds %d", MAX_IMPORT_DEPTH);
+        diagnostic_set(diag, importer, span, "BL3001", "import nesting exceeds %d at '%.*s'",
+                       MAX_IMPORT_DEPTH, (int)name.length, name.data);
         free(path);
         return NULL;
     }
@@ -308,17 +384,18 @@ static Module *load_module(Program *program, char *path, const Source *importer,
     }
     module->source.path = path;
     module->initializer = NO_INDEX;
+    if (!read_source(program, module, importer, statement, diag)) {
+        free(path);
+        return NULL;
+    }
     module->next = program->modules;
     program->modules = module;
     module->loading = true;
-    if (!read_source(program, module, importer, span, diag)) {
-        return NULL;
-    }
     Diagnostic recovery = {0};
-    Diagnostic *syntax = program->recover_syntax ? &recovery : diag;
+    Diagnostic *syntax = program->recover_analysis ? &recovery : diag;
     BuiltinTypeUses builtin_types = {0};
     SourceParseOptions options = {.builtin_types = program->analyze ? &builtin_types : NULL,
-                                  .recover_calls = program->recover_syntax};
+                                  .recover_syntax = program->recover_analysis};
     bool parsed = parse_source_options(&module->source, &program->arena, &program->types, syntax,
                                        &module->statements, options);
     for (size_t i = 0; i < builtin_types.count; ++i) {
@@ -331,7 +408,7 @@ static Module *load_module(Program *program, char *path, const Source *importer,
         }
     }
     free(builtin_types.data);
-    if (!parsed && (!program->recover_syntax || (recovery.code && strcmp(recovery.code, "BL0001") == 0))) {
+    if (!parsed && (!program->recover_analysis || (recovery.code && strcmp(recovery.code, "BL0001") == 0))) {
         if (syntax != diag) {
             *diag = recovery;
         }
@@ -369,7 +446,12 @@ bool program_load(Program *program, const char *entry, const char *root, Diagnos
                        root ? strerror(errno) : "out of memory");
         return false;
     }
-    program->entry = load_module(program, path, NULL, span, diag, 0);
+    program->entry = load_module(program, path, NULL, NULL, diag, 0);
+    if (program->entry && program->import_errors.count) {
+        // Keep the final error in the usual failure slot. Never compile a partial graph.
+        *diag = program->import_errors.data[--program->import_errors.count];
+        program->entry = NULL;
+    }
     if (program->entry) {
         program->startup_count = program->order.count;
     }
@@ -439,7 +521,7 @@ bool program_stage_scene(Program *stage, const Program *base, const Types *live_
         free(resolved);
         return out_of_memory(diag, NULL, (Span){0});
     }
-    *entry = load_module(stage, resolved, NULL, (Span){0}, diag, 0);
+    *entry = load_module(stage, resolved, NULL, NULL, diag, 0);
     return *entry && program_compile_modules(stage, diag);
 }
 

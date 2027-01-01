@@ -1,0 +1,14 @@
+{
+  "defaultGridSize": 4,
+  "defs": {
+    "layers": [{"uid": 1, "identifier": "IntGrid", "type": "IntGrid"}],
+    "tilesets": []
+  },
+  "levels": [{
+    "identifier": "Room", "pxWid": 12, "pxHei": 8,
+    "layerInstances": [{
+      "layerDefUid": 1, "__identifier": "IntGrid", "__type": "IntGrid",
+      "__cWid": 3, "__cHei": 2, "intGridCsv": [1, 0, 2, 0, 1, 0]
+    }]
+  }]
+}

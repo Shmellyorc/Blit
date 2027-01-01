@@ -1,0 +1,1 @@
+export collision : dict[vec2, bool] = {}

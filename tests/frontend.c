@@ -76,6 +76,33 @@ static void parse_invalid(const char *script, const char *code, size_t line, siz
     types_destroy(&types);
 }
 
+static bool dictionary_source(void *context, const char *path, Text *source)
+{
+    (void)path;
+    *source = text_from_cstr(context);
+    return true;
+}
+
+// Exercise both dictionary positions for every built-in value type, including
+// future additions, without requiring hardware to create each resource.
+static void dictionary_types(const char *path)
+{
+    for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
+        if (type == TYPE_VOID || !types_known(NULL, type)) continue;
+        Diagnostic diag = {0};
+        const char *name = type_name(type);
+        char script[256];
+        int length = snprintf(script, sizeof script,
+            "table : dict[%s, %s] = {}\nother := dict[%s, %s] {}\n"
+            "free(table)\nfree(other)\n", name, name, name, name);
+        REQUIRE(length > 0 && (size_t)length < sizeof script);
+        Program program = {.overlay = {dictionary_source, script}};
+        REQUIRE(program_load(&program, path, NULL, &diag));
+        REQUIRE(program_compile(&program, &diag));
+        program_destroy(&program);
+    }
+}
+
 static void switch_lowering(const char *path)
 {
     Program program = {0};
@@ -115,6 +142,7 @@ int main(int argc, char **argv)
     parse_invalid("region \"name\" then\nprint(42)\n", "BL1003", 1, 1);
     parse_invalid("fn show()\nregion \"inner\" then\nend", "BL1003", 2, 1);
     if (argc > 1) {
+        dictionary_types(argv[1]);
         switch_lowering(argv[1]);
     }
     return 0;

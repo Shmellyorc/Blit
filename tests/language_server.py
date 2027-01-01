@@ -99,6 +99,65 @@ def choose(uri, source, line, word, after=False):
     return {"textDocument": document(uri), "position": position(source, line, word, after)}
 
 
+with tempfile.TemporaryDirectory(prefix="blit imports ") as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    entry = root / "main.bl"
+    lib = root / "entities"
+    lib.mkdir()
+    pipe = lib / "pipe.bl"
+    pipe.write_text('import math\n    import "./gone.bl" as lost\nimport absent\n', encoding="utf-8")
+    source = ('\n' * 8 + 'import "entities/pipee.bl"\n  import "entites/pipe.bl" as second\n'
+              'import "entities/pipe.bl" as valid\nimport "/missing.bl" as root_file\n')
+    entry.write_text(source, encoding="utf-8")
+    client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
+    client.send("initialized")
+    client.send("textDocument/didOpen", {"textDocument": dict(document(entry.as_uri()), version=1, text=source)})
+    direct = client.diagnostics(entry.as_uri(), 1)
+    nested = client.diagnostics(pipe.as_uri())
+    assert len(direct) == 3 and len(nested) == 2, (direct, nested)
+    result = subprocess.run([BLIT, "--check", "--diagnostics=json", entry], capture_output=True,
+                            encoding="utf-8", timeout=8)
+    assert result.returncode == 1 and not result.stdout, result
+    events = [json.loads(line) for line in result.stderr.splitlines()]
+    expected = [(entry, 9, 1, "entities/pipee.bl", "file not found"),
+                (entry, 10, 3, "entites/pipe.bl", "directory not found in relative path"),
+                (pipe, 2, 5, "./gone.bl", "file not found"),
+                (pipe, 3, 1, "absent", "module not found"),
+                (entry, 12, 1, "/missing.bl", "file not found")]
+    assert len(events) == len(expected), events
+    for event, (file, line, column, name, reason) in zip(events, expected):
+        location = event["location"]
+        assert Path(location["file"]) == file and event["code"] == "BL3001", event
+        assert (location["start"]["line"], location["start"]["column"]) == (line, column)
+        assert f"cannot resolve import '{name}': {reason}" in event["message"], event
+        issues = nested if file == pipe else direct
+        issue = issues.pop(0)
+        assert issue["severity"] == 1 and issue["code"] == "BL3001"
+        assert issue["message"].splitlines()[0] == event["message"]
+        assert issue["range"]["start"] == {"line": line - 1, "character": column - 1}
+        assert issue["range"]["end"] == {"line": line - 1, "character": len(file.read_text().splitlines()[line - 1])}
+    log = client.receive(lambda e: e.get("method") == "window/logMessage" and "pipe.bl:2:5:" in e["params"]["message"])
+    assert "cannot resolve import './gone.bl'" in log["params"]["message"]
+    # Dropping the dependency clears its unopened file. Restore a valid aliased import and check completion.
+    client.send("textDocument/didChange", {"textDocument": dict(document(entry.as_uri()), version=2),
+                                           "contentChanges": [{"text": "import math\n"}]})
+    assert client.diagnostics(entry.as_uri(), 2) == []
+    assert client.diagnostics(pipe.as_uri()) == []
+    pipe.write_text("export const amount := 42\n", encoding="utf-8")
+    fixed = 'import "entities/pipe.bl" as api\nprint(api.amount)\n'
+    entry.write_text(fixed, encoding="utf-8")
+    valid = subprocess.run([BLIT, "--check", entry], capture_output=True, timeout=8)
+    assert valid.returncode == 0 and not valid.stderr, valid
+    client.send("textDocument/didChange", {"textDocument": dict(document(entry.as_uri()), version=3),
+                                           "contentChanges": [{"text": fixed}]})
+    assert client.diagnostics(entry.as_uri(), 3) == []
+    choices = client.query("textDocument/completion", choose(entry.as_uri(), fixed, 1, "api.", True))
+    assert any(item["label"] == "amount" for item in choices), choices
+    client.query("shutdown")
+    client.send("exit")
+    assert client.proc.wait(timeout=8) == 0
+
+
 with tempfile.TemporaryDirectory(prefix="blit language server ζ ") as temporary, Client() as client:
     root = Path(temporary).resolve()
     library = root / "lib"
@@ -1713,11 +1772,182 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
     for code in ('import math as calc\nprint(math.abs(-1))', 'print(math.unknown(-1))',
                  'print(math.abs("oops"))', 'print(abs(-1))', 'text.draw("start", vec2.ZERO)',
                  'fn render(math : any) print(math.abs(-1)) end\nprint(math.abs(-2))',
-                 'import "/lib/Rules.bl" as math\nprint(math.abs(-1))',
-                 'print(math.abs(-1))\nprint(missing)'):
+                 'import "/lib/Rules.bl" as math\nprint(math.abs(-1))'):
         issues = replace(code, revision)
         assert issues and not fixes(issues), (code, issues)
         revision += 1
+
+    for code in ('print(math.abs(-1))\nprint(missing)', 'print(math.abs(-1))\nprint(text.upper())',
+                 'import text as t\nprint(math.abs(-1))\nprint(text.upper("x"))'):
+        issues = replace(code, revision)
+        assert fixes(issues)[0]["title"] == "Import math", (code, issues)
+        revision += 1
+
+    # The parser often reports a trailing dot at the next token. Quick Fix
+    # requests at the cursor may therefore carry no diagnostic at all.
+    def cursor_fixes(code, token, line, **context):
+        cursor = position(code, line, token, True)
+        return fixes([], {"start": cursor, "end": cursor}, **context)
+
+    # Vim's LSP client invokes actions from the cursor through EOL.
+    for token in ("math", "math.", "math.floor()", "math.floor("):
+        code = "print(unknown)\n    " + token + "\n"
+        assert replace(code, revision)
+        revision += 1
+        end = position(code, 1, token, True)
+        start = dict(end, character=end["character"] - 1)
+        selection = {"start": start, "end": end}
+        [action] = fixes([], selection, triggerKind=1)
+        assert action["title"] == "Import math"
+        assert not fixes([], selection, triggerKind=2)
+        assert not fixes([], dict(selection, start={"line": 0, "character": 0}), triggerKind=1)
+        assert not fixes([], selection, triggerKind=1, only=["refactor"])
+
+    assert replace("import ", revision)
+    revision += 1
+    modules = client.query("textDocument/completion", choose(source_uri, "import ", 0, "import ", True))
+    libraries = {item["label"] for item in modules if item.get("detail") == "native module"}
+    assert {"image", "animation", "math"} <= libraries
+    for name in sorted(libraries):
+        for token in (name, name + "."):
+            assert replace(token, revision)
+            [action] = cursor_fixes(token, token, 0, only=["quickfix"])
+            assert action["title"] == "Import " + name
+            [change] = action["edit"]["documentChanges"]
+            assert change["textDocument"] == {"uri": source_uri, "version": revision}
+            start = {"line": 0, "character": 0}
+            assert change["edits"] == [{"range": {"start": start, "end": start}, "newText": f"import {name}\n"}]
+            revision += 1
+
+            # An unfinished non-void function still needs a return after
+            # importing. Check every module in this context, too.
+            code = f"fn get_location(pos : vec2, sprite : image) -> vec2\n    {token}\nend"
+            assert replace(code, revision)
+            revision += 1
+            [action] = cursor_fixes(code, token, 1)
+            assert action["title"] == "Import " + name
+            fixed = f"import {name}\n{code}"
+            assert replace(fixed, revision)
+            revision += 1
+            assert not cursor_fixes(fixed, token, 2)
+
+    assert len(libraries) == (48 if "--without-locale" in sys.argv[2:] else 49)
+    for name in sorted(libraries):
+        code = f"import {name}\n{name}."
+        replace(code, revision)
+        revision += 1
+        items = client.query("textDocument/completion", choose(source_uri, code, 1, name + ".", True))
+        member = next(item["label"] for item in items if item["kind"] == 3)
+        for token in (name, name + ".", f"{name}.{member}(", f"{name}.{member}()"):
+            for before, after in (
+                    ("fn other()\n    print(1))\nend\nfn work()\n    ", "\nend"),
+                    ('fn work()\n    x : int = "bad"\n    print(missing)\n    ', "\nend"),
+                    ("fn work()\n    if true then\n        ", ""),
+                    ("fn work()\n    for index in collision then\n        coll_loc := missing\n        ",
+                     "\n        data.collision[index]\n    end\nend"),
+                    ('import "/lib/Rules.bl" as api\nfn work()\n    print(1))\n    bad :=\n    ',
+                     "\n    print(unknown)\nend")):
+                code = before + token + after
+                assert replace(code, revision)
+                revision += 1
+                [action] = cursor_fixes(code, token, before.count("\n"))
+                [change] = action["edit"]["documentChanges"]
+                assert change["textDocument"] == {"uri": source_uri, "version": revision - 1}
+                start = {"line": 0, "character": 0}
+                assert change["edits"] == [{"range": {"start": start, "end": start}, "newText": f"import {name}\n"}]
+        for alias in ("", " as tools"):
+            code = f"import {name}{alias}\nprint(1))\n{name}."
+            assert replace(code, revision)
+            revision += 1
+            assert not cursor_fixes(code, name + ".", 2)
+
+    code = "fn get_location(pos : vec2) -> vec2\n    math.floor()\nend"
+    [issue] = replace(code, revision)
+    revision += 1
+    assert issue["code"] == "BL2002"
+    assert fixes([issue])[0]["title"] == "Import math"
+    for token in ("math", "math.", "math.floor", "math.floor(", "math.floor()"):
+        [action] = cursor_fixes(code, token, 1)
+        [edit] = action["edit"]["documentChanges"][0]["edits"]
+        assert edit["newText"] == "import math\n"
+    [issue] = replace("import math\n" + code, revision)
+    revision += 1
+    assert issue["code"] == "BL2002" and "number of arguments" in issue["message"]
+    assert issue["range"]["start"] == {"line": 2, "character": 4}
+    [issue] = replace(code.replace("floor()", "floor(pos.x)"), revision)
+    revision += 1
+    assert fixes([issue])[0]["title"] == "Import math"
+
+    for expression, token, name in (("return math.", "math.", "math"), ("math.floor(", "math.floor(", "math"),
+                                    ("math.floor", "math.floor", "math"), ("math.floor()\n    audio.", "audio.", "audio"),
+                                    ("blit.\n    paint.blit()", "blit.", "blit")):
+        body = code.replace("math.floor()", expression)
+        assert replace(body, revision)
+        revision += 1
+        [action] = cursor_fixes(body, token, body[:body.index(token)].count("\n"))
+        assert action["title"] == "Import " + name
+
+    header = '// Player 🚀\r\nimport fs as files\r\n'
+    code = header + 'img_pipe := image.\r\nfn exit() free(img_pipe) end\r\n'
+    assert replace(code, revision)
+    revision += 1
+    assert not cursor_fixes(code, "image.", 2, only=["refactor"])
+    [action] = cursor_fixes(code, "image.", 2)
+    [edit] = action["edit"]["documentChanges"][0]["edits"]
+    assert edit["newText"] == "import image\r\n" and edit["range"]["start"] == {"line": 2, "character": 0}
+    fixed = header + edit["newText"] + code[len(header):]
+    assert replace(fixed, revision)
+    revision += 1
+    assert not cursor_fixes(fixed, "image.", 3)
+    items = client.query("textDocument/completion", choose(source_uri, fixed, 3, "image.", True))
+    assert "load" in {item["label"] for item in items}
+
+    for marked in ("// image.|", 'print("image.| ")', "other.image.|", "imaginary.|",
+                   "import image|", "import image as art\nimage.|", "import image\nimage.|",
+                   'import "/lib/Rules.bl" as image\nimage.|', "fn f(image : any)\n    image.|\nend",
+                   "fn f(image : any) end\nimage.|",
+                   "fn f() -> int\n    math.|\nend\nfn g(math : any) end",
+                   "fn f() -> int\n    math.florr()|\nend", "import math as m\nmath.floor()|",
+                   "print(missing)\n// math.floor()|", 'print(missing)\nprint("math.| ")'):
+        before, after = marked.split("|")
+        replace(before + after, revision)
+        revision += 1
+        cursor = position(before, before.count("\n"), before.splitlines()[-1], True)
+        assert not fixes([], {"start": cursor, "end": cursor}), marked
+
+    # Keep the project import diagnostic until the file is repaired.
+    code = 'import "./missing.bl"\nimg := image'
+    [issue] = replace(code, revision)
+    revision += 1
+    assert issue["code"] == "BL3001" and issue["range"]["start"] == {"line": 0, "character": 0}
+    assert cursor_fixes(code, "image", 1)[0]["title"] == "Import image"
+    code = 'import "/lib/Rules.bl" as api\nimg := image'
+    [issue] = replace(code, revision)
+    revision += 1
+    assert issue["code"] == "BL2002"
+    assert cursor_fixes(code, "image", 1)[0]["title"] == "Import image"
+
+    for code in ('print(math.abs(-1))\nimage.', 'img := image.load("a.png")\nimage.'):
+        assert replace(code, revision)
+        revision += 1
+        [action] = cursor_fixes(code, "image.", 1)
+        assert action["title"] == "Import image"
+
+    # A second missing native call must not suppress the first fix. Return
+    # just one edit and re-check the next diagnostic against the new version.
+    code = 'print(math . abs(-1))\nprint(text.upper("x"))'
+    for name in ("math", "text"):
+        issues = replace(code, revision)
+        revision += 1
+        [action] = fixes(issues)
+        assert action["title"] == "Import " + name
+        [edit] = action["edit"]["documentChanges"][0]["edits"]
+        assert edit["newText"] == "import " + name + "\n"
+        lines = code.splitlines(keepends=True)
+        lines.insert(edit["range"]["start"]["line"], edit["newText"])
+        code = "".join(lines)
+    assert not replace(code, revision)
+    revision += 1
 
     escaped_dir = library / "Scenes {🐟}"
     escaped_dir.mkdir()
@@ -1740,6 +1970,48 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                 insertion = item["label"].replace("{", r"\{").replace("}", r"\}")
                 check_edit(code, item, before, after, insertion)
 
+    code = "fn broken()\n    coll_loc := grid\nend"
+    issues = replace(code, revision)
+    revision += 1
+    assert fixes(issues)[0]["title"] == "Import grid"
+
+    code = "x : )\nfn valid()\n print( 1 )\nend\n"
+    assert replace(code, revision)[0]["code"] == "BL2001"
+    revision += 1
+    [edit] = client.query("textDocument/formatting", {
+        "textDocument": document(source_uri), "options": {"tabSize": 2, "insertSpaces": True}})
+    assert edit["range"]["start"]["line"] == 1
+    assert edit["newText"] == "fn valid()\n  print(1)\nend"
+
+    # Closed scenes and nested compiler errors own their diagnostics.
+    # Keep the caller usable and retire stale locations on the next edit.
+    room = root / "room.bl"
+    room.write_text("\n" * 32 + "fn enter()\n    collision := [1]\n    for index in collision then\n"
+                    "        coll_loc := grid\n    end\nend\n", encoding="utf-8")
+    nested = library / "Inner.bl"
+    nested.write_text('value : number = "wrong"\n', encoding="utf-8")
+    other_room = root / "other_room.bl"
+    other_room.write_text('import "lib/Inner.bl"\n', encoding="utf-8")
+    code = ('import scene\nimport math\ncurrent := scene.add("room.bl")\n'
+            'scene.replace(current, "other_room.bl")\nprint(math.floor(2.1))\n')
+    assert replace(code, revision) == []
+    revision += 1
+    [issue] = client.diagnostics(room.as_uri())
+    assert issue["code"] == "BL2002" and issue["range"]["start"] == {"line": 35, "character": 20}
+    assert issue["range"]["end"] == {"line": 35, "character": 24}
+    [issue] = client.diagnostics(nested.as_uri())
+    assert issue["code"] == "BL2001" and issue["range"]["start"] == {"line": 0, "character": 17}
+    assert client.query("textDocument/hover", choose(source_uri, code, 4, "floor"))
+    assert not replace('import "lib/Inner.bl"\n', revision)
+    revision += 1
+    assert client.diagnostics(room.as_uri()) == []
+    assert client.diagnostics(nested.as_uri())[0]["code"] == "BL2001"
+    assert not replace('print(1)\n', revision)
+    revision += 1
+    assert client.diagnostics(nested.as_uri()) == []
+    for path in (room, other_room, nested):
+        path.unlink()
+
     # A separate broken statement must not hide valid declarations in the current overlay.
     gameplay = ('import "/lib/Rules.bl" as api\n'
                 'fn play() -> number\n'
@@ -1747,6 +2019,66 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
                 '    defer free(player)\n'
                 '    return api.score(player.amount, 1)\n'
                 'end\nprint(play())\n')
+    # A refactor can break hundreds of statements before the cursor, including
+    # declarations in the same scope and code in another module.
+    for damage, expected in (("print(unknown)\n" * 250, "BL2002"),
+                             ("print(1))\n" * 250, "BL1003"),
+                             (('bad := missing\nprint(1))\n' * 125), "BL1003"),
+                             ('print("unfinished\n' * 12, "BL1002"),
+                             ("x := 1\nx := 2\n", "BL2002"),
+                             ("unfinished : )\n", "BL2001"),
+                             ('import "./gone.bl"\n', "BL3001"),
+                             ("fn damaged(x : Removed) -> Removed\nreturn x\nend\n", "BL2001")):
+        code = gameplay.replace("fn play", damage + "fn play")
+        issues = replace(code, revision)
+        revision += 1
+        assert issues[0]["code"] == expected, (damage[:40], issues)
+        row = code.splitlines().index("    return api.score(player.amount, 1)")
+        use = choose(source_uri, code, row, "player")
+        assert client.query("textDocument/hover", use)["contents"]["value"] == "player : totals"
+        assert client.query("textDocument/definition", use)["range"]["start"]["line"] == row - 2
+        assert client.query("textDocument/definition", choose(source_uri, code, row, "score"))["uri"] == rules_uri
+        assert client.query("textDocument/signatureHelp", choose(source_uri, code, row, "amount, ", True))["activeParameter"] == 1
+        for prefix, label in (("play", "player"), ("player.", "amount"), ("api.", "score")):
+            items = client.query("textDocument/completion", choose(source_uri, code, row, prefix, True))
+            assert label in {item["label"] for item in items}, (damage[:40], prefix)
+        client.query("textDocument/rename", dict(use, newName="actor"), error=-32602)
+
+    for header in ("if missing then", "for index in missing then", "if true then"):
+        code = ("fn active(pos : vec2)\n    " + header + "\n" +
+                "    print(unknown)\n    print(1))\n" * 125 +
+                "    point := pos\n    print(point.x)\n")
+        assert replace(code, revision)
+        revision += 1
+        row = code.count("\n") - 1
+        use = choose(source_uri, code, row, "point")
+        assert client.query("textDocument/definition", use)["range"]["start"]["line"] == row - 1
+        assert "vec2" in client.query("textDocument/hover", use)["contents"]["value"]
+        items = client.query("textDocument/completion", choose(source_uri, code, row, "point.", True))
+        assert "x" in {item["label"] for item in items}
+        refs = client.query("textDocument/references", dict(use, context={"includeDeclaration": True}))
+        assert {loc["range"]["start"]["line"] for loc in refs} == {row - 1, row}
+
+    code = 'fn broken()\n print(1))\nend\nfn intact()\n print( 2 )\nend\n'
+    assert replace(code, revision)
+    revision += 1
+    [edit] = client.query("textDocument/formatting", {
+        "textDocument": document(source_uri), "options": {"tabSize": 4, "insertSpaces": True}})
+    assert edit["range"] == {"start": {"line": 3, "character": 0}, "end": {"line": 5, "character": 3}}
+    assert edit["newText"] == "fn intact()\n    print(2)\nend"
+
+    dependency = library / "Partial.bl"
+    dependency.write_text("import math\nfn broken()\nprint(1))\nend\nexport fn value() -> number return 3 end\n",
+                          encoding="utf-8")
+    code = 'import "/lib/Partial.bl" as partial\nprint(partial.value())\nmath.floor(unknown)'
+    assert not replace(code, revision)
+    assert client.diagnostics(dependency.as_uri())[0]["code"] == "BL1003"
+    revision += 1
+    target = client.query("textDocument/definition", choose(source_uri, code, 1, "value"))
+    assert target["uri"] == dependency.as_uri() and target["range"]["start"]["line"] == 4
+    assert cursor_fixes(code, "math.floor(unknown)", 2)[0]["title"] == "Import math"
+    dependency.unlink()
+
     for broken, expected_code in (('print(unknown)', 'BL2002'), ('score : number = "bad"', 'BL2001'),
                                   ('print(1))', 'BL1003'), ('print("unfinished', 'BL1002'),
                                   ('unused :=', 'BL1003'), ('print(api.missing)', 'BL3001'),
@@ -1795,8 +2127,13 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         assert replace(code, revision)
         revision += 1
         use = choose(source_uri, code, 3, "fuel")
-        assert client.query("textDocument/definition", use) is None, statement
-        assert client.query("textDocument/hover", use) is None, statement
+        target = client.query("textDocument/definition", use)
+        hover = client.query("textDocument/hover", use)
+        if statement.endswith("fuel := 42"):
+            assert target["range"]["start"] == position(code, 2, "fuel"), statement
+            assert hover["contents"]["value"] == "fuel : number", statement
+        else:
+            assert target is None and hover is None, statement
 
     # A broken multiline initializer must never capture the following call.
     # Even a successful retry can resolve its argument to the wrong variable.
@@ -2026,12 +2363,12 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         good = "ship.speed" in line
         assert bool(replace(code, revision)) != good
         revision += 1
-        for row, prefix, field, detail in ((6, '🚤", ', "weight", "cargo" if good else None),
+        for row, prefix, field, detail in ((6, '🚤", ', "weight", "cargo" if good else "number" if line.endswith(":= 1") else None),
                                            (8, "print(", "speed", "hull")):
             before, after = code.split(prefix + "ship." + field)
             for word, left, right, names, want in (
                     ("ship", before + prefix, "." + field + after, {"ship"}, {"ship"} if detail else set()),
-                    (field, before + prefix + "ship.", after, {"weight", "speed"}, {field} if detail else set())):
+                    (field, before + prefix + "ship.", after, {"weight", "speed"}, {field} if detail in ("cargo", "hull") else set())):
                 for n in range(len(word) + 1):
                     use = choose(source_uri, code, row, left.splitlines()[-1] + word[:n], True)
                     items = client.query("textDocument/completion", use)
@@ -2054,7 +2391,8 @@ paint.polygon([vec2(0, 0), vec2(20, 0), vec2(0, 20)], #ffffff)
         assert issue["code"] == "BL2002", issue
         for prefix, hidden in (('⚓", sh', "ship"), ('⚓", ship.', "speed")):
             at = choose(source_uri, code, 4, prefix, True)
-            assert hidden not in {item["label"] for item in client.query("textDocument/completion", at)}
+            items = client.query("textDocument/completion", at)
+            assert all(i["label"] != hidden or (hidden == "ship" and i["detail"] != "hull") for i in items), (block, items)
         for row, prefix in [(5, "print(")] + ([(4, "0..")] if ".." in block else []):
             value = choose(source_uri, code, row, prefix + "sh", True)
             names = client.query("textDocument/completion", value)

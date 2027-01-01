@@ -155,6 +155,7 @@ typedef struct {
     DiagnosticFrame *data;
     size_t count;
     size_t capacity;
+    Program *failed_scene; // Owns the diagnostic sources until catch or reporting.
 } Trace;
 
 typedef struct {
@@ -589,8 +590,7 @@ static Failure take_failure(Vm *vm)
 
 static void restore_failure(Vm *vm, Failure failure)
 {
-    value_release(vm->fiber->exception);
-    free(vm->fiber->trace.data);
+    discard_failure(take_failure(vm));
     vm->fiber->diag = failure.diag;
     vm->fiber->exception = failure.exception;
     vm->fiber->trace = failure.trace;
@@ -1073,6 +1073,14 @@ static bool bind_record_method(Vm *vm, const Frame *frame, Value value, const Re
     return true;
 }
 
+static HeapStatus finish_dict_operation(Vm *vm, const Frame *frame, HeapStatus status, Value key, Value *result)
+{
+    if (!value_is_managed(key) && key.kind != VALUE_OBJECT_METHOD) return status;
+    HeapStatus cleanup = heap_finish_key_probe(&vm->heap, key, status == HEAP_OK ? result : NULL,
+                                               frame->id, read_live_root, vm);
+    return status == HEAP_OK ? cleanup : status;
+}
+
 static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, const Value *fallback, Value *result)
 {
     Span span = active_span(frame);
@@ -1092,6 +1100,7 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
     }
     if (value.kind == VALUE_DICT) {
         HeapStatus status = heap_dict_get_or(&vm->heap, value, index, fallback, result);
+        status = finish_dict_operation(vm, frame, status, index, result);
         if (status == HEAP_UNKNOWN_FIELD && value_type(index) == TYPE_STRING) {
             Text name = value_string_text(index);
             Type nominal;
@@ -1298,7 +1307,8 @@ static bool set_index(Vm *vm, const Frame *frame, Value collection, Value index,
 {
     Span span = active_span(frame);
     if (collection.kind == VALUE_DICT) {
-        return check_heap(vm, frame, span, heap_dict_set(&vm->heap, collection, index, value, TYPE_ANY));
+        HeapStatus status = heap_dict_set(&vm->heap, collection, index, value, TYPE_ANY);
+        return check_heap(vm, frame, span, finish_dict_operation(vm, frame, status, index, NULL));
     }
     size_t position;
     if (!array_index(index, &position)) {
@@ -1361,8 +1371,8 @@ static bool native_remove(Vm *vm, const Frame *frame, const Slot *args, Value *r
         if (!args[1].bound) {
             return runtime_error(vm, frame, "dictionary removal requires a key");
         }
-        return check_heap(vm, frame, span,
-                          heap_dict_remove(&vm->heap, array, args[1].value, frame->id, result));
+        HeapStatus status = heap_dict_remove(&vm->heap, array, args[1].value, frame->id, result);
+        return check_heap(vm, frame, span, finish_dict_operation(vm, frame, status, args[1].value, result));
     }
     size_t position;
     if (args[2].bound || value_is_managed(args[1].value)) {
@@ -11441,7 +11451,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         }
         if (id == NATIVE_DICT_CONTAINS) {
             bool present;
-            if (!check_heap(vm, frame, span, heap_dict_contains(&vm->heap, *receiver, args[0].value, &present))) {
+            HeapStatus status = heap_dict_contains(&vm->heap, *receiver, args[0].value, &present);
+            if (!check_heap(vm, frame, span, finish_dict_operation(vm, frame, status, args[0].value, NULL))) {
                 return false;
             }
             *result = value_bool(present);
@@ -12536,10 +12547,11 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         BoundObjectMethod method = value.as.object_method;
         Value receiver = {method.receiver, {.object = {.handle = method.handle}}};
         NativeId native = (NativeId)method.native;
+        if (native == NATIVE_DICT_KEYS) receiver.as.object.claim = method.claim;
         bool ok = execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver);
-        // Direct calls retain the claim only for methods whose result cannot borrow a child.
+        // Successful keys() releases its temporary only after checking the returned borrows.
         if (method.claim && (native == NATIVE_ARRAY_CONTAINS || native == NATIVE_DICT_CONTAINS ||
-                             native == NATIVE_DICT_KEYS)) {
+                             (!ok && native == NATIVE_DICT_KEYS))) {
             receiver.as.object.claim = method.claim;
             heap_release_temporary_collection(&vm->heap, caller.id, receiver);
         }
@@ -13204,9 +13216,8 @@ static bool execute_dictionary(Vm *vm, const Frame *frame, Instruction ins)
         uint32_t start = ins.b + metadata.count;
         for (uint32_t i = 0; i < metadata.count; ++i) {
             Value field_key;
-            if (!value_dictionary_key(read_value(vm, frame, start + i), key, &field_key)) {
-                return check_heap(vm, frame, span, HEAP_KEY_TYPE);
-            }
+            HeapStatus status = heap_dictionary_key(&vm->heap, read_value(vm, frame, start + i), key, &field_key);
+            if (!check_heap(vm, frame, span, status)) return false;
             for (uint32_t j = 0; j < i; ++j) {
                 if (value_equal(field_key, read_value(vm, frame, start + j))) {
                     return check_heap(vm, frame, span, HEAP_DUPLICATE_KEY);
@@ -13849,6 +13860,19 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
     return true;
 }
 
+// Keep the established catch string separate from the structured error.
+static void scene_error_text(const Diagnostic *diagnostic, char *message, size_t size)
+{
+    size_t line, column;
+    source_location(diagnostic->source, diagnostic->span.start, &line, &column);
+    Text path = text_from_cstr(diagnostic->source->path);
+    size_t reason = strlen(diagnostic->message);
+    Text suffix = path_diagnostic_suffix(path, reason < 352 ? 440 - reason : 88);
+    snprintf(message, size, "scene.add: %s%s:%zu:%zu [%s] %s",
+             suffix.length == path.length ? "" : "...", suffix.data, line, column,
+             diagnostic->code, diagnostic->message);
+}
+
 static bool recover_error(Vm *vm, size_t floor)
 {
     if (!vm->fiber->diag.code || strcmp(vm->fiber->diag.code, "BL0001") == 0) {
@@ -13865,7 +13889,13 @@ static bool recover_error(Vm *vm, size_t floor)
     Value message = vm->fiber->exception;
     if (message.kind == VALUE_VOID) {
         StringBuilder builder = {0};
-        if (!string_builder_append(&builder, text_from_cstr(vm->fiber->diag.message))) {
+        char scene_message[sizeof vm->fiber->diag.message];
+        const char *reason = vm->fiber->diag.message;
+        if (vm->fiber->trace.failed_scene) {
+            scene_error_text(&vm->fiber->diag, scene_message, sizeof scene_message);
+            reason = scene_message;
+        }
+        if (!string_builder_append(&builder, text_from_cstr(reason))) {
             return false;
         }
         message = string_builder_finish(&builder);
@@ -13982,24 +14012,35 @@ static void discard_failure(Failure failure)
 {
     value_release(failure.exception);
     free(failure.trace.data);
+    if (failure.trace.failed_scene) {
+        program_destroy(failure.trace.failed_scene);
+        free(failure.trace.failed_scene);
+    }
 }
 
 
 enum { SCENE_LIMIT = 4096, SCENE_BOUNDARY_LIMIT = SCENE_LIMIT * 2 };
 
-static bool scene_diagnostic(Vm *vm, const Frame *frame, const Diagnostic *diagnostic)
+static bool scene_diagnostic(Vm *vm, const Frame *frame, const Diagnostic *diagnostic, Program *stage)
 {
-    if (diagnostic->source) {
-        size_t line, column;
-        source_location(diagnostic->source, diagnostic->span.start, &line, &column);
-        Text path = text_from_cstr(diagnostic->source->path);
-        size_t reason = strlen(diagnostic->message);
-        Text suffix = path_diagnostic_suffix(path, reason < 352 ? 440 - reason : 88);
-        return vm_error(vm, frame, active_span(frame), "BL5001", "scene.add: %s%s:%zu:%zu [%s] %s",
-                        suffix.length == path.length ? "" : "...", suffix.data, line, column,
-                        diagnostic->code, diagnostic->message);
+    if (!diagnostic->source) {
+        return vm_error(vm, frame, active_span(frame), "BL5001", "scene.add: %s", diagnostic->message);
     }
-    return vm_error(vm, frame, active_span(frame), "BL5001", "scene.add: %s", diagnostic->message);
+    // The compiler's source and related locations belong to the temporary
+    // program. Transfer it to the failure without installing any of its code.
+    if (stage && vm->options->source_scene_loader && !vm->program->from_image && !frame->fn->module->pack) {
+        if (vm->fiber->diag.code) return false;
+        Program *owner = malloc(sizeof *owner);
+        if (!owner) return vm_error(vm, frame, active_span(frame), "BL0001", "cannot retain scene diagnostic");
+        *owner = *stage;
+        *stage = (Program){0};
+        vm->fiber->trace.failed_scene = owner;
+        vm->fiber->diag = *diagnostic;
+        return false;
+    }
+    char message[512];
+    scene_error_text(diagnostic, message, sizeof message);
+    return runtime_error(vm, frame, message);
 }
 
 static void bind_module_functions(Vm *vm, const Module *module, Scene *scene)
@@ -14058,7 +14099,7 @@ static bool scene_attach(Vm *vm, const Frame *frame, const Slot *args, Value sta
     Diagnostic diagnostic = {0};
     const Symbol *callbacks[SCENE_CALLBACK_COUNT] = {0};
     if (!program_scene_callbacks(code, module, callbacks, &diagnostic)) {
-        return scene_diagnostic(vm, frame, &diagnostic);
+        return scene_diagnostic(vm, frame, &diagnostic, module->pack ? NULL : stage);
     }
     const Symbol *entry = callbacks[LIFECYCLE_ENTER];
     const Function *enter = entry ? code->functions.data[entry->function] : NULL;
@@ -14159,7 +14200,7 @@ static bool xpack_add_scene(Vm *vm, const Frame *frame, int64_t id, const Slot *
         ok = program_link_pack(&stage, vm->program, &vm->heap.types, &expansion, id, &diagnostic);
     }
     if (!ok) {
-        scene_diagnostic(vm, frame, &diagnostic);
+        scene_diagnostic(vm, frame, &diagnostic, NULL);
     } else {
         ok = scene_attach(vm, frame, args, startup, previous, module, &stage, result);
     }
@@ -14193,7 +14234,7 @@ static bool scene_add(Vm *vm, const Frame *frame, const Slot *args, Value startu
         ok = module != NULL;
     }
     if (!ok) {
-        scene_diagnostic(vm, frame, &diagnostic);
+        scene_diagnostic(vm, frame, &diagnostic, &stage);
     } else {
         ok = scene_attach(vm, frame, args, startup, previous, module, &stage, result);
     }
@@ -16181,6 +16222,9 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
     instance_stop(&vm->instance);
     ok = ok && !failure.diag.code;
     if (!ok) {
+        if (options->debugger && options->debugger->report && failure.diag.source) {
+            options->debugger->report(options->debugger->context, errors, &failure.diag);
+        }
         diagnostic_write(errors, options->diagnostics, &failure.diag, failure.trace.data, failure.trace.count);
     }
     discard_failure(failure);

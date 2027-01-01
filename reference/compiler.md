@@ -1,5 +1,35 @@
 # Compiler and diagnostic reference
 
+## Dictionary implementation invariant
+
+Every valid Blit runtime value must work as both a key and a value.
+This is a permanent [language guarantee](language.md#dictionaries).
+Do not introduce key or value type whitelists in parsing, type resolution,
+literal lowering, bytecode validation, execution or optimized paths.
+Enforce the declared types and normal lifetime rules. A
+`dict[vec2, bool]` must accept a `vec2` from `grid.to_2d` directly.
+
+Keep `value_equal` and `value_key_hash` consistent. Equal numeric
+representations and both signs of zero must agree. Hash mutable keys
+by identity, independent of their contents, allocation address or
+ownership claim. Resolve every hash collision with equality. Recompute
+cached hashes when a copy or load remaps a handle. Preserve insertion
+order and [key lifetimes](library.md#dictionary-key-lifetimes).
+
+Before changing hashing, equality, dictionary storage or representation,
+run the complete dictionary suite on the current build. Repeat it after
+the change in Release and sanitizer builds, including the source and
+compiled program tests. From each configured build directory run
+
+```sh
+ctest --output-on-failure -R 'dict|enum|^heap$|^frontend$|^bytecode$|cli[.](copy|save_|temporary_collections)|lifecycle[.]ownership|program_image|backend[.]'
+```
+
+Keep the Pipeworks scene regression (`cli.dictionary_collision_map`) and
+the mixed identity and collision cases (`cli.dictionary_identity_keys`).
+Add coverage for new runtime value categories and rerun operation benchmarks.
+A change that drops a previously valid type is a language regression.
+
 ## Internal graphics shaders
 
 Game projects draw through the native Blit libraries. The runtime embeds its
@@ -62,6 +92,13 @@ Runtime traces are ordered from the innermost frame out. When a coroutine or
 callback runs independently of its caller, the trace labels captured origin frames.
 Recoverable native call failures include the operation name when available.
 
+For an unresolved import, the location points to the script that contains
+the import. Both `blit main.bl` and `blit --check main.bl` report independent
+import failures together. A quoted path starts beside the importing file
+unless it begins with `/`, which selects the project root. For a bare name,
+check the built-in libraries, the importing directory and the project root.
+See [Import paths and aliases](language.md#import-paths-and-aliases) for the lookup rules.
+
 Leak warnings on normal shutdown leave the program's exit status unchanged.
 `blit test` treats leaked allocations in an otherwise successful test as a
 failure. A fatal error keeps its original location and stack trace as the
@@ -87,6 +124,12 @@ Memory diagnostics can also include `resourceKind`, `memoryOperation` and
 one-based `line`, `column` (Unicode code points), and `utf16Column` values.
 Related entries have `message` and `location`. Trace entries have `function`,
 `location`, and the boolean `asyncOrigin`.
+
+If `scene.add` or `scene.replace` compiles a source file and compilation
+fails, the diagnostic keeps the compiler code, message and original
+source span, including locations in nested imports. The trace identifies
+the call that requested the scene. A caught error still provides the
+scene context in its string.
 
 Use `--debug-memory` to retain allocation and release sites across handle reuse.
 Stale-reference diagnostics can then identify both sites. Shutdown leak warnings
@@ -126,13 +169,18 @@ project root to an existing directory so the server can find modules
 and assets around those buffers. It uses inferred and declared types
 to suggest fields, methods and enum members, in addition to imports,
 paths and public module members.
-
-An editor can ask for code actions when Blit reports `BL2002` at a
-missing standard-library module. The response can include one versioned
-import edit. BlitLS tries it in memory to see whether it resolves the
-call. See [Editor integration](editors.md) for how the fix appears in
-the editor. A formatting request uses the client's choice of spaces or
-tabs and indent width from 1 to 16.
+For a missing standard library import,
+`textDocument/codeAction` can return a `quickfix` with one versioned
+import insertion. Supply the current Blit `BL2002` diagnostic or place
+the cursor on the library name in a call.
+For an unfinished expression such as `image`, `image.` or `math.floor()`,
+a cursor range at the name, after the dot or inside the empty call is
+enough. The server checks unfinished expressions against the native
+catalogue and current buffer. Unrelated diagnostics can remain after the edit. See [Editor integration](editors.md).
+`textDocument/formatting` honors the client's indent
+width from 1 to 16 and its choice of spaces or tabs. When syntax errors
+prevent whole-document formatting, it returns edits only for intact,
+independently parsed top-level statements on separate lines.
 
 Clients with a read-only Markdown provider can set `builtinDocuments: true`
 in `initializationOptions`. Go to Definition on a built-in type returns a

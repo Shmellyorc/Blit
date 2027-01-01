@@ -13,7 +13,13 @@ typedef struct {
 } EditorDocument;
 
 typedef struct {
+    char **data;
+    size_t count, capacity;
+} PublishedImports;
+
+typedef struct {
     EditorDocument *data;
+    PublishedImports imports;
     size_t count;
     size_t capacity;
     char *root;

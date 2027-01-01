@@ -13,6 +13,13 @@ fn enter()
     actors.moved.connect(remove_first)
     add(entities, actors.create(1))
     add(entities, actors.actor(id = 2))
+    // Keys borrow live entity identities independently of their owning array.
+    labels := dict[actors.actor, string] {}
+    labels[entities[0]] = "first"
+    labels[entities[1]] = "second"
+    assert(labels[entities[0]] == "first")
+    clear(labels)
+    free(labels)
     actors.verify(2, 0, 0)
     entities[1].enter()
     actors.verify(2, 0, 0)
@@ -47,6 +54,15 @@ fn enter()
     actors.moved.emit(4)
     actors.verify(5, 5, 4)
     free(nested)
+    // Removing the entry releases the entity constructed directly as its key.
+    flagged := dict[actors.actor, bool] {}
+    flagged[actors.actor(id = 5)] = true
+    actors.verify(6, 5, 4)
+    flagged_keys := flagged.keys()
+    assert(flagged_keys[0].id == 5 and remove(flagged, flagged_keys[0]))
+    actors.verify(6, 6, 4)
+    free(flagged_keys)
+    free(flagged)
 end
 fn exit()
     free(entities)

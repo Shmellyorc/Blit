@@ -25,12 +25,14 @@ _Static_assert(sizeof(double) == sizeof(int64_t), "packed numbers require 64-bit
 typedef struct {
     Value value;
     bool owned;
+    bool key_owned; // An anonymous managed dictionary key can own its receiver.
     uint32_t factory_arguments; // One-based index of an owned argument array on a function entry.
 } Entry;
 
 typedef struct {
     Value value;
     Type type;
+    uint32_t hash;
 } DictionaryKey;
 
 typedef struct {
@@ -97,6 +99,7 @@ struct ManagedObject {
         NetworkHost *network;
         InternetSocket *socket;
         WebTransfer *web;
+        uint32_t key_source; // One-based temporary dictionary retained by a keys() array.
         uint64_t lifecycle_scene; // Used by lifecycle-bearing named dictionaries.
     };
     ValueKind kind;
@@ -512,6 +515,47 @@ const char *heap_coerce(Heap *heap, Value value, Type type, Value *result)
     return status == HEAP_OK ? coerce_live(heap, value, type, result) : heap_status_message(status);
 }
 
+// Dictionary keys borrow the identity of managed objects. Some first-class
+// callables carry the receiver handle inside the callable instead of ObjectRef.
+static ObjectHandle *key_handle(Value *key, ValueKind *kind)
+{
+    if (value_is_managed(*key)) {
+        *kind = key->kind;
+        return &key->as.object.handle;
+    }
+    switch (key->kind) {
+    case VALUE_SIGNAL_METHOD: *kind = VALUE_SIGNAL; return &key->as.signal_method.handle;
+    case VALUE_RECORD_METHOD: *kind = VALUE_DICT; return &key->as.record_method.handle;
+    case VALUE_OBJECT_METHOD: *kind = key->as.object_method.receiver; return &key->as.object_method.handle;
+    case VALUE_NET_PEER: *kind = VALUE_NET_HOST; return &key->as.peer.host;
+    default: return NULL;
+    }
+}
+
+static Value key_owner_value(Value key)
+{
+    if (key.kind != VALUE_OBJECT_METHOD) return key;
+    BoundObjectMethod method = key.as.object_method;
+    return (Value){method.receiver, {.object = {.handle = method.handle, .claim = method.claim}}};
+}
+
+static HeapStatus check_key(Heap *heap, Value key)
+{
+    ValueKind kind;
+    const ObjectHandle *handle = key_handle(&key, &kind);
+    return handle ? heap_check_object(heap, *handle, kind) : HEAP_OK;
+}
+
+HeapStatus heap_dictionary_key(Heap *heap, Value key, Type type, Value *result)
+{
+    HeapStatus status = check_key(heap, key);
+    if (status != HEAP_OK) return status;
+    if (key.kind == VALUE_VOID || key.kind == VALUE_PENDING || coerce_live(heap, key, type, result)) return HEAP_KEY_TYPE;
+    *result = heap_borrow(*result);
+    if (result->kind == VALUE_OBJECT_METHOD) result->as.object_method.claim = 0;
+    return HEAP_OK;
+}
+
 static size_t element_size(Type type)
 {
     switch (type) {
@@ -708,6 +752,15 @@ static uint32_t entry_child(Entry entry)
     return entry.owned ? entry.value.as.object.handle.index + 1 : entry.factory_arguments;
 }
 
+static uint32_t entry_key_child(const ManagedObject *object, size_t index)
+{
+    const Entry *entries = object->array.data;
+    if (object->kind != VALUE_DICT || !entries[index].key_owned) return 0;
+    Value key = object->keys[index].value;
+    ValueKind kind;
+    return key_handle(&key, &kind)->index + 1;
+}
+
 static bool pending_lifecycle(const ManagedObject *object)
 {
     return object->lifecycle == RECORD_PENDING || object->pending_children;
@@ -766,13 +819,20 @@ static bool lifecycle_tree(Heap *heap, ObjectHandle root, ObjectHandles *tree, b
         bool descendants = pending ? object->pending_children : object->lifecycle_children;
         if (!descendants || object->packed_parent.generation ||
             (object->kind != VALUE_DICT && is_packed(object->array.element))) continue;
+        if (object->kind == VALUE_ARRAY && object->key_source) {
+            const ManagedObject *source = &heap->objects[object->key_source - 1];
+            if ((pending ? pending_lifecycle(source) : has_lifecycle(source)) &&
+                !VECTOR_PUSH(tree, handle_of(heap, source))) return false;
+        }
         const Entry *entries = object->array.data;
         for (size_t j = 0; j < object->array.count; ++j) {
-            uint32_t child = entry_child(entries[j]);
-            if (!child) continue;
-            const ManagedObject *owned = &heap->objects[child - 1];
-            if ((pending ? pending_lifecycle(owned) : has_lifecycle(owned)) &&
-                !VECTOR_PUSH(tree, handle_of(heap, owned))) return false;
+            uint32_t children[] = {entry_key_child(object, j), entry_child(entries[j])};
+            for (size_t n = 0; n < 2; ++n) {
+                if (!children[n]) continue;
+                const ManagedObject *owned = &heap->objects[children[n] - 1];
+                if ((pending ? pending_lifecycle(owned) : has_lifecycle(owned)) &&
+                    !VECTOR_PUSH(tree, handle_of(heap, owned))) return false;
+            }
         }
     }
     return true;
@@ -879,6 +939,12 @@ static void destroy_tree_raw(Heap *heap, uint32_t root)
         if (!object->packed_parent.generation &&
             array->count && (object->kind == VALUE_DICT || !is_packed(array->element))) {
             Entry *entries = array->data;
+            uint32_t key_child = entry_key_child(object, array->count - 1);
+            if (key_child) {
+                entries[array->count - 1].key_owned = false;
+                index = key_child - 1;
+                continue;
+            }
             Entry entry = entries[--array->count];
             if (object->kind == VALUE_DICT) {
                 value_release(object->keys[array->count].value);
@@ -890,6 +956,11 @@ static void destroy_tree_raw(Heap *heap, uint32_t root)
             if (child) {
                 index = child - 1;
             }
+            continue;
+        }
+        if (object->kind == VALUE_ARRAY && object->key_source) {
+            index = object->key_source - 1;
+            object->key_source = 0;
             continue;
         }
         uint32_t parent = object->owner.index;
@@ -2159,6 +2230,7 @@ static void describe_entry(const Heap *heap, const ManagedObject *object, size_t
     if (!object->packed_parent.generation && (object->kind == VALUE_DICT || !is_packed(object->array.element))) {
         const Entry *entries = object->array.data;
         result->owned = entries[index].owned;
+        result->key_owned = entries[index].key_owned;
     }
 }
 
@@ -2184,7 +2256,8 @@ HeapStatus heap_entry(Heap *heap, Value value, size_t index, HeapEntry *result)
         return HEAP_BOUNDS;
     }
     describe_entry(heap, object, index, result);
-    return heap_check(heap, result->value);
+    status = check_key(heap, result->key);
+    return status == HEAP_OK ? heap_check(heap, result->value) : status;
 }
 
 static void pack_record(Heap *heap, ManagedObject *parent, size_t index, Entry entry)
@@ -2226,7 +2299,7 @@ static HeapStatus unpack_record(Heap *heap, ManagedObject *record)
     for (size_t i = 0; i < count; ++i) {
         const RecordField *field = &record->shape->fields[i];
         entries[i] = (Entry){.value = decode_field(field, row)};
-        keys[i] = (DictionaryKey){value_string(field->name), field->type};
+        keys[i] = (DictionaryKey){value_string(field->name), field->type, 0};
     }
     record->array.data = entries;
     record->array.capacity = count;
@@ -2485,9 +2558,19 @@ HeapStatus heap_restore_temporary_bindings(Heap *heap, Value value, uint64_t fra
     ObjectHandles pending = {0};
     HeapStatus status = HEAP_OK;
     for (;;) {
+        if (object->kind == VALUE_ARRAY && object->key_source &&
+            !VECTOR_PUSH(&pending, handle_of(heap, &heap->objects[object->key_source - 1]))) {
+            status = HEAP_NO_MEMORY;
+            break;
+        }
         if (!object->packed_parent.generation && (object->kind == VALUE_DICT || !is_packed(object->array.element))) {
             Entry *entries = object->array.data;
             for (size_t i = 0; i < object->array.count; ++i) {
+                uint32_t key_child = entry_key_child(object, i);
+                if (key_child && !VECTOR_PUSH(&pending, handle_of(heap, &heap->objects[key_child - 1]))) {
+                    status = HEAP_NO_MEMORY;
+                    break;
+                }
                 if (!entries[i].owned) continue;
                 Value child = entries[i].value;
                 const ManagedObject *target = &heap->objects[child.as.object.handle.index];
@@ -2506,6 +2589,24 @@ HeapStatus heap_restore_temporary_bindings(Heap *heap, Value value, uint64_t fra
         object = &heap->objects[pending.data[--pending.count].index];
     }
     free(pending.data);
+    return status;
+}
+
+HeapStatus heap_finish_key_probe(Heap *heap, Value key, const Value *result, uint64_t frame,
+                                 HeapReadRoot read_root, void *context)
+{
+    Value owner = key_owner_value(key);
+    if (!value_is_managed(owner) || !owner.as.object.claim) return HEAP_OK;
+    const ManagedObject *object = value_object(heap, owner.as.object.handle, owner.kind);
+    if (!has_claim(object, owner) || object->root.frame != frame || object->root.slot != UNBOUND_ROOT) return HEAP_OK;
+    if (result) {
+        Value borrowed = *result;
+        ValueKind kind;
+        const ObjectHandle *handle = key_handle(&borrowed, &kind);
+        if (handle && owned_by(heap, *handle, owner.as.object.handle)) return HEAP_OK;
+    }
+    HeapStatus status = heap_restore_temporary_bindings(heap, owner, frame, read_root, context);
+    if (status == HEAP_OK) release_temporary(heap, frame, owner);
     return status;
 }
 
@@ -2532,6 +2633,7 @@ static HeapStatus replace_entry(Heap *heap, ManagedObject *object, size_t index,
     }
     uint32_t parent = handle_of(heap, object).index;
     entries[index] = make_entry(heap, object, cast, adopt);
+    entries[index].key_owned = previous.key_owned;
     if (!previous.owned) {
         value_release(previous.value);
     }
@@ -2820,12 +2922,28 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
                                uint64_t frame, Value *result)
 {
     Array *array = &object->array;
+    uint32_t key_child = entry_key_child(object, index);
+    if (key_child && heap->objects[key_child - 1].active_iterators) return HEAP_ITERATING;
+    if (key_child && lifecycle_release_blocked(heap, handle_of(heap, &heap->objects[key_child - 1]))) {
+        return HEAP_LIFECYCLE_REENTRY;
+    }
     ManagedObject *previous = NULL;
     if (object->kind == VALUE_ARRAY && is_packed(array->element)) {
         *result = read_packed(array, index);
     } else {
         Entry *entries = array->data;
         Entry entry = entries[index];
+        if (key_child) {
+            ValueKind kind;
+            const ObjectHandle *target = key_handle(&entry.value, &kind);
+            ObjectHandle owner = handle_of(heap, &heap->objects[key_child - 1]);
+            if (target && owned_by(heap, *target, owner)) {
+                // remove returns the value. Transfer an identical key/value target with it.
+                if (!value_is_managed(entry.value) || !object_handle_equal(*target, owner)) return HEAP_DEPENDENT;
+                entry.owned = true;
+                key_child = 0;
+            }
+        }
         if (entry.factory_arguments) {
             ManagedObject *arguments = &heap->objects[entry.factory_arguments - 1];
             if (arguments->active_iterators) return HEAP_ITERATING;
@@ -2852,6 +2970,12 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
             entry.value.as.object.claim = claim;
         }
         *result = entry.value;
+    }
+    if (key_child) {
+        uint32_t parent = handle_of(heap, object).index;
+        exit_tree(heap, key_child - 1);
+        object = &heap->objects[parent];
+        array = &object->array;
     }
     size_t size = object->kind == VALUE_DICT ? sizeof(Entry) : element_size(array->element);
     char *bytes = (char *)array->data + index * size;
@@ -2881,6 +3005,7 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
         }
         token = iterator->next_token;
     }
+    if (key_child) destroy_tree_raw(heap, key_child - 1);
     finish_iteration(heap, previous);
     return HEAP_OK;
 }
@@ -2908,10 +3033,12 @@ static HeapStatus truncate_collection(Heap *heap, ManagedObject *object, size_t 
         Entry *entries = array->data;
         if (object->active_iterators || heap->lifecycle_guards) {
             for (size_t i = count; i < array->count; ++i) {
-                uint32_t child = entry_child(entries[i]);
-                if (child && heap->objects[child - 1].active_iterators) return HEAP_ITERATING;
-                if (child && lifecycle_release_blocked(heap, handle_of(heap, &heap->objects[child - 1]))) {
-                    return HEAP_LIFECYCLE_REENTRY;
+                uint32_t children[] = {entry_key_child(object, i), entry_child(entries[i])};
+                for (size_t n = 0; n < 2; ++n) {
+                    if (!children[n]) continue;
+                    const ManagedObject *child = &heap->objects[children[n] - 1];
+                    if (child->active_iterators) return HEAP_ITERATING;
+                    if (lifecycle_release_blocked(heap, handle_of(heap, child))) return HEAP_LIFECYCLE_REENTRY;
                 }
             }
         }
@@ -2919,6 +3046,8 @@ static HeapStatus truncate_collection(Heap *heap, ManagedObject *object, size_t 
         if (heap->entered_records && object->lifecycle_children) {
             for (size_t i = count; i < array->count; ++i) {
                 uint32_t child = entry_child(entries[i]);
+                uint32_t key_child = entry_key_child(object, i);
+                if (key_child) exit_tree(heap, key_child - 1);
                 if (child) exit_tree(heap, child - 1);
                 object = &heap->objects[parent];
                 array = &object->array;
@@ -2926,6 +3055,8 @@ static HeapStatus truncate_collection(Heap *heap, ManagedObject *object, size_t 
             }
         }
         while (array->count > count) {
+            uint32_t key_child = entry_key_child(object, array->count - 1);
+            if (key_child) destroy_tree_raw(heap, key_child - 1);
             Entry entry = entries[--array->count];
             if (object->kind == VALUE_DICT) {
                 value_release(object->keys[array->count].value);
@@ -3017,8 +3148,18 @@ HeapStatus heap_array_resize(Heap *heap, Value value, size_t count, uint64_t fra
     return HEAP_OK;
 }
 
-static size_t find_key(const ManagedObject *object, Value key)
+static size_t find_key(const ManagedObject *object, Value key, uint32_t *stored_hash)
 {
+    // Named fields have a fixed shape. Ordinary dictionaries cache a hash
+    // alongside each key, preserving insertion order and exact collision checks.
+    if (!object->nominal) {
+        uint32_t hash = value_key_hash(key);
+        if (stored_hash) *stored_hash = hash;
+        for (size_t i = 0; i < object->array.count; ++i) {
+            if (object->keys[i].hash == hash && value_equal(object->keys[i].value, key)) return i;
+        }
+        return SIZE_MAX;
+    }
     for (size_t i = 0; i < object->array.count; ++i) {
         if (value_equal(collection_key(object, i), key)) {
             return i;
@@ -3033,10 +3174,9 @@ static HeapStatus lookup_dict_key(Heap *heap, Value dictionary, Value key, Manag
     if (status != HEAP_OK) {
         return status;
     }
-    if (!value_dictionary_key(key, (*object)->key_type, &key)) {
-        return HEAP_KEY_TYPE;
-    }
-    *index = find_key(*object, key);
+    status = heap_dictionary_key(heap, key, (*object)->key_type, &key);
+    if (status != HEAP_OK) return status;
+    *index = find_key(*object, key, NULL);
     return HEAP_OK;
 }
 
@@ -3102,6 +3242,9 @@ HeapStatus heap_dict_entries(Heap *heap, Value dictionary, bool keys, uint64_t f
     if (status != HEAP_OK) {
         return status;
     }
+    bool release = keys && has_claim(object, dictionary) &&
+                   object->root.frame == frame && object->root.slot == UNBOUND_ROOT;
+    bool retain_source = false;
     Type element = keys ? object->key_type : object->array.element;
     size_t count = object->array.count;
     status = heap_make_array(heap, element, 0, frame, site, result);
@@ -3112,10 +3255,26 @@ HeapStatus heap_dict_entries(Heap *heap, Value dictionary, bool keys, uint64_t f
     object = &heap->objects[dictionary.as.object.handle.index];
     for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
         Value entry = keys ? collection_key(object, i) : collection_value(heap, object, i);
-        status = heap_array_add(heap, *result, entry, false);
+        if (keys) {
+            status = check_key(heap, entry);
+            if (release && !retain_source) {
+                ValueKind kind;
+                const ObjectHandle *handle = key_handle(&entry, &kind);
+                retain_source = handle && owned_by(heap, *handle, dictionary.as.object.handle);
+            }
+        }
+        if (status == HEAP_OK) status = heap_array_add(heap, *result, entry, false);
     }
     if (status != HEAP_OK) {
         heap_free(heap, *result);
+    } else if (retain_source) {
+        // Keys can alias the receiver itself or any depth of its ownership
+        // tree. Keep that tree intact for the lifetime of the snapshot.
+        ManagedObject *snapshot = &heap->objects[result->as.object.handle.index];
+        Entry source = make_entry(heap, snapshot, dictionary, true);
+        if (source.owned) snapshot->key_source = dictionary.as.object.handle.index + 1;
+    } else if (release) {
+        heap_release_temporary_collection(heap, frame, dictionary);
     }
     return status;
 }
@@ -3145,10 +3304,11 @@ static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Valu
     if (status != HEAP_OK) {
         return status;
     }
-    if (!value_dictionary_key(key, object->key_type, &key)) {
-        return HEAP_KEY_TYPE;
-    }
-    size_t index = find_key(object, key);
+    Value original_key = key;
+    status = heap_dictionary_key(heap, key, object->key_type, &key);
+    if (status != HEAP_OK) return status;
+    uint32_t hash = 0;
+    size_t index = find_key(object, key, &hash);
     if (unique && index != SIZE_MAX) {
         return HEAP_DUPLICATE_KEY;
     }
@@ -3189,14 +3349,29 @@ static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Valu
     if (adopt && heap_adoption_blocked(heap, cast)) {
         return HEAP_MUTATION_GUARDED;
     }
+    Value key_owner = key_owner_value(original_key);
+    bool adopt_key = value_is_managed(key_owner) &&
+                     heap->objects[key_owner.as.object.handle.index].root.slot == UNBOUND_ROOT &&
+                     has_claim(&heap->objects[key_owner.as.object.handle.index], key_owner);
+    if (adopt_key && heap_adoption_blocked(heap, key_owner)) return HEAP_MUTATION_GUARDED;
     status = heap_dict_reserve(heap, dictionary, array->count + 1);
     if (status != HEAP_OK) {
         return status;
     }
     value_retain(key);
-    object->keys[array->count] = (DictionaryKey){key, field_type};
+    object->keys[array->count] = (DictionaryKey){key, field_type, hash};
     Entry entry = make_entry(heap, object, cast, adopt);
+    Entry key_entry = {0};
+    if (adopt_key) {
+        key_entry = make_entry(heap, object, key_owner, true);
+        entry.key_owned = key_entry.owned;
+    }
     ((Entry *)array->data)[array->count++] = entry;
+    if (entry.key_owned) {
+        status = publish_lifecycle(heap, object, key_entry);
+        if (status != HEAP_OK) return status;
+        object = &heap->objects[dictionary.as.object.handle.index];
+    }
     return publish_lifecycle(heap, object, entry);
 }
 
@@ -3284,10 +3459,9 @@ HeapStatus heap_dict_remove(Heap *heap, Value dictionary, Value key, uint64_t fr
     if (object->nominal) {
         return HEAP_FIXED_FIELDS;
     }
-    if (!value_dictionary_key(key, object->key_type, &key)) {
-        return HEAP_KEY_TYPE;
-    }
-    size_t index = find_key(object, key);
+    status = heap_dictionary_key(heap, key, object->key_type, &key);
+    if (status != HEAP_OK) return status;
+    size_t index = find_key(object, key, NULL);
     if (index == SIZE_MAX) {
         *result = (Value){.kind = VALUE_NIL};
         return HEAP_OK;
@@ -3329,7 +3503,7 @@ HeapStatus heap_make_record_empty(Heap *heap, Type type, size_t count, uint64_t 
     Entry *entries = object->array.data;
     for (size_t i = 0; i < count; ++i) {
         RecordField field = object->shape->fields[i];
-        object->keys[i] = (DictionaryKey){value_string(field.name), field.type};
+        object->keys[i] = (DictionaryKey){value_string(field.name), field.type, 0};
         entries[i] = (Entry){0};
     }
     object->array.count = count;
@@ -3360,7 +3534,7 @@ HeapStatus heap_make_record(Heap *heap, Type type, const Value *fields, size_t c
         RecordField field = shape->fields[i];
         Value cast;
         heap_coerce(heap, fields[i], field.type, &cast);
-        object->keys[i] = (DictionaryKey){value_string(field.name), field.type};
+        object->keys[i] = (DictionaryKey){value_string(field.name), field.type, 0};
         entries[i] = make_entry(heap, object, cast, true);
     }
     object->array.count = count;
@@ -3447,7 +3621,7 @@ HeapStatus heap_find(Heap *heap, Value collection, Value target, Value *key)
     for (size_t i = 0; i < object->array.count; ++i) {
         if (value_equal(collection_value(heap, object, i), target)) {
             *key = collection_key(object, i);
-            break;
+            return check_key(heap, *key);
         }
     }
     return HEAP_OK;
@@ -3648,6 +3822,14 @@ static void populate_copy(Heap *heap, const CopyEntries *copies, CopyEntry item,
         return;
     }
     ManagedObject *destination = &heap->objects[item.duplicate.as.object.handle.index];
+    if (deep && source->kind == VALUE_ARRAY && source->key_source) {
+        ObjectHandle handle = handle_of(heap, &heap->objects[source->key_source - 1]);
+        const CopyEntry *copy = find_copy(copies, handle);
+        ManagedObject *child = &heap->objects[copy->duplicate.as.object.handle.index];
+        child->owner = item.duplicate.as.object.handle;
+        child->claim = 0;
+        destination->key_source = copy->duplicate.as.object.handle.index + 1;
+    }
     const Entry *original = source->array.data;
     Entry *duplicate = destination->array.data;
     for (size_t i = 0; i < source->array.count; ++i) {
@@ -3677,7 +3859,20 @@ static void populate_copy(Heap *heap, const CopyEntries *copies, CopyEntry item,
         duplicate[i] = entry;
         if (source->kind == VALUE_DICT) {
             Type type = source->nominal ? source->shape->fields[i].type : source->keys[i].type;
-            destination->keys[i] = (DictionaryKey){collection_key(source, i), type};
+            Value key = collection_key(source, i);
+            ValueKind kind;
+            ObjectHandle *handle = deep ? key_handle(&key, &kind) : NULL;
+            const CopyEntry *copy = handle ? find_copy(copies, *handle) : NULL;
+            if (copy) {
+                *handle = copy->duplicate.as.object.handle;
+                if (original && original[i].key_owned) {
+                    ManagedObject *child = &heap->objects[handle->index];
+                    child->owner = item.duplicate.as.object.handle;
+                    child->claim = 0;
+                    duplicate[i].key_owned = true;
+                }
+            }
+            destination->keys[i] = (DictionaryKey){key, type, value_key_hash(key)};
             value_retain(destination->keys[i].value);
         }
     }
@@ -3696,6 +3891,12 @@ static bool copy_has_external_borrows(Heap *heap, const CopyEntries *copies)
         for (size_t j = 0; j < source->array.count; ++j) {
             Value value = entries[j].value;
             if (value_is_managed(value) && !find_copy(copies, value.as.object.handle)) return true;
+            if (source->kind == VALUE_DICT && !source->nominal) {
+                Value key = collection_key(source, j);
+                ValueKind kind;
+                const ObjectHandle *handle = key_handle(&key, &kind);
+                if (handle && !find_copy(copies, *handle)) return true;
+            }
         }
     }
     return false;
@@ -3719,8 +3920,22 @@ static HeapStatus copy_collection(Heap *heap, Value collection, bool deep, bool 
         }
         size_t count = source->array.count;
         const Entry *entries = source->array.data;
+        // Collecting a child can relocate the heap object table. Key and
+        // entry buffers are separate allocations and remain stable.
+        const DictionaryKey *keys = source->kind == VALUE_DICT && !source->nominal ? source->keys : NULL;
+        if (deep && source->kind == VALUE_ARRAY && source->key_source) {
+            Value unused;
+            ObjectHandle handle = handle_of(heap, &heap->objects[source->key_source - 1]);
+            status = collect_copy(heap, &copies, handle, frame, site, &unused);
+        }
         for (size_t j = 0; status == HEAP_OK && j < count; ++j) {
-            status = heap_check(heap, entries[j].value);
+            status = keys ? check_key(heap, keys[j].value) : HEAP_OK;
+            if (status == HEAP_OK) status = heap_check(heap, entries[j].value);
+            if (status == HEAP_OK && deep && entries[j].key_owned) {
+                Value key = keys[j].value, unused;
+                ValueKind kind;
+                status = collect_copy(heap, &copies, *key_handle(&key, &kind), frame, site, &unused);
+            }
             uint32_t child = deep ? entry_child(entries[j]) : entries[j].factory_arguments;
             if (status == HEAP_OK && child) {
                 Value unused;
@@ -3826,7 +4041,8 @@ HeapStatus heap_iterator_next(Heap *heap, uint32_t token, bool *available, Value
         const ManagedObject *object = &heap->objects[iterator->object.index];
         *key = collection_key(object, iterator->current);
         *value = collection_value(heap, object, iterator->current);
-        return heap_check(heap, *value);
+        HeapStatus status = check_key(heap, *key);
+        return status == HEAP_OK ? heap_check(heap, *value) : status;
     }
     return HEAP_OK;
 }

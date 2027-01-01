@@ -115,10 +115,12 @@ typedef struct {
     Type enum_list_element;
     SemanticKind kind;
     uint32_t callable;
+    size_t visible_after;
     size_t visible_until;
     size_t bound_method; // One-based semantic reference to the captured value method.
     bool native;
     bool declaration;
+    bool unresolved;
     bool exported;
     bool record_field;
     bool receiver_method;
@@ -156,6 +158,7 @@ typedef struct {
     Symbols globals;
     Values constants;
     Diagnostics warnings;
+    Diagnostics import_errors;
     SemanticReferences references;
     ProgramOverlay overlay;
     const char *root;
@@ -170,7 +173,8 @@ typedef struct {
     bool analyze;
     bool analyze_assets;
     bool discover_members;
-    bool recover_syntax;
+    bool recover_analysis; // Read-only editor queries. Never produces executable bytecode.
+    bool collect_import_errors;
     bool debug_info;
     bool from_image;
     bool extended_scene_data;
@@ -192,6 +196,7 @@ bool program_link_pack(Program *stage, const Program *base, const Types *live, P
 void program_destroy(Program *program);
 bool program_reference(Program *program, Diagnostic *diag, SemanticReference reference);
 Symbol *module_symbol(const Module *module, Text name);
+Text import_alias(const Node *statement);
 const Import *module_import(const Module *module, Text alias);
 const RecordFactory *record_factory(const RecordDefinition *record, Text name);
 

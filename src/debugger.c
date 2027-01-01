@@ -76,6 +76,9 @@ typedef struct {
     StopLocation previous;
     StopLocation paused;
     const Diagnostic *exception;
+    char *error_path;
+    SourcePosition error_position;
+    long error_offset;
     bool initialized;
     bool launched;
     bool configured;
@@ -288,6 +291,48 @@ static bool set_breakpoints(Debugger *debugger, const Request *request)
     return wire_send(stdout, &out);
 }
 
+static void write_location(Debugger *debugger, WireOutput *out, const Source *source, SourcePosition location)
+{
+    wire_raw(out, ",\"source\":{\"path\":");
+    wire_cstr(out, source->path);
+    wire_raw(out, ",\"name\":");
+    wire_string(out, path_basename(source->path));
+    wire_raw(out, "},\"line\":");
+    wire_int(out, (int64_t)(location.line - debugger->lines_zero_based));
+    wire_raw(out, ",\"column\":");
+    wire_int(out, (int64_t)(location.utf16_column - debugger->columns_zero_based));
+}
+
+static bool launch_failure(Debugger *debugger, const Request *request, const Diagnostic *last)
+{
+    const Diagnostics *errors = &debugger->program.import_errors;
+    char *first = NULL;
+    bool ok = true;
+    for (size_t i = 0; ok && i <= errors->count; ++i) {
+        const Diagnostic *diag = i < errors->count ? &errors->data[i] : last;
+        if (!diag->source || !diag->code) continue;
+        SourcePosition position = source_position(diag->source, diag->span.start);
+        char *message = wire_diagnostic_message(diag, position, true);
+        if (!message) break;
+        WireOutput out = {0};
+        begin_event(debugger, &out, "output");
+        wire_raw(&out, ",\"body\":{\"category\":\"stderr\",\"output\":");
+        wire_cstr(&out, message);
+        write_location(debugger, &out, diag->source, position);
+        wire_raw(&out, "}}");
+        ok = wire_send(stdout, &out);
+        if (!first) {
+            message[strlen(message) - 1] = '\0';
+            first = message;
+        } else {
+            free(message);
+        }
+    }
+    ok = ok && respond(debugger, request, first ? first : last->code ? last->message : "cannot load Blit program");
+    free(first);
+    return ok;
+}
+
 static bool launch(Debugger *debugger, const Request *request)
 {
     if (debugger->launched) {
@@ -308,14 +353,16 @@ static bool launch(Debugger *debugger, const Request *request)
     }
     Diagnostic diag = {0};
     debugger->program.debug_info = true;
+    debugger->program.collect_import_errors = true;
     bool ok = program_load(&debugger->program, entry ? entry : path, root, &diag) &&
               program_compile(&debugger->program, &diag);
     free(entry);
     free(path);
     free(root);
     if (!ok) {
+        bool sent = launch_failure(debugger, request, &diag);
         program_destroy(&debugger->program);
-        return respond(debugger, request, diag.code ? diag.message : "cannot load Blit program");
+        return sent;
     }
     Value args = wire_get(request->heap, request->arguments, "args");
     size_t count = wire_count(request->heap, args);
@@ -429,8 +476,11 @@ static bool stack_trace(Debugger *debugger, const Request *request)
             break;
         }
         const Source *source = &frame.function->module->source;
-        size_t offset = debugger->exception && frame.id == debugger->paused.frame &&
-                        debugger->exception->source == source ? debugger->exception->span.start : frame.span.start;
+        size_t offset = frame.span.start;
+        if (debugger->exception && frame.id == debugger->paused.frame && debugger->exception->source) {
+            source = debugger->exception->source;
+            offset = debugger->exception->span.start;
+        }
         SourcePosition location = source_position(source, offset);
         wire_raw(&out, shown ? ",{\"id\":" : "{\"id\":");
         wire_int(&out, (int64_t)frame.id);
@@ -448,14 +498,7 @@ static bool stack_trace(Debugger *debugger, const Request *request)
         } else {
             wire_string(&out, name);
         }
-        wire_raw(&out, ",\"source\":{\"path\":");
-        wire_cstr(&out, source->path);
-        wire_raw(&out, ",\"name\":");
-        wire_string(&out, path_basename(source->path));
-        wire_raw(&out, "},\"line\":");
-        wire_int(&out, (int64_t)(location.line - debugger->lines_zero_based));
-        wire_raw(&out, ",\"column\":");
-        wire_int(&out, (int64_t)(location.utf16_column - debugger->columns_zero_based));
+        write_location(debugger, &out, source, location);
         wire_raw(&out, "}");
         ++shown;
     }
@@ -1131,6 +1174,16 @@ static void script_failure(void *context, Vm *vm, const Diagnostic *diag)
     debugger->exception = NULL;
 }
 
+// The VM releases scene sources before the adapter drains stderr. Mark
+// the primary line while the original UTF-16 position is still available.
+static void script_report(void *context, FILE *stream, const Diagnostic *diag)
+{
+    Debugger *debugger = context;
+    debugger->error_offset = ftell(stream);
+    debugger->error_path = owned_text(text_from_cstr(diag->source->path));
+    debugger->error_position = source_position(diag->source, diag->span.start);
+}
+
 static bool debug_run(Debugger *debugger)
 {
     FILE *errors = tmpfile();
@@ -1138,7 +1191,8 @@ static bool debug_run(Debugger *debugger)
         message_output(debugger, "stderr", text_from_cstr("cannot create a debug diagnostic stream\n"));
         return false;
     }
-    VmDebugger hooks = {.context = debugger, .checkpoint = checkpoint, .output = script_output, .failure = script_failure};
+    VmDebugger hooks = {.context = debugger, .checkpoint = checkpoint, .output = script_output,
+                        .failure = script_failure, .report = script_report};
     debugger->options.debugger = &hooks;
     const char *failure = debugger->crash_path ? crash_report_begin(debugger->crash_path) : NULL;
     debugger->options.crash_report = debugger->crash_path && !failure;
@@ -1157,10 +1211,26 @@ static bool debug_run(Debugger *debugger)
     bool ok = debugger->connection_open;
     if (ok && !fseek(errors, 0, SEEK_SET)) {
         char line[2048];
-        while (ok && fgets(line, sizeof line, errors)) {
-            ok = message_output(debugger, "stderr", text_from_cstr(line));
+        while (ok) {
+            bool located = debugger->error_path && debugger->error_offset >= 0 &&
+                           ftell(errors) == debugger->error_offset;
+            if (!fgets(line, sizeof line, errors)) break;
+            if (located) {
+                Source source = {.path = debugger->error_path};
+                WireOutput event = {0};
+                begin_event(debugger, &event, "output");
+                wire_raw(&event, ",\"body\":{\"category\":\"stderr\",\"output\":");
+                wire_cstr(&event, line);
+                write_location(debugger, &event, &source, debugger->error_position);
+                wire_raw(&event, "}}");
+                ok = wire_send(stdout, &event);
+            } else {
+                ok = message_output(debugger, "stderr", text_from_cstr(line));
+            }
         }
     }
+    free(debugger->error_path);
+    debugger->error_path = NULL;
     fclose(errors);
     if (!ok) {
         return false;

@@ -23,7 +23,8 @@ image borrow in an actor dictionary keeps the same owner, so freeing
 an actor leaves the module's image live. If the room puts an owned
 image in the dictionary, the dictionary can take over responsibility
 for it. A named dictionary's `exit()` runs while its owned resources
-are still available, and module exit runs after its dependents are done.
+are still available. Release shared handles in the module’s zero-argument
+`exit()` after its dependents finish.
 Independent loads get their own handles even when the asset cache
 shares data under those handles.
 
@@ -3364,10 +3365,39 @@ constant is diagnosed during compilation. A failed conversion of a runtime
 value raises an error that `try` and `catch` can handle.
 [Enum examples](language.md#enums)
 
-The same keys work in [dictionary literals](language.md#dictionaries), in
-brackets and with `get()` and `set()`. For example,
-`get(textures, ore_type.Copper)` and `textures[ore_type.Copper]` both use the
-enum member's identity, including its declaring enum.
+### Dictionary key lifetimes
+
+[Dictionary literals](language.md#dictionaries), bracket access, `get`,
+`set`, `contains` and `remove` use the same key rules. Any valid runtime
+value can serve as a key or a stored value. A `dict[K, V]` enforces both
+declared types. An untyped dictionary can hold unrelated types together.
+Format rules such as JSON's string object names apply only to that format.
+
+Equal values have equal hashes. Lookup checks equality even when hashes
+match. For example, `get(textures, ore_type.Copper)` and
+`textures[ore_type.Copper]` both include the declaring enum in the key.
+Mutable objects use stable identity for equality and hashing, so changing
+an array or an instance's fields cannot move its entry.
+
+```blit
+path := [1, 2]
+marks := {}
+marks[path] = vec2(3, 4)
+path[0] = 9
+assert(marks[path] == vec2(3, 4))
+free(marks)
+free(path)
+```
+
+Using a named allocation as a key borrows it. Keep its owner alive until
+you remove the key or finish with the dictionary. A freed handle is stale,
+and a new allocation cannot inherit its entry. An anonymous owning key
+created directly for insertion belongs to the dictionary. Removing its
+entry, clearing the dictionary or freeing it releases that key. Values
+retain the usual collection ownership rules. A deep copy redirects keys
+within the copied ownership tree and preserves external references.
+
+### Collection display and copying
 
 Printing a collection shows its entries, including typed and packed arrays
 and named dictionaries. The same representation is available in string
@@ -3415,10 +3445,12 @@ Adding that owning value to another collection keeps the same instance alive.
 A new named dictionary made by `copy` has its own `enter()` and `exit()`.
 
 Dictionary `keys()` and `values()` return owned arrays in storage order.
-A direct `keys()` call releases an anonymous owning dictionary after copying
-its keys. Direct `contains()` calls release anonymous owning arrays and
-dictionaries after the lookup.
-`values()` borrows managed entries. Dictionary `contains(key)` checks presence
+Both borrow managed entries. A direct `keys()` call on a temporary
+dictionary keeps that dictionary alive with the returned array if any key
+refers to it or one of its owned descendants. Otherwise the call releases
+the temporary immediately. Keep the array alive while using those keys.
+Direct `contains()` calls release anonymous owning arrays and dictionaries
+after the lookup. Dictionary `contains(key)` checks presence
 even when the stored value is `nil`. These methods are available in direct
 dot calls when the dictionary has no field with that method's name.
 
@@ -3957,7 +3989,9 @@ Typed boolean and numeric arrays can use packed representations.
 Both versions preserve scalar numeric representations, UTF-8 strings, vectors,
 rectangles, colors, enums, typed arrays, dictionaries and named dictionary
 definitions. Version 2 also supports native `ninepatch` values and collections
-that declare the type. Readers from earlier SDKs may reject those values.
+that declare the type. Version 2 also records generic `enum` constraints
+and collection keys within the saved ownership tree. Earlier SDKs may
+reject saves using these features.
 Nominal identities use the defining module's project-relative
 path and declaration name. A named dictionary loads against its current field
 names, order and types, using the saved values in place of its defaults.

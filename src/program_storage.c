@@ -88,6 +88,7 @@ void program_destroy(Program *program)
     free(program->globals.data);
     free(program->constants.data);
     free(program->warnings.data);
+    free(program->import_errors.data);
     free(program->references.data);
     arena_destroy(&program->arena);
     *program = (Program){0};

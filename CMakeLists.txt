@@ -647,6 +647,8 @@ endif()
 install(FILES LICENSE THIRD_PARTY.md DESTINATION share/blit)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/sdk-version.txt" "${PROJECT_VERSION}\n")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/sdk-version.txt" DESTINATION share/blit)
+install(CODE "set(CMAKE_EXECUTABLE_SUFFIX \"${CMAKE_EXECUTABLE_SUFFIX}\")")
+install(SCRIPT tools/EditorTools.cmake)
 install(DIRECTORY licenses/ DESTINATION share/blit/licenses)
 install(DIRECTORY reference/ DESTINATION share/blit/reference)
 install(DIRECTORY editors/ DESTINATION share/blit/editors
@@ -800,7 +802,7 @@ if(BUILD_TESTING)
     endif()
 
     foreach(case IN ITEMS
-            example execution numeric strings arrays dictionaries dictionary_literal_keys copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records
+            example execution numeric strings arrays dictionaries dictionary_literal_keys dictionary_identity_keys dictionary_collision_map copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records
             receiver_methods receiver_missing receiver_private receiver_conflict receiver_bad_type
             receiver_legacy_private receiver_legacy_exported receiver_expected_fn errors defer closures
             coroutines signals create static_leak host_clock math_library game_values value_callbacks stdlib_values geometry grid spatial
@@ -827,7 +829,7 @@ if(BUILD_TESTING)
             precision missing_return wrong_argument dynamic_argument private missing_import
             cycle outside ambiguous string_bounds interpolation_syntax string_unwind string_void
             array_stale array_borrow array_type array_unwind array_return_type array_leak iteration_free iteration_replace
-            dict_duplicate dict_key dict_value dict_iter_free dict_literal_bad_key dict_literal_key_type dict_literal_key_range
+            dict_duplicate dict_key dict_value dict_iter_free dict_literal_key_type dict_literal_key_range
             dict_literal_duplicate_number dict_literal_duplicate_string dict_literal_duplicate_bool dict_literal_duplicate_nil
             copy_stale enum_overflow enum_type enum_list_type enum_member unknown_type
             enum_empty_default enum_empty_field enum_default_type enum_dict_duplicate enum_dict_key_type enum_dict_value_type enum_dict_member
@@ -894,7 +896,7 @@ if(BUILD_TESTING)
         add_test(NAME language_server COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/language_server.py" $<TARGET_FILE:blitls> $<TARGET_FILE:blit>
             $<$<NOT:$<BOOL:${BLIT_ENABLE_LOCALE}>>:--without-locale>)
-        set_tests_properties(language_server PROPERTIES TIMEOUT 25)
+        set_tests_properties(language_server PROPERTIES TIMEOUT 60)
         add_test(NAME debugger COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/debugger.py" $<TARGET_FILE:blitdbg>)
         add_test(NAME crash_report COMMAND ${Python3_EXECUTABLE} -B

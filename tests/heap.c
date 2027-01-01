@@ -60,6 +60,32 @@ static void counted_values(void)
     value_release(literal);
 }
 
+static void dictionary_hashes(void)
+{
+    // Equality spans numeric storage types, string backing and both signs of zero.
+    Value one[] = {
+        {VALUE_BYTE, {.byte = 1}}, {VALUE_SHORT, {.short_int = 1}},
+        value_integer(1), {VALUE_FLOAT, {.decimal = 1.0}},
+    };
+    for (size_t i = 1; i < sizeof one / sizeof *one; ++i) {
+        REQUIRE(value_equal(one[0], one[i]));
+        REQUIRE(value_key_hash(one[0]) == value_key_hash(one[i]));
+    }
+    Value left = {VALUE_VEC2, {.vec2 = {0.0, -0.0}}};
+    Value right = {VALUE_VEC2, {.vec2 = {-0.0, 0.0}}};
+    REQUIRE(value_equal(left, right) && value_key_hash(left) == value_key_hash(right));
+    Text text = text_from_cstr("cell");
+    StringBuilder builder = {0};
+    REQUIRE(string_builder_append(&builder, text));
+    Value dynamic = string_builder_finish(&builder);
+    REQUIRE(value_key_hash(dynamic) == value_key_hash(value_string(text)));
+    value_release(dynamic);
+
+    // Keep this pair in sync with the forced collision in dictionary_identity_keys.bl.
+    Value zero = value_integer(0), wide = value_integer(INT64_C(4294967297));
+    REQUIRE(!value_equal(zero, wide) && value_key_hash(zero) == value_key_hash(wide));
+}
+
 static void temporary_images(void)
 {
     Heap heap = {0};
@@ -453,6 +479,7 @@ static void record_shape(void)
 
 int main(void)
 {
+    dictionary_hashes();
     counted_values();
     checked_values();
     temporary_images();

@@ -63,6 +63,7 @@ typedef struct {
     Value value;
     Type field_type;
     bool owned;
+    bool key_owned;
 } HeapEntry;
 
 typedef struct {
@@ -193,6 +194,9 @@ void heap_note_temporary_borrow(Heap *heap, Value value, uint64_t frame, Allocat
 HeapStatus heap_value_type(Heap *heap, Value value, Type *type);
 HeapStatus heap_record_type(Heap *heap, Value record, Type *type);
 const char *heap_coerce(Heap *heap, Value value, Type type, Value *result);
+HeapStatus heap_finish_key_probe(Heap *heap, Value key, const Value *result, uint64_t frame,
+                                 HeapReadRoot read_root, void *context);
+HeapStatus heap_dictionary_key(Heap *heap, Value key, Type type, Value *result);
 Value heap_borrow(Value value);
 HeapStatus heap_lifecycle_complete(Heap *heap, Value owned);
 HeapStatus heap_lifecycle_explicit(Heap *heap, Value receiver, uint32_t function, bool *handled);

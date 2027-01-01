@@ -4,6 +4,7 @@
 #include "wire.h"
 
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -124,6 +125,17 @@ WireStatus wire_read(FILE *input, char **buffer, size_t *capacity, Text *message
     }
     *message = (Text){*buffer, length};
     return WIRE_MESSAGE;
+}
+
+char *wire_diagnostic_message(const Diagnostic *diag, SourcePosition position, bool newline)
+{
+    size_t size = strlen(diag->source->path) + strlen(diag->message) + strlen(diag->code) + 64;
+    char *message = malloc(size);
+    if (message) {
+        snprintf(message, size, "%s:%zu:%zu: error[%s]: %s%s", diag->source->path,
+                 position.line, position.column, diag->code, diag->message, newline ? "\n" : "");
+    }
+    return message;
 }
 
 bool wire_send(FILE *out, WireOutput *message)
