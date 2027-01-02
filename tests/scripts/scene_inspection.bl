@@ -1,0 +1,133 @@
+import scene
+import text
+
+fn verify_empty()
+    assert(scene.count() == 0)
+    scenes := scene.list()
+    defer free(scenes)
+    assert(type(scenes) == "array[string]" and count(scenes) == 0)
+end
+
+fn check_id(identifier : string, path : string)
+    assert(text.starts_with(identifier, "{path}#"))
+    assert(count(identifier) == count(path) + 17)
+    for i in 16 then
+        digit := text.substring(identifier, count(path) + 1 + i, 1)
+        assert(text.replace("0123456789ABCDEF", digit, "") != "0123456789ABCDEF")
+    end
+end
+
+verify_empty()
+path := "scenes/inspect.bl"
+first := scene.add(path, layer = 8)
+single := scene.list()
+defer free(single)
+assert(scene.count() == 1 and scene.get(path = single[0]) == first)
+check_id(single[0], path)
+for invalid in [single[0], "{path}#", "{path}#A82F31", "{path}#no", "sc#enes/inspect.bl"] then
+    rejected := false
+    try
+        scene.add(invalid)
+    catch message
+        rejected = text.starts_with(message, "scene.add: path cannot contain '#'")
+    end
+    assert(rejected and scene.count() == 1 and scene.get(path) == first)
+end
+other := scene.add("scenes/startup_default.bl", layer = -3, active = false, visible = false)
+second := scene.add("./scenes/inspect.bl", layer = -3)
+snapshot : array[string] = scene.list()
+defer free(snapshot)
+assert(scene.count() == 3 and count(snapshot) == 3)
+check_id(snapshot[0], "scenes/startup_default.bl")
+check_id(snapshot[1], path)
+assert(scene.get(snapshot[0]) == other and scene.get(snapshot[1]) == second)
+assert(snapshot[1] != single[0] and snapshot[2] == single[0])
+scene.flush()
+assert(count(single) == 1 and scene.get(single[0]) == first)
+assert(scene.get("scenes/missing.bl") == nil and scene.get("") == nil)
+assert(scene.get("scenes/inspect.bl#0000000000000000") == nil)
+assert(scene.get("scenes/inspect.bl#BAD") == nil)
+assert(scene.get("scenes/inspect.bl#ZZZZZZZZZZZZZZZZ") == nil)
+assert(scene.get(text.lower(single[0])) == first)
+assert(scene.get(text.replace(single[0], "inspect", "Inspect")) == nil)
+assert(scene.get("{single[0]}0") == nil)
+
+fn remove_by_value(value : any)
+    scene.remove(value)
+end
+
+ambiguous := false
+try
+    scene.get(path)
+catch message
+    ambiguous = text.starts_with(message, "scene.get: ambiguous path")
+end
+assert(ambiguous)
+for invalid in [path, single[0]] then
+    rejected := false
+    try
+        remove_by_value(invalid)
+    catch message
+        rejected = true
+    end
+    assert(rejected and scene.count() == 3 and scene.alive(first) and scene.alive(second))
+end
+
+assert(scene.remove(scene.get(single[0])))
+assert(scene.get(single[0]) == nil and scene.get(path) == second)
+assert(scene.count() == 2 and scene.get(snapshot[1]) == second)
+scene.configure(second, layer = -4)
+changed := scene.list()
+assert(changed[0] == snapshot[1] and changed[1] == snapshot[0])
+changed[0] = "edited"
+free(changed)
+next := scene.replace(other, path)
+assert(scene.count() == 2 and scene.get(snapshot[0]) == nil)
+scene.flush()
+after := scene.list()
+assert(after[0] == snapshot[1] and scene.get(after[1]) == next)
+old_id := after[1]
+free(after)
+newest := scene.replace(next, path)
+assert(scene.get(old_id) == nil and scene.alive(newest))
+assert(scene.remove(second) and scene.alive(newest))
+scene.clear()
+verify_empty()
+scene.flush()
+verify_empty()
+assert(snapshot[1] != single[0] and snapshot[2] == single[0])
+
+seen := {}
+for i in 128 then
+    handle := scene.add(path)
+    items := scene.list()
+    identifier := items[0]
+    free(items)
+    assert(not seen.contains(identifier) and scene.get(identifier) == handle)
+    seen[identifier] = true
+    assert(scene.get(single[0]) == nil and scene.get(old_id) == nil)
+    assert(scene.remove(handle) and scene.get(identifier) == nil)
+    scene.flush()
+end
+free(seen)
+verify_empty()
+fn remove_all()
+    scenes := scene.list()
+    defer free(scenes)
+    for path in scenes then
+        game := scene.get(path)
+        if game != nil then
+            scene.remove(game)
+        end
+    end
+end
+
+scene.add(path)
+scene.add("scenes/startup_default.bl")
+scene.add(path)
+scene.add(path)
+scene.flush()
+remove_all()
+verify_empty()
+scene.flush()
+print("scene inspection verified")

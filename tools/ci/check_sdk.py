@@ -26,7 +26,7 @@ def windows_inspector():
 
 
 def check_players(sdk, suffix):
-    marker = b"Blit player runtime level 2 (string addition)"
+    markers = (b"Blit player runtime level 2 (string addition)", b"Blit player runtime level 3 (scene inspection)")
     players = [sdk / "bin" / ("blit-player" + suffix)]
     for bundle in (sdk / "share/blit/targets").glob("*"):
         if not bundle.is_dir():
@@ -42,9 +42,11 @@ def check_players(sdk, suffix):
         players.extend(bundle / "bin" / name for name in names)
     for player in players:
         minimum = 2 if "macos-universal" in player.parts else 1
-        if player.read_bytes().count(marker) < minimum:
-            raise SystemExit(f"{player} lacks runtime level 2 (string addition)")
-    print(f"Verified runtime level 2 in {len(players)} players")
+        data = player.read_bytes()
+        for marker in markers:
+            if data.count(marker) < minimum:
+                raise SystemExit(f"{player} lacks {marker.decode()}")
+    print(f"Verified runtime levels 2 and 3 in {len(players)} players")
 
 
 def main():

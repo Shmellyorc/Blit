@@ -179,6 +179,7 @@ typedef struct {
     bool from_image;
     bool extended_scene_data;
     bool string_addition;
+    bool scene_inspection;
 } Program;
 
 bool program_load(Program *program, const char *entry, const char *root, Diagnostic *diag);

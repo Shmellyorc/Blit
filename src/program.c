@@ -512,7 +512,7 @@ bool program_stage_scene(Program *stage, const Program *base, const Types *live_
         .borrowed_functions = base->functions.count, .borrowed_order = base->order.count,
         .borrowed_types = live_types->count, .borrowed_root = true,
         .debug_info = base->debug_info, .extended_scene_data = base->extended_scene_data,
-        .string_addition = base->string_addition,
+        .string_addition = base->string_addition, .scene_inspection = base->scene_inspection,
     };
     for (size_t i = 0; i < LIFECYCLE_COUNT; ++i) {
         stage->lifecycle[i] = base->lifecycle[i];

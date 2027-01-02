@@ -172,7 +172,7 @@ A statistics call gives you an owned snapshot. Compare snapshots at the same poi
 
 ## scene
 
-Scenes own instance state. Ordinary imported modules can share state across them. Activity, visibility and input are separate controls, which lets a pause menu leave the world visible while it stops updating. Keep the manager-owned instance handle to address one copy of a scene you opened more than once.
+Scenes own instance state. Ordinary imported modules can share state across them. Activity, visibility and input are separate controls, which lets a pause menu leave the world visible while it stops updating. Use `scene.count()` to check how many instances are loaded. To close one of several copies of the same scene, pass its entry from `scene.list()` to `scene.get()`, then pass the returned handle to `scene.remove()`. Free the list when you finish.
 
 ## signal
 

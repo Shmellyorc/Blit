@@ -20,6 +20,7 @@ from ui import DATA, OUT, ROOT, VERSION
 # Catch silent failures such as a connection timeout followed by a clean exit.
 EXPECTED = {
     "types-and-numbers#borrow-a-row": "7",
+    "layered-scenes#inspect-and-close-two-menus": "Open menu\nOpen menu\nClose menu\nClose menu",
     "layered-scenes#open-and-close-the-overlay": "Open menu\nWorld tick\nClose menu",
     "types-and-numbers#supply-a-missing-score": "0\n50",
     "types-and-numbers#set-a-default-per-instance": "1 0",

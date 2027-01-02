@@ -93,6 +93,7 @@ typedef struct {
     size_t connection_count;
     size_t connection_capacity;
     uint64_t id;
+    uint64_t instance_id;
     int64_t layer;
     bool active;
     bool visible;
@@ -312,6 +313,7 @@ struct Vm {
     size_t module_capacity;
     InitializedModules initialized_modules;
     Scene **scenes;
+    uint64_t last_scene_id;
     size_t scene_count;
     size_t scene_capacity;
     bool scene_dispatch;
@@ -11780,7 +11782,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {
         return native_particles(vm, frame, id, args, result);
     }
-    if ((id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) || id == NATIVE_SCENE_GET) {
+    if ((id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) || id == NATIVE_SCENE_GET ||
+        id == NATIVE_SCENE_COUNT || id == NATIVE_SCENE_LIST) {
         return native_scene(vm, frame, id, args, result);
     }
     if ((id >= NATIVE_XPACK_MOUNT && id <= NATIVE_XPACK_ADD_SCENE) ||
@@ -14159,6 +14162,10 @@ static bool scene_attach(Vm *vm, const Frame *frame, const Slot *args, Value sta
         return false;
     }
     vm->last_frame = scene->id;
+    // An odd step visits every 64-bit value once. Each scene also consumes
+    // a frame ID, so the frame limit prevents a second cycle in this VM.
+    vm->last_scene_id += UINT64_C(0x9E3779B97F4A7C15);
+    scene->instance_id = vm->last_scene_id;
     scene->module = module;
     for (size_t i = 0; i < SCENE_CALLBACK_COUNT; ++i) {
         scene->callbacks[i] = callbacks[i];
@@ -14246,8 +14253,48 @@ static bool scene_add(Vm *vm, const Frame *frame, const Slot *args, Value startu
     return ok;
 }
 
+static Text scene_path(const Vm *vm, const Scene *scene)
+{
+    const Module *module = scene->module;
+    if (module->image_path.length) return module->image_path;
+    const char *suffix = module->source.path + strlen(vm->program->root);
+    return text_from_cstr(*suffix == '/' ? suffix + 1 : suffix);
+}
+
+// Only a final .bl# followed by 16 hex digits is reserved. A literal '#'
+// anywhere in an ordinary .bl filename still uses filepath lookup.
+static bool scene_identifier(Text path, uint64_t *id)
+{
+    if (path.length <= 20 || memcmp(path.data + path.length - 20, ".bl#", 4)) return false;
+    uint64_t value = 0;
+    for (size_t i = path.length - 16; i < path.length; ++i) {
+        char ch = path.data[i];
+        unsigned digit;
+        if (ch >= '0' && ch <= '9') digit = (unsigned)(ch - '0');
+        else if (ch >= 'A' && ch <= 'F') digit = (unsigned)(ch - 'A') + 10;
+        else if (ch >= 'a' && ch <= 'f') digit = (unsigned)(ch - 'a') + 10;
+        else return false;
+        value = value * 16 + digit;
+    }
+    *id = value;
+    return true;
+}
+
 static bool scene_get(Vm *vm, const Frame *frame, Text path, Value *result)
 {
+    *result = (Value){.kind = VALUE_NIL};
+    uint64_t id;
+    if (scene_identifier(path, &id)) {
+        path.length -= 17;
+        for (size_t i = 0; i < vm->scene_count; ++i) {
+            const Scene *scene = vm->scenes[i];
+            if (scene && !scene->retiring && scene->instance_id == id && text_equal(scene_path(vm, scene), path)) {
+                *result = (Value){VALUE_SCENE, {.scene = scene->id}};
+                break;
+            }
+        }
+        return true;
+    }
     Module *module = NULL;
     Diagnostic diagnostic = {0};
     int64_t pack_id = frame->fn->module->pack;
@@ -14262,7 +14309,6 @@ static bool scene_get(Vm *vm, const Frame *frame, Text path, Value *result)
         module = program_compiled_scene(vm->program, path, &diagnostic);
     }
 
-    *result = (Value){.kind = VALUE_NIL};
     if (!module) {
         return true;
     }
@@ -15055,6 +15101,52 @@ static int compare_layers(const void *a, const void *b)
     return first->id < second->id ? -1 : first->id > second->id;
 }
 
+static bool inspect_scenes(Vm *vm, const Frame *frame, bool list, Value *result)
+{
+    // Lifecycle callbacks can inspect a partially flushed queue. Never reorder it here.
+    Scene **ordered = NULL;
+    if (list && vm->scene_count) {
+        ordered = malloc(vm->scene_count * sizeof *ordered);
+        if (!ordered) return runtime_error(vm, frame, "scene.list: cannot allocate scene snapshot");
+    }
+    size_t count = 0;
+    for (size_t i = 0; i < vm->scene_count; ++i) {
+        Scene *scene = vm->scenes[i];
+        if (!scene || scene->retiring) continue;
+        if (ordered) ordered[count] = scene;
+        ++count;
+    }
+    if (!list) {
+        *result = value_integer((int64_t)count);
+        return true;
+    }
+    if (vm->scene_sort && count > 1) qsort(ordered, count, sizeof *ordered, compare_layers);
+    if (!make_array(vm, frame, TYPE_STRING, 0, result)) {
+        free(ordered);
+        return false;
+    }
+    HeapStatus status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Text path = scene_path(vm, ordered[i]);
+        char suffix[18];
+        snprintf(suffix, sizeof suffix, "#%016" PRIX64, ordered[i]->instance_id);
+        StringBuilder identifier = {0};
+        if (!string_builder_append(&identifier, path) ||
+            !string_builder_append(&identifier, text_from_cstr(suffix))) {
+            string_builder_destroy(&identifier);
+            free(ordered);
+            heap_free(&vm->heap, *result);
+            return runtime_error(vm, frame, "scene.list: cannot allocate scene identifier");
+        }
+        Value item = string_builder_finish(&identifier);
+        status = heap_array_add(&vm->heap, *result, item, false);
+        value_release(item);
+    }
+    free(ordered);
+    if (status != HEAP_OK) heap_free(&vm->heap, *result);
+    return check_heap(vm, frame, active_span(frame), status);
+}
+
 static void sort_scene_layers(Vm *vm)
 {
     if (vm->scene_sort && vm->scene_count > 1) {
@@ -15230,7 +15322,15 @@ static bool scene_transition(Vm *vm, Frame frame, const Slot *args)
 static bool native_scene(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     switch (operation) {
-    case NATIVE_SCENE_ADD: return scene_add(vm, frame, args, args[5].value, NULL, result);
+    case NATIVE_SCENE_ADD: {
+        Text path = value_string_text(args[0].value);
+        if (path.length && memchr(path.data, '#', path.length)) {
+            return runtime_error(vm, frame, "scene.add: path cannot contain '#'. Use scene.get for instance identifiers");
+        }
+        return scene_add(vm, frame, args, args[5].value, NULL, result);
+    }
+    case NATIVE_SCENE_COUNT: case NATIVE_SCENE_LIST:
+        return inspect_scenes(vm, frame, operation == NATIVE_SCENE_LIST, result);
     case NATIVE_SCENE_GET: return scene_get(vm, frame, value_string_text(args[0].value), result);
     case NATIVE_SCENE_REPLACE: {
         Scene *previous = find_scene(vm, args[0].value.as.scene);

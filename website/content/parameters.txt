@@ -816,6 +816,9 @@ time.repeat.enabled True restarts the timer after each expiry. A repeating timer
 scene.active Whether the scene runs updates, its coroutines and its scene subscriptions. This also controls whether it is paused.
 scene.visible Whether the scene participates in drawing. A scene can stay visible while its updates are paused.
 scene.input_enabled Whether the scene receives input. Use false to suppress action values and input events inside it.
+scene.add.path Scene filename relative to the project or calling pack. The # character is reserved for lookup.
+scene.get.path A scene filename such as menu.bl or a complete identifier from scene.list().
+scene.remove.instance Handle of the one scene to remove. Use scene.get to resolve a filename or identifier first.
 scene.path Project-relative path to the scene script, or a path relative to the calling expansion pack.
 scene.transition.bounds Destination rectangle in screen coordinates. Omit it to cover the current target.
 scene.transition.seed Value that makes the dissolve order repeatable for the same rectangle and seed.

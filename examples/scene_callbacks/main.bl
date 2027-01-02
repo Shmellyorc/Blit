@@ -10,11 +10,17 @@ round_data.score.points = 20
 scene.flush()
 print("Host score", round_data.score.points)
 
+rounds := scene.list()
+defer free(rounds)
+assert(scene.count() == 1 and scene.get(rounds[0]) == round_id)
+
 // The next round copies the current score and keeps the same host callback.
 next_round := scene.replace(round_id, "round.bl", data = round_data)
 scene.flush()
 print("Host score", round_data.score.points)
 
+// The snapshot keeps the old identifier even though the same file is running again.
+assert(scene.get(rounds[0]) == nil and scene.count() == 1)
 scene.remove(next_round)
 scene.flush()
 free(round_data)

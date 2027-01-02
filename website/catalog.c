@@ -23,6 +23,8 @@ static void signature(const char *module, const char *name, const Native *fn, co
     NativeId id = fn == &native_dict_add ? NATIVE_COUNT : (NativeId)(fn - natives);
     if (id != NATIVE_COUNT) exported[id] = true;
     printf("%s\t%s\t%s\t%s", module, name, kind, type_name(fn->result));
+    // The compiler specializes the array returned by scene.list.
+    if (id == NATIVE_SCENE_LIST) printf("[%s]", type_name(TYPE_STRING));
     parameters(fn->parameters, fn->parameter_count, fn->minimum_arguments, id);
     const Native *coordinate = native_coordinate_signature(id);
     if (coordinate) {

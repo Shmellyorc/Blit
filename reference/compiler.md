@@ -230,8 +230,13 @@ Numeric addition, vector addition and interpolation alone retain the earlier
 flags. Readers that only recognize the debug bit reject the new flag before
 executing code. Preserve the existing image version rules for other features.
 
-Keep `BLIT_STRING_ADDITION_MARKER` intact in the player help text. The
-publisher checks the selected executable, both Universal slices or the
+Level 3 includes level 2 and adds scene inspection. Append native IDs
+without renumbering existing operations. Keep the previous native table
+size in images that do not reference the new functions. Taking a function
+value also requires the new table. Accept earlier table sizes when
+reading compatible images. Preserve both player markers in the help text.
+
+The publisher checks the selected executable, both Universal slices or the
 selected Wasm memory variant before staging any target in a build group.
 This check detects stale players even when their runtime descriptors match.
 It does not authenticate binaries. Use trusted, complete SDK bundles.

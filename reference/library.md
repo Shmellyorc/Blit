@@ -2848,8 +2848,10 @@ import has a separate ordinary module state.
 
 | Function | Behavior |
 | --- | --- |
-| `scene.add(path, layer = 0, active = true, visible = true, input_enabled = true, data) -> scene_instance` | Queues an instance with optional startup data. Syntax, type and callback signature failures are reported from this call. |
-| `scene.get(path : string) -> any` | Returns the unique instance for the path, or `nil` if none is found. Raises an ambiguity error if multiple instances match. |
+| `scene.add(path, layer = 0, active = true, visible = true, input_enabled = true, data) -> scene_instance` | Queues an instance with optional startup data. A path containing `#` raises an error. Syntax, type and callback signature failures are reported from this call. |
+| `scene.count() -> int` | Counts loaded instances, including multiple instances of one file. |
+| `scene.list() -> array[string]` | Returns an owned snapshot of instance identifiers in layer order. Free the array when finished. |
+| `scene.get(path : string) -> any` | Accepts an exact identifier from `scene.list()` or a unique file path. Returns the handle or `nil` if absent. An ambiguous file path raises an error. |
 | `scene.replace(instance, path, layer, active, visible, input_enabled, data) -> scene_instance` | Queues a replacement with optional startup data. Omitted layer and flags inherit from the outgoing scene. A compile or startup validation failure leaves it in place. |
 | `scene.configure(instance, layer, active, visible, input_enabled)` | Changes supplied settings. Layer changes take effect at the next callback boundary. |
 | `scene.current() -> any`, `scene.alive(instance) -> bool` | Read the current scene's handle, or nil in the host. Test whether an instance is pending or live. |
@@ -2859,9 +2861,9 @@ import has a separate ordinary module state.
 
 The path identifies the file, while the handle identifies one running
 instance of that file. Use the handle returned by `scene.add` if the same
-menu can open more than once. `scene.get` finds an instance when the path
-is unique. It resolves it the same way as `scene.add`, within the project
-or the calling pack. The lookup includes queued, inactive and invisible
+menu can open more than once. You can also retrieve a handle by passing
+an identifier from `scene.list()` to `scene.get`. A plain filename must
+match a single instance within the project or the calling pack. The lookup includes queued, inactive and invisible
 instances. A queued removal leaves the lookup immediately. The manager
 owns the result.
 
@@ -2894,6 +2896,56 @@ module initialization order. A scene callback or closure saved after
 that scene is removed still carries its original instance identity.
 Calling it raises a runtime error. In a source run Blit loads scene files
 through the project filesystem and caches their compiled forms for the run.
+
+### Inspect loaded scenes
+
+Use `scene.get("scene/game.bl")` to look up a scene by its filename.
+If several instances share the file, pass an entry from `scene.list()`
+to the same function to select one of them.
+
+Each entry in `scene.list()` combines the project-relative scene path with
+`#` and 16 uppercase hexadecimal digits, for example
+`scenes/game.bl#9E3779B97F4A7C15`. Every instance has a suffix, even when
+only one instance uses the file. An XPack scene uses the path within its
+pack. Pass the complete identifier to `scene.get`. The path must match
+exactly. The hexadecimal digits can use either case. A missing, malformed
+or stale identifier returns `nil`. Use a plain file path to load a scene.
+`scene.add` rejects any `#` in the path, including a suffix from `scene.list()`.
+A rejected call leaves the loaded scenes unchanged.
+
+Run this host beside the `menu.bl` file from the first example. It closes
+only the higher layer. The remaining menu is now unique by filename.
+
+The count and list include queued additions, inactive scenes and invisible
+scenes. They exclude the host and instances queued for removal. The list
+uses ascending layer order and breaks ties by creation order. A layer change
+can move an entry in the next snapshot. Its identifier stays the same.
+Replacing a scene gives its replacement a fresh identifier, even when
+loading the same file. Identifiers are valid only within one game run.
+
+```blit
+import scene
+
+scene.add("menu.bl", layer = 10)
+scene.add("menu.bl", layer = 20)
+scene.flush()
+
+menus := scene.list()
+defer free(menus)
+top := scene.get(menus[1])
+if top != nil then
+    scene.remove(top)
+end
+assert(scene.count() == 1)
+assert(scene.get("menu.bl") == scene.get(menus[0]))
+scene.flush()
+```
+
+An earlier snapshot keeps its original strings when scenes change.
+Editing or freeing the array leaves the scenes alone. Use
+`scene.get` to check a saved selection before acting on it.
+`scene.remove` still takes a handle. A file path passed to `scene.get`
+must identify a unique instance.
 
 ### Hand off a preload between scenes
 

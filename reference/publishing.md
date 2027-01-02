@@ -310,11 +310,12 @@ built for the same SDK version and architecture.
 
 If `BL4101` reports that a player lacks runtime level 2, the compiled
 game needs string addition. This includes `+=` and adding two dynamically
-typed values that could both be strings. Check the reported player path
+typed values that could both be strings. Level 3 adds `scene.count()`,
+`scene.list()` and exact identifier lookup in `scene.get()`. Check the reported player path
 and any `BLIT_RUNTIME_DIR` override. Replace the whole affected target
 with the matching SDK runtime, then rebuild. Earlier 0.4.0 players can
 have the same version label. Editing `runtime.json` cannot upgrade them.
-Games without this requirement can still use otherwise compatible players.
+Games that use neither feature can still use otherwise compatible players.
 
 A native Linux SDK build collects the player's direct and indirect shared
 libraries and notices automatically. For additional redistributable libraries

@@ -665,6 +665,9 @@ static Expr compile_name(Compiler *c, const Node *node, uint32_t dst)
                         .kind = SEMANTIC_FUNCTION, .callable = id, .native = true})) {
                     return expression_type(TYPE_INFER);
                 }
+                if (id == NATIVE_SCENE_COUNT || id == NATIVE_SCENE_LIST) {
+                    c->program->scene_inspection = true;
+                }
                 instruction(c, node->span, OP_NATIVE, dst, id, 0);
                 Expr result = expression_type(TYPE_FN);
                 result.callable = id;
@@ -1292,6 +1295,13 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             // The runtime selects the add signature from the evaluated receiver.
             parameters = target.callable == NATIVE_ADD ? NULL : native->parameters;
             result = target.call_result == TYPE_INFER ? native->result : target.call_result;
+            if (operation == NATIVE_SCENE_LIST) {
+                result = types_array(&c->program->types, TYPE_STRING);
+                if (result == TYPE_INFER) {
+                    error(c, node->span, "BL0001", "cannot allocate scene path array type");
+                    return expression_type(TYPE_INFER);
+                }
+            }
             if (mode == CALL_AWAITED && operation == NATIVE_TWEEN_PLAY) {
                 result = TYPE_TWEEN_STATE;
                 SemanticReferences *refs = &c->program->references;

@@ -19,6 +19,7 @@ GAME = """
 import archive
 import fs
 import scene
+import text
 import xpack
 
 fn expect_failure(action : fn, expected : string)
@@ -118,6 +119,11 @@ one := xpack.add_scene(bonus, "stage.bl")
 two := xpack.add_scene(second, "stage.bl", layer = 2)
 scene.flush()
 assert(scene.alive(one) and scene.alive(two))
+ids := scene.list()
+assert(scene.count() == 4 and ids[0] != ids[3] and ids[1] != ids[2])
+assert(text.starts_with(ids[1], "auxiliary.bl#") and text.starts_with(ids[2], "auxiliary.bl#"))
+assert(text.starts_with(ids[0], "stage.bl#") and text.starts_with(ids[3], "stage.bl#"))
+assert(scene.get(ids[0]) == one and scene.get(ids[3]) == two)
 scene.update(0.25)
 assert(live.packed[0] == 55 and live.packed[1] == 66)
 free(live)
@@ -129,6 +135,8 @@ scene.update(0.5)
 scene.remove(one)
 scene.remove(two)
 scene.flush()
+assert(scene.get(ids[0]) == nil and scene.get(ids[3]) == nil)
+free(ids)
 xpack.unmount(second)
 
 again := xpack.mount("bonus.xpack")

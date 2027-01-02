@@ -24,9 +24,25 @@ import fs
 import image
 import input
 import math
+import scene
 import system
 import tilemap
 import window
+
+first_scene := scene.add("room.bl")
+second_scene := scene.add("room.bl")
+instances := scene.list()
+rejected_id := false
+try
+    scene.add(instances[0])
+catch message
+    rejected_id = true
+end
+assert(rejected_id and scene.count() == 2 and scene.get(instances[0]) == first_scene)
+assert(scene.remove(first_scene) and scene.get(instances[0]) == nil)
+assert(scene.get(instances[1]) == second_scene and scene.remove(second_scene))
+free(instances)
+scene.flush()
 
 target := canvas.create(57, 37, canvas.resolution.FIXED)
 texture := image.create(3, 4, #b496d2)
@@ -577,6 +593,7 @@ def main():
             PROGRAM.replace("system.architecture.WASM32", f"system.architecture.{architecture.upper()}"),
             encoding="utf-8",
         )
+        (project / "room.bl").write_text("fn enter() end", encoding="utf-8")
         for name in ("default_parameters.bl", "default_parameters_button.bl"):
             shutil.copyfile(Path(__file__).with_name("modules") / name, project / name)
         shutil.copyfile(Path(__file__).with_name("fixtures") / "images/badge.svg", project / "badge.svg")
@@ -621,8 +638,16 @@ def main():
             assert failed.returncode and not failed.stdout and "memory limit for mode 'low'" in failed.stderr, failed
 
             player = wrong_bundle / "bin" / "blit-player.wasm"
-            marker = b"Blit player runtime level 2 (string addition)"
             payload = player.read_bytes()
+            marker = b"Blit player runtime level 3 (scene inspection)"
+            assert marker in payload
+            player.write_bytes(payload.replace(marker, b"X" * len(marker)))
+            failed = subprocess.run([*command, "--target", args.target], env=wrong_env, capture_output=True, text=True)
+            assert failed.returncode and not failed.stdout and "runtime level 3" in failed.stderr, failed
+            assert args.target in failed.stderr and player.name in failed.stderr, failed
+            assert (site / player.name).read_bytes() == payload
+            (project / "main.bl").write_text('print("a" + "b")', encoding="utf-8")
+            marker = b"Blit player runtime level 2 (string addition)"
             assert marker in payload
             player.write_bytes(payload.replace(marker, b"X" * len(marker)))
             failed = subprocess.run([*command, "--target", args.target], env=wrong_env, capture_output=True, text=True)

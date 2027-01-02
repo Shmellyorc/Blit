@@ -352,7 +352,20 @@ print("compiled")
         "startup_array", "startup_callbacks", "startup_dict", "startup_default", "startup_init_failure", "startup_nested", "worker",
     ))
     command(EMITTER, scene_entry, alternate, *scene_paths)
+    inspection = temporary / "inspection.blbc"
+    shutil.copyfile(PROJECT / "tests/scripts/scene_inspection.bl", scene_entry)
+    command(EMITTER, scene_entry, inspection, "scenes/inspect.bl", "scenes/startup_default.bl")
+    previous_count, = struct.unpack_from("<I", raw, 12)
+    inspection_count, = struct.unpack_from("<I", inspection.read_bytes(), 12)
+    assert inspection_count == previous_count + 2
     shutil.rmtree(scene_source)
+    inspected = command(PLAYER, "--virtual-time", "--bytecode", inspection)
+    assert inspected.stdout.splitlines() == [b"scene inspection verified"] and not inspected.stderr, inspected
+    stale = bytearray(inspection.read_bytes())
+    struct.pack_into("<I", stale, 12, previous_count)
+    inspection.write_bytes(check_crc(stale))
+    rejected = command(PLAYER, "--diagnostics=json", "--bytecode", inspection, status=1)
+    assert json.loads(rejected.stderr)["code"] == "BL4002" and not rejected.stdout, rejected
     played = command(PLAYER, "--virtual-time", "--bytecode", alternate)
     assert played.stdout.splitlines() == [b"scene startup data and cleanup verified"] and not played.stderr, played
 

@@ -13,7 +13,7 @@ typedef struct {
 enum { BROWSER_RUNTIME_PLAYER_INDEX = 4, BROWSER_RUNTIME_FILE_COUNT = 6 };
 extern const char *const browser_runtime_files[BROWSER_RUNTIME_FILE_COUNT];
 
-bool runtime_bundle_find(PublishTarget target, PublishMemory memory, bool console, bool string_addition,
+bool runtime_bundle_find(PublishTarget target, PublishMemory memory, bool console, const char *marker,
                          RuntimeBundle *bundle, Diagnostic *diag);
 bool runtime_check_native(const RuntimeBundle *bundle, const char *path, PublishTarget target, Diagnostic *diag);
 void runtime_bundle_destroy(RuntimeBundle *bundle);

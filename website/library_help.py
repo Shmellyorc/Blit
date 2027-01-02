@@ -148,7 +148,11 @@ def result_help(row):
         text = "Playback ends on completion or stop. The voice then expires."
     elif result == "tile_room":
         text = "The stream owns the room. Use it only while it is loaded."
-    elif result == "scene_instance" or (mod == "scene" and name in {"current", "get"}):
+    elif (mod, name) == ("scene", "list"):
+        text = "Free the snapshot with <code>free()</code>. Its strings stay valid as scenes change."
+    elif mod == "scene" and (result == "scene_instance" or name in {"current", "get"}):
+        text = "The scene manager owns the instance. Use <code>scene.remove(instance)</code> to unload it."
+    elif result == "scene_instance":
         text = "The scene manager owns the instance. Use <code>scene.remove()</code> to unload it."
     elif result == "net_peer":
         text = "The connection owns this handle. It expires on disconnect."

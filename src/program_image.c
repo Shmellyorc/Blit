@@ -1092,7 +1092,8 @@ static bool image_body(ImageCodec *codec)
 {
     Program *program = codec->program;
     uint32_t version = u32(codec, codec->input ? 0 : image_version(program));
-    uint32_t native_count = u32(codec, NATIVE_COUNT);
+    // Keep the previous native table for games that never reference the inspection functions.
+    uint32_t native_count = u32(codec, program->scene_inspection ? NATIVE_COUNT : NATIVE_SCENE_COUNT);
     uint32_t opcode_count = u32(codec, codec->input ? 0 : image_opcode_count(program, version));
     uint32_t type_count = u32(codec, TYPE_BUILTIN_COUNT);
     uint32_t flags = u32(codec, (program->debug_info ? IMAGE_DEBUG : 0) |
@@ -1136,6 +1137,7 @@ static bool image_body(ImageCodec *codec)
         {NATIVE_TILEMAP_FRAME_TILE, TYPE_BUILTIN_COUNT},
         {NATIVE_NOISE_TEXTURE_WEIGHT, TYPE_BUILTIN_COUNT},
         {NATIVE_TILEMAP_LINE_CLEAR, TYPE_BUILTIN_COUNT},
+        {NATIVE_SCENE_COUNT, TYPE_BUILTIN_COUNT},
     };
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
         native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT;
@@ -1158,6 +1160,7 @@ static bool image_body(ImageCodec *codec)
         return fail(codec, "compiled image version or VM instruction set does not match this player");
     }
     codec->native_count = native_count;
+    program->scene_inspection = native_count > NATIVE_SCENE_COUNT;
     codec->opcode_count = opcode_count;
     codec->type_count = type_count;
     codec->version_3 = version_3;

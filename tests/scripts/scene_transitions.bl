@@ -5,6 +5,12 @@ import draw
 import image
 import scene
 
+outgoing := scene.add("scenes/inspect.bl")
+incoming := scene.add("scenes/inspect.bl", layer = 1)
+scene.flush()
+before := scene.list()
+defer free(before)
+
 source := canvas.create(16, 16)
 destination := canvas.create(16, 16)
 surface := canvas.create(64, 48)
@@ -93,6 +99,13 @@ quantified := image.get_pixel(pixels, 16, 8)
 assert(quantified.r == 255 and quantified.g == 0 and quantified.b == 0)
 assert(quantified.a >= 63 and quantified.a <= 65)
 free(pixels)
+assert(scene.count() == 2)
+assert(scene.get(before[0]) == outgoing and scene.get(before[1]) == incoming)
+scene.remove(outgoing)
+scene.flush()
+assert(scene.get(before[0]) == nil and scene.get(before[1]) == incoming)
+scene.clear()
+scene.flush()
 free(view)
 free(source)
 free(destination)

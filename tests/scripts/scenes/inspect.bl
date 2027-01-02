@@ -1,0 +1,15 @@
+import scene
+
+fn check_instances()
+    scenes := scene.list()
+    defer free(scenes)
+    assert(count(scenes) == scene.count())
+end
+
+fn enter()
+    check_instances()
+end
+
+fn exit()
+    check_instances()
+end

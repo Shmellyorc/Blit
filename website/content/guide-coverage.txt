@@ -35,7 +35,7 @@ grid | Trace a row | Include diagonals | Reuse a selection
 spatial | Find nearby items | Move an item | Remove an item
 pathfinding | Walk around a wall | Make mud expensive | Guide a group through a gate | Follow a route from an exact position | Steer a boat through an open gate
 physics | Drop a ball | Find the floor | Listen for a landing | Shorten a tether | Stop at a platform | Build a ramp from vertices
-scene | Give a scene its own file | Find and close a unique menu | Keep gameplay on screen while a menu takes input | Open and close the overlay | Preview a wipe
+scene | Give a scene its own file | Find and close a unique menu | Inspect and close two menus | Keep gameplay on screen while a menu takes input | Open and close the overlay | Preview a wipe
 locale | Choose a plural form | Insert a player name | Count crates
 text | Clean a player name | Edit a menu list
 net | Start a local host | Inspect a new connection | Send a ready message

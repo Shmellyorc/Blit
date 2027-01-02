@@ -213,6 +213,43 @@ scene.flush()
 assert(not scene.alive(menu))
 ```
 
+### Inspect and close two menus
+
+Run this host beside `menu.bl`. Opening the file twice gives you two
+independent menus. A plain `scene.get("menu.bl")` would be ambiguous.
+Instead, take a snapshot with `scene.list()`. Each string identifies one
+instance, so you can remove the first menu while you still have the second
+one in the list.
+
+```blit close-menus.bl
+import scene
+
+scene.add("menu.bl", layer = 10)
+scene.add("menu.bl", layer = 20)
+scene.flush()
+assert(scene.count() == 2)
+
+scenes := scene.list()
+defer free(scenes)
+
+for path in scenes then
+    menu := scene.get(path)
+    if menu != nil then
+        scene.remove(menu)
+    end
+end
+
+assert(scene.count() == 0)
+assert(count(scenes) == 2)
+scene.flush()
+```
+
+The list follows layer order, then creation order. A value such as
+`menu.bl#9E3779B97F4A7C15` includes the full filename followed by a
+hexadecimal identifier. Pass the whole string to `scene.get()`. It returns
+`nil` if that instance has gone away. To load another copy, call
+`scene.add("menu.bl")`. A `#` anywhere in the path raises an error.
+
 ### Keep gameplay on screen while a menu takes input
 
 Give the world a lower layer than the menu. Setting `input_enabled` to
@@ -245,12 +282,20 @@ scene.update(0.016)
 scene.remove(menu)
 scene.configure(world, input_enabled = true)
 scene.flush()
-scene.remove(world)
+
+before := scene.list()
+defer free(before)
+next_world := scene.replace(world, "world.bl")
+scene.flush()
+assert(scene.get(before[0]) == nil)
+assert(scene.get("world.bl") == next_world)
+scene.remove(next_world)
 scene.flush()
 ```
 
-When moving between levels, use `scene.replace` to replace a single world
-instance. HUD and overlay layers can stay in place. To animate the change,
+The host starts a fresh world from the same file. The previous identifier
+expires at replacement, while the filename now finds the new world.
+Other layers can stay in place. To animate the change,
 render the old and new views to separate canvases and composite them with
 `scene.transition`, as shown below.
 
@@ -308,7 +353,10 @@ test the transition with the real clock.
 
 ### Preview a wipe
 
-Run this block on its own. Change the progress from 0.5 to 0.8 to reveal more of the second canvas.
+Run this block on its own. Change the progress from 0.5 to 0.8 to reveal more
+of the second canvas. Drawing the wipe leaves the loaded scenes unchanged.
+Once a transition finishes, the host can call `scene.remove(instance)` on
+the outgoing scene and release any canvases it owns.
 
 ```blit
 import window

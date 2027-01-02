@@ -845,7 +845,9 @@ static bool build_game_targets(Build *build, BuildOptions options, unsigned targ
     for (PublishTarget target = 0; ok && target < PUBLISH_TARGET_COUNT; ++target) {
         if (targets & (1u << target)) {
             ok = runtime_bundle_find(target, build->settings->memory, build->manifest.console,
-                                     build->check.string_addition, &runtimes[target], &build->diag);
+                                     build->check.scene_inspection ? BLIT_SCENE_INSPECTION_MARKER :
+                                     build->check.string_addition ? BLIT_STRING_ADDITION_MARKER : NULL,
+                                     &runtimes[target], &build->diag);
         }
     }
     if (ok) {

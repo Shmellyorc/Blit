@@ -6,6 +6,7 @@
 
 // Keep the marker in each player binary, including every Universal slice.
 #define BLIT_STRING_ADDITION_MARKER "Blit player runtime level 2 (string addition)"
+#define BLIT_SCENE_INSPECTION_MARKER "Blit player runtime level 3 (scene inspection)"
 
 #define BLIT_IMAGE_LIMIT ((size_t)128 * 1024 * 1024)
 

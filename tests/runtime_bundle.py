@@ -152,22 +152,49 @@ with tempfile.TemporaryDirectory(prefix="blit runtime target ") as temporary:
     assert not (project / "build").exists()
     # A matching runtime.json cannot upgrade an older player. On macOS,
     # independently remove the capability from each Universal slice.
-    marker = b"Blit player runtime level 2 (string addition)"
-    offsets = [m.start() for m in re.finditer(re.escape(marker), previous)]
-    assert len(offsets) == (2 if MACOS else 1), offsets
     scene = project / "scene.bl"
-    for offset in offsets:
-        player.write_bytes(previous[:offset] + b"X" + previous[offset + 1:])
-        scene.write_text('fn enter() s := "game" s += " ready" print(s) end', encoding="utf-8")
-        refused = command(BLIT, "build", "--target", TARGET, cwd=project, env=env, status=1)
-        assert TARGET.encode() in refused.stderr and b"runtime level 2" in refused.stderr, refused
-        assert not refused.stdout and not (project / "build").exists()
+    for level, feature, source in (
+        (3, "scene inspection", 'import scene fn enter() inspect := scene.list free(inspect()) end'),
+        (2, "string addition", 'fn enter() s := "game" s += " ready" print(s) end'),
+    ):
+        marker = f"Blit player runtime level {level} ({feature})".encode()
+        offsets = [m.start() for m in re.finditer(re.escape(marker), previous)]
+        assert len(offsets) == (2 if MACOS else 1), offsets
+        scene.write_text(source, encoding="utf-8")
+        for offset in offsets:
+            player.write_bytes(previous[:offset] + b"X" + previous[offset + 1:])
+            refused = command(BLIT, "build", "--target", TARGET, cwd=project, env=env, status=1)
+            assert TARGET.encode() in refused.stderr and marker in refused.stderr, refused
+            assert not refused.stdout and not (project / "build").exists()
     scene.unlink()
     # A numeric program still publishes with a level 1 player.
     command(BLIT, "build", "--target", TARGET, cwd=project, env=env)
     player.write_bytes(previous)
-    (project / "main.bl").write_text('print("runtime target" + " verified")\n', encoding="utf-8")
-    scene.write_text("fn enter() print(42) end", encoding="utf-8")
+    (project / "scene").mkdir()
+    for filename in ("game.bl", "game#menu.bl"):
+        (project / "scene" / filename).write_text("fn enter() end", encoding="utf-8")
+    (project / "main.bl").write_text("""import scene
+game := scene.add("scene/game.bl")
+scene.flush()
+ids := scene.list()
+defer free(ids)
+assert(scene.get("scene/game.bl") == game and scene.get(ids[0]) == game)
+for invalid in [ids[0], "scene/game#menu.bl"] then
+    rejected := false
+    try
+        scene.add(invalid)
+    catch message
+        rejected = message == "scene.add: path cannot contain '#'. Use scene.get for instance identifiers"
+    end
+    assert(rejected and scene.count() == 1 and scene.get(ids[0]) == game)
+end
+assert(scene.remove(scene.get(ids[0])))
+assert(scene.get("scene/game.bl") == nil and scene.get(ids[0]) == nil)
+assert(scene.count() == 0)
+scene.flush()
+print("runtime target" + " verified")
+""", encoding="utf-8")
+    assert command(BLIT, "--virtual-time", "main.bl", cwd=project).stdout.splitlines() == [b"runtime target verified"]
     result = command(BLIT, "build", "--target", TARGET, cwd=project, env=env)
     artifact = Path(result.stdout.decode().strip())
     launch = command(executable(artifact), cwd=area)
