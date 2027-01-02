@@ -285,8 +285,12 @@ print("First character: {name[0]}")
 ```
 
 Use `+` to concatenate two strings and `+=` to append to a mutable
-binding or collection entry. Both operands must be strings. To include
-a number or another value, interpolate it explicitly.
+binding or collection entry. With two numbers these operators add, and
+with two `vec2` values they add components. If either operand is a string,
+both must be strings. Blit reports a known mismatch at the operator
+(`BL2001`). A mismatch discovered at run time, for example through an
+`any` parameter, raises `BL5001`. Use interpolation to include a number
+or another value in the text.
 
 ```blit
 first := "Hello"
@@ -300,7 +304,9 @@ assert(message == "Hello World · Score 42")
 ```
 
 Chained additions group from the left. Blit evaluates operands from left
-to right, and `+=` reads its target before evaluating the right side.
+to right. For `items[index()] += suffix()`, Blit calls `index()` once,
+reads the entry, then calls `suffix()` and stores the combined string
+in that entry.
 Parentheses can group a subexpression, as in `first + (" " + second)`.
 An empty string contributes no characters. Concatenation preserves the
 original Unicode sequence without normalization.

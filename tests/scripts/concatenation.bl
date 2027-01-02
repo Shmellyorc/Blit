@@ -43,6 +43,21 @@ end
 order += reset()
 assert(order == "abc!")
 
+calls := 0
+parts := ["prior"]
+fn index_once() -> number
+    calls += 1
+    return 0
+end
+fn suffix() -> string
+    assert(calls == 1)
+    parts[0] = "changed"
+    return "!"
+end
+parts[index_once()] += suffix()
+assert(calls == 1 and parts[0] == "prior!")
+free(parts)
+
 prefix := "key" + "1"
 snapshot := prefix
 equals := prefix.equals

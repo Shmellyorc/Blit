@@ -267,6 +267,15 @@ free(pack)
         assert location["start"]["byte"] == source.index("+"), event
         assert location["end"]["byte"] == source.index("+") + (2 if "+=" in source else 1), event
 
+    for operator, statement in (("+", "print(s + value)"), ("+=", "s += value")):
+        source = 'value : any = 1\ns := "x"\n' + statement
+        entry = fixture(root, "concatenation.bl", source)
+        _, [event] = run(entry)
+        assert event["code"] == "BL5001" and event["message"] == "string concatenation requires two strings", event
+        location = event["location"]
+        assert location["start"]["byte"] == source.index(operator), event
+        assert location["end"]["byte"] == source.index(operator) + len(operator), event
+
     for expression, code, message in (
         ("tween.value(alpha, 1, 1)", "BL2002", "use await tween.value"),
         ("await tween.value(limit, 0, 1)", "BL2002", "cannot animate a constant"),
