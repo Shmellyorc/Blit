@@ -23,6 +23,29 @@ static Value array(Heap *heap, uint64_t frame)
     return value;
 }
 
+static void string_prefixes(void)
+{
+    Value part = value_string(text_from_cstr("abc"));
+    Value prefix, longer, branch, alias;
+    REQUIRE(string_concat(part, part, &prefix));
+    REQUIRE(string_concat(prefix, prefix, &longer));
+    REQUIRE(prefix.as.dynamic_string.storage == longer.as.dynamic_string.storage);
+    REQUIRE(string_concat(prefix, part, &branch));
+    REQUIRE(string_concat(value_string(text_from_cstr("")), prefix, &alias));
+    value_release(prefix);
+    REQUIRE(text_equal(value_string_text(longer), text_from_cstr("abcabcabcabc")));
+    REQUIRE(text_equal(value_string_text(branch), text_from_cstr("abcabcabc")));
+    value_release(longer);
+    value_release(branch);
+
+    Value oversized = value_string((Text){"", SIZE_MAX});
+    Value result;
+    REQUIRE(!string_concat(oversized, alias, &result));
+    REQUIRE(!string_concat(alias, oversized, &result));
+    REQUIRE(text_equal(value_string_text(alias), text_from_cstr("abcabc")));
+    value_release(alias);
+}
+
 static void counted_values(void)
 {
     Text text = text_from_cstr("gate 17");
@@ -35,7 +58,7 @@ static void counted_values(void)
 
     // A bound callback can outlive the variable holding its original text.
     Value method = {VALUE_STRING_METHOD, {.string_method = {
-        .text = value_string_text(string), .storage = string.as.dynamic_string}}};
+        .text = value_string_text(string), .storage = string.as.dynamic_string.storage}}};
     value_retain(method);
     value_release(string);
     REQUIRE(text_equal(method.as.string_method.text, text));
@@ -480,6 +503,7 @@ static void record_shape(void)
 int main(void)
 {
     dictionary_hashes();
+    string_prefixes();
     counted_values();
     checked_values();
     temporary_images();

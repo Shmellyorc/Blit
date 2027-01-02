@@ -36,6 +36,7 @@ enum {
     MODULE_LIMIT = 16384,
     TEXT_LIMIT = 16 * 1024 * 1024,
     IMAGE_DEBUG = 1,
+    IMAGE_STRING_ADDITION = 2,
 };
 
 static const uint8_t image_magic[] = {'B', 'L', 'I', 'T', 'B', 'C', '\r', '\n'};
@@ -1094,7 +1095,8 @@ static bool image_body(ImageCodec *codec)
     uint32_t native_count = u32(codec, NATIVE_COUNT);
     uint32_t opcode_count = u32(codec, codec->input ? 0 : image_opcode_count(program, version));
     uint32_t type_count = u32(codec, TYPE_BUILTIN_COUNT);
-    uint32_t flags = u32(codec, program->debug_info ? IMAGE_DEBUG : 0);
+    uint32_t flags = u32(codec, (program->debug_info ? IMAGE_DEBUG : 0) |
+                                (program->string_addition ? IMAGE_STRING_ADDITION : 0));
     bool version_3 = version == VERSION_3_IMAGE_VERSION;
     // Older v4 and v5 images record the sizes of the tables that wrote them.
     // The entries themselves still have to pass native, opcode and type validation.
@@ -1152,7 +1154,7 @@ static bool image_body(ImageCodec *codec)
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_JUMP_BOUND);
     if ((!version_3 && version != IMAGE_VERSION && version != RECEIVER_IMAGE_VERSION &&
          version != DEFAULT_IMAGE_VERSION && version != SCENE_DATA_IMAGE_VERSION) ||
-        !valid_tables || !valid_opcodes || flags > IMAGE_DEBUG) {
+        !valid_tables || !valid_opcodes || flags > (version_3 ? IMAGE_DEBUG : (IMAGE_DEBUG | IMAGE_STRING_ADDITION))) {
         return fail(codec, "compiled image version or VM instruction set does not match this player");
     }
     codec->native_count = native_count;
@@ -1163,6 +1165,7 @@ static bool image_body(ImageCodec *codec)
     codec->parameter_defaults = version >= DEFAULT_IMAGE_VERSION;
     program->extended_scene_data = version == SCENE_DATA_IMAGE_VERSION;
     program->debug_info = (flags & IMAGE_DEBUG) != 0;
+    program->string_addition = (flags & IMAGE_STRING_ADDITION) != 0;
     if (!IMAGE_VECTOR(codec, program->order, 60) || program->order.count > MODULE_LIMIT ||
         !IMAGE_VECTOR(codec, program->types, 17) || !IMAGE_VECTOR(codec, program->constants, 4) ||
         !IMAGE_VECTOR(codec, program->functions, 80) || !IMAGE_VECTOR(codec, program->globals, 34)) {

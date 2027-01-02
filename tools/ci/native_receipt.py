@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 
-CANDIDATE = "3c6634bf655d93aa366d9f87912832aa95d3d9ef"
+CANDIDATE = "ebb3bf26672e506db1dcc73abaddb644f70e85aa"
 
 
 def output(*cmd):
@@ -95,6 +95,9 @@ def receipt(sdk, target):
         root = Path(tmp).resolve(strict=True)
         project = root / "Maze"
         shutil.copytree("tests/fixtures/dictionary_collision_map", project)
+        entry = project / "main.bl"
+        with entry.open("a", encoding="utf-8") as script:
+            script.write('\nlabel := "runtime"\nlabel += " level"\nassert(label + " 2" == "runtime level 2")\n')
         metadata = dict(name="Maze", id="org.blit.maze", version="1.0.0", entry="main.bl",
                         windows=dict(console=True), package=dict(embedded=False, compression=True))
         (project / "blit.project").write_text(json.dumps(metadata))

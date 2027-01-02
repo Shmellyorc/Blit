@@ -3,6 +3,7 @@
 #include "game_package.h"
 #include "paths.h"
 #include "platform.h"
+#include "program_image.h"
 #include "wire.h"
 #include "linux_system.h"
 
@@ -52,6 +53,7 @@ typedef struct {
     const FileNames *libraries;
     const char *name;
     Diagnostic *diag;
+    const char *required_player;
 } Imports;
 
 static bool require_library(const Imports *imports, const char *name, bool windows)
@@ -427,6 +429,32 @@ static bool macho_slice(FileStream *file, int64_t offset, uint64_t size, uint32_
            (has_build_version ? macos_build : macos_version_min);
 }
 
+// Check the executable itself so a stale player copied into a current bundle
+// cannot inherit its capabilities. Keep the overlap for split markers.
+static bool player_supports_addition(FileStream *file, int64_t start, uint64_t size, const Imports *imports)
+{
+    const char marker[] = BLIT_STRING_ADDITION_MARKER;
+    const size_t length = sizeof marker - 1;
+    uint8_t block[32768];
+    while (size >= length) {
+        size_t bytes = size < sizeof block ? (size_t)size : sizeof block;
+        if (!read_exact(file, start, block, bytes)) break;
+        const uint8_t *p = block;
+        const uint8_t *end = block + bytes - length + 1;
+        while (p < end && (p = memchr(p, marker[0], (size_t)(end - p)))) {
+            if (!memcmp(p, marker, length)) return true;
+            ++p;
+        }
+        start += (int64_t)(bytes - length + 1);
+        size -= bytes - length + 1;
+    }
+    diagnostic_set(imports->diag, NULL, (Span){0}, "BL4101",
+                   "%s runtime: '%s' lacks required runtime level 2 (string addition). "
+                   "Install the matching SDK runtime and rebuild",
+                   publish_target_name(imports->target), imports->required_player);
+    return false;
+}
+
 static bool universal(FileStream *file, BinaryKind kind, const Imports *imports)
 {
     uint8_t header[8];
@@ -459,6 +487,9 @@ static bool universal(FileStream *file, BinaryKind kind, const Imports *imports)
         uint64_t size = binary_load_word(row + 8 + width, width, false);
         if (offset < table_end || offset > (uint64_t)length ||
             size > (uint64_t)length - offset || !macho_slice(file, (int64_t)offset, size, machine, kind, imports)) {
+            return false;
+        }
+        if (imports->required_player && !player_supports_addition(file, (int64_t)offset, size, imports)) {
             return false;
         }
         x64 |= machine == 0x01000007u;
@@ -515,13 +546,13 @@ static bool wasm_player(FileStream *file, PublishTarget target, uint32_t expecte
 }
 
 static bool check_binary(const char *path, PublishTarget target, BinaryKind kind, uint32_t memory_pages,
-                         const FileNames *libraries, const char *name, Diagnostic *diag)
+                         const FileNames *libraries, const char *name, bool string_addition, Diagnostic *diag)
 {
     FileStream input;
     if (file_open(path, FILE_MODE_READ, &input)) {
         return false;
     }
-    Imports imports = {target, libraries, name, diag};
+    Imports imports = {target, libraries, name, diag, string_addition ? path : NULL};
     bool valid;
     switch (target) {
     case PUBLISH_LINUX_X64: case PUBLISH_LINUX_ARM64:
@@ -539,6 +570,11 @@ static bool check_binary(const char *path, PublishTarget target, BinaryKind kind
     default:
         valid = false;
         break;
+    }
+    if (valid && string_addition && target != PUBLISH_MACOS_UNIVERSAL) {
+        int64_t size;
+        valid = !file_seek(&input, 0, SEEK_END) && !file_tell(&input, &size) && size > 0 &&
+                player_supports_addition(&input, 0, (uint64_t)size, &imports);
     }
     file_close(&input);
     return valid;
@@ -611,7 +647,7 @@ static int find_library_files(RuntimeBundle *bundle, PublishTarget target, Diagn
         if (!error && info.kind != FILE_REGULAR) {
             error = EINVAL;
         }
-        if (!error && (!check_binary(item, target, BINARY_LIBRARY, 0, &bundle->libraries, name.data, diag) ||
+        if (!error && (!check_binary(item, target, BINARY_LIBRARY, 0, &bundle->libraries, name.data, false, diag) ||
                        ((target == PUBLISH_LINUX_X64 || target == PUBLISH_LINUX_ARM64) && system_elf(name.data)))) {
             diagnostic_set(diag, NULL, (Span){0}, "BL4101",
                            "%s runtime: shared library '%s' has a different binary format, platform or architecture",
@@ -635,17 +671,24 @@ static const char *player_name(PublishTarget target, bool console)
     return "blit-player";
 }
 
-static int check_browser_files(const char *directory, const char *player_directory)
+static int check_browser_files(const char *directory, const char *player_directory, PublishTarget target,
+                               PublishMemory memory, Diagnostic *diag)
 {
     for (size_t i = 0; i < BROWSER_RUNTIME_FILE_COUNT; ++i) {
         FileInfo info = {0};
         const char *root = i < BROWSER_RUNTIME_PLAYER_INDEX ? directory : player_directory;
         char *path = path_combine(root, text_from_cstr(browser_runtime_files[i]));
         int error = path ? file_info_nofollow(path, &info) : ENOMEM;
-        free(path);
         if (error || info.kind != FILE_REGULAR || info.size <= 0) {
+            diagnostic_set(diag, NULL, (Span){0}, "BL4101",
+                           "%s runtime: bundle unavailable or invalid for memory mode '%s': '%s': %s. "
+                           "Install the matching SDK runtime",
+                           publish_target_name(target), publish_memory_name(memory),
+                           path ? path : browser_runtime_files[i], error ? strerror(error) : "expected a nonempty file");
+            free(path);
             return error ? error : EINVAL;
         }
+        free(path);
     }
     return 0;
 }
@@ -660,7 +703,7 @@ static char *executable_directory(void)
     return dir;
 }
 
-bool runtime_bundle_find(PublishTarget target, PublishMemory memory, bool console,
+bool runtime_bundle_find(PublishTarget target, PublishMemory memory, bool console, bool string_addition,
                          RuntimeBundle *bundle, Diagnostic *diag)
 {
     char *home = executable_directory();
@@ -685,7 +728,7 @@ bool runtime_bundle_find(PublishTarget target, PublishMemory memory, bool consol
                 variant_bin = path_combine(bin, text_from_cstr(publish_memory_name(variant)));
             }
             error = variant != PUBLISH_MEMORY_NORMAL && !variant_bin ? ENOMEM :
-                    check_browser_files(bin, variant_bin ? variant_bin : bin);
+                    check_browser_files(bin, variant_bin ? variant_bin : bin, target, memory, diag);
         } else {
             error = find_library_files(bundle, target, diag);
         }
@@ -727,12 +770,17 @@ bool runtime_bundle_find(PublishTarget target, PublishMemory memory, bool consol
     }
     char *candidate = path_combine(variant_bin ? variant_bin : bin, text_from_cstr(player_name(target, console)));
     bundle->player = candidate ? path_real(candidate, false) : NULL;
+    if (!bundle->player && candidate) {
+        diagnostic_set(diag, NULL, (Span){0}, "BL4101",
+                       "%s runtime: cannot open player '%s': %s. Install the matching SDK runtime",
+                       publish_target_name(target), candidate, strerror(errno));
+    }
     free(candidate);
     free(bin);
     free(variant_bin);
     uint32_t memory_pages = browser ? publish_memory_pages(target, memory) : 0;
     if (!bundle->player || !check_binary(bundle->player, target, console ? BINARY_CONSOLE : BINARY_GUI, memory_pages,
-                                         &bundle->libraries, player_name(target, console), diag)) {
+                                         &bundle->libraries, player_name(target, console), string_addition, diag)) {
         if (browser) {
             diagnostic_set(diag, NULL, (Span){0}, "BL4101",
                            "%s runtime: player has a different executable format, architecture or memory limit for mode '%s' (%u MiB)",
@@ -749,7 +797,7 @@ bool runtime_bundle_find(PublishTarget target, PublishMemory memory, bool consol
 
 bool runtime_check_native(const RuntimeBundle *bundle, const char *path, PublishTarget target, Diagnostic *diag)
 {
-    return check_binary(path, target, BINARY_LIBRARY, 0, &bundle->libraries, BLIT_GAME_NATIVE, diag) ||
+    return check_binary(path, target, BINARY_LIBRARY, 0, &bundle->libraries, BLIT_GAME_NATIVE, false, diag) ||
            bundle_error(diag, target, "native module has incompatible format, architecture or dependencies");
 }
 

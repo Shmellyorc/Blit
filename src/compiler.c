@@ -729,6 +729,15 @@ static Expr emit_binary(Compiler *c, Span span, TokenKind op, uint32_t dst,
                         uint32_t a, Expr left, uint32_t b, Expr right, uint32_t fold_from)
 {
     bool equality = op == TOK_EQ || op == TOK_NE;
+    if (op == TOK_PLUS && (left.type == TYPE_STRING || right.type == TYPE_STRING)) {
+        if (!require_type(c, span, TYPE_STRING, left) || !require_type(c, span, TYPE_STRING, right)) {
+            return expression_type(TYPE_INFER);
+        }
+        c->program->string_addition = true;
+        // Dynamic strings belong to the runtime, never the constant pool.
+        emit(c, span, OP_BINARY, dst, a, b, op);
+        return expression_type(TYPE_STRING);
+    }
     bool vector = left.type == TYPE_VEC2 || right.type == TYPE_VEC2;
     if (vector && !equality) {
         Type left_type, right_type;
@@ -757,6 +766,10 @@ static Expr emit_binary(Compiler *c, Span span, TokenKind op, uint32_t dst,
         c->fn->instructions.count = fold_from;
         c->fn->spans.count = fold_from;
         return emit_constant(c, span, dst, value);
+    }
+    // Two dynamic operands can resolve to strings even without a string literal.
+    if (op == TOK_PLUS && left.type == TYPE_ANY && right.type == TYPE_ANY) {
+        c->program->string_addition = true;
     }
     bool specialized = integer_type(left.type) && integer_type(right.type) &&
         (op == TOK_PLUS || op == TOK_MINUS || op == TOK_STAR);

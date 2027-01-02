@@ -80,12 +80,6 @@ Value value_string(Text string)
     return (Value){VALUE_STRING, {.string = string}};
 }
 
-Text value_string_text(Value value)
-{
-    return value.kind == VALUE_DYNAMIC_STRING ? string_text(value.as.dynamic_string) :
-                                                value.as.string;
-}
-
 Value value_function(uint32_t function)
 {
     return value_scene_function(function, 0);
@@ -746,6 +740,13 @@ const char *value_binary(TokenKind op, Value left, Value right, Value *result)
         *result = value_bool(op == TOK_AND ? left.as.boolean && right.as.boolean
                                           : left.as.boolean || right.as.boolean);
         return NULL;
+    }
+    if (op == TOK_PLUS && (left.kind == VALUE_STRING || left.kind == VALUE_DYNAMIC_STRING ||
+                           right.kind == VALUE_STRING || right.kind == VALUE_DYNAMIC_STRING)) {
+        if (value_type(left) != TYPE_STRING || value_type(right) != TYPE_STRING) {
+            return "string concatenation requires two strings";
+        }
+        return string_concat(left, right, result) ? NULL : "cannot allocate concatenated string";
     }
     if (left.kind == VALUE_VEC2 || right.kind == VALUE_VEC2) {
         return vector_binary(op, left, right, result);

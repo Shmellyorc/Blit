@@ -1261,7 +1261,7 @@ static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, V
         NativeId method = native_method(type, value_string_text(index));
         if (method != NATIVE_COUNT) {
             BoundStringMethod bound = {value_string_text(value),
-                value.kind == VALUE_DYNAMIC_STRING ? value.as.dynamic_string : NULL, method};
+                value.kind == VALUE_DYNAMIC_STRING ? value.as.dynamic_string.storage : NULL, method};
             *result = (Value){VALUE_STRING_METHOD, {.string_method = bound}};
             value_retain(*result);
             return true;
@@ -12559,8 +12559,9 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     }
     if (value.kind == VALUE_STRING_METHOD) {
         BoundStringMethod method = value.as.string_method;
-        Value receiver = method.storage ? (Value){VALUE_DYNAMIC_STRING, {.dynamic_string = method.storage}} :
-                                          value_string(method.text);
+        Value receiver = method.storage ?
+            (Value){VALUE_DYNAMIC_STRING, {.dynamic_string = {method.storage, method.text.length}}} :
+            value_string(method.text);
         NativeId native = (NativeId)method.native;
         return native_result(vm, native,
                              execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
@@ -13507,9 +13508,12 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             failure = ins.op == OP_BINARY_INT ? value_binary_int(op, left, right, &result) :
                                                value_binary(op, left, right, &result);
             if (failure) {
-                return runtime_error(vm, frame, failure);
+                bool allocation_failed = op == TOK_PLUS && value_type(left) == TYPE_STRING &&
+                                         value_type(right) == TYPE_STRING;
+                return vm_error(vm, frame, span, allocation_failed ? "BL0001" : "BL5001", "%s", failure);
             }
             write_value(vm, frame, ins.a, result);
+            value_release(result);
             break;
         }
         case OP_INTERPOLATE:

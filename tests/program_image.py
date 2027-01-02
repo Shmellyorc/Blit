@@ -98,6 +98,18 @@ scene.clear()
     reproduced = command(PLAYER, "--virtual-time", "--bytecode", image)
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
+    addition = temporary / "addition.bl"
+    for expression, expected in (('print(20 + 22)', 0), ('print("a" + "b")', 2),
+                                 ('s := "a" s += "b" print(s)', 2),
+                                 ('a : any = "a" b : any = "b" print(a + b)', 2)):
+        addition.write_text(expression, encoding="utf-8")
+        for debug in (False, True):
+            command(EMITTER, *(["--debug"] if debug else []), addition, alternate)
+            flags, = struct.unpack_from("<I", alternate.read_bytes(), 24)
+            assert flags == expected | int(debug), (expression, flags)
+            assert command(PLAYER, "--bytecode", alternate).stdout.strip() == (b"ab" if expected else b"42")
+    addition.unlink()
+
     method = temporary / "method.bl"
     for version, default, argument in ((5, "", "2"), (6, " = 2", "")):
         method.write_text(f"""counter := dict {{ value : int }}

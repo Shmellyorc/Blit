@@ -32,6 +32,7 @@ def check_automatic_publish(blit, root, script, expected):
         players.append((launcher, backend))
     explicit = run(blit, "build", "--backend", "aot", script, cwd=root, env=without_compiler)
     assert explicit.returncode == 1 and "cannot start the C compiler" in explicit.stderr, explicit
+    assert "'cc'" in explicit.stderr and "linux-" in explicit.stderr, explicit
     source = script.read_bytes()
     script.unlink()
     inspect = root / "inspect.bl"

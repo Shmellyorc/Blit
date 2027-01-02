@@ -707,6 +707,7 @@ static bool evaluate(Debugger *debugger, const Request *request)
         describe_value(debugger, &out, value, value_type(value), true, false);
         wire_raw(&out, "}}");
         ok = wire_send(stdout, &out);
+        value_release(value);
     }
     debug_expression_destroy(&expression);
     return ok;
@@ -1042,6 +1043,7 @@ static uint32_t hit_breakpoint(Debugger *debugger, StopLocation location)
             return breakpoint->id;
         }
         if (error || result.kind != VALUE_BOOL) {
+            if (!error) value_release(result);
             char message[640];
             snprintf(message, sizeof message, "Breakpoint %u: %s\n", breakpoint->id,
                      error ? error : "condition must return bool");

@@ -228,6 +228,10 @@ with temporary_output(prefix="blit publish ") as temporary:
     arch = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
     host_target = "macos-universal" if host_os == "macos" else f"{host_os}-{arch}"
 
+    write_manifest(project, {**manifest, "icon": "assets/missing.png"})
+    bad = run(BLIT, "build", cwd=project, status=1)
+    assert b"assets/missing.png" in bad.stderr and host_target.encode() in bad.stderr, bad
+    assert not list((project / "build" / "release").glob(".*-staging"))
     write_manifest(project, manifest)
     embedded = game_path(run(BLIT, "build", cwd=project))
     assert embedded.parent == project / "build" / "release" / host_target, embedded
@@ -311,6 +315,8 @@ with temporary_output(prefix="blit publish ") as temporary:
     (singleton / "assets/docs/hint.md").write_text("Hint", encoding="utf-8")
     for name in ("CMakeUserPresets.json", "game.sln", "game.VCXPROJ.USER", "SAMPLE.BL", "README.md"):
         (singleton / name).write_text("Development input", encoding="utf-8")
+    for name in ("BLIT.PROJECT", "Publish.JSON", "XPACK.JSON", "cmakepresets.JSON"):
+        (singleton / "assets" / name).write_text("Development input", encoding="utf-8")
     (singleton / "standalone.bl").write_text('''import fs
 import scene
 assert(fs.read_text("assets/docs/hint.md") == "Hint")
@@ -318,6 +324,8 @@ assert(not fs.exists("docs/notes.md") and not fs.exists("docs/snippet.bl"))
 assert(not fs.exists("CMakeUserPresets.json") and not fs.exists("game.sln"))
 assert(not fs.exists("game.VCXPROJ.USER") and not fs.exists("SAMPLE.BL"))
 assert(not fs.exists("README.md"))
+assert(not fs.exists("assets/BLIT.PROJECT") and not fs.exists("assets/Publish.JSON"))
+assert(not fs.exists("assets/XPACK.JSON") and not fs.exists("assets/cmakepresets.JSON"))
 if fs.exists("docs/manual.md") then
     assert(fs.read_text("docs/manual.md") == "Player manual")
     layer := scene.add("docs/guide_scene.bl")

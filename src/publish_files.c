@@ -4,6 +4,8 @@
 #include "paths.h"
 #include "string_value.h"
 
+#include <SDL3/SDL_stdinc.h>
+
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -94,20 +96,8 @@ static bool ends_with(Text name, const char *suffix)
 static bool artifact_extension(Text name, const char *extension)
 {
     size_t length = strlen(extension);
-    if (name.length < length) {
-        return false;
-    }
-    const char *suffix = name.data + name.length - length;
-    for (size_t i = 0; i < length; ++i) {
-        char code = suffix[i];
-        if (code >= 'A' && code <= 'Z') {
-            code = (char)(code + ('a' - 'A'));
-        }
-        if (code != extension[i]) {
-            return false;
-        }
-    }
-    return true;
+    return name.length >= length &&
+           !SDL_strncasecmp(name.data + name.length - length, extension, length);
 }
 
 static bool project_documentation(Text path)
@@ -161,7 +151,7 @@ static bool skip_file(Text local)
         ".sln", ".slnx", ".vcxproj", ".vcxproj.filters", ".vcxproj.user",
     };
     for (size_t i = 0; i < sizeof filenames / sizeof *filenames; ++i) {
-        if (text_equal(local, text_from_cstr(filenames[i]))) {
+        if (local.length == strlen(filenames[i]) && !SDL_strncasecmp(local.data, filenames[i], local.length)) {
             return true;
         }
     }
@@ -293,8 +283,16 @@ static const char *include_texture_fonts(const char *root, const PublishSettings
             const char *relative = definition.image + strlen(root);
             if (*relative == '/') ++relative;
             Text source = text_from_cstr(relative);
-            char *image = allowed_dependency(source, settings) ? file_project_asset_path(root, source) : NULL;
-            failure = image ? add_dependency(assets, source) : "required texture font source is missing or excluded";
+            bool allowed = allowed_dependency(source, settings);
+            char *image = allowed ? file_project_asset_path(root, source) : NULL;
+            if (image) {
+                failure = add_dependency(assets, source);
+            } else {
+                failure = allowed ? "required texture font source is missing or invalid" :
+                                    "required texture font source is excluded";
+                string_builder_append(detail, source);
+                string_builder_append(detail, text_from_cstr(" referenced by "));
+            }
             free(image);
         }
         texture_font_asset_destroy(&definition);

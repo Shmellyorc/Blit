@@ -4,6 +4,9 @@
 #include "file_system.h"
 #include "program.h"
 
+// Keep the marker in each player binary, including every Universal slice.
+#define BLIT_STRING_ADDITION_MARKER "Blit player runtime level 2 (string addition)"
+
 #define BLIT_IMAGE_LIMIT ((size_t)128 * 1024 * 1024)
 
 bool program_image_write(Program *program, FileBytes *image, Diagnostic *diag);

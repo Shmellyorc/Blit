@@ -6,7 +6,10 @@ labels := text.split(" Scout , Straße , Guide ", ",")
 for index, label in labels then
     labels[index] = text.trim(label)
 end
-print(text.join(labels, " · "))
+caption := labels[0] + " · " + labels[1]
+caption += " · {labels[2]}"
+assert(caption == text.join(labels, " · "))
+print(caption)
 assert(labels[1].equals("STRASSE", ignore_case = true))
 free(labels)
 

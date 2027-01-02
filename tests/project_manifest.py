@@ -90,6 +90,17 @@ else print("source game") end
 
     if sys.platform == "linux" and os.uname().machine == "x86_64" and os.environ.get("BLIT_TEST_RUNTIME_DIR"):
         os.environ["BLIT_RUNTIME_DIR"] = os.environ["BLIT_TEST_RUNTIME_DIR"]
+        sheet = root / "assets/graphics/glyphs.png"
+        sheet.rename(outer / "held.png")
+        for reason in ("missing", "excluded"):
+            if reason == "excluded":
+                (outer / "held.png").rename(sheet)
+                write(manifest, dict(project, assets={**project["assets"], "exclude": ["**/*.png"]}))
+            result = subprocess.run([BLIT, "build", "--profile", "demo"], cwd=nested,
+                                    capture_output=True, text=True, timeout=30)
+            assert result.returncode and reason in result.stderr, result
+            assert "assets/graphics/glyphs.png" in result.stderr and "assets/fonts/glyphs.texturefont" in result.stderr
+        write(manifest, project)
         game = Path(run(nested, "build", "--backend", "vm", "--profile", "demo").splitlines()[-1])
         explicit = run(outer, "build", "--project", manifest, "--backend", "vm", "--profile", "demo")
         assert game.parent == root / "dist" / "debug" / "linux-x64"

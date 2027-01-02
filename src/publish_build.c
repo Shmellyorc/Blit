@@ -294,6 +294,10 @@ static bool write_pack(Build *build, const char *path, PublishTarget target, boo
     }
     if (!error && m->icon.length) {
         error = add_asset(archive, build->root, m->icon, text_from_cstr(".blit/icon"));
+        if (error) {
+            diagnostic_set(&build->diag, NULL, (Span){0}, "BL4101", "%s: cannot package icon '%.*s': %s",
+                           xpack ? "XPack" : publish_target_name(target), (int)m->icon.length, m->icon.data, error);
+        }
     }
     for (size_t i = 0; !error && i < build->files.assets.count; ++i) {
         Text member = text_from_cstr(build->files.assets.data[i]);
@@ -653,7 +657,12 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
     if (ok && native) {
         bool built;
         const char *error = aot_build(&build->check, &build->image, build->c_compiler, native, automatic, &built);
-        ok = !error || fail(build, native, error);
+        if (error) {
+            diagnostic_set(&build->diag, NULL, (Span){0}, "BL4101",
+                           "%s: native build with '%s' for '%s': %s",
+                           publish_target_name(target), build->c_compiler, native, error);
+            ok = false;
+        }
         if (ok && built) {
             ok = runtime_check_native(runtime, native, target, &build->diag);
         }
@@ -831,16 +840,13 @@ static bool build_game_targets(Build *build, BuildOptions options, unsigned targ
     }
     build->c_compiler = options.c_compiler ? options.c_compiler : "cc";
     RuntimeBundle runtimes[PUBLISH_TARGET_COUNT] = {0};
-    bool ok = true;
+    bool ok = publish_files_collect(build->root, build->settings, &build->files, &build->diag) &&
+              compile_project(build, false);
     for (PublishTarget target = 0; ok && target < PUBLISH_TARGET_COUNT; ++target) {
         if (targets & (1u << target)) {
             ok = runtime_bundle_find(target, build->settings->memory, build->manifest.console,
-                                     &runtimes[target], &build->diag);
+                                     build->check.string_addition, &runtimes[target], &build->diag);
         }
-    }
-    if (ok) {
-        ok = publish_files_collect(build->root, build->settings, &build->files, &build->diag) &&
-             compile_project(build, false);
     }
     if (ok) {
         ok = output_directory(build);
