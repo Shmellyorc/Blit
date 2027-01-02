@@ -404,10 +404,14 @@ the game can request `window.set_fullscreen(true)`, subject to browser
 and embedding permissions. The included HTML and CSS are the place
 to customize the page around the game.
 
-If startup reports an insecure page, use HTTPS or localhost. If neither
-renderer starts, the message distinguishes missing WebGPU support, a missing
-adapter, and initialization failure. Browser and driver support determine
-which graphics APIs and devices are available.
+If startup reports an insecure page, use HTTPS or localhost. For a
+failed download such as `./game.blpk`, check that the named file is
+available beside the launcher and that the transfer completed. Restore
+the complete build together and reload the page.
+
+If neither renderer starts, the message distinguishes missing WebGPU
+support, a missing adapter, and initialization failure. Browser and driver
+support determine which graphics APIs and devices are available.
 
 The browser drives the same `enter`, `fixed_update`, `update`,
 `draw` and `exit` callbacks. A background tab can pause frames.

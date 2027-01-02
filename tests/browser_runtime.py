@@ -329,6 +329,50 @@ print("browser memory" + " profile verified")
         worker.join()
 
 
+def check_save_replacement(browser, url):
+    page = browser.new_page()
+    warnings = []
+    page.on("console", lambda message: warnings.append(message.text)
+            if "Browser storage failed" in message.text else None)
+
+    def expose_player(route):
+        response = route.fetch()
+        route.fulfill(response=response, body=response.text() + "\nwindow.testPlayer = player;")
+
+    page.route("**/blit-web.js", expose_player)
+    try:
+        page.goto(url)
+        expect(page.locator("#play")).to_be_enabled(timeout=20000)
+        # Replace a temporary save while the IndexedDB directory read is pending.
+        page.evaluate("""() => {
+            const {FS, IDBFS} = window.testPlayer;
+            const read = IDBFS.getRemoteSet;
+            IDBFS.getRemoteSet = (mount, done) => {
+                IDBFS.getRemoteSet = read;
+                read(mount, (error, remote) => {
+                    FS.unlink("temporary.chk");
+                    FS.writeFile("final.chk", "ready");
+                    done(error, remote);
+                });
+            };
+            IDBFS.onAutoPersistStateChanged = active => {
+                if (!active) window.saved = true;
+            };
+            FS.writeFile("temporary.chk", "pending");
+        }""")
+        page.wait_for_function("window.saved", timeout=20000)
+        assert not warnings, warnings
+        page.reload()
+        expect(page.locator("#play")).to_be_enabled(timeout=20000)
+        assert page.evaluate("""() => {
+            const {FS} = window.testPlayer;
+            return !FS.analyzePath("temporary.chk").exists &&
+                FS.readFile("final.chk", {encoding: "utf8"}) === "ready";
+        }""")
+    finally:
+        page.close()
+
+
 def check_startup_errors(browser, url, target):
     blocked_webgl = """
         const getContext = HTMLCanvasElement.prototype.getContext;
@@ -336,7 +380,22 @@ def check_startup_errors(browser, url, target):
             return type === 'webgl2' ? null : getContext.call(this, type, ...args);
         };
     """
+    interrupt_pack = """
+        const request = window.fetch.bind(window);
+        window.fetch = async (file, ...args) => {
+            if (file !== "./game.blpk") return request(file, ...args);
+            %s
+        };
+    """
     cases = [
+        (interrupt_pack % 'throw new TypeError("offline");',
+         "Could not load ./game.blpk (offline).", False),
+        (interrupt_pack % """
+            return {
+                ok: true,
+                async arrayBuffer() { throw new TypeError("interrupted transfer"); }
+            };
+        """, "Could not load ./game.blpk (interrupted transfer).", False),
         ("Object.defineProperty(window, 'isSecureContext', {value: false});",
          "This page is not secure.", False),
         (blocked_webgl + "Object.defineProperty(navigator, 'gpu', {value: undefined});",
@@ -488,6 +547,7 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target)
                             "Game ended. Browser storage failed. Recent changes may be lost.", timeout=20000
                         )
                         assert not errors, errors
+                        check_save_replacement(browser, url)
                         check_startup_errors(browser, url, target)
         finally:
             server.shutdown()

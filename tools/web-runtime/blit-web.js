@@ -14,16 +14,19 @@ function stop(message) {
     startup.hidden = false;
 }
 
-async function fetchFile(url) {
-    const response = await fetch(url);
-    if (!response.ok) {
-        throw new Error(`Could not load ${url} (HTTP ${response.status}).`);
+async function fetchFile(url, decode = response => response.arrayBuffer()) {
+    try {
+        const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+        return await decode(response);
+    } catch (error) {
+        throw new Error(`Could not load ${url} (${error.message}).`, {cause: error});
     }
-    return response;
 }
 
-async function loadUnicode() {
-    const response = await fetchFile("./blit-unicode.dat.gz");
+async function decodeUnicode(response) {
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
         return bytes;
@@ -61,7 +64,26 @@ function monitorStorage(idbfs, mount) {
             complete(error);
         };
         try {
-            sync(target, populate, finish);
+            if (populate || target !== mount) {
+                return sync(target, populate, finish);
+            }
+            // A game can replace a temporary file during the async IndexedDB read.
+            // Take the local snapshot immediately before reconcile reads those files.
+            idbfs.getRemoteSet(target, (error, remote) => {
+                if (error) {
+                    return finish(error);
+                }
+                try {
+                    idbfs.getLocalSet(target, (error, local) => {
+                        if (error) {
+                            return finish(error);
+                        }
+                        idbfs.reconcile(local, remote, finish);
+                    });
+                } catch (error) {
+                    finish(error);
+                }
+            });
         } catch (error) {
             finish(error);
         }
@@ -147,7 +169,7 @@ try {
     } catch (error) {
         console.warn("WebGPU adapter check failed. Trying WebGL 2.", error);
     }
-    const gameConfig = fetchFile("./game.json").then(response => response.json());
+    const gameConfig = fetchFile("./game.json", response => response.json());
     const [loadedPlayer, config, pack, unicode] = await Promise.all([
         import("./blit-player.js").then(({default: createPlayer}) => createPlayer({
             canvas,
@@ -176,8 +198,8 @@ try {
             throw error;
         }),
         gameConfig,
-        fetchFile("./game.blpk").then(response => response.arrayBuffer()),
-        loadUnicode(),
+        fetchFile("./game.blpk"),
+        fetchFile("./blit-unicode.dat.gz", decodeUnicode),
     ]);
     player = loadedPlayer;
     document.title = config.name;
