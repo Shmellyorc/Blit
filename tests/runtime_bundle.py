@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix="blit runtime target ") as temporary:
             "--target", TARGET, "--notices", notice, cwd=area)
     bundle = bundles / TARGET
     env = {**os.environ, "BLIT_RUNTIME_DIR": str(bundles)}
-    (project / "main.bl").write_text('print("runtime target verified")\n', encoding="utf-8")
+    (project / "main.bl").write_text('n := 20 assert(n + 22 == 42) print("runtime target verified")\n', encoding="utf-8")
     png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
     png += chunk(b"IDAT", zlib.compress(bytes((0, 60, 105, 156, 255)))) + chunk(b"IEND", b"")
     (project / "icon.png").write_bytes(png)
@@ -102,6 +102,10 @@ with tempfile.TemporaryDirectory(prefix="blit runtime target ") as temporary:
     runtime.write_bytes(metadata)
     player = bundle / "bin" / ("blit-player.exe" if WINDOWS else "blit-player")
     previous = player.read_bytes()
+    player.rename(area / "saved-player")
+    refused = command(BLIT, "build", "--target", TARGET, cwd=project, env=env, status=1)
+    assert player.name.encode() in refused.stderr and TARGET.encode() in refused.stderr
+    (area / "saved-player").rename(player)
     player.write_bytes(b"Invalid executable format")
     refused = command(BLIT, "build", "--target", TARGET, cwd=project, env=env, status=1)
     assert b"different executable format" in refused.stderr
@@ -146,6 +150,24 @@ with tempfile.TemporaryDirectory(prefix="blit runtime target ") as temporary:
         libraries.rmdir()
 
     assert not (project / "build").exists()
+    # A matching runtime.json cannot upgrade an older player. On macOS,
+    # independently remove the capability from each Universal slice.
+    marker = b"Blit player runtime level 2 (string addition)"
+    offsets = [m.start() for m in re.finditer(re.escape(marker), previous)]
+    assert len(offsets) == (2 if MACOS else 1), offsets
+    scene = project / "scene.bl"
+    for offset in offsets:
+        player.write_bytes(previous[:offset] + b"X" + previous[offset + 1:])
+        scene.write_text('fn enter() s := "game" s += " ready" print(s) end', encoding="utf-8")
+        refused = command(BLIT, "build", "--target", TARGET, cwd=project, env=env, status=1)
+        assert TARGET.encode() in refused.stderr and b"runtime level 2" in refused.stderr, refused
+        assert not refused.stdout and not (project / "build").exists()
+    scene.unlink()
+    # A numeric program still publishes with a level 1 player.
+    command(BLIT, "build", "--target", TARGET, cwd=project, env=env)
+    player.write_bytes(previous)
+    (project / "main.bl").write_text('print("runtime target" + " verified")\n', encoding="utf-8")
+    scene.write_text("fn enter() print(42) end", encoding="utf-8")
     result = command(BLIT, "build", "--target", TARGET, cwd=project, env=env)
     artifact = Path(result.stdout.decode().strip())
     launch = command(executable(artifact), cwd=area)

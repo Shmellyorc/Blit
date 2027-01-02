@@ -218,6 +218,28 @@ Run `cli.concatenation`, the heap, diagnostics and debugger tests, and
 the packaged backend comparisons when changing this path. Check that a
 failed allocation reports `BL0001` and leaves the original strings intact.
 
+### Player compatibility
+
+Keep compiled images and published players compatible by capability. An SDK
+version alone cannot distinguish development players from different builds.
+Level 1 is the unmarked 0.4.0 baseline. Level 2 supports string addition.
+The compiler sets the image flag `IMAGE_STRING_ADDITION` (bit 1) for string
+`+`, compound assignments and addition of two `any` operands that could be
+strings. Carry the requirement through imported modules and staged scenes.
+Numeric addition, vector addition and interpolation alone retain the earlier
+flags. Readers that only recognize the debug bit reject the new flag before
+executing code. Preserve the existing image version rules for other features.
+
+Keep `BLIT_STRING_ADDITION_MARKER` intact in the player help text. The
+publisher checks the selected executable, both Universal slices or the
+selected Wasm memory variant before staging any target in a build group.
+This check detects stale players even when their runtime descriptors match.
+It does not authenticate binaries. Use trusted, complete SDK bundles.
+For a new capability, record its requirement in the image, advertise it
+in the players and test matching, stale and mixed bundles. Run
+`program_image`, `runtime_bundle`, `game_package` and both browser widths.
+Keep a working level 1 control for programs that need no newer operations.
+
 ### Dictionary implementation invariant
 
 Every valid Blit runtime value must work as both a key and a value.

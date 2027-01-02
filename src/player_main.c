@@ -26,7 +26,8 @@ static void image_error_path(Diagnostic *diag, const char *path)
 
 static int usage(FILE *out, int status)
 {
-    fputs("Usage: blit-player [--root PROJECT] [--jit|--no-jit|--aot MODULE] [--virtual-time] [--diagnostics=json]\n"
+    fputs(BLIT_STRING_ADDITION_MARKER "\n"
+          "Usage: blit-player [--root PROJECT] [--jit|--no-jit|--aot MODULE] [--virtual-time] [--diagnostics=json]\n"
           "                   [--debug-memory] [--crash-report FILE] [--record-input FILE | --replay-input FILE]\n"
           "                   --bytecode FILE.blc [-- ARGS...]\n", out);
     return status;

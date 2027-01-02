@@ -26,6 +26,29 @@ Add files under `assets/` and run `blit build`. Keep the separate, compressed
 existing manifest. See [migration](project.md#compatibility-and-migration)
 for legacy `publish.json` projects.
 
+### Check a distribution copy
+
+For example, run these commands from a Linux x64 project with the default output
+directory. The tar archive preserves executable permissions.
+
+```sh
+blit build --target linux-x64
+tar -C build/release -czf ../my-game.tar.gz linux-x64
+```
+
+Extract the archive in a new location. Run the launcher from a different
+working directory with the project and SDK unavailable. Check a level change,
+a save, a normal exit and an immediate restart. Ship just the selected target
+folder. The parent build directory can contain older games and debug builds.
+If a transfer from Windows lost execute permissions, verify the extracted files,
+restore the launcher's execute bit on Linux (for example,
+`chmod +x ./game-com.developer.mygame`) and repack the folder.
+
+For a browser build, serve the contents of `build/release/wasm32/` or
+`build/release/wasm64/` together. Keep the relative paths intact. Check the
+actual hosting directory in a browser. See [Browser](#browser) for local
+testing, storage and ZIP layout.
+
 ## Compiled programs
 
 The SDK installs `blit-player` separately from the development commands. The
@@ -199,12 +222,32 @@ common development directories and build artifacts. Examples of skipped
 directories include `build`, `build-*`, `dist`, `out`, `tests`, `node_modules`
 and `CMakeFiles`. It also skips CMake presets and Visual Studio solution,
 project and user files. Development file extensions are matched
-case-insensitively. Top-level `docs/` is scanned only when an `assets.include`
+case-insensitively, as are reserved filenames such as `blit.project` and
+`CMakePresets.json`. Asset paths keep their spelling. Match case exactly
+when loading a file. Top-level `docs/` is scanned only when an `assets.include`
 pattern can select assets from it. Markdown outside `assets/` requires an
 include pattern. The exclude list takes precedence. `*` matches within a
 path segment, `?` matches one Unicode character, and a full `**` segment spans
 zero or more segments. The compiled program and notices are included
 independently of those lists.
+
+Review the selected files before sharing a package. For example, an art
+directory can contain editable originals and map backups alongside the
+exported files. A project that loads only exported assets under `assets/`
+could use this rule in `blit.project`.
+
+```json
+{
+  "assets": {
+    "include": ["assets/**"],
+    "exclude": ["**/backups/**", "**/*.aseprite", "**/*.psd"]
+  }
+}
+```
+
+Check external tilesets, level files, fonts and audio used by later scenes.
+Write saves and generated images under `fs.userdata` when the install
+directory may be read-only.
 
 Selected `.texturefont` descriptors bring the PNG sheets they reference into the
 package, including sheets outside the include patterns. Publishing reports an
@@ -264,6 +307,14 @@ a game, Blit checks the target version, architecture, executable format and
 library imports of the player and each bundled library. A missing non-system
 import fails the build. Replace an incomplete target with a complete one
 built for the same SDK version and architecture.
+
+If `BL4101` reports that a player lacks runtime level 2, the compiled
+game needs string addition. This includes `+=` and adding two dynamically
+typed values that could both be strings. Check the reported player path
+and any `BLIT_RUNTIME_DIR` override. Replace the whole affected target
+with the matching SDK runtime, then rebuild. Earlier 0.4.0 players can
+have the same version label. Editing `runtime.json` cannot upgrade them.
+Games without this requirement can still use otherwise compatible players.
 
 A native Linux SDK build collects the player's direct and indirect shared
 libraries and notices automatically. For additional redistributable libraries

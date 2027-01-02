@@ -39,6 +39,9 @@ second_badge : any = nil
 badge_svg : any = nil
 
 fn enter()
+    message := "browser"
+    message += " ready"
+    assert(message == "browser ready")
     assert(system.platform() == system.platform.WEB)
     assert(system.architecture() == system.architecture.WASM32)
     assert(system.has_feature("web"))
@@ -271,7 +274,7 @@ pixels := canvas.to_image(surface)
 assert(image.get_pixel(pixels, 0, 0) == #35547a)
 free(pixels)
 free(surface)
-print("browser memory profile verified")
+print("browser memory" + " profile verified")
 """, encoding="utf-8",
     )
     manifest = project / "blit.project"
@@ -549,6 +552,7 @@ def main():
             wrong_env = {**runtime_env, "BLIT_RUNTIME_DIR": str(wrong_runtime)}
             failed = subprocess.run([*command, "--profile", "compact"], env=wrong_env, capture_output=True, text=True)
             assert failed.returncode and not failed.stdout and "bundle unavailable or invalid for memory mode 'low'" in failed.stderr, failed
+            assert "blit-player.js" in failed.stderr, failed
             low = wrong_bundle / "bin" / "low"
             low.mkdir()
             for player_file in ("blit-player.js", "blit-player.wasm"):
@@ -556,6 +560,15 @@ def main():
             failed = subprocess.run([*command, "--profile", "compact"], env=wrong_env, capture_output=True, text=True)
             assert failed.returncode and not failed.stdout and "memory limit for mode 'low'" in failed.stderr, failed
 
+            player = wrong_bundle / "bin" / "blit-player.wasm"
+            marker = b"Blit player runtime level 2 (string addition)"
+            payload = player.read_bytes()
+            assert marker in payload
+            player.write_bytes(payload.replace(marker, b"X" * len(marker)))
+            failed = subprocess.run([*command, "--target", args.target], env=wrong_env, capture_output=True, text=True)
+            assert failed.returncode and not failed.stdout and "runtime level 2" in failed.stderr, failed
+            assert args.target in failed.stderr and player.name in failed.stderr, failed
+            assert (site / player.name).read_bytes() == payload
             shutil.copyfile(other_player, wrong_bundle / "bin" / "blit-player.wasm")
             failed = subprocess.run(
                 [*command, "--target", args.target],

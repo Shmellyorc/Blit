@@ -25,6 +25,28 @@ def windows_inspector():
     return [dumpbin, "/dependents"]
 
 
+def check_players(sdk, suffix):
+    marker = b"Blit player runtime level 2 (string addition)"
+    players = [sdk / "bin" / ("blit-player" + suffix)]
+    for bundle in (sdk / "share/blit/targets").glob("*"):
+        if not bundle.is_dir():
+            continue
+        if bundle.name.startswith("web-"):
+            names = ["blit-player.wasm", "low/blit-player.wasm", "high/blit-player.wasm"]
+            if bundle.name == "web-wasm64":
+                names.append("maximum/blit-player.wasm")
+        elif bundle.name.startswith("windows-"):
+            names = ["blit-player.exe", "blit-player-gui.exe"]
+        else:
+            names = ["blit-player"]
+        players.extend(bundle / "bin" / name for name in names)
+    for player in players:
+        minimum = 2 if "macos-universal" in player.parts else 1
+        if player.read_bytes().count(marker) < minimum:
+            raise SystemExit(f"{player} lacks runtime level 2 (string addition)")
+    print(f"Verified runtime level 2 in {len(players)} players")
+
+
 def main():
     sdk = Path(sys.argv[1])
     installed = sdk / "share/blit/licenses/sdl3.txt"
@@ -42,6 +64,7 @@ def main():
         command = ["readelf", "-d"]
         forbidden = r"(?i)NEEDED.*libSDL3"
     suffix = ".exe" if system == "Windows" else ""
+    check_players(sdk, suffix)
     for name in ("blit", "blit-player", "blitls", "blitfmt", "blitdbg", "blitprof"):
         executable = sdk / "bin" / (name + suffix)
         imports = subprocess.check_output([*command, executable], text=True)
