@@ -1,0 +1,120 @@
+import font
+import text
+import time
+
+fn join(first : string, second : string) -> string
+    return first + " " + second
+end
+
+fn combine(left : any, right : any) -> any
+    return left + right
+end
+
+message := "Hello"
+result := message + " World"
+message += " World"
+assert(message == result and result == "Hello World")
+assert(join("He" + "llo", "Wor" + "ld") == result)
+name := "James"
+assert("Hello " + "{name}" == "Hello James")
+assert("" + "" == "" and "" + message == message and message + "" == message)
+message += ""
+assert(message == result)
+assert(combine("森", "🌙") == "森🌙" and count("e" + "́") == 2)
+assert(("α" + "β") + ("γ" + "δ") == "αβγδ")
+total := 2 + 3 * 4
+total += 0.5
+assert(total == 14.5 and combine(20, 22) == 42)
+
+order := ""
+fn mark(part : string) -> string
+    order += part
+    return part
+end
+if mark("a") + (mark("b") + mark("c")) == "abc" then
+    assert(order == "abc")
+else
+    assert(false)
+end
+fn reset() -> string
+    order = "replaced"
+    return "!"
+end
+order += reset()
+assert(order == "abc!")
+
+prefix := "key" + "1"
+snapshot := prefix
+equals := prefix.equals
+table : dict[string, string] = {}
+table[prefix] = prefix
+items := [prefix, join("a", "b")]
+prefix += prefix
+items[0] += "?"
+table[snapshot] += "!"
+assert(prefix == "key1key1" and snapshot == "key1" and equals("key1"))
+assert(table["key" + "1"] == "key1!" and items[0] == "key1?" and items[1] == "a b")
+retained := table[snapshot] + items[0]
+free(items)
+free(table)
+assert(retained == "key1!key1?")
+
+fn check_mixed(value : any)
+    original := "ok" + "!"
+    try
+        original += value
+        assert(false)
+    catch problem
+        assert(problem == "string concatenation requires two strings")
+    end
+    assert(original == "ok!")
+    try
+        combine(value, original + "?")
+        assert(false)
+    catch problem
+        assert(problem == "string concatenation requires two strings")
+    end
+end
+check_mixed(42)
+check_mixed(false)
+check_mixed(nil)
+
+fn make_caption() -> fn
+    caption := "Stage " + "1"
+    return fn(suffix : string) -> string
+        caption += suffix
+        return caption
+    end
+end
+extend := make_caption()
+earlier := extend(" cleared")
+assert(extend("!") == "Stage 1 cleared!" and earlier == "Stage 1 cleared")
+
+fn resume() -> string
+    local := "🌙" + "森"
+    await time.frame
+    local += "!"
+    return local
+end
+message += await resume()
+assert(message == "Hello World🌙森!")
+
+fn accumulate() -> string
+    line := ""
+    for i in 20000 then line += "é" end
+    return line
+end
+assert(accumulate() == text.repeat("é", 20000))
+
+face := font.default()
+current := "Hello"
+candidate := current + " World"
+width := font.measure(current, vec2.ZERO, font = face).x
+final := ""
+if current != "" and font.measure(candidate, vec2.ZERO, font = face).x > width then
+    final += "{current}\n"
+    current = ""
+end
+free(face)
+assert(final == "Hello\n" and current == "")
+print("string concatenation verified")

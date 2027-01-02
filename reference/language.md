@@ -284,6 +284,34 @@ print("Player: {name}")
 print("First character: {name[0]}")
 ```
 
+Use `+` to concatenate two strings and `+=` to append to a mutable
+binding or collection entry. Both operands must be strings. To include
+a number or another value, interpolate it explicitly.
+
+```blit
+first := "Hello"
+second := "World"
+message := first + " " + second
+saved := message
+score := 42
+message += " · Score {score}"
+assert(saved == "Hello World")
+assert(message == "Hello World · Score 42")
+```
+
+Chained additions group from the left. Blit evaluates operands from left
+to right, and `+=` reads its target before evaluating the right side.
+Parentheses can group a subexpression, as in `first + (" " + second)`.
+An empty string contributes no characters. Concatenation preserves the
+original Unicode sequence without normalization.
+
+The result is an ordinary string. You can return it or store it in an
+array or dictionary without calling `free`. Earlier values keep their
+original contents. Appending to a growing string can reuse spare storage.
+Growing beyond that space or extending an older prefix can require copying
+the accumulated text. When the pieces are already in an array, `text.join`
+can combine them with a separator in one call.
+
 Strings use zero-based Unicode code-point indexing and return a one-code-point string. `count` also counts code points. A combined glyph can span multiple code points. An index must be a nonnegative exact integer below the count.
 
 ```blit
@@ -863,7 +891,7 @@ Precedence from strongest to weakest is shown below. Binary operators at the sam
 | `f(...)`, `module.member`, `value[index]` | Calls, module members and indexing |
 | `+`, `-`, `not`, `~` | Prefix sign, boolean negation, bitwise complement |
 | `*`, `/`, `%` | Multiplication, fractional division, remainder |
-| `+`, `-` | Addition, subtraction |
+| `+`, `-` | Addition or string concatenation, subtraction |
 | `<<`, `>>` | Shift |
 | `&` | Bitwise and |
 | `^` | Bitwise xor |

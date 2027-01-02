@@ -89,6 +89,7 @@ static const char *evaluate(const Node *node, Vm *vm, uint64_t frame, Value *res
             return "variable is not available in this frame";
         }
         *result = variable.value;
+        value_retain(*result);
         return NULL;
     }
     case AST_INTEGER: {
@@ -128,7 +129,10 @@ static const char *evaluate(const Node *node, Vm *vm, uint64_t frame, Value *res
         }
         Value operand;
         const char *error = evaluate(node->as.unary.operand, vm, frame, &operand);
-        return error ? error : value_unary(node->as.unary.op, operand, result);
+        if (error) return error;
+        error = value_unary(node->as.unary.op, operand, result);
+        value_release(operand);
+        return error;
     }
     case AST_BINARY: {
         Value left, right;
@@ -139,6 +143,7 @@ static const char *evaluate(const Node *node, Vm *vm, uint64_t frame, Value *res
         }
         bool logical = op == TOK_AND || op == TOK_OR;
         if (logical && left.kind != VALUE_BOOL) {
+            value_release(left);
             return "a boolean operator requires bool operands";
         }
         if (logical && left.as.boolean == (op == TOK_OR)) {
@@ -146,17 +151,12 @@ static const char *evaluate(const Node *node, Vm *vm, uint64_t frame, Value *res
             return NULL;
         }
         error = evaluate(node->as.binary.right, vm, frame, &right);
-        if (error) {
-            return error;
+        if (!error) {
+            error = value_binary(op, left, right, result);
+            value_release(right);
         }
-        if (logical) {
-            if (right.kind != VALUE_BOOL) {
-                return "a boolean operator requires bool operands";
-            }
-            *result = right;
-            return NULL;
-        }
-        return value_binary(op, left, right, result);
+        value_release(left);
+        return error;
     }
     case AST_MEMBER: case AST_INDEX: {
         bool member = node->kind == AST_MEMBER;
@@ -172,13 +172,17 @@ static const char *evaluate(const Node *node, Vm *vm, uint64_t frame, Value *res
         } else {
             error = evaluate(node->as.index.index, vm, frame, &key);
             if (error) {
+                value_release(collection);
                 return error;
             }
         }
-        if (game_value_type(value_type(collection)) && value_type(key) == TYPE_STRING) {
-            return game_member(collection, value_string_text(key), result);
-        }
-        return access_collection(vm_debug_heap(vm), collection, key, result);
+        error = game_value_type(value_type(collection)) && value_type(key) == TYPE_STRING ?
+            game_member(collection, value_string_text(key), result) :
+            access_collection(vm_debug_heap(vm), collection, key, result);
+        if (!error) value_retain(*result);
+        value_release(key);
+        value_release(collection);
+        return error;
     }
     default: return "expression is unavailable";
     }

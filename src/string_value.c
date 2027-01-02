@@ -7,6 +7,7 @@
 struct String {
     size_t references;
     size_t length;
+    size_t capacity;
     char data[];
 };
 
@@ -27,32 +28,85 @@ void string_release(String *string)
     }
 }
 
+Text value_string_text(Value value)
+{
+    if (value.kind == VALUE_DYNAMIC_STRING) {
+        return (Text){value.as.dynamic_string.storage->data, value.as.dynamic_string.length};
+    }
+    return value.as.string;
+}
+
+static Value dynamic_string(String *storage)
+{
+    return (Value){VALUE_DYNAMIC_STRING, {.dynamic_string = {storage, storage->length}}};
+}
+
+static String *reserve_string(String *string, size_t needed)
+{
+    size_t capacity = string ? string->capacity : 32;
+    const size_t maximum = SIZE_MAX - sizeof(String);
+    while (capacity < needed) {
+        capacity = capacity <= maximum / 2 ? capacity * 2 : maximum;
+    }
+    String *grown = realloc(string, sizeof *string + capacity);
+    if (grown) {
+        grown->references = 1;
+        grown->capacity = capacity;
+    }
+    return grown;
+}
+
 bool string_builder_append(StringBuilder *builder, Text part)
 {
     if (!part.length) {
         return true;
     }
-    size_t length = builder->string ? builder->string->length : 0;
-    const size_t maximum = SIZE_MAX - sizeof(String);
-    if (part.length > maximum - length) {
+    String *string = builder->string;
+    size_t length = string ? string->length : 0;
+    if (part.length > SIZE_MAX - sizeof(String) - length) {
         return false;
     }
     size_t needed = length + part.length;
-    if (needed > builder->capacity) {
-        size_t grown = builder->capacity ? builder->capacity : 32;
-        while (grown < needed) {
-            grown = grown <= maximum / 2 ? grown * 2 : maximum;
-        }
-        String *string = realloc(builder->string, sizeof *string + grown);
+    if (!string || needed > string->capacity) {
+        string = reserve_string(string, needed);
         if (!string) {
             return false;
         }
-        string->references = 1;
         builder->string = string;
-        builder->capacity = grown;
     }
-    memcpy(builder->string->data + length, part.data, part.length);
-    builder->string->length = needed;
+    memcpy(string->data + length, part.data, part.length);
+    string->length = needed;
+    return true;
+}
+
+bool string_concat(Value left, Value right, Value *result)
+{
+    Text a = value_string_text(left);
+    Text b = value_string_text(right);
+    if (!a.length || !b.length) {
+        *result = a.length ? left : right;
+        value_retain(*result);
+        return true;
+    }
+    if (a.length > SIZE_MAX - sizeof(String) || b.length > SIZE_MAX - sizeof(String) - a.length) {
+        return false;
+    }
+    size_t needed = a.length + b.length;
+    String *string = left.kind == VALUE_DYNAMIC_STRING ? left.as.dynamic_string.storage : NULL;
+    // Each value retains its own immutable prefix. Only extend the longest
+    // prefix into unused bytes. A fork or a growth never moves published data.
+    if (string && a.length == string->length && needed <= string->capacity) {
+        string_retain(string);
+    } else {
+        string = reserve_string(NULL, needed);
+        if (!string) {
+            return false;
+        }
+        memcpy(string->data, a.data, a.length);
+    }
+    memcpy(string->data + a.length, b.data, b.length);
+    string->length = needed;
+    *result = dynamic_string(string);
     return true;
 }
 
@@ -60,8 +114,7 @@ Value string_builder_finish(StringBuilder *builder)
 {
     String *string = builder->string;
     *builder = (StringBuilder){0};
-    return string ? (Value){VALUE_DYNAMIC_STRING, {.dynamic_string = string}} :
-                    value_string(text_from_cstr(""));
+    return string ? dynamic_string(string) : value_string(text_from_cstr(""));
 }
 
 void string_builder_destroy(StringBuilder *builder)
@@ -101,7 +154,8 @@ static const char *map_case(UCaseMap *mapping, Text text, StringCase which, Valu
     }
     output->length = (size_t)length;
     output->references = 1;
-    *result = (Value){VALUE_DYNAMIC_STRING, {.dynamic_string = output}};
+    output->capacity = output->length;
+    *result = dynamic_string(output);
     return NULL;
 }
 

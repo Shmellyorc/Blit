@@ -5,12 +5,12 @@
 
 typedef struct {
     String *string;
-    size_t capacity;
 } StringBuilder;
 
 typedef enum { STRING_UPPER, STRING_LOWER, STRING_FOLD } StringCase;
 
 Text string_text(const String *string);
+bool string_concat(Value left, Value right, Value *result);
 bool string_builder_append(StringBuilder *builder, Text part);
 Value string_builder_finish(StringBuilder *builder);
 void string_builder_destroy(StringBuilder *builder);

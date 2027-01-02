@@ -802,7 +802,7 @@ if(BUILD_TESTING)
     endif()
 
     foreach(case IN ITEMS
-            example execution numeric strings arrays dictionaries dictionary_literal_keys dictionary_identity_keys dictionary_collision_map copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records
+            example execution numeric strings concatenation arrays dictionaries dictionary_literal_keys dictionary_identity_keys dictionary_collision_map copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records
             receiver_methods receiver_missing receiver_private receiver_conflict receiver_bad_type
             receiver_legacy_private receiver_legacy_exported receiver_expected_fn errors defer closures
             coroutines signals create static_leak host_clock math_library game_values value_callbacks stdlib_values geometry grid spatial

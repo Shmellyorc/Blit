@@ -140,7 +140,7 @@ typedef struct {
     union {
         bool boolean;
         Text string;
-        String *dynamic_string;
+        struct { String *storage; size_t length; } dynamic_string;
         Closure *closure;
         ObjectRef object;
         NetPeerRef peer;
@@ -200,7 +200,7 @@ void closure_release(Closure *closure);
 static inline void value_retain(Value value)
 {
     if (value.kind == VALUE_DYNAMIC_STRING) {
-        string_retain(value.as.dynamic_string);
+        string_retain(value.as.dynamic_string.storage);
     } else if (value.kind == VALUE_CLOSURE) {
         closure_retain(value.as.closure);
     } else if (value.kind == VALUE_STRING_METHOD && value.as.string_method.storage) {
@@ -211,7 +211,7 @@ static inline void value_retain(Value value)
 static inline void value_release(Value value)
 {
     if (value.kind == VALUE_DYNAMIC_STRING) {
-        string_release(value.as.dynamic_string);
+        string_release(value.as.dynamic_string.storage);
     } else if (value.kind == VALUE_CLOSURE) {
         closure_release(value.as.closure);
     } else if (value.kind == VALUE_STRING_METHOD && value.as.string_method.storage) {
@@ -243,6 +243,7 @@ bool value_as_integer(Value value, int64_t *integer);
 const char *value_coerce(Value value, Type type, Value *result);
 const char *value_convert(Value value, Text target, Value *result);
 const char *value_unary(TokenKind op, Value operand, Value *result);
+// On success the caller owns the result, including any dynamic string.
 const char *value_binary(TokenKind op, Value left, Value right, Value *result);
 const char *value_binary_int(TokenKind op, Value left, Value right, Value *result);
 const char *value_integer_divide(Value left, Value right, Value *result);

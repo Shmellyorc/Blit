@@ -729,6 +729,14 @@ static Expr emit_binary(Compiler *c, Span span, TokenKind op, uint32_t dst,
                         uint32_t a, Expr left, uint32_t b, Expr right, uint32_t fold_from)
 {
     bool equality = op == TOK_EQ || op == TOK_NE;
+    if (op == TOK_PLUS && (left.type == TYPE_STRING || right.type == TYPE_STRING)) {
+        if (!require_type(c, span, TYPE_STRING, left) || !require_type(c, span, TYPE_STRING, right)) {
+            return expression_type(TYPE_INFER);
+        }
+        // Dynamic strings belong to the runtime, never the constant pool.
+        emit(c, span, OP_BINARY, dst, a, b, op);
+        return expression_type(TYPE_STRING);
+    }
     bool vector = left.type == TYPE_VEC2 || right.type == TYPE_VEC2;
     if (vector && !equality) {
         Type left_type, right_type;

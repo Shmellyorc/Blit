@@ -10,7 +10,7 @@ from native_backends import outcome, run
 
 
 SCRIPTS = (
-    "numeric", "math", "strings", "arrays", "dictionaries", "packed_records", "value_display", "switch",
+    "numeric", "math", "strings", "concatenation", "arrays", "dictionaries", "packed_records", "value_display", "switch",
     "defaults", "closures", "errors", "defer", "coroutines", "signals", "camera", "game_values",
     "signal_lifetime", "native_integer", "native_motion", "grid", "checked_binary", "save_compact", "spatial",
     "temporary_collections", "dictionary_literal_keys", "reverse_iteration", "ninepatch",
@@ -55,6 +55,7 @@ def main(blit):
             path.unlink()
         reference = run(packages[0], "--blit-virtual-time", cwd=root)
         assert reference.returncode == 0 and not reference.stderr, reference
+        assert "string concatenation verified\n" in reference.stdout, reference
         assert "enum defaults verified\n" in reference.stdout, reference
         assert "enum conversion verified\n" in reference.stdout, reference
         assert "enum dictionary keys verified\n" in reference.stdout, reference

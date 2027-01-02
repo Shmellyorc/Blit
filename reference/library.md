@@ -3515,6 +3515,10 @@ assert(math.trunc(-1004.23543, 2) == -1004.23)
 
 `import text`
 
+The language provides [string concatenation](language.md#strings) with
+`+` and `+=` without an import. Use `text.join` to combine an array of
+strings with a separator.
+
 `text.upper(value)` and `text.lower(value)` return Unicode uppercase and
 lowercase strings using the root locale. Casing can change the number of code
 points. Strings also support `value.equals(other, ignore_case = false)`.
